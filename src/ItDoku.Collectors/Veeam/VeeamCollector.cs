@@ -24,6 +24,7 @@ public sealed class VeeamCollector : ICollector
     public string Name => "veeam";
     public string DisplayName => "Veeam Backup & Replication";
     public CollectorCategory Category => CollectorCategory.Backup;
+    public CredentialPurpose Purpose => CredentialPurpose.Windows;
     public IReadOnlySet<CredentialKind> CredentialKinds { get; } = new HashSet<CredentialKind> { CredentialKind.CurrentUser, CredentialKind.UserPassword };
 
     public bool AppliesTo(Target target) => target.OpenPorts.Contains(RestPort) || target.OpenPorts.Contains(ConsolePort);

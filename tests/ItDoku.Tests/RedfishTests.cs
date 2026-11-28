@@ -246,6 +246,38 @@ public sealed class RedfishTests
     }
 
     [Fact]
+    public void Profile_purpose_decides_where_a_profile_is_tried()
+    {
+        var bmc = new Target { Address = "10.0.0.5", OpenPorts = [443] };
+        bmc.Fingerprints["redfish.version"] = "1.15.0";
+        var server = new Target { Address = "10.0.0.10", OpenPorts = [135, 445, 5985] };
+        var all = Profile("zzzqa-alle");
+        var windowsOnly = new CredentialProfile { Name = "w", Kind = CredentialKind.UserPassword, UserName = "zzzqa-admin", Secret = CredentialProfile.ToSecure("x"), Purpose = CredentialPurpose.Windows };
+        var bmcOnly = new CredentialProfile { Name = "b", Kind = CredentialKind.UserPassword, UserName = "root", Secret = CredentialProfile.ToSecure("x"), Purpose = CredentialPurpose.Bmc };
+
+        var jobs = CollectorCatalog.Plan([bmc, server], [all, windowsOnly, bmcOnly]);
+
+        // „Alle“ geht wie bisher überall hin; die anderen nur an ihren Zweck.
+        Assert.Equal([all, bmcOnly], jobs.Single(j => j.Collector.Name == "redfish").Credentials);
+        Assert.Equal([all, windowsOnly], jobs.Single(j => j.Collector.Name == "windows" && j.Target == server).Credentials);
+        // Nur ein BMC-Profil: Windows fällt auf das angemeldete Konto zurück, statt root zu versuchen.
+        Assert.Equal([null], CollectorCatalog.Plan([server], [bmcOnly]).Single(j => j.Collector.Name == "windows").Credentials);
+        // Ein BMC-Profil mit Domänenkonto geht trotzdem nie an ein BMC.
+        var domainBmc = new CredentialProfile { Name = "d", Kind = CredentialKind.UserPassword, UserName = @"ZZZQA\svc", Secret = CredentialProfile.ToSecure("x"), Purpose = CredentialPurpose.Bmc };
+        Assert.DoesNotContain(CollectorCatalog.All, c => CollectorCatalog.Fits(c, domainBmc));
+    }
+
+    [Theory]
+    [InlineData(null, CredentialPurpose.All)]
+    [InlineData("alle", CredentialPurpose.All)]
+    [InlineData(" BMC ", CredentialPurpose.Bmc)]
+    [InlineData("Windows", CredentialPurpose.Windows)]
+    [InlineData("bmcs", null)]
+    [InlineData("domäne", null)]
+    public void Purpose_names_on_the_command_line(string? text, CredentialPurpose? expected) =>
+        Assert.Equal(expected, CredentialPurposes.Parse(text));
+
+    [Fact]
     public void Connects_to_the_discovered_address_not_the_reverse_dns_name()
     {
         var target = new Target { Address = "10.0.0.5", HostName = "zzzqa-web483.zzzqa.local" };

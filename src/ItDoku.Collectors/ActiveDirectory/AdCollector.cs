@@ -16,6 +16,7 @@ public sealed class AdCollector : ICollector
     public string Name => "activedirectory";
     public string DisplayName => "Active Directory";
     public CollectorCategory Category => CollectorCategory.Directory;
+    public CredentialPurpose Purpose => CredentialPurpose.Windows;
     public IReadOnlySet<CredentialKind> CredentialKinds { get; } = new HashSet<CredentialKind> { CredentialKind.CurrentUser, CredentialKind.UserPassword };
 
     /// <summary>Domänencontroller: Kerberos (88) und LDAP (389) offen. Ob es wirklich AD ist, prüft SafeLdap vor der Anmeldung.</summary>

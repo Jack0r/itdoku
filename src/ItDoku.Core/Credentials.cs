@@ -14,6 +14,42 @@ public enum CredentialKind
     ApiToken,
 }
 
+/// <summary>
+/// Wofür ein Profil gedacht ist. Ein BMC-Konto wie „root“ soll nicht an Windows-Servern abgelehnt werden
+/// (das sperrt es für den ganzen Lauf und damit auch für die BMCs), ein Windows-Konto nicht an BMCs.
+/// </summary>
+public enum CredentialPurpose
+{
+    /// <summary>Überall versuchen, wo die Art passt (bisheriges Verhalten).</summary>
+    All,
+    /// <summary>Windows-Server, Active Directory, Veeam.</summary>
+    Windows,
+    /// <summary>Management-Boards (Redfish).</summary>
+    Bmc,
+}
+
+public static class CredentialPurposes
+{
+    public static IReadOnlyList<CredentialPurpose> Values { get; } = [CredentialPurpose.All, CredentialPurpose.Windows, CredentialPurpose.Bmc];
+
+    public static string Label(CredentialPurpose purpose) => purpose switch
+    {
+        CredentialPurpose.Windows => "Nur Windows (Server, AD, Veeam)",
+        CredentialPurpose.Bmc => "Nur Management-Boards (BMC)",
+        CredentialPurpose.All => "Alle Systeme",
+        _ => throw new ArgumentOutOfRangeException(nameof(purpose), purpose, "Zweck ohne Text"),
+    };
+
+    /// <summary>Kurznamen für die Befehlszeile: alle, windows, bmc.</summary>
+    public static CredentialPurpose? Parse(string? text) => text?.Trim().ToLowerInvariant() switch
+    {
+        null or "" or "alle" or "all" => CredentialPurpose.All,
+        "windows" => CredentialPurpose.Windows,
+        "bmc" => CredentialPurpose.Bmc,
+        _ => null,
+    };
+}
+
 public enum SnmpAuthProtocol { None, Md5, Sha1, Sha256, Sha384, Sha512 }
 public enum SnmpPrivProtocol { None, Des, Aes128, Aes192, Aes256 }
 
@@ -31,6 +67,7 @@ public sealed class CredentialProfile
     public required string Name { get; init; }
     public required CredentialKind Kind { get; init; }
     public string? UserName { get; init; }
+    public CredentialPurpose Purpose { get; init; } = CredentialPurpose.All;
     /// <summary>Kennwort, Community, Token, SNMPv3-Auth-Passphrase bzw. Passphrase des SSH-Schlüssels.</summary>
     public SecureString? Secret { get; init; }
     /// <summary>SNMPv3: Privacy-Passphrase.</summary>

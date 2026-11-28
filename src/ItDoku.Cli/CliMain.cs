@@ -59,7 +59,7 @@ internal static class CliMain
     private static readonly Dictionary<string, string[]> AllowedOptions = new(StringComparer.Ordinal)
     {
         ["preflight"] = ["output"],
-        ["run"] = ["customer", "range", "exclude", "target", "user", "output"],
+        ["run"] = ["customer", "range", "exclude", "target", "user", "purpose", "output"],
         ["report"] = ["run", "customer"],
     };
 
@@ -86,11 +86,22 @@ internal static class CliMain
         if (problems.Count > 0)
             throw new ArgumentException(string.Join(" ", problems));
 
+        // Vor der Kennwortabfrage prüfen, damit ein Tippfehler nicht erst nach der Eingabe auffällt.
+        var purpose = CredentialPurposes.Parse(o.Single("purpose"))
+                      ?? throw new ArgumentException("--purpose: erlaubt sind alle, windows, bmc");
+        if (purpose != CredentialPurpose.All && o.Single("user") is null)
+            throw new ArgumentException("--purpose gilt für das Profil aus --user");
+        // Name im Protokoll nach dem Zweck, damit Ablehnungen an BMCs nicht als „Windows“ erscheinen.
+        var profileName = purpose == CredentialPurpose.Bmc ? "BMC" : "Windows";
+        if (o.Single("user") is { } u
+            && !CollectorCatalog.IsUsable(new CredentialProfile { Name = profileName, Kind = CredentialKind.UserPassword, UserName = u, Purpose = purpose }))
+            throw new ArgumentException(CollectorCatalog.UnusableProfileText);
+
         var profiles = new List<CredentialProfile>();
         if (o.Single("user") is { } user)
         {
             Console.Write($"Kennwort für {user}: ");
-            profiles.Add(new CredentialProfile { Name = "Windows", Kind = CredentialKind.UserPassword, UserName = user, Secret = ReadSecret() });
+            profiles.Add(new CredentialProfile { Name = profileName, Kind = CredentialKind.UserPassword, UserName = user, Secret = ReadSecret(), Purpose = purpose });
         }
 
         var progress = new ConsoleProgress();
@@ -150,9 +161,10 @@ internal static class CliMain
             itdoku-cli preflight [<Ordner> | --output <Ordner>]
                 Vorabprüfung dieses Rechners.
             itdoku-cli run --customer <Name> --range <CIDR> [--range …] [--exclude <IP>] [--target <Host> …]
-                           [--user <DOMÄNE\Benutzer>] [--output <Ordner>]
+                           [--user <Benutzer> [--purpose alle|windows|bmc]] [--output <Ordner>]
                 Systeme suchen (oder nur --target abfragen), auslesen und Dokumente erzeugen.
-                Ohne --user wird das angemeldete Konto verwendet (Kerberos).
+                Ohne --user wird das angemeldete Konto verwendet (Kerberos). --purpose: wo das Profil
+                versucht wird (Standard alle; bmc = nur Management-Boards, Konto ohne Domäne).
             itdoku-cli report --run <Laufordner> [--customer <Name>]
                 Dokumente aus vorhandenen Rohdaten neu erzeugen.
             """);

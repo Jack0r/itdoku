@@ -20,6 +20,7 @@ public sealed class WindowsCollector : ICollector
     public string Name => "windows";
     public string DisplayName => "Windows-Basis";
     public CollectorCategory Category => CollectorCategory.Windows;
+    public CredentialPurpose Purpose => CredentialPurpose.Windows;
     public IReadOnlySet<CredentialKind> CredentialKinds { get; } = new HashSet<CredentialKind> { CredentialKind.CurrentUser, CredentialKind.UserPassword };
 
     public bool AppliesTo(Target target) =>

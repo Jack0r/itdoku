@@ -147,6 +147,10 @@
                             <ColumnDefinition Width="190" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
                         <StackPanel Margin="0,0,8,0">
                             <TextBlock Style="{StaticResource Label}" Text="Profilname (optional)" />
                             <TextBox Text="{Binding NewProfileName, UpdateSourceTrigger=PropertyChanged}" />
@@ -160,13 +164,20 @@
                             <PasswordBox x:Name="PasswordInput" KeyDown="OnPasswordKeyDown" />
                         </StackPanel>
                         <Button Grid.Column="3" Content="Hinzufügen" Click="OnAddCredential" VerticalAlignment="Bottom" Margin="0,0,0,8" />
+                        <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,0,8,0">
+                            <TextBlock Style="{StaticResource Label}" Text="Verwenden für" />
+                            <ComboBox ItemsSource="{x:Static vm:PurposeOption.Options}" SelectedItem="{Binding NewPurpose}" DisplayMemberPath="Label" />
+                        </StackPanel>
+                        <TextBlock Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="2" Style="{StaticResource Hint}" VerticalAlignment="Bottom"
+                                   Text="Konten der Management-Boards (z. B. root, ohne Domäne) auf „Nur Management-Boards“ stellen: An Windows-Servern abgelehnt, wären sie für den ganzen Lauf gesperrt." />
                     </Grid>
                 </StackPanel>
                 <ListView ItemsSource="{Binding Credentials}" MaxWidth="760" HorizontalAlignment="Left" MinWidth="560">
                     <ListView.View>
                         <GridView>
-                            <GridViewColumn Header="Profil" Width="200" DisplayMemberBinding="{Binding Name}" />
-                            <GridViewColumn Header="Benutzer" Width="260" DisplayMemberBinding="{Binding UserName}" />
+                            <GridViewColumn Header="Profil" Width="170" DisplayMemberBinding="{Binding Name}" />
+                            <GridViewColumn Header="Benutzer" Width="180" DisplayMemberBinding="{Binding UserName}" />
+                            <GridViewColumn Header="Verwenden für" Width="210" DisplayMemberBinding="{Binding Purpose}" />
                             <GridViewColumn Width="110">
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>

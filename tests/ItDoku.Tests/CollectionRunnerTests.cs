@@ -22,6 +22,7 @@ public sealed class CollectionRunnerTests : IDisposable
         public string Name => "fake";
         public string DisplayName => "Fake";
         public CollectorCategory Category => CollectorCategory.Windows;
+        public CredentialPurpose Purpose => CredentialPurpose.Windows;
         public IReadOnlySet<CredentialKind> CredentialKinds { get; } = new HashSet<CredentialKind> { CredentialKind.UserPassword };
         public bool AppliesTo(Target target) => true;
         public Task CollectAsync(CollectContext context, CancellationToken ct)

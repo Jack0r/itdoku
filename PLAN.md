@@ -99,7 +99,7 @@ Ausgeliefertes Paket: `ITDoku/ITDoku.exe` + Bibliotheken + `profiles/` + `templa
 ### Ablauf in der Oberfläche (Assistent)
 1. **Projekt:** Kunde, Netzbereiche (CIDR/Listen), Ausschlüsse, Ausgabeordner.
 2. **Vorabprüfung:** Windows-Version, Domäne/Benutzer, AppLocker-Status, Schreibrecht im Ausgabeordner, Erreichbarkeit je Netzbereich.
-3. **Zugangsdaten-Profile:** Domänensysteme über das angemeldete Konto (Kerberos); eigene Profile für BMCs, SNMPv3, Linux, Switches, vCenter, Proxmox, Firewalls, Storage, USV. Nur im Arbeitsspeicher; Speichern auf dem Kundenrechner standardmäßig aus.
+3. **Zugangsdaten-Profile:** Domänensysteme über das angemeldete Konto (Kerberos); eigene Profile für BMCs, SNMPv3, Linux, Switches, vCenter, Proxmox, Firewalls, Storage, USV. Nur im Arbeitsspeicher; Speichern auf dem Kundenrechner standardmäßig aus. Jedes Profil hat einen Zweck (alle Systeme, nur Windows, nur BMC); jeder Collector nennt seinen Zweck, die Planung (`CollectorCatalog.Fits`) filtert danach. Neue Gerätearten (vSphere, Proxmox, SNMP) bekommen eigene Zwecke.
 4. **Discovery:** Port-Check (22/80/161/443/623/5985/5986/8006/9392 …), Fingerprint, DNS-Namen; Ergebnisliste zum Bestätigen, Zuordnen der Zugangsprofile, Abwählen.
 5. **Sammeln:** parallel, mit Fortschritt je Ziel und Schritt, Timeouts, Einzelfehler brechen den Lauf nicht ab; abbrechbar.
 6. **Auswerten:** Normalisieren, Assets korrelieren (Seriennummer, BIOS-UUID, MAC, Hostname: „VM srv-app01 läuft auf esx02, das ist ein Dell R750 mit Service-Tag …, angeschlossen an sw-core Port 1/0/12“).

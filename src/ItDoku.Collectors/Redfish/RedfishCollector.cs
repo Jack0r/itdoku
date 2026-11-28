@@ -14,6 +14,7 @@ public sealed class RedfishCollector : ICollector
     public string Name => "redfish";
     public string DisplayName => "Server-Hardware (Redfish)";
     public CollectorCategory Category => CollectorCategory.Hardware;
+    public CredentialPurpose Purpose => CredentialPurpose.Bmc;
     public IReadOnlySet<CredentialKind> CredentialKinds { get; } = new HashSet<CredentialKind> { CredentialKind.UserPassword };
 
     /// <summary>Die Erkennung hat das Redfish-Stammverzeichnis (ohne Anmeldung) schon gelesen.</summary>

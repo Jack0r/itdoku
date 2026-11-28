@@ -205,6 +205,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     public ObservableCollection<CredentialItem> Credentials { get; } = [];
     [ObservableProperty] public partial string NewProfileName { get; set; } = "";
     [ObservableProperty] public partial string NewUserName { get; set; } = "";
+    [ObservableProperty] public partial PurposeOption? NewPurpose { get; set; } = PurposeOption.Options[0];
 
     /// <summary>
     /// Fügt ein Windows-Profil hinzu. Das Kennwort übernimmt die Oberfläche direkt aus der PasswordBox;
@@ -219,6 +220,8 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         string? problem = user.Length == 0 ? "Benutzername fehlt (z. B. FIRMA\\admin oder admin@firma.local)."
             : password.Length == 0 ? "Kennwort fehlt."
             : Credentials.Any(c => string.Equals(c.Profile.Name, name, StringComparison.OrdinalIgnoreCase)) ? $"Ein Profil '{name}' gibt es schon."
+            : !CollectorCatalog.IsUsable(new CredentialProfile { Name = name, Kind = CredentialKind.UserPassword, UserName = user, Purpose = NewPurpose?.Value ?? CredentialPurpose.All })
+                ? CollectorCatalog.UnusableProfileText
             : null;
         if (problem is not null)
         {
@@ -227,9 +230,10 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         }
         var secret = password.Copy();
         secret.MakeReadOnly();
-        Credentials.Add(new CredentialItem(new CredentialProfile { Name = name, Kind = CredentialKind.UserPassword, UserName = user, Secret = secret }));
+        Credentials.Add(new CredentialItem(new CredentialProfile { Name = name, Kind = CredentialKind.UserPassword, UserName = user, Secret = secret, Purpose = NewPurpose?.Value ?? CredentialPurpose.All }));
         NewProfileName = "";
         NewUserName = "";
+        // Zweck bewusst stehen lassen: Wer mehrere BMC-Konten einträgt, soll keines versehentlich auf „Alle“ stehen haben.
         return true;
     }
 
@@ -519,6 +523,15 @@ public sealed class CredentialItem(CredentialProfile profile)
     public CredentialProfile Profile { get; } = profile;
     public string Name => Profile.Name;
     public string UserName => Profile.UserName ?? "";
+    public string Purpose => CredentialPurposes.Label(Profile.Purpose);
+}
+
+/// <summary>Eintrag der Zweck-Auswahl (Wert und Text an einer Stelle, siehe <see cref="CredentialPurposes"/>).</summary>
+public sealed record PurposeOption(CredentialPurpose Value)
+{
+    public static IReadOnlyList<PurposeOption> Options { get; } = CredentialPurposes.Values.Select(p => new PurposeOption(p)).ToArray();
+    public string Label => CredentialPurposes.Label(Value);
+    public override string ToString() => Label;
 }
 
 /// <summary>Ein System in der Auswahl.</summary>

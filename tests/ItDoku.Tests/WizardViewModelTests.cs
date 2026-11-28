@@ -1,4 +1,5 @@
 using System.Security;
+using ItDoku.Collectors.Engine;
 using ItDoku.Core;
 using ItDoku.Core.Model;
 using ItDoku.Report;
@@ -175,6 +176,35 @@ public sealed class WizardViewModelTests
         vm.NewUserName = @"ZZZQA\admin";
         Assert.False(vm.AddCredential(Secret("x"))); // doppelter Name
         Assert.Single(vm.Credentials);
+    }
+
+    [Fact]
+    public void Profile_purpose_is_taken_over_and_useless_profiles_are_refused()
+    {
+        var (vm, _, _) = Create();
+        Assert.Equal(CredentialPurpose.All, vm.NewPurpose!.Value); // Standard wie bisher
+
+        // Domänen- und lokale Windows-Konten nur für BMCs würden nie verwendet: ablehnen, statt still nichts zu tun.
+        vm.NewPurpose = PurposeOption.Options.Single(o => o.Value == CredentialPurpose.Bmc);
+        foreach (var user in new[] { @".\admin", @"ZZZQA\admin" })
+        {
+            vm.NewUserName = user;
+            Assert.False(vm.AddCredential(Secret("x")));
+            Assert.Equal(CollectorCatalog.UnusableProfileText, vm.Error);
+            Assert.Empty(vm.Credentials);
+        }
+        Assert.Contains(@"(.\name)", CollectorCatalog.UnusableProfileText, StringComparison.Ordinal);
+
+        // Gegenprobe: dasselbe Konto für Windows, und ein BMC-Konto für BMCs.
+        vm.NewPurpose = PurposeOption.Options.Single(o => o.Value == CredentialPurpose.Windows);
+        Assert.True(vm.AddCredential(Secret("x")));
+        vm.NewUserName = "root";
+        vm.NewPurpose = PurposeOption.Options.Single(o => o.Value == CredentialPurpose.Bmc);
+        Assert.True(vm.AddCredential(Secret("x")));
+        Assert.Equal(CredentialPurpose.Bmc, vm.NewPurpose!.Value); // bleibt für das nächste BMC-Konto stehen
+
+        Assert.Equal([CredentialPurpose.Windows, CredentialPurpose.Bmc], vm.Credentials.Select(c => c.Profile.Purpose));
+        Assert.Equal("Nur Management-Boards (BMC)", vm.Credentials[1].Purpose);
     }
 
     [Fact]

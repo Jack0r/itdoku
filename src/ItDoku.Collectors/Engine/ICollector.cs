@@ -15,6 +15,8 @@ public interface ICollector
     string Name { get; }
     string DisplayName { get; }
     CollectorCategory Category { get; }
+    /// <summary>Welche Profile hierher dürfen: solche für alles und solche mit genau diesem Zweck (Pflicht, damit neue Collectors das entscheiden).</summary>
+    CredentialPurpose Purpose { get; }
     /// <summary>Profilarten, mit denen dieser Collector arbeiten kann.</summary>
     IReadOnlySet<CredentialKind> CredentialKinds { get; }
     /// <summary>Entscheidung anhand der Discovery-Merkmale, ohne weitere Verbindung.</summary>

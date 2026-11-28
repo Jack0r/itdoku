@@ -186,7 +186,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
                 break;
             }
             catch (AuthenticationFailedException ex) when (credential is not null && profileGate is not null && ex.TargetOnly
-                                                           && !IsDomainAccount(credential) && collector.Accepts(credential)
+                                                           && !IsDomainAccount(credential) && CollectorCatalog.Fits(collector, credential)
                                                            && profileGate.DeviceRejections.AddOrUpdate(collector.Name, 1, (_, n) => n + 1) < MaxDeviceRejections)
             {
                 // Gerät mit eigenen Konten (BMC) kennt das Profil nicht: Nur hier gilt es als falsch, das nächste wird

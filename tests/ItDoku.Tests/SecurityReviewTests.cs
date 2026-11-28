@@ -261,6 +261,7 @@ public sealed class SecurityReviewTests : IDisposable
         public string Name => "lambda";
         public string DisplayName => "Lambda";
         public CollectorCategory Category => CollectorCategory.Windows;
+        public CredentialPurpose Purpose => CredentialPurpose.Windows;
         public IReadOnlySet<CredentialKind> CredentialKinds { get; } = new HashSet<CredentialKind> { CredentialKind.UserPassword };
         public bool AppliesTo(Target target) => true;
         public Task CollectAsync(CollectContext context, CancellationToken ct) => body(context);
