@@ -1,0 +1,163 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Text.Json;
+using ItDoku.Core;
+using ItDoku.Core.Model;
+using ItDoku.Core.Scope;
+using ItDoku.Transports;
+using ItDoku.Transports.Http;
+using ItDoku.Transports.Probe;
+
+namespace ItDoku.Collectors.Discovery;
+
+public sealed class DiscoveryOptions
+{
+    /// <summary>
+    /// Geprüfte Ports. 22 SSH, 80/443 Web/Redfish, 135/445 Windows, 161 ist UDP (SNMP, über Profile),
+    /// 623 IPMI ist UDP, 5985/5986 WinRM, 8006 Proxmox, 9392 Veeam, 902 ESXi.
+    /// </summary>
+    public IReadOnlyList<int> TcpPorts { get; init; } = [22, 80, 135, 443, 445, 902, 5985, 5986, 8006, 9392];
+    public TimeSpan ProbeTimeout { get; init; } = TimeSpan.FromMilliseconds(1500);
+    /// <summary>Gleichzeitig geprüfte Hosts (begrenzt die Last und EDR-Auffälligkeit).</summary>
+    public int Parallelism { get; init; } = 32;
+    /// <summary>Schutz vor versehentlich riesigen Bereichen (z. B. /8).</summary>
+    public int MaxHosts { get; init; } = 4096;
+    public bool UsePing { get; init; } = true;
+    public bool ReverseDns { get; init; } = true;
+}
+
+/// <summary>
+/// Findet Systeme in den freigegebenen Bereichen und ordnet sie grob ein (Windows, Linux,
+/// BMC, …). Liest nur: Ping, TCP-Verbindungsaufbau, SSH-Banner und das öffentliche
+/// Redfish-Verzeichnis (/redfish/v1 ohne Anmeldung).
+/// </summary>
+public sealed class DiscoveryService(TransportSettings transport, IProgress<RunEvent> progress)
+{
+    public async Task<IReadOnlyList<Target>> DiscoverAsync(IEnumerable<IpRange> ranges, DiscoveryOptions options, CancellationToken ct)
+    {
+        var rangeList = ranges.ToArray();
+        foreach (var r in rangeList.Where(r => !r.IsIPv4))
+            Report(RunEventLevel.Warning, $"IPv6-Bereich {r} wird nicht durchsucht (zu groß); Ziele dort bitte einzeln eingeben.");
+        // Vor dem Aufzählen begrenzen: ein /8 hätte sonst 16 Mio. Adressen im Speicher.
+        var total = rangeList.Where(r => r.IsIPv4).Aggregate(System.Numerics.BigInteger.Zero, (sum, r) => sum + r.Count);
+        if (total > 4L * options.MaxHosts)
+            throw new InvalidOperationException($"{total} Adressen sind mehr als das Limit von {options.MaxHosts}. Bereiche verkleinern.");
+        var hosts = rangeList
+            .SelectMany(r => r.IsIPv4 ? r.EnumerateHosts() : [])
+            .Where(ip => transport.Scope.Check(ip).Allowed)
+            .Distinct()
+            .Take(options.MaxHosts + 1)
+            .ToArray();
+        if (hosts.Length > options.MaxHosts)
+            throw new InvalidOperationException($"Mehr als {options.MaxHosts} Adressen (Limit). Bereiche verkleinern.");
+
+        var useDns = options.ReverseDns && SafeDns.DnsIsPrivate();
+        if (options.ReverseDns && !useDns)
+            Report(RunEventLevel.Warning, $"DNS-Rückwärtsauflösung abgeschaltet: Der Rechner nutzt öffentliche DNS-Server ({string.Join(", ", SafeDns.PublicDnsServers())}).");
+
+        Report(RunEventLevel.Info, $"Suche in {hosts.Length} Adressen ({string.Join(", ", rangeList.Select(r => r.Text))})");
+        var found = new ConcurrentBag<Target>();
+        var done = 0;
+        await Parallel.ForEachAsync(hosts, new ParallelOptions { MaxDegreeOfParallelism = options.Parallelism, CancellationToken = ct }, async (ip, token) =>
+        {
+            var target = await ProbeHostAsync(ip, options, useDns, token).ConfigureAwait(false);
+            var n = Interlocked.Increment(ref done);
+            if (target is not null)
+            {
+                found.Add(target);
+                Report(RunEventLevel.Success, $"gefunden: {Describe(target)}", target.DisplayName, null, n, hosts.Length);
+            }
+            else if (n % 64 == 0 || n == hosts.Length)
+            {
+                Report(RunEventLevel.Step, "Suche läuft", null, null, n, hosts.Length);
+            }
+        }).ConfigureAwait(false);
+
+        var result = found.OrderBy(t => IPAddress.Parse(t.Address).GetAddressBytes(), ByteComparer.Instance).ToArray();
+        Report(RunEventLevel.Success, $"{result.Length} Systeme gefunden");
+        return result;
+    }
+
+    private async Task<Target?> ProbeHostAsync(IPAddress ip, DiscoveryOptions options, bool useDns, CancellationToken ct)
+    {
+        var pingTask = options.UsePing ? SafeProbe.PingAsync(transport, ip, options.ProbeTimeout, ct) : Task.FromResult(false);
+        var portTasks = options.TcpPorts.Select(async p => (Port: p, Open: await SafeProbe.TcpOpenAsync(transport, ip, p, options.ProbeTimeout, ct).ConfigureAwait(false))).ToArray();
+        var alive = await pingTask.ConfigureAwait(false);
+        var open = (await Task.WhenAll(portTasks).ConfigureAwait(false)).Where(p => p.Open).Select(p => p.Port).ToArray();
+        if (!alive && open.Length == 0) return null;
+
+        var target = new Target { Address = ip.ToString() };
+        foreach (var p in open) target.OpenPorts.Add(p);
+        if (useDns) target.HostName = await SafeDns.ReverseLookupAsync(ip, ct).ConfigureAwait(false);
+
+        if (open.Contains(22))
+        {
+            var banner = await SafeProbe.ReadBannerAsync(transport, ip, 22, options.ProbeTimeout, ct).ConfigureAwait(false);
+            if (banner is not null) target.Fingerprints["ssh.banner"] = banner;
+        }
+        if (open.Contains(443))
+            await ProbeRedfishAsync(target, ct).ConfigureAwait(false);
+
+        target.Kind = Classify(target);
+        transport.Audit.Record(target.Address, "Discovery", "Ping/Port-Check", "gefunden",
+            $"Ports {string.Join(",", open)}{(target.HostName is null ? "" : ", " + target.HostName)}");
+        return target;
+    }
+
+    private async Task ProbeRedfishAsync(Target target, CancellationToken ct)
+    {
+        // Das Redfish-Stammverzeichnis ist laut Standard ohne Anmeldung lesbar und nennt Hersteller und Produkt.
+        try
+        {
+            var settings = transport.WithTimeout(TimeSpan.FromSeconds(5));
+            using var http = new SafeHttp(settings);
+            using var doc = await http.GetJsonAsync(new Uri($"https://{target.Address}/redfish/v1/"), ct).ConfigureAwait(false);
+            var root = doc.RootElement;
+            target.Fingerprints["redfish.version"] = Str(root, "RedfishVersion") ?? "?";
+            if (Str(root, "Vendor") is { } vendor) target.Fingerprints["redfish.vendor"] = vendor;
+            if (Str(root, "Product") is { } product) target.Fingerprints["redfish.product"] = product;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            // Kein Redfish: normal für Webserver, Switches, NAS.
+        }
+    }
+
+    internal static TargetKind Classify(Target t)
+    {
+        if (t.Fingerprints.ContainsKey("redfish.version")) return TargetKind.Bmc;
+        if (t.OpenPorts.Contains(5985) || t.OpenPorts.Contains(5986) || t.OpenPorts.Contains(135) && t.OpenPorts.Contains(445))
+            return TargetKind.Windows;
+        if (t.OpenPorts.Contains(8006) || t.OpenPorts.Contains(902)) return TargetKind.Hypervisor;
+        var banner = t.Fingerprint("ssh.banner") ?? "";
+        if (banner.Contains("OpenSSH", StringComparison.OrdinalIgnoreCase) && !banner.Contains("Cisco", StringComparison.OrdinalIgnoreCase))
+            return TargetKind.Linux;
+        if (banner.Length > 0) return TargetKind.NetworkDevice;
+        return TargetKind.Unknown;
+    }
+
+    private static string? Str(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    private static string Describe(Target t) =>
+        $"{t.Kind}, Ports {string.Join(",", t.OpenPorts)}{(t.Fingerprint("redfish.vendor") is { } v ? ", " + v : "")}";
+
+    private void Report(RunEventLevel level, string message, string? target = null, string? collector = null, int? done = null, int? total = null) =>
+        progress.Report(new RunEvent(DateTimeOffset.Now, level, message, target, collector, done, total));
+
+    private sealed class ByteComparer : IComparer<byte[]>
+    {
+        public static readonly ByteComparer Instance = new();
+
+        public int Compare(byte[]? x, byte[]? y)
+        {
+            if (x is null || y is null) return Comparer<object>.Default.Compare(x, y);
+            for (var i = 0; i < Math.Min(x.Length, y.Length); i++)
+            {
+                var c = x[i].CompareTo(y[i]);
+                if (c != 0) return c;
+            }
+            return x.Length.CompareTo(y.Length);
+        }
+    }
+}

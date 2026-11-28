@@ -1,0 +1,83 @@
+using System.Net;
+using System.Net.Sockets;
+using ItDoku.Core;
+using ItDoku.Core.Scope;
+
+namespace ItDoku.Transports;
+
+/// <summary>Gemeinsamer Rahmen aller Transporte eines Laufs.</summary>
+public sealed class TransportSettings(ScopePolicy scope, IAuditSink audit)
+{
+    public ScopePolicy Scope { get; } = scope;
+    public IAuditSink Audit { get; } = audit;
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Gleiche Einstellungen mit anderem Zeitlimit (eine Stelle, damit neue Eigenschaften nicht verloren gehen).</summary>
+    public TransportSettings WithTimeout(TimeSpan timeout) => new(Scope, Audit) { Timeout = timeout };
+}
+
+/// <summary>
+/// Namensauflösung mit Zielbereich-Prüfung. Alle Transporte verbinden sich nur mit der hier
+/// geprüften Adresse, nie erneut über den Namen; so kann auch eine zwischenzeitlich geänderte
+/// DNS-Antwort (DNS-Rebinding) nicht aus dem Zielbereich führen.
+/// </summary>
+public static class ScopedResolver
+{
+    /// <summary>
+    /// Der eigene Rechner: wird ohne Netzwerk abgefragt und braucht keine Bereichsprüfung.
+    /// Eine Stelle für CIM, PS-Remoting und Collectors.
+    /// </summary>
+    public static bool IsLocalName(string computer) =>
+        computer is "." or "localhost" || string.Equals(computer, Environment.MachineName, StringComparison.OrdinalIgnoreCase);
+
+    public static async Task<IPAddress> ResolveAllowedAsync(string host, ScopePolicy scope, CancellationToken ct)
+    {
+        IPAddress[] candidates = IPAddress.TryParse(host, out var literal)
+            ? [literal]
+            : await Dns.GetHostAddressesAsync(host, ct).ConfigureAwait(false);
+        if (candidates.Length == 0)
+            throw new IOException($"{host}: keine Adresse gefunden");
+
+        var reasons = new List<string>();
+        foreach (var ip in candidates)
+        {
+            var decision = scope.Check(ip);
+            if (decision.Allowed) return IpRange.Normalize(ip);
+            reasons.Add(decision.Reason);
+        }
+        throw new ScopeViolationException($"Verbindung zu {host} verweigert: {string.Join("; ", reasons)}");
+    }
+
+    /// <summary>
+    /// Für Transporte, die per Name über den Windows-Stapel verbinden (WinRM, DCOM): Dort wählt
+    /// Windows die Adresse selbst (oft IPv6 zuerst). Deshalb muss <b>jede</b> aufgelöste Adresse
+    /// im Zielbereich liegen, sonst wird nicht verbunden.
+    /// </summary>
+    public static async Task EnsureAllAddressesAllowedAsync(string host, ScopePolicy scope, CancellationToken ct)
+    {
+        IPAddress[] candidates = IPAddress.TryParse(host, out var literal)
+            ? [literal]
+            : await Dns.GetHostAddressesAsync(host, ct).ConfigureAwait(false);
+        if (candidates.Length == 0)
+            throw new IOException($"{host}: keine Adresse gefunden");
+        var denied = candidates.Select(ip => scope.Check(ip)).Where(d => !d.Allowed).Select(d => d.Reason).ToArray();
+        if (denied.Length > 0)
+            throw new ScopeViolationException($"Verbindung zu {host} verweigert, weil nicht alle Adressen freigegeben sind: {string.Join("; ", denied)}");
+    }
+
+    public static async Task<Socket> ConnectTcpAsync(string host, int port, ScopePolicy scope, CancellationToken ct)
+    {
+        var ip = await ResolveAllowedAsync(host, scope, ct).ConfigureAwait(false);
+        var socket = new Socket(ip.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        try
+        {
+            await socket.ConnectAsync(new IPEndPoint(ip, port), ct).ConfigureAwait(false);
+            return socket;
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+    }
+}

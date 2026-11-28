@@ -1,0 +1,256 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using ItDoku.Core;
+using ItDoku.Core.Model;
+using ItDoku.Core.Scope;
+using ItDoku.Transports;
+
+namespace ItDoku.Collectors.Engine;
+
+/// <summary>Ein Auftrag: Collector + Ziel + in Frage kommende Zugangsprofile (in Reihenfolge).</summary>
+public sealed record CollectJob(Target Target, ICollector Collector, IReadOnlyList<CredentialProfile?> Credentials);
+
+public sealed class RunOptions
+{
+    public int Parallelism { get; init; } = ProjectDefinition.DefaultParallelism;
+    public TimeSpan CollectorTimeout { get; init; } = TimeSpan.FromMinutes(ProjectDefinition.DefaultCollectorTimeoutMinutes);
+}
+
+/// <summary>
+/// Führt Aufträge parallel aus, meldet Fortschritt, speichert Rohdaten und schützt vor
+/// Kontosperren: Ein Profil, dessen Anmeldung einmal scheitert, wird für den Rest des
+/// Laufs nicht mehr verwendet.
+/// </summary>
+public sealed class CollectionRunner(TransportSettings transport, RunStore store, IProgress<RunEvent> progress, RunOptions options)
+{
+    private int _completed;
+    private readonly ConcurrentDictionary<Guid, ProfileGate> _profileGates = new();
+
+    /// <summary>
+    /// Ein noch nie erfolgreich verwendetes Profil wird nur von einem Auftrag zur Zeit benutzt,
+    /// bis zur ersten erfolgreichen Anmeldung. Sonst erzeugen parallele Aufträge mit einem falschen
+    /// Kennwort viele Fehlversuche, bevor die Sperre greift, und das Konto beim Kunden wird gesperrt.
+    /// </summary>
+    private sealed class ProfileGate
+    {
+        public SemaphoreSlim Lock { get; } = new(1, 1);
+        public volatile bool Verified;
+    }
+
+    /// <summary>Hält die Profilsperre eines Versuchs; Freigabe genau einmal (nach Anmeldung oder am Ende).</summary>
+    private sealed class GateLease(ProfileGate gate)
+    {
+        private int _released;
+
+        public void MarkVerified()
+        {
+            gate.Verified = true;
+            Release();
+        }
+
+        public void Release()
+        {
+            if (Interlocked.Exchange(ref _released, 1) == 0) gate.Lock.Release();
+        }
+    }
+
+    public async Task<IReadOnlyList<CollectorOutput>> RunAsync(IReadOnlyList<CollectJob> jobs, CancellationToken ct)
+    {
+        var total = jobs.Count;
+        var results = new CollectorOutput[total];
+        using var slots = new SemaphoreSlim(Math.Max(1, options.Parallelism));
+        Report(RunEventLevel.Info, $"{total} Abfragen auf {jobs.Select(j => j.Target.Address).Distinct().Count()} Systemen gestartet");
+
+        var tasks = jobs.Select(async (job, index) =>
+        {
+            await slots.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                results[index] = await RunJobAsync(job, total, slots, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                slots.Release();
+            }
+        });
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+
+        var failed = results.Count(r => r.Status == CollectStatus.Failed);
+        var skipped = results.Count(r => r.Status == CollectStatus.Skipped);
+        var partial = results.Count(r => r.Status == CollectStatus.Partial);
+        Report(failed + skipped > 0 ? RunEventLevel.Warning : RunEventLevel.Success,
+            $"Fertig: {total - failed - skipped} von {total} Abfragen erfolgreich ({partial} mit Hinweisen, {failed} fehlgeschlagen, {skipped} übersprungen)");
+        return results;
+    }
+
+    private async Task<CollectorOutput> RunJobAsync(CollectJob job, int total, SemaphoreSlim slots, CancellationToken ct)
+    {
+        var target = job.Target;
+        var collector = job.Collector;
+        var output = new CollectorOutput
+        {
+            Collector = collector.Name,
+            Target = target.Address,
+            HostName = target.HostName,
+            Category = collector.Category,
+        };
+        var sw = Stopwatch.StartNew();
+        var candidates = job.Credentials.Count == 0 ? [null] : job.Credentials;
+        // Hinweise, die über Profilwechsel hinweg gelten (übersprungene oder abgelehnte Profile).
+        // Warnungen eines verworfenen Versuchs (z. B. "Rückfall auf DCOM") gehören nicht dazu.
+        var carried = new List<string>();
+        var attempted = false;
+
+        foreach (var credential in candidates)
+        {
+            if (SkipDisabled(credential, carried)) continue;
+
+            var lease = await AcquireProfileAsync(credential, slots, ct).ConfigureAwait(false);
+            if (SkipDisabled(credential, carried))
+            {
+                lease?.Release();
+                continue;
+            }
+
+            attempted = true;
+            output.CredentialProfile = credential?.Name;
+            output.Status = CollectStatus.Ok;
+            output.Errors.Clear();
+            output.Data.Clear();
+            output.Warnings.Clear();
+            output.Warnings.AddRange(carried);
+
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(options.CollectorTimeout);
+            var context = new CollectContext(target, credential, transport, output,
+                step => Report(RunEventLevel.Step, step, target.DisplayName, collector.Name),
+                timeout.Token, lease is null ? null : lease.MarkVerified);
+            try
+            {
+                await collector.CollectAsync(context, timeout.Token).ConfigureAwait(false);
+                lease?.MarkVerified();
+                break;
+            }
+            catch (AuthenticationFailedException ex) when (credential is not null)
+            {
+                // Sofort sperren: weitere Versuche mit diesem Profil könnten das Konto beim Kunden sperren.
+                credential.Disable($"Anmeldung an {target.DisplayName} abgelehnt");
+                output.Status = CollectStatus.Failed;
+                output.Errors.Add(ex.Message);
+                carried.Add($"Profil '{credential.Name}' abgelehnt");
+                Report(RunEventLevel.Warning, $"Anmeldung mit '{credential.Name}' abgelehnt – Profil für diesen Lauf gesperrt", target.DisplayName, collector.Name);
+            }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested && !ct.IsCancellationRequested)
+            {
+                output.Status = CollectStatus.Failed;
+                output.Errors.Add($"Zeitlimit von {options.CollectorTimeout.TotalMinutes:0.#} Minuten überschritten");
+                break;
+            }
+            catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+            {
+                // Zeitüberschreitung einer einzelnen Verbindung, nicht das Zeitlimit des Auftrags.
+                output.Status = CollectStatus.Failed;
+                output.Errors.Add("Zeitüberschreitung: " + ex.Message);
+                break;
+            }
+            catch (ScopeViolationException ex)
+            {
+                output.Status = CollectStatus.Failed;
+                output.Errors.Add(ex.Message);
+                break;
+            }
+            catch (ReadOnlyViolationException ex)
+            {
+                // Programmierfehler in einem Collector: blockiert und deutlich gemeldet.
+                output.Status = CollectStatus.Failed;
+                output.Errors.Add("Blockiert (nur lesen): " + ex.Message);
+                break;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                output.Status = CollectStatus.Failed;
+                output.Errors.Add(ex.Message);
+                break;
+            }
+            finally
+            {
+                lease?.Release();
+            }
+        }
+
+        if (!attempted)
+        {
+            output.Status = CollectStatus.Skipped;
+            output.Warnings.Clear();
+            output.Warnings.AddRange(carried);
+        }
+
+        output.DurationMs = sw.ElapsedMilliseconds;
+        try
+        {
+            store.WriteRaw(output);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            // Ein nicht schreibbares Ergebnis darf den Lauf nicht abbrechen; der Bericht entsteht aus den übrigen.
+            output.Errors.Add("Rohdaten konnten nicht gespeichert werden: " + ex.Message);
+            output.Status = CollectStatus.Failed;
+        }
+
+        var done = Interlocked.Increment(ref _completed);
+        var (level, text) = output.Status switch
+        {
+            CollectStatus.Ok => (RunEventLevel.Success, $"fertig ({sw.Elapsed.TotalSeconds:0.0} s)"),
+            CollectStatus.Partial => (RunEventLevel.Warning, $"fertig mit {output.Warnings.Count} Hinweisen"),
+            CollectStatus.Skipped => (RunEventLevel.Warning, "übersprungen: " + string.Join("; ", output.Warnings)),
+            _ => (RunEventLevel.Error, "fehlgeschlagen: " + string.Join("; ", output.Errors)),
+        };
+        Report(level, text, target.DisplayName, collector.Name, done, total);
+        return output;
+    }
+
+    private static bool SkipDisabled(CredentialProfile? credential, List<string> carried)
+    {
+        if (credential is not { IsDisabled: true }) return false;
+        var note = $"Profil '{credential.Name}' übersprungen: {credential.DisabledReason}";
+        if (!carried.Contains(note)) carried.Add(note);
+        return true;
+    }
+
+    /// <summary>
+    /// Holt die Profilsperre, solange das Profil unbestätigt ist. Während des Wartens wird der
+    /// Parallel-Platz freigegeben, damit Aufträge mit anderen Profilen nicht ausgehungert werden.
+    /// </summary>
+    private async Task<GateLease?> AcquireProfileAsync(CredentialProfile? credential, SemaphoreSlim slots, CancellationToken ct)
+    {
+        if (credential is null) return null;
+        var gate = _profileGates.GetOrAdd(credential.Id, _ => new ProfileGate());
+        if (gate.Verified) return null;
+        if (!gate.Lock.Wait(0))
+        {
+            slots.Release();
+            try
+            {
+                await gate.Lock.WaitAsync(ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                // Platz zurückholen (auch bei Abbruch, damit das Release im Aufrufer stimmt).
+                await slots.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        if (gate.Verified)
+        {
+            gate.Lock.Release();
+            return null;
+        }
+        return new GateLease(gate);
+    }
+
+    private void Report(RunEventLevel level, string message, string? target = null, string? collector = null, int? completed = null, int? total = null)
+    {
+        var e = new RunEvent(DateTimeOffset.Now, level, message, target, collector, completed, total);
+        store.Log(e);
+        progress.Report(e);
+    }
+}

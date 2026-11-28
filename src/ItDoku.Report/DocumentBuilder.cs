@@ -1,0 +1,207 @@
+using System.Text.Json.Nodes;
+using ItDoku.Core.Model;
+using static ItDoku.Report.Fmt;
+
+namespace ItDoku.Report;
+
+/// <summary>Baut aus den Rohdaten eines Laufs das Dokumentmodell.</summary>
+public static class DocumentBuilder
+{
+    public static DocumentModel Build(string customer, IReadOnlyList<CollectorOutput> outputs, DateTimeOffset date)
+    {
+        var doc = new DocumentModel { Title = $"IT-Dokumentation {customer}", Customer = customer, Date = date };
+
+        var windows = outputs.Where(o => o.Collector == "windows" && o.Data["os"] is not null)
+            .OrderBy(o => Name(o), StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (windows.Count > 0) doc.Sections.Add(WindowsSection(windows));
+
+        doc.Sections.Add(ProtocolSection(outputs));
+        return doc;
+    }
+
+    private static string Name(CollectorOutput o) =>
+        Str(o.Data["computerSystem"], "DNSHostName") ?? Str(o.Data["computerSystem"], "Name") ?? o.HostName ?? o.Target;
+
+    private static bool IsVirtual(JsonNode? cs) =>
+        (Str(cs, "Model") ?? "") is var model && (Str(cs, "Manufacturer") ?? "") is var vendor
+        && (model.Contains("Virtual", StringComparison.OrdinalIgnoreCase) || model.Contains("VMware", StringComparison.OrdinalIgnoreCase)
+            || vendor.Contains("QEMU", StringComparison.OrdinalIgnoreCase) || vendor.Contains("Xen", StringComparison.OrdinalIgnoreCase)
+            || model.Contains("KVM", StringComparison.OrdinalIgnoreCase) || model.Contains("Standard PC", StringComparison.OrdinalIgnoreCase));
+
+    private static Section WindowsSection(List<CollectorOutput> servers)
+    {
+        var section = new Section("Windows-Systeme");
+        section.Paragraph($"{servers.Count} Windows-Systeme wurden ausgelesen.");
+        section.Table(
+            ["System", "Betriebssystem", "Typ", "CPU / RAM", "Letzter Start", "Neustart offen", "Virenschutz"],
+            servers.Select(o =>
+            {
+                var os = o.Data["os"];
+                var cs = o.Data["computerSystem"];
+                return (IReadOnlyList<string>)
+                [
+                    Name(o),
+                    $"{Str(os, "Caption")} ({Str(os, "BuildNumber")})",
+                    IsVirtual(cs) ? "virtuell" : "physisch",
+                    $"{Num(cs, "NumberOfLogicalProcessors")} vCPU / {Bytes(Num(cs, "TotalPhysicalMemory"))}",
+                    DateText(Date(os, "LastBootUpTime")),
+                    YesNo(Bool(o.Data["pendingReboot"], "pending")),
+                    AntivirusShort(o.Data["antivirus"]),
+                ];
+            }));
+
+        foreach (var o in servers) section.Subsections.Add(ServerSection(o));
+        return section;
+    }
+
+    private static Section ServerSection(CollectorOutput o)
+    {
+        var d = o.Data;
+        var os = d["os"];
+        var cs = d["computerSystem"];
+        var bios = d["bios"];
+        var s = new Section(Name(o));
+
+        s.KeyValues(
+            ("Betriebssystem", $"{Str(os, "Caption")} {Str(os, "OSArchitecture")}".Trim()),
+            ("Version / Build", $"{Str(os, "Version")}"),
+            ("Rolle", DomainRole(Num(cs, "DomainRole"))),
+            ("Domäne", Str(cs, "Domain")),
+            ("Hersteller / Modell", $"{Str(cs, "Manufacturer")} {Str(cs, "Model")}".Trim()),
+            ("Seriennummer", Str(bios, "SerialNumber")),
+            ("BIOS", $"{Str(bios, "Manufacturer")} {Str(bios, "SMBIOSBIOSVersion")}".Trim()),
+            ("Prozessoren", string.Join("; ", Rows(d, "processors").Select(p => $"{Str(p, "Name")?.Trim()} ({Num(p, "NumberOfCores")} Kerne)"))),
+            ("Arbeitsspeicher", Bytes(Num(cs, "TotalPhysicalMemory"))),
+            ("Installiert am", DateText(Date(os, "InstallDate"))),
+            ("Letzter Start", DateTimeText(Date(os, "LastBootUpTime"))),
+            ("Neustart ausstehend", YesNo(Bool(d["pendingReboot"], "pending"))),
+            ("Abgefragt", DateTimeText(o.CollectedAt)));
+
+        s.Sub("Datenträger").Table(["Laufwerk", "Bezeichnung", "Dateisystem", "Größe", "Frei", "Frei %"],
+            Rows(d, "volumes").Select(v => (IReadOnlyList<string>)
+            [
+                Str(v, "DeviceID") ?? "", Str(v, "VolumeName") ?? "", Str(v, "FileSystem") ?? "",
+                Bytes(Num(v, "Size")), Bytes(Num(v, "FreeSpace")), Percent(Num(v, "FreeSpace"), Num(v, "Size")),
+            ]));
+
+        s.Sub("Netzwerk").Table(["Adapter", "MAC", "IP-Adressen", "Gateway", "DNS-Server", "DHCP"],
+            Rows(d, "networkAdapters").Select(n => (IReadOnlyList<string>)
+            [
+                Str(n, "Description") ?? "", Str(n, "MACAddress") ?? "", Join(n, "IPAddress"),
+                Join(n, "DefaultIPGateway"), Join(n, "DNSServerSearchOrder"), YesNo(Bool(n, "DHCPEnabled")),
+            ]));
+
+        var security = s.Sub("Sicherheit");
+        var av = d["antivirus"]?["defender"];
+        security.KeyValues(
+            ("Virenschutz", AntivirusShort(d["antivirus"])),
+            ("Defender Echtzeitschutz", YesNo(Bool(av, "RealTimeProtectionEnabled"))),
+            ("Defender Signaturen vom", DateText(Date(av, "AntivirusSignatureLastUpdated"))),
+            ("Manipulationsschutz", YesNo(Bool(av, "IsTamperProtected"))));
+        security.Table(["Firewall-Profil", "Aktiv", "Eingehend", "Ausgehend"],
+            Rows(d, "firewallProfiles").Select(f => (IReadOnlyList<string>)
+            [
+                Str(f, "Name") ?? "", GpoBool(Num(f, "Enabled")), FwAction(Num(f, "DefaultInboundAction")), FwAction(Num(f, "DefaultOutboundAction")),
+            ]));
+        var admins = Rows(d, "localAdministrators").Select(a => a.ToString()).ToList();
+        if (admins.Count > 0) security.KeyValues(("Lokale Administratoren", string.Join(", ", admins)));
+
+        var features = Rows(d, "serverFeatures").Where(f => Num(f, "ParentID") is null or 0).Select(f => Str(f, "Name") ?? "").Order().ToList();
+        if (features.Count > 0) s.Sub("Rollen und Features").Paragraph(string.Join(", ", features));
+
+        var services = Rows(d, "services").ToList();
+        var stopped = services.Where(sv => Str(sv, "StartMode") == "Auto" && Str(sv, "State") != "Running").ToList();
+        var custom = services.Where(sv => IsCustomAccount(Str(sv, "StartName"))).ToList();
+        var svcSection = s.Sub("Dienste");
+        svcSection.Paragraph($"{services.Count} Dienste, davon {services.Count(sv => Str(sv, "State") == "Running")} gestartet.");
+        svcSection.Table(["Dienst", "Anzeigename", "Status"],
+            stopped.Select(sv => (IReadOnlyList<string>)[Str(sv, "Name") ?? "", Str(sv, "DisplayName") ?? "", Str(sv, "State") ?? ""]),
+            "Automatisch startende Dienste, die nicht laufen");
+        svcSection.Table(["Dienst", "Anzeigename", "Konto"],
+            custom.Select(sv => (IReadOnlyList<string>)[Str(sv, "Name") ?? "", Str(sv, "DisplayName") ?? "", Str(sv, "StartName") ?? ""]),
+            "Dienste mit eigenem Dienstkonto");
+
+        var shares = Rows(d, "shares").Where(sh => !(Str(sh, "Name") ?? "").EndsWith('$')).ToList();
+        if (shares.Count > 0)
+            s.Sub("Freigaben").Table(["Name", "Pfad", "Beschreibung"],
+                shares.Select(sh => (IReadOnlyList<string>)[Str(sh, "Name") ?? "", Str(sh, "Path") ?? "", Str(sh, "Description") ?? ""]));
+
+        var hotfixes = Rows(d, "hotfixes").OrderByDescending(h => Date(h, "InstalledOn") ?? DateTimeOffset.MinValue).ToList();
+        var updates = s.Sub("Updates");
+        updates.Paragraph($"{hotfixes.Count} installierte Updates, das neueste vom {DateText(hotfixes.Select(h => Date(h, "InstalledOn")).FirstOrDefault())}.");
+        updates.Table(["Update", "Art", "Installiert am"],
+            hotfixes.Take(10).Select(h => (IReadOnlyList<string>)[Str(h, "HotFixID") ?? "", Str(h, "Description") ?? "", DateText(Date(h, "InstalledOn"))]),
+            "Die zehn neuesten Updates");
+
+        var software = Rows(d, "software").OrderBy(sw => Str(sw, "name"), StringComparer.OrdinalIgnoreCase).ToList();
+        s.Sub("Installierte Software").Table(["Name", "Version", "Hersteller"],
+            software.Select(sw => (IReadOnlyList<string>)[Str(sw, "name") ?? "", Str(sw, "version") ?? "", Str(sw, "publisher") ?? ""]));
+
+        if (o.Warnings.Count > 0)
+            s.Sub("Hinweise zur Abfrage").Table(["Hinweis"], o.Warnings.Select(w => (IReadOnlyList<string>)[w]));
+        return s;
+    }
+
+    private static Section ProtocolSection(IReadOnlyList<CollectorOutput> outputs)
+    {
+        var s = new Section("Abfrageprotokoll");
+        s.Paragraph($"{outputs.Count} Abfragen: {outputs.Count(o => o.Status == CollectStatus.Ok)} vollständig, " +
+                    $"{outputs.Count(o => o.Status == CollectStatus.Partial)} mit Hinweisen, " +
+                    $"{outputs.Count(o => o.Status == CollectStatus.Failed)} fehlgeschlagen, " +
+                    $"{outputs.Count(o => o.Status == CollectStatus.Skipped)} übersprungen.");
+        s.Table(["System", "Bereich", "Status", "Dauer", "Meldung"],
+            outputs.OrderBy(o => o.HostName ?? o.Target, StringComparer.OrdinalIgnoreCase).Select(o => (IReadOnlyList<string>)
+            [
+                o.HostName ?? o.Target, o.Collector, StatusText(o.Status), $"{o.DurationMs / 1000.0:0.0} s",
+                string.Join("; ", o.Errors.Concat(o.Warnings.Take(o.Errors.Count == 0 ? 1 : 0))),
+            ]));
+        s.Note("Alle Abfragen erfolgten ausschließlich lesend. Das vollständige Protokoll jeder einzelnen Abfrage liegt im Laufordner (audit.jsonl).");
+        return s;
+    }
+
+    private static string StatusText(CollectStatus s) => s switch
+    {
+        CollectStatus.Ok => "vollständig",
+        CollectStatus.Partial => "mit Hinweisen",
+        CollectStatus.Failed => "fehlgeschlagen",
+        _ => "übersprungen",
+    };
+
+    private static string AntivirusShort(JsonNode? av)
+    {
+        var defender = av?["defender"];
+        var third = Rows(av, "securityCenter").Select(p => Str(p, "displayName")).Where(n => n is not null && !n.Contains("Defender", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (third.Count > 0) return string.Join(", ", third!);
+        if (defender is null) return "unbekannt";
+        return Bool(defender, "AntivirusEnabled") == true && Bool(defender, "RealTimeProtectionEnabled") == true
+            ? "Microsoft Defender (aktiv)"
+            : "Microsoft Defender (nicht aktiv)";
+    }
+
+    private static string DomainRole(decimal? role) => role switch
+    {
+        0 => "Arbeitsstation (eigenständig)",
+        1 => "Arbeitsstation (Domänenmitglied)",
+        2 => "Server (eigenständig)",
+        3 => "Server (Domänenmitglied)",
+        4 or 5 => "Domänencontroller",
+        _ => "",
+    };
+
+    // MSFT_NetFirewallProfile nutzt GpoBoolean: 0 = nein, 1 = ja, 2 = nicht konfiguriert
+    private static string GpoBool(decimal? v) => v switch { 1 => "ja", 0 => "nein", 2 => "nicht konfiguriert", _ => "" };
+
+    private static string FwAction(decimal? v) => v switch { 2 => "zulassen", 4 => "blockieren", 0 => "nicht konfiguriert", _ => "" };
+
+    private static bool IsCustomAccount(string? account)
+    {
+        if (string.IsNullOrWhiteSpace(account)) return false;
+        var a = account.Trim();
+        return !(a.Equals("LocalSystem", StringComparison.OrdinalIgnoreCase)
+                 || a.StartsWith("NT AUTHORITY\\", StringComparison.OrdinalIgnoreCase)
+                 || a.StartsWith("NT-AUTORITÄT\\", StringComparison.OrdinalIgnoreCase)
+                 || a.StartsWith("NT SERVICE\\", StringComparison.OrdinalIgnoreCase)
+                 || a.StartsWith(".\\", StringComparison.Ordinal) && a.EndsWith('$'));
+    }
+}

@@ -1,27 +1,139 @@
+using ItDoku.Collectors.Discovery;
+using ItDoku.Collectors.Engine;
 using ItDoku.Core;
+using ItDoku.Core.Model;
+using ItDoku.Report;
 using ItDoku.Transports.Preflight;
 
 namespace ItDoku.Cli;
 
 internal static class CliMain
 {
-    public static Task<int> RunAsync(string[] args)
+    public static async Task<int> RunAsync(string[] args)
     {
         var command = args.Length > 0 ? args[0].ToLowerInvariant() : "help";
-        return command switch
+        using var cts = new CancellationTokenSource();
+        ConsoleCancelEventHandler onCancel = (_, e) =>
         {
-            "preflight" => Task.FromResult(Preflight(args.Skip(1).ToArray())),
-            _ => Task.FromResult(Help()),
+            // Erstes Strg+C: geordnet abbrechen (Rohdaten bleiben erhalten); zweites: sofort beenden.
+            if (cts.IsCancellationRequested) return;
+            e.Cancel = true;
+            cts.Cancel();
+            Console.WriteLine("Abbruch angefordert … (nochmals Strg+C beendet sofort)");
         };
+        Console.CancelKeyPress += onCancel;
+        try
+        {
+            // "preflight <Ordner>" ist die dokumentierte Kurzform (Spurentest, CLAUDE.md).
+            var rest = args.Skip(1).ToArray();
+            if (command == "preflight" && rest is [var folder] && !folder.StartsWith("--", StringComparison.Ordinal))
+                rest = ["--output", folder];
+            if (!AllowedOptions.TryGetValue(command, out var allowed))
+                return command is "help" or "--help" or "-h" or "/?" ? Help() : Help(1);
+            var opts = Options.Parse(rest, allowed);
+            return command switch
+            {
+                "preflight" => Preflight(opts),
+                "run" => await Run(opts, cts.Token),
+                _ => Report(opts),
+            };
+        }
+        catch (OperationCanceledException)
+        {
+            Console.WriteLine("Abgebrochen.");
+            return 2;
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException
+                                       or IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine("Fehler: " + ex.Message);
+            return 1;
+        }
+        finally
+        {
+            Console.CancelKeyPress -= onCancel;
+        }
     }
 
-    private static int Preflight(string[] args)
+    // Ein Tippfehler wie "--exlcude" darf nicht still ignoriert werden (der Host würde sonst abgefragt).
+    private static readonly Dictionary<string, string[]> AllowedOptions = new(StringComparer.Ordinal)
     {
-        var output = args.Length > 0 ? args[0] : Path.Combine(AppContext.BaseDirectory, "Ausgabe");
+        ["preflight"] = ["output"],
+        ["run"] = ["customer", "range", "exclude", "target", "user", "output"],
+        ["report"] = ["run", "customer"],
+    };
+
+    private static int Preflight(Options o)
+    {
+        var output = o.Single("output") ?? Path.Combine(AppContext.BaseDirectory, "Ausgabe");
         var results = PreflightRunner.Run(output);
         foreach (var r in results)
             Console.WriteLine($"[{Label(r.Status)}] {r.Name}: {r.Message}");
         return results.Any(r => r.Status == CheckStatus.Error) ? 1 : 0;
+    }
+
+    private static async Task<int> Run(Options o, CancellationToken ct)
+    {
+        var project = new ProjectDefinition
+        {
+            Customer = o.Single("customer") ?? throw new ArgumentException("--customer fehlt"),
+            Ranges = o.Many("range"),
+            Exclusions = o.Many("exclude"),
+            OutputDirectory = o.Single("output") ?? Path.Combine(AppContext.BaseDirectory, "Ausgabe"),
+        };
+        var explicitTargets = o.Many("target");
+        if (project.Ranges.Count == 0 && explicitTargets.All(t => t is not ("localhost" or ".")))
+            throw new ArgumentException("Mindestens ein --range angeben (Zielbereich).");
+        if (project.Ranges.Count == 0) project.Ranges.Add("127.0.0.1");
+
+        var profiles = new List<CredentialProfile>();
+        if (o.Single("user") is { } user)
+        {
+            Console.Write($"Kennwort für {user}: ");
+            profiles.Add(new CredentialProfile { Name = "Windows", Kind = CredentialKind.UserPassword, UserName = user, Secret = ReadSecret() });
+        }
+
+        var progress = new ConsoleProgress();
+        using var session = new RunSession(project, progress);
+        Console.WriteLine($"Laufordner: {session.Store.Directory}");
+
+        IReadOnlyList<Target> targets = explicitTargets.Count > 0
+            ? explicitTargets.Select(t => new Target { Address = t, Kind = TargetKind.Windows }).ToArray()
+            : await session.DiscoverAsync(new DiscoveryOptions(), ct);
+
+        var outputs = await session.CollectAsync(targets, profiles, ct);
+        var files = ReportWriter.WriteAll(session.Store.Directory, project.Customer, session.Started);
+        Console.WriteLine($"Word: {files.Word}");
+        Console.WriteLine($"HTML: {files.Html}");
+        return outputs.Any(r => r.Status == CollectStatus.Failed) ? 3 : 0;
+    }
+
+    private static int Report(Options o)
+    {
+        var dir = o.Single("run") ?? throw new ArgumentException("--run <Laufordner> fehlt");
+        // Kunde und Datum aus run.json; der Ordner kann umbenannt oder kopiert sein (Erstelldatum ändert sich beim Kopieren).
+        var info = RunInfo.Read(dir);
+        var customer = o.Single("customer") ?? info?.Customer
+            ?? throw new ArgumentException("Kunde unbekannt (keine run.json im Laufordner): --customer angeben");
+        var files = ReportWriter.WriteAll(dir, customer, info?.Started ?? DateTimeOffset.Now);
+        Console.WriteLine($"Word: {files.Word}");
+        Console.WriteLine($"HTML: {files.Html}");
+        return 0;
+    }
+
+    private static System.Security.SecureString ReadSecret()
+    {
+        var s = new System.Security.SecureString();
+        while (true)
+        {
+            var key = Console.ReadKey(intercept: true);
+            if (key.Key == ConsoleKey.Enter) break;
+            if (key.Key == ConsoleKey.Backspace && s.Length > 0) s.RemoveAt(s.Length - 1);
+            else if (!char.IsControl(key.KeyChar)) s.AppendChar(key.KeyChar);
+        }
+        Console.WriteLine();
+        s.MakeReadOnly();
+        return s;
     }
 
     private static string Label(CheckStatus s) => s switch
@@ -32,9 +144,77 @@ internal static class CliMain
         _ => "FEHL",
     };
 
-    private static int Help()
+    private static int Help(int exitCode = 0)
     {
-        Console.WriteLine("itdoku-cli preflight [Ausgabeordner]   Vorabprüfung dieses Rechners");
-        return 0;
+        Console.WriteLine("""
+            itdoku-cli preflight [<Ordner> | --output <Ordner>]
+                Vorabprüfung dieses Rechners.
+            itdoku-cli run --customer <Name> --range <CIDR> [--range …] [--exclude <IP>] [--target <Host> …]
+                           [--user <DOMÄNE\Benutzer>] [--output <Ordner>]
+                Systeme suchen (oder nur --target abfragen), auslesen und Dokumente erzeugen.
+                Ohne --user wird das angemeldete Konto verwendet (Kerberos).
+            itdoku-cli report --run <Laufordner> [--customer <Name>]
+                Dokumente aus vorhandenen Rohdaten neu erzeugen.
+            """);
+        return exitCode;
+    }
+
+    private sealed class ConsoleProgress : IProgress<RunEvent>
+    {
+        private readonly Lock _lock = new();
+
+        public void Report(RunEvent e)
+        {
+            lock (_lock)
+            {
+                Console.ForegroundColor = e.Level switch
+                {
+                    RunEventLevel.Error => ConsoleColor.Red,
+                    RunEventLevel.Warning => ConsoleColor.Yellow,
+                    RunEventLevel.Success => ConsoleColor.Green,
+                    RunEventLevel.Step => ConsoleColor.Gray,
+                    _ => ConsoleColor.White,
+                };
+                Console.WriteLine(e.Format());
+                Console.ResetColor();
+            }
+        }
+    }
+
+    private sealed class Options
+    {
+        private readonly Dictionary<string, List<string>> _values = new(StringComparer.OrdinalIgnoreCase);
+
+        public static Options Parse(IEnumerable<string> args, IReadOnlyCollection<string> allowed)
+        {
+            var o = new Options();
+            string? key = null;
+            foreach (var a in args)
+            {
+                if (a.StartsWith("--", StringComparison.Ordinal))
+                {
+                    if (key is not null && o._values[key].Count == 0)
+                        throw new ArgumentException($"--{key} ohne Wert");
+                    key = a[2..];
+                    if (!allowed.Contains(key, StringComparer.OrdinalIgnoreCase))
+                        throw new ArgumentException($"Unbekannte Option --{key} (erlaubt: {string.Join(", ", allowed.Select(k => "--" + k))})");
+                    if (!o._values.ContainsKey(key)) o._values[key] = [];
+                }
+                else if (key is not null)
+                {
+                    o._values[key].Add(a);
+                }
+                else
+                {
+                    throw new ArgumentException($"Unerwartetes Argument: {a}");
+                }
+            }
+            if (key is not null && o._values[key].Count == 0)
+                throw new ArgumentException($"--{key} ohne Wert");
+            return o;
+        }
+
+        public string? Single(string key) => _values.TryGetValue(key, out var v) && v.Count > 0 ? v[^1] : null;
+        public List<string> Many(string key) => _values.TryGetValue(key, out var v) ? [.. v] : [];
     }
 }

@@ -1,0 +1,192 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Json;
+using ItDoku.Core;
+
+namespace ItDoku.Transports.Http;
+
+/// <summary>
+/// HTTP-Zugriff für Collectors, eine Instanz je Ziel und Zugangsprofil. Erzwingt:
+/// - nur GET/HEAD (Ausnahmen über <see cref="HttpWritePolicy"/>), keine Methoden-Override-Header,
+/// - Zielbereich-Prüfung beim Verbindungsaufbau (ConnectCallback, gegen die tatsächlich verbundene IP),
+/// - nur HTTP/1.1 (der QUIC-Weg von HTTP/3 ginge am ConnectCallback vorbei),
+/// - keinen Proxy (ein Firmen-Proxy wie Zscaler würde Verkehr aus dem Netz leiten),
+/// - keine Weiterleitungen, kein Nachladen von Zertifikaten oder Sperrlisten aus dem Internet,
+/// - Zugangsdaten nur über HTTPS; 401 sperrt das Profil,
+/// - Audit-Eintrag je Anfrage (ohne Query-Werte, die Tokens enthalten können).
+/// Das HttpClient-Objekt wird bewusst nicht herausgegeben.
+/// </summary>
+public sealed class SafeHttp : IDisposable
+{
+    private static readonly HashSet<string> AllowedSessionHeaders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "X-Auth-Token", "Accept", "Accept-Language", "OData-Version", "vmware-api-session-id", "CSRFPreventionToken",
+    };
+
+    private readonly HttpClient _client;
+    private readonly HttpWritePolicy _policy;
+    private readonly CredentialProfile? _credential;
+    private readonly string _target;
+
+    public SafeHttp(TransportSettings settings, HttpWritePolicy? writePolicy = null, CredentialProfile? basicAuth = null, string target = "")
+    {
+        AuthErrors.EnsureUsable(basicAuth);
+        _policy = writePolicy ?? HttpWritePolicy.ReadOnly;
+        _credential = basicAuth;
+        _target = target;
+        var guard = new ReadOnlyGuardHandler(_policy, settings.Audit) { InnerHandler = CreateSocketsHandler(settings) };
+        _client = new HttpClient(guard, disposeHandler: true)
+        {
+            Timeout = settings.Timeout,
+            DefaultRequestVersion = HttpVersion.Version11,
+            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact,
+        };
+        _client.DefaultRequestHeaders.UserAgent.ParseAdd("ItDoku/0.1");
+        if (basicAuth is not null)
+        {
+            var raw = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{basicAuth.UserName}:{basicAuth.RevealSecret()}"));
+            _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", raw);
+        }
+    }
+
+    internal static SocketsHttpHandler CreateSocketsHandler(TransportSettings settings) => new()
+    {
+        UseProxy = false,
+        Proxy = null,
+        AllowAutoRedirect = false,
+        UseCookies = false,
+        Credentials = null, // keine automatische Windows-Anmeldung (NTLM/Kerberos) an Geräte
+        ConnectTimeout = settings.Timeout,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+        ConnectCallback = async (context, ct) =>
+        {
+            var socket = await ScopedResolver.ConnectTcpAsync(context.DnsEndPoint.Host, context.DnsEndPoint.Port, settings.Scope, ct).ConfigureAwait(false);
+            // Nachweis im Audit: tatsächlich verbundene Adresse, nicht nur der Name.
+            settings.Audit.Record(context.DnsEndPoint.Host, "TCP", $"Verbindung {socket.RemoteEndPoint}", "ok");
+            return new NetworkStream(socket, ownsSocket: true);
+        },
+        SslOptions = new SslClientAuthenticationOptions
+        {
+            // Kein Abruf von Zwischenzertifikaten (AIA), Sperrlisten oder OCSP: das wären Verbindungen
+            // an Adressen, die das Zertifikat des Geräts vorgibt, also am Zielbereich vorbei.
+            CertificateChainPolicy = new X509ChainPolicy
+            {
+                DisableCertificateDownloads = true,
+                RevocationMode = X509RevocationMode.NoCheck,
+            },
+            CertificateRevocationCheckMode = X509RevocationMode.NoCheck,
+            // BMCs, Switches und Storage haben fast immer selbstsignierte Zertifikate.
+            // Akzeptiert wird jedes Zertifikat; der Fingerabdruck landet im Audit-Log.
+            RemoteCertificateValidationCallback = (_, cert, _, errors) =>
+            {
+                if (errors != SslPolicyErrors.None && cert is not null)
+                {
+                    var c = cert as X509Certificate2 ?? new X509Certificate2(cert);
+                    settings.Audit.Record(c.Subject, "TLS", "Zertifikat ohne gültige Kette akzeptiert", errors.ToString(),
+                        $"SHA256 {c.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256)}");
+                }
+                return true;
+            },
+        },
+    };
+
+    /// <summary>Sitzungs-Token nach dem Login setzen (z. B. X-Auth-Token bei Redfish). Nur bekannte Header.</summary>
+    public void SetSessionHeader(string name, string value)
+    {
+        if (!AllowedSessionHeaders.Contains(name))
+            throw new ReadOnlyViolationException($"Header '{name}' ist nicht freigegeben");
+        _client.DefaultRequestHeaders.Remove(name);
+        _client.DefaultRequestHeaders.TryAddWithoutValidation(name, value);
+    }
+
+    public void SetBearer(string token) =>
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+    /// <summary>
+    /// Sendet eine Anfrage. 401 (und jede Ablehnung eines Login-POST) sperrt das Profil und
+    /// führt zu <see cref="AuthenticationFailedException"/>.
+    /// </summary>
+    public async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct, CredentialProfile? loginCredential = null)
+    {
+        var credential = loginCredential ?? _credential;
+        AuthErrors.EnsureUsable(credential);
+        var isLogin = request.RequestUri is not null && _policy.IsLoginPost(request.Method, request.RequestUri);
+        var response = await _client.SendAsync(request, ct).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.Unauthorized
+            || isLogin && response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.BadRequest)
+        {
+            response.Dispose();
+            throw AuthErrors.Fail(credential, request.RequestUri?.Host ?? _target, "HTTP");
+        }
+        return response;
+    }
+
+    public Task<HttpResponseMessage> GetAsync(Uri uri, CancellationToken ct) =>
+        SendAsync(new HttpRequestMessage(HttpMethod.Get, uri), ct);
+
+    /// <summary>GET und JSON lesen.</summary>
+    public async Task<JsonDocument> GetJsonAsync(Uri uri, CancellationToken ct)
+    {
+        using var response = await GetAsync(uri, ct).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        return await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+    }
+
+    public void Dispose() => _client.Dispose();
+}
+
+internal sealed class ReadOnlyGuardHandler(HttpWritePolicy policy, IAuditSink audit) : DelegatingHandler
+{
+    private static readonly string[] OverrideHeaders = ["X-HTTP-Method-Override", "X-HTTP-Method", "X-Method-Override"];
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        var uri = request.RequestUri ?? throw new InvalidOperationException("Anfrage ohne Ziel");
+        var operation = $"{request.Method} {uri.AbsolutePath}";
+
+        string? reason = null;
+        if (!policy.IsAllowed(request.Method, uri, out var policyReason))
+            reason = policyReason;
+        else if (OverrideHeaders.Any(h => request.Headers.Contains(h)))
+            reason = "Methoden-Override-Header sind nicht erlaubt";
+        else if (uri.Query.Contains("_method", StringComparison.OrdinalIgnoreCase))
+            reason = "Methoden-Override über '_method' ist nicht erlaubt";
+        else if (request.Headers.Authorization is not null && uri.Scheme != Uri.UriSchemeHttps)
+            reason = "Zugangsdaten werden nur über HTTPS gesendet";
+        if (reason is not null)
+        {
+            audit.Record(uri.Host, "HTTP", operation, "blockiert", reason);
+            throw new ReadOnlyViolationException(reason);
+        }
+
+        // Nur HTTP/1.1: HTTP/3 (QUIC) würde den geprüften Verbindungsaufbau umgehen.
+        request.Version = HttpVersion.Version11;
+        request.VersionPolicy = HttpVersionPolicy.RequestVersionExact;
+        try
+        {
+            var response = await base.SendAsync(request, ct).ConfigureAwait(false);
+            audit.Record(uri.Host, "HTTP", operation, ((int)response.StatusCode).ToString());
+            if (request.Method == HttpMethod.Post && response.IsSuccessStatusCode)
+                policy.TrackCreated(uri, response);
+            if (request.Method == HttpMethod.Delete)
+                policy.ForgetResource(uri);
+            return response;
+        }
+        catch (Exception ex)
+        {
+            audit.Record(uri.Host, "HTTP", operation, "Fehler", Root(ex).GetType().Name);
+            throw;
+        }
+    }
+
+    private static Exception Root(Exception ex)
+    {
+        while (ex.InnerException is not null) ex = ex.InnerException;
+        return ex;
+    }
+}

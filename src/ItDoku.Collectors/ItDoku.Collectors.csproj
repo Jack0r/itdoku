@@ -7,6 +7,9 @@
     <ProjectReference Include="..\ItDoku.Transports\ItDoku.Transports.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="ItDoku.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- Remote-Skripte werden eingebettet und vor der Ausführung per SHA256 geprüft -->
     <EmbeddedResource Include="Scripts\**\*.ps1" />
   </ItemGroup>

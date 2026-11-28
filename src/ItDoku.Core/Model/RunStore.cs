@@ -1,0 +1,145 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace ItDoku.Core.Model;
+
+/// <summary>
+/// Ablage eines Laufs: &lt;Ausgabe&gt;/&lt;Kunde&gt;/&lt;Datum_Uhrzeit&gt;/ mit raw/, audit.jsonl, run.log, targets.json.
+/// </summary>
+public sealed class RunStore : IDisposable
+{
+    public static readonly JsonSerializerOptions Json = new()
+    {
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter() },
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    private readonly StreamWriter _log;
+    private readonly Lock _lock = new();
+
+    public string Directory { get; }
+    public string RawDirectory => Path.Combine(Directory, "raw");
+    public string AuditPath => Path.Combine(Directory, "audit.jsonl");
+
+    private RunStore(string directory)
+    {
+        Directory = directory;
+        System.IO.Directory.CreateDirectory(RawDirectory);
+        _log = new StreamWriter(Path.Combine(directory, "run.log"), append: true, Encoding.UTF8) { AutoFlush = true };
+    }
+
+    public static RunStore Create(string outputRoot, string customer, DateTimeOffset start)
+    {
+        var dir = Path.Combine(outputRoot, SafeName(customer), start.ToString("yyyy-MM-dd_HHmmss"));
+        // Zwei Läufe in derselben Sekunde dürfen sich nicht gegenseitig überschreiben.
+        var candidate = dir;
+        for (var i = 2; System.IO.Directory.Exists(candidate); i++) candidate = $"{dir}_{i}";
+        return new RunStore(candidate);
+    }
+
+    public static RunStore Open(string runDirectory) => new(runDirectory);
+
+    public void Log(RunEvent e)
+    {
+        lock (_lock) _log.WriteLine($"{e.Level,-7} {e.Format()}");
+    }
+
+    public string WriteRaw(CollectorOutput output)
+    {
+        var dir = Path.Combine(RawDirectory, RawFolderName(output));
+        System.IO.Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, SafeName(output.Collector) + ".json");
+        File.WriteAllText(path, JsonSerializer.Serialize(output, Json), Encoding.UTF8);
+        return path;
+    }
+
+    /// <summary>
+    /// Ordner je Ziel: Name und Adresse, damit zwei Adressen mit gleichem DNS-Namen
+    /// sich nicht gegenseitig überschreiben.
+    /// </summary>
+    public static string RawFolderName(CollectorOutput output) =>
+        output.HostName is { Length: > 0 } host && !string.Equals(host, output.Target, StringComparison.OrdinalIgnoreCase)
+            ? $"{SafeName(host)}_{SafeName(output.Target)}"
+            : SafeName(output.Target);
+
+    public IReadOnlyList<CollectorOutput> ReadAllRaw() => ReadRaw(Directory);
+
+    /// <summary>
+    /// Liest die Rohdaten eines Laufs, ohne dessen Log zu öffnen (der Lauf kann noch offen sein).
+    /// Eine beschädigte Datei verhindert den Bericht nicht, sondern erscheint als fehlgeschlagene Abfrage.
+    /// </summary>
+    public static IReadOnlyList<CollectorOutput> ReadRaw(string runDirectory)
+    {
+        var raw = Path.Combine(runDirectory, "raw");
+        if (!System.IO.Directory.Exists(raw)) return [];
+        return System.IO.Directory.EnumerateFiles(raw, "*.json", SearchOption.AllDirectories)
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .Select(f => ReadOne(raw, f))
+            .ToArray();
+    }
+
+    private static CollectorOutput ReadOne(string rawRoot, string file)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<CollectorOutput>(File.ReadAllText(file), Json)
+                   ?? throw new JsonException("leere Datei");
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or NotSupportedException)
+        {
+            return new CollectorOutput
+            {
+                Collector = Path.GetFileNameWithoutExtension(file),
+                Target = Path.GetRelativePath(rawRoot, Path.GetDirectoryName(file)!),
+                Status = CollectStatus.Failed,
+                Errors = { $"Rohdaten nicht lesbar ({Path.GetRelativePath(rawRoot, file)}): {ex.Message}" },
+            };
+        }
+    }
+
+    public void WriteJson<T>(string fileName, T value) =>
+        File.WriteAllText(Path.Combine(Directory, fileName), JsonSerializer.Serialize(value, Json), Encoding.UTF8);
+
+    /// <summary>Dateiname ohne Pfadtrenner und Sonderzeichen (Ziele kommen aus fremden Daten).</summary>
+    public static string SafeName(string value)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var sb = new StringBuilder(value.Length);
+        foreach (var c in value.Trim())
+            sb.Append(invalid.Contains(c) || (c == '.' && sb.Length == 0) ? '_' : c);
+        var s = sb.ToString().Trim('.', ' ');
+        s = s.Length == 0 ? "_" : s.Length > 80 ? s[..80].TrimEnd('.', ' ') : s;
+        // Gerätenamen wie "CON" oder "NUL" sind unter Windows als Dateiname reserviert.
+        var stem = s.Split('.')[0];
+        return ReservedNames.Contains(stem) ? "_" + s : s;
+    }
+
+    private static readonly HashSet<string> ReservedNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    };
+
+    public void Dispose() => _log.Dispose();
+}
+
+/// <summary>Eckdaten eines Laufs (run.json), damit ein späterer Bericht Kunde und Datum nicht aus Ordnernamen raten muss.</summary>
+public sealed record RunInfo(string Customer, DateTimeOffset Started)
+{
+    public static RunInfo? Read(string runDirectory)
+    {
+        var path = Path.Combine(runDirectory, "run.json");
+        if (!File.Exists(path)) return null;
+        try
+        {
+            return System.Text.Json.JsonSerializer.Deserialize<RunInfo>(File.ReadAllText(path), RunStore.Json);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+}
