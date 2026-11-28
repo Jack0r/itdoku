@@ -20,14 +20,9 @@ public sealed class AdCollector : ICollector
     public IReadOnlySet<CredentialKind> CredentialKinds { get; } = new HashSet<CredentialKind> { CredentialKind.CurrentUser, CredentialKind.UserPassword };
 
     /// <summary>Domänencontroller: Kerberos (88) und LDAP (389) offen. Ob es wirklich AD ist, prüft SafeLdap vor der Anmeldung.</summary>
-    public bool AppliesTo(Target target) => target.OpenPorts.Contains(88) && target.OpenPorts.Contains(389);
+    public bool AppliesTo(Target target) => CollectorCatalog.IsDomainController(target);
 
-    /// <summary>
-    /// Ein DC hat keine lokalen Konten: ".\admin" oder "admin" träfe dort das gleichnamige Domänenkonto (Fehlversuch)
-    /// und sperrte das Profil auch für die Server, für die es gedacht war. Dieselbe Regel wie im Runner.
-    /// </summary>
-    public bool Accepts(CredentialProfile profile) =>
-        profile.Kind != CredentialKind.UserPassword || CollectionRunner.IsDomainAccount(profile);
+    // Lokale Profile schließt CollectorCatalog.Fits an jedem DC aus (für alle Collectors, nicht nur für AD).
 
     public async Task CollectAsync(CollectContext ctx, CancellationToken ct)
     {

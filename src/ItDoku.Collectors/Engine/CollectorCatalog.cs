@@ -12,11 +12,20 @@ public static class CollectorCatalog
 {
     public static IReadOnlyList<ICollector> All { get; } = [new WindowsCollector(), new AdCollector(), new VeeamCollector(), new RedfishCollector()];
 
-    /// <summary>Ob ein Profil an diesen Collector darf: passende Art, passender Zweck und vom Collector angenommen.</summary>
-    public static bool Fits(ICollector collector, CredentialProfile profile) =>
+    /// <summary>
+    /// Ob ein Profil an diesen Collector (und dieses Ziel) darf: passende Art, passender Zweck, vom Collector angenommen
+    /// und an Domänencontrollern nur als Domänenkonto. Ohne Ziel: ob es an irgendein Ziel dieses Collectors dürfte.
+    /// </summary>
+    public static bool Fits(ICollector collector, CredentialProfile profile, Target? target = null) =>
         collector.CredentialKinds.Contains(profile.Kind)
         && (profile.Purpose == CredentialPurpose.All || profile.Purpose == collector.Purpose)
-        && collector.Accepts(profile);
+        && collector.Accepts(profile)
+        // Ein DC hat keine lokalen Konten: „admin“ oder „.\admin“ träfe dort das gleichnamige Domänenkonto (Fehlversuch,
+        // womöglich Sperre) und sperrte das Profil für die Server, für die es gedacht war. Gilt für jeden Collector am DC.
+        && !(target is not null && IsDomainController(target) && profile.Kind == CredentialKind.UserPassword && !CollectionRunner.IsDomainAccount(profile));
+
+    /// <summary>Kerberos (88) und LDAP (389) offen. Ohne Suche sind die Ports unbekannt; dann greift die Regel nicht.</summary>
+    public static bool IsDomainController(Target target) => target.OpenPorts.Contains(88) && target.OpenPorts.Contains(389);
 
     /// <summary>
     /// Ob ein Profil überhaupt irgendwo verwendet würde (z. B. nicht bei einem Domänenkonto nur für BMCs).
@@ -41,7 +50,7 @@ public static class CollectorCatalog
         {
             foreach (var c in list.Where(c => c.AppliesTo(target)))
             {
-                IReadOnlyList<CredentialProfile?> creds = profiles.Where(p => Fits(c, p)).ToArray();
+                IReadOnlyList<CredentialProfile?> creds = profiles.Where(p => Fits(c, p, target)).ToArray();
                 // Windows ohne eigenes Profil: angemeldetes Konto (Kerberos) verwenden.
                 if (creds.Count == 0 && c.CredentialKinds.Contains(CredentialKind.CurrentUser)) creds = [null];
                 if (creds.Count == 0) continue;

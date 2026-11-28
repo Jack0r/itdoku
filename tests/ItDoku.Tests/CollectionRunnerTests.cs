@@ -136,20 +136,26 @@ public sealed class CollectionRunnerTests : IDisposable
     }
 
     [Fact]
-    public void Ad_collector_is_not_planned_with_local_accounts()
+    public void Domain_controllers_get_only_domain_accounts()
     {
         var local = new CredentialProfile { Name = "Lokal", Kind = CredentialKind.UserPassword, UserName = @".\Administrator", Secret = CredentialProfile.ToSecure("x") };
         var plain = new CredentialProfile { Name = "Ohne Domäne", Kind = CredentialKind.UserPassword, UserName = "admin", Secret = CredentialProfile.ToSecure("x") };
         var domain = new CredentialProfile { Name = "Domäne", Kind = CredentialKind.UserPassword, UserName = @"CORP\admin", Secret = CredentialProfile.ToSecure("x") };
+        var upn = new CredentialProfile { Name = "UPN", Kind = CredentialKind.UserPassword, UserName = "admin@corp.local", Secret = CredentialProfile.ToSecure("x") };
         var dc = new Target { Address = "10.0.0.5", OpenPorts = [88, 135, 389, 445] };
+        var member = new Target { Address = "10.0.0.6", OpenPorts = [135, 445] };
 
-        var jobs = CollectorCatalog.Plan([dc], [local, plain, domain]);
+        var jobs = CollectorCatalog.Plan([dc, member], [local, plain, domain, upn]);
 
-        Assert.Equal(["Domäne"], jobs.Single(j => j.Collector.Name == "activedirectory").Credentials.Select(c => c!.Name));
-        // Gegenprobe: Der Windows-Collector bekommt weiterhin alle Profile.
-        Assert.Equal(3, jobs.Single(j => j.Collector.Name == "windows").Credentials.Count);
-        // Nur lokale Profile: dann das angemeldete Konto statt eines aussichtslosen Versuchs.
-        Assert.Equal([null], CollectorCatalog.Plan([dc], [local]).Single(j => j.Collector.Name == "activedirectory").Credentials);
+        // Ein DC hat keine lokalen Konten: Jeder Versuch mit „admin“ zählte am gleichnamigen Domänenkonto.
+        Assert.Equal(["Domäne", "UPN"], jobs.Single(j => j.Collector.Name == "activedirectory").Credentials.Select(c => c!.Name));
+        Assert.Equal(["Domäne", "UPN"], jobs.Single(j => j.Collector.Name == "windows" && j.Target == dc).Credentials.Select(c => c!.Name));
+        // Gegenprobe: Ein Mitgliedsserver bekommt weiterhin alle Profile, auch die lokalen.
+        Assert.Equal(4, jobs.Single(j => j.Collector.Name == "windows" && j.Target == member).Credentials.Count);
+        // Nur lokale Profile: am DC das angemeldete Konto statt eines aussichtslosen Versuchs, auch für Windows.
+        var onlyLocal = CollectorCatalog.Plan([dc], [local, plain]);
+        Assert.All(onlyLocal, j => Assert.Equal([null], j.Credentials));
+        Assert.Equal(["activedirectory", "windows"], onlyLocal.Select(j => j.Collector.Name).Order());
     }
 
     private static CredentialProfile Profile(string name) =>
