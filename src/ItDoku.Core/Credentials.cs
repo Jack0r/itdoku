@@ -75,10 +75,14 @@ public sealed class CredentialProfile
 /// Anmeldung abgelehnt: Profil wird gesperrt, keine weiteren Versuche.
 /// <see cref="AccessDenied"/>: Anmeldung gültig, aber keine Rechte auf diesem System (Win32-Code 5).
 /// Das zählt beim Domänencontroller nicht als Fehlversuch; der Runner sperrt dann nur ein noch unbestätigtes Profil.
+/// <see cref="TargetOnly"/>: abgelehnt von einem Gerät mit eigener Kontenverwaltung (z. B. BMC). Das Profil gilt
+/// nur dort als falsch; der Runner versucht dort das nächste und lässt es für die übrigen Ziele nutzbar.
 /// </summary>
-public sealed class AuthenticationFailedException(string message, Exception? inner = null, bool accessDenied = false) : Exception(message, inner)
+public sealed class AuthenticationFailedException(string message, Exception? inner = null, bool accessDenied = false, bool targetOnly = false)
+    : Exception(message, inner)
 {
     public bool AccessDenied { get; } = accessDenied;
+    public bool TargetOnly { get; } = targetOnly;
 }
 
 /// <summary>Eine verändernde Aktion wurde blockiert (Read-only-Erzwingung).</summary>

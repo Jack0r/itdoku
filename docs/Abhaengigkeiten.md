@@ -12,6 +12,12 @@ Alle Versionen zentral in `Directory.Packages.props`, festgenagelt per `packages
 | CommunityToolkit.Mvvm | 8.4.2 | MIT | WPF-Oberfläche (MVVM) |
 | xunit.v3 | 4.0.3 | Apache-2.0 | Tests (nur Entwicklung) |
 
+Testdaten (nur im Testprojekt, nicht im ausgelieferten Paket):
+
+| Daten | Quelle | Lizenz | Zweck |
+|---|---|---|---|
+| Redfish-Beispielserver `public-localstorage`, `public-rackmount1` (Ausschnitte) | DMTF, github.com/DMTF/Redfish-Publications (`mockups/`) | BSD-3-Clause, Hinweis in `tests/ItDoku.Tests/Fixtures/Redfish/LICENSE.md` und in jeder Datei (`@Redfish.Copyright`) | Antworten eines BMC für die Redfish-Tests |
+
 Bewusst nicht verwendet:
 - **PDFsharp/MigraDoc ab 6.5.0** (AGPL-3.0). PDF-Erzeugung wird gesondert gelöst.
 - **QuestPDF** (kommerzielle Lizenz ab Umsatzgrenze).

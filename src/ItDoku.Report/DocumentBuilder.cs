@@ -22,6 +22,7 @@ public static partial class DocumentBuilder
         if (windows.Count > 0) doc.Sections.Add(WindowsSection(windows));
         if (ClusterSection(windows) is { } cluster) doc.Sections.Add(cluster);
         if (ActiveDirectorySection(outputs, date) is { } ad) doc.Sections.Add(ad);
+        if (HardwareSection(outputs, windows) is { } hardware) doc.Sections.Add(hardware);
         if (VeeamSection(outputs) is { } veeam) doc.Sections.Add(veeam);
 
         doc.Sections.Add(ProtocolSection(outputs));

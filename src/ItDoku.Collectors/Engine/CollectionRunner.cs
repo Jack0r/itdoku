@@ -37,7 +37,19 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
         public volatile bool Verified;
         /// <summary>„Zugriff verweigert“ in Folge, ohne Erfolg dazwischen.</summary>
         public int DeniedStreak;
+        /// <summary>Ablehnungen durch Geräte mit eigenen Konten (BMC) je Collector, ohne Erfolg dieses Collectors dazwischen.</summary>
+        public ConcurrentDictionary<string, int> DeviceRejections { get; } = new(StringComparer.Ordinal);
     }
+
+    /// <summary>
+    /// Ein Gerät mit eigenen Konten, das ein Profil ablehnt, sperrt es nur für sich. Ein unqualifizierter Name kann
+    /// aber an einem BMC mit Verzeichnisanbindung doch ein Domänenkonto sein: Nach so vielen Ablehnungen an
+    /// verschiedenen Geräten in Folge wird das Profil für den Lauf gesperrt. Sicherheitsparameter, keine Einstellung.
+    /// </summary>
+    internal const int MaxDeviceRejections = 3;
+
+    /// <summary>So viele abgelehnte Profile je Gerät, danach keine weiteren Versuche dort (BMCs sperren oft die Quelladresse).</summary>
+    internal const int MaxRejectedProfilesPerDevice = 3;
 
     /// <summary>
     /// Code 5 kann bei NTLM/DCOM auch ein falsches Kennwort sein und zählt dann am DC als Fehlversuch.
@@ -110,6 +122,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
         // Warnungen eines verworfenen Versuchs (z. B. "Rückfall auf DCOM") gehören nicht dazu.
         var carried = new List<string>();
         var attempted = false;
+        var rejectedHere = 0;
         CollectContext? previous = null;
 
         foreach (var credential in candidates)
@@ -169,7 +182,35 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             try
             {
                 await collector.CollectAsync(context, timeout.Token).ConfigureAwait(false);
+                profileGate?.DeviceRejections.TryRemove(collector.Name, out _);
                 break;
+            }
+            catch (AuthenticationFailedException ex) when (credential is not null && profileGate is not null && ex.TargetOnly
+                                                           && !IsDomainAccount(credential) && collector.Accepts(credential)
+                                                           && profileGate.DeviceRejections.AddOrUpdate(collector.Name, 1, (_, n) => n + 1) < MaxDeviceRejections)
+            {
+                // Gerät mit eigenen Konten (BMC) kennt das Profil nicht: Nur hier gilt es als falsch, das nächste wird
+                // versucht. Jedes Gerät sieht so höchstens einen Fehlversuch je Profil; Domänenkonten kommen nie hierher.
+                output.Status = CollectStatus.Failed;
+                output.Errors.Add(ex.Message);
+                carried.Add($"Profil '{credential.Name}' an diesem Gerät abgelehnt");
+                if (++rejectedHere >= MaxRejectedProfilesPerDevice)
+                {
+                    carried.Add($"Nach {rejectedHere} abgelehnten Profilen keine weiteren Versuche an diesem Gerät");
+                    break;
+                }
+            }
+            catch (AuthenticationFailedException ex) when (credential is not null && ex.TargetOnly)
+            {
+                // Grenze erreicht (oder ein Domänenkonto, das gar nicht hierher gehört): wie eine echte Ablehnung sperren.
+                var reason = IsDomainAccount(credential)
+                    ? $"Anmeldung an {target.DisplayName} abgelehnt"
+                    : $"an {MaxDeviceRejections} Geräten in Folge abgelehnt";
+                credential.Disable(reason);
+                output.Status = CollectStatus.Failed;
+                output.Errors.Add(ex.Message);
+                carried.Add($"Profil '{credential.Name}' {reason} – für diesen Lauf gesperrt");
+                Report(RunEventLevel.Warning, $"Profil '{credential.Name}' {reason} – für diesen Lauf gesperrt", target.DisplayName, collector.Name);
             }
             catch (AuthenticationFailedException ex) when (credential is not null && profileGate is { Verified: true }
                                                            && ex.AccessDenied && IsDomainAccount(credential)
@@ -233,6 +274,11 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             output.Warnings.Clear();
             output.Warnings.AddRange(carried);
         }
+        else if (output.Status == CollectStatus.Failed)
+        {
+            // Hinweise des letzten gescheiterten Versuchs (z. B. „keine weiteren Versuche an diesem Gerät“) gehören dazu.
+            foreach (var note in carried.Where(n => !output.Warnings.Contains(n))) output.Warnings.Add(note);
+        }
 
         output.DurationMs = sw.ElapsedMilliseconds;
         try
@@ -266,9 +312,20 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
     {
         var user = credential.UserName ?? "";
         if (user.Contains('@', StringComparison.Ordinal)) return true;
-        var i = user.IndexOf('\\', StringComparison.Ordinal);
-        return i > 0 && user[..i] is not ("." or "localhost");
+        return Prefix(user) is { } prefix && !IsLocalPrefix(prefix);
     }
+
+    /// <summary>„.\Name“ oder „localhost\Name“: ausdrücklich ein lokales Windows-Konto, gehört nicht an ein BMC.</summary>
+    internal static bool IsWindowsLocalAccount(CredentialProfile credential) =>
+        Prefix(credential.UserName ?? "") is { } prefix && IsLocalPrefix(prefix);
+
+    private static string? Prefix(string user)
+    {
+        var i = user.IndexOf('\\', StringComparison.Ordinal);
+        return i > 0 ? user[..i] : null;
+    }
+
+    private static bool IsLocalPrefix(string prefix) => prefix == "." || prefix.Equals("localhost", StringComparison.OrdinalIgnoreCase);
 
     private static bool SkipDisabled(CredentialProfile? credential, List<string> carried)
     {

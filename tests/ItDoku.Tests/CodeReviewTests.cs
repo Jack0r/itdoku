@@ -257,6 +257,7 @@ public sealed class CodeReviewTests : IDisposable
     [InlineData("qa", false)]
     [InlineData(@".\qa", false)]
     [InlineData(@"localhost\qa", false)]
+    [InlineData(@"LOCALHOST\qa", false)]
     public void Domain_accounts_are_recognized(string user, bool expected) =>
         Assert.Equal(expected, CollectionRunner.IsDomainAccount(DomainProfile(user)));
 

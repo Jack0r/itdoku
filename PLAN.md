@@ -20,7 +20,7 @@ Eine portable Windows-Anwendung, die beim Kunden IT-Systeme **nur ausliest**, di
 
 | Bereich | Primäre Schnittstelle | Fallback |
 |---|---|---|
-| Server-Hardware (Dell iDRAC, HPE iLO, Fujitsu iRMC, Lenovo XCC, Supermicro, Cisco CIMC, Huawei/xFusion iBMC) | **Redfish** (REST/JSON; iDRAC 8/9, iLO 4 ab 2.30/5/6/7, iRMC S4–S6, XCC/XCC2) + OEM-Erweiterungen (`Oem.Dell`, `Oem.Hpe` …) | IPMI, SNMP mit Hersteller-MIBs, In-Band über das OS |
+| Server-Hardware (Dell iDRAC, HPE iLO, Fujitsu iRMC, Lenovo XCC, Supermicro, Cisco CIMC, Huawei/xFusion iBMC) | **Redfish** (REST/JSON; iDRAC 8/9, iLO 4 ab 2.30/5/6/7, iRMC S4–S6, XCC/XCC2) + OEM-Erweiterungen (`Oem.Dell`, `Oem.Hpe` …); umgesetzt in Etappe 2a mit Basic-Anmeldung (nur GET, keine Sitzung), nur lokalen Profilen und Sperre je Gerät | IPMI, SNMP mit Hersteller-MIBs, In-Band über das OS |
 | Windows Server | **WinRM/CIM** (Kerberos) | CIM über **DCOM** für Altsysteme ohne WinRM |
 | Active Directory | **LDAP** + PowerShell-Remoting auf einen DC (Replikation, GPOs, DNS) | – |
 | Hyper-V / Failover-Cluster | PowerShell-Remoting (`Get-VM`, `Get-VMSwitch`); Failover-Cluster umgesetzt über CIM `root\MSCluster` (Etappe 1c, einmal je Cluster) | CIM-Namespace `root\virtualization\v2` |
@@ -151,7 +151,7 @@ Bis zum Zertifikat: Entwicklung unsigniert, Signierschritt im Build schon vorhan
 - **Linux:** ein festes, mitgeliefertes Collector-Skript (per `sh -s`), dessen SHA256 im Paket gepinnt ist; `sudo` nur `sudo -n` für die darin gelisteten Befehle.
 - **SafeCim / SafePsRemoting:** nur Abfragen (`Get-*`, CIM-Queries); kein `Invoke-CimMethod`. Ein Test prüft per PowerShell-AST alle Remote-Skripte auf verändernde Befehle (`Set-`, `New-`, `Remove-`, `Start-`, `Stop-` …).
 - **Architekturtest:** Collectors dürfen keine eigene Netzwerkverbindung öffnen (kein direkter `HttpClient`, `Socket`, `SshClient`); geprüft per Test über die Abhängigkeiten.
-- **Bekannte Fallen vermeiden:** kein `Win32_Product` (löst MSI-Konsistenzprüfung/Reparatur aus) → Software aus der Registry; kein `apt update`/`yum makecache`; Redfish-Sessions immer schließen (wenige Session-Slots).
+- **Bekannte Fallen vermeiden:** kein `Win32_Product` (löst MSI-Konsistenzprüfung/Reparatur aus) → Software aus der Registry; kein `apt update`/`yum makecache`; Redfish-Sessions vermeiden bzw. immer schließen (wenige Session-Slots; Etappe 2a nutzt deshalb Basic-Anmeldung).
 - **Kontosperren verhindern:** Nach einer fehlgeschlagenen Anmeldung wird das Profil für den Rest des Laufs nicht mehr verwendet.
 
 ### Kein Datenabfluss
@@ -224,7 +224,7 @@ Jede Etappe ist für sich nutzbar und baut auf den Transport-Bausteinen der vorh
 |---|---|---|
 | **0 Fundament** | Repository, Projektstruktur, Build/Publish/Signieren (Testzertifikat), Kern (Modell, Runner, Fortschritt, Audit), Transport-Schicht mit Read-only-Erzwingung + Tests, Zielbereich-Sperre, Discovery, WPF-Assistent (Projekt → Vorabprüfung → Zugangsdaten → Discovery → Lauf → Ergebnis), Rohdaten-Ablage, einfaches Dokument (Word + PDF), **Datenblatt v1**. Spikes: PowerShell-SDK-Remoting auf dem Jump-Host, SNMPv3 SHA-2/AES-256, Mindest-Windows | Durchgehender Lauf mit einem ersten Collector (Windows-Basis) |
 | **1 Windows-Familie** (CIM, PS-Remoting, LDAP) | Windows Server vollständig, Rollen, Virenschutz, Active Directory, Hyper-V + Failover-Cluster, Veeam | Kern jeder Windows-Umgebung dokumentiert |
-| **2 REST-Familie** | Redfish (Dell, HPE, Fujitsu, Lenovo, Supermicro, Cisco, Huawei) mit OEM-Erweiterungen, vSphere, **RVTools-Import**, Proxmox | Hardware und Virtualisierung |
+| **2 REST-Familie** | **2a** Redfish (Dell, HPE, Fujitsu, Lenovo, Supermicro, Cisco, Huawei), Standard plus Dell-Service-Tag, weitere OEM-Felder später (umgesetzt); **2b** vSphere und **RVTools-Import**; **2c** Proxmox | Hardware und Virtualisierung |
 | **3 SNMP-Familie + Karte** | Generisches Netzwerk über Standard-MIBs, Geräteprofile (erste 15 Hersteller), USV, SNMP-Rückfall für Storage, **Netzwerkkarte** physisch + logisch, draw.io, Mitschnitt-Funktion | Netzwerk und USV, Topologie |
 | **4 SSH-Familie** | Linux, Switch-/Router-CLI je Hersteller (Cisco IOS/IOS-XE/NX-OS, Aruba-CX/ProCurve, HPE Comware, Dell OS10, Juniper, Lancom …), Storage-CLIs | Konfigurationen und Details |
 | **5 Hersteller-APIs** | Firewalls (Palo Alto, FortiGate, Sophos, OPNsense/pfSense, WatchGuard), Controller (UniFi, Omada, Aruba, Cisco WLC), Storage-APIs (Synology, QNAP, NetApp, Dell, HPE, Lenovo, Fujitsu) | Tiefe bei Sicherheit, WLAN, Storage |
@@ -245,7 +245,7 @@ Liegt als `docs/Datenblatt.md` im Repository, wächst mit jeder Etappe und wird 
 
 ## 12. Testen ohne Kundenhardware
 
-- **Redfish:** DMTF Redfish Mockup Server mit veröffentlichten Hersteller-Mockups.
+- **Redfish:** öffentliche DMTF-Beispielserver (`Redfish-Publications/mockups`, BSD-3) als Testdaten hinter dem eigenen HTTPS-Testserver. DMTF veröffentlicht keine Mitschnitte echter Hersteller-BMCs; Herstellerfelder werden nach Dokumentation nachgebaut, bis Mitschnitte (anonymisiert) aus echten Läufen vorliegen.
 - **SNMP:** `snmpsim` mit aufgezeichneten Walks (Mitschnitt-Funktion, anonymisiert).
 - **Fixtures:** anonymisierte Rohdaten als Testdaten; Golden-Master-Tests für Normalisierung und Dokumentmodell.
 - **Read-only mit Gegenprobe:** SafeHttp lehnt `POST` ab *und* lässt `GET` durch; AST-Prüfung findet ein absichtlich eingebautes `Set-Item` in einem Testskript; Zielbereich-Sperre blockiert eine öffentliche IP *und* lässt eine freigegebene durch.

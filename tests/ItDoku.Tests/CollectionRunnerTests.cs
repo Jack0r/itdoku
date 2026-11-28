@@ -155,6 +155,91 @@ public sealed class CollectionRunnerTests : IDisposable
         new() { Name = name, Kind = CredentialKind.UserPassword, UserName = "qa", Secret = CredentialProfile.ToSecure("falsch") };
 
     [Fact]
+    public async Task Rejection_by_a_device_account_affects_only_that_target()
+    {
+        var (runner, store, _) = Create();
+        using var _s = store;
+        var local = Profile("ZZZ QA BMC alt");
+        var other = Profile("ZZZ QA BMC neu");
+        var attempts = new List<string>();
+        // Das erste BMC kennt nur das zweite Profil, das zweite BMC nur das erste.
+        var collector = new FakeCollector(ctx =>
+        {
+            lock (attempts) attempts.Add($"{ctx.Target.Address}:{ctx.Credential!.Name}");
+            var accepted = ctx.Target.Address == "10.0.0.1" ? other : local;
+            return ctx.Credential == accepted ? Task.CompletedTask : throw AuthErrors.RejectedHere(ctx.Target.Address, "HTTP");
+        });
+        var results = await runner.RunAsync([Job("10.0.0.1", collector, local, other), Job("10.0.0.2", collector, local, other)], TestContext.Current.CancellationToken);
+
+        Assert.All(results, r => Assert.Equal(CollectStatus.Ok, r.Status));
+        Assert.False(local.IsDisabled);
+        Assert.Equal(["10.0.0.1:ZZZ QA BMC alt", "10.0.0.1:ZZZ QA BMC neu", "10.0.0.2:ZZZ QA BMC alt"], attempts);
+        Assert.Contains(results[0].Warnings, w => w.Contains("an diesem Gerät abgelehnt", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Device_rejections_on_several_devices_in_a_row_disable_the_profile()
+    {
+        // Ein unqualifizierter Name kann an BMCs mit Verzeichnisanbindung doch ein Domänenkonto sein.
+        var (runner, store, _) = Create();
+        using var _s = store;
+        var profile = Profile("ZZZ QA BMC");
+        var collector = new FakeCollector(ctx => throw AuthErrors.RejectedHere(ctx.Target.Address, "HTTP"));
+        var jobs = Enumerable.Range(1, CollectionRunner.MaxDeviceRejections + 2).Select(i => Job($"10.0.0.{i}", collector, profile)).ToList();
+        await runner.RunAsync(jobs, TestContext.Current.CancellationToken);
+
+        Assert.True(profile.IsDisabled);
+        Assert.Equal(CollectionRunner.MaxDeviceRejections, collector.Calls);
+    }
+
+    [Fact]
+    public async Task A_success_in_between_resets_the_device_rejection_count()
+    {
+        // Gegenprobe: abwechselnd abgelehnt und angenommen – nie drei Ablehnungen in Folge, also keine Sperre.
+        var (runner, store, _) = Create();
+        using var _s = store;
+        var profile = Profile("ZZZ QA BMC");
+        var collector = new FakeCollector(ctx =>
+            ctx.Target.Address.EndsWith('1') || ctx.Target.Address.EndsWith('3') || ctx.Target.Address.EndsWith('5')
+                ? throw AuthErrors.RejectedHere(ctx.Target.Address, "HTTP")
+                : Task.CompletedTask);
+        var jobs = new[] { "10.0.0.1", "10.0.0.3", "10.0.0.2", "10.0.0.5", "10.0.0.11", "10.0.0.4" }.Select(a => Job(a, collector, profile)).ToList();
+        var results = await runner.RunAsync(jobs, TestContext.Current.CancellationToken);
+
+        Assert.False(profile.IsDisabled);
+        Assert.Equal(6, collector.Calls);
+        Assert.Equal(CollectStatus.Ok, results.Last().Status);
+    }
+
+    [Fact]
+    public async Task At_most_three_profiles_are_tried_on_one_device()
+    {
+        var (runner, store, _) = Create();
+        using var _s = store;
+        var profiles = Enumerable.Range(1, 5).Select(i => Profile($"ZZZ QA BMC {i}")).ToArray();
+        var collector = new FakeCollector(ctx => throw AuthErrors.RejectedHere(ctx.Target.Address, "HTTP"));
+        var results = await runner.RunAsync([Job("10.0.0.1", collector, profiles)], TestContext.Current.CancellationToken);
+
+        Assert.Equal(CollectionRunner.MaxRejectedProfilesPerDevice, collector.Calls);
+        Assert.Contains(results[0].Warnings, w => w.Contains("keine weiteren Versuche an diesem Gerät", StringComparison.Ordinal));
+        Assert.All(profiles, p => Assert.False(p.IsDisabled));
+    }
+
+    [Fact]
+    public async Task Device_rejection_of_a_domain_account_still_disables_the_profile()
+    {
+        // Gegenprobe zur Ausnahme oben: Domänenkonten dürfen gar nicht an ein BMC; kommt doch eine Ablehnung, gilt die alte Sperre.
+        var (runner, store, _) = Create();
+        using var _s = store;
+        var domain = new CredentialProfile { Name = "ZZZ QA Domäne", Kind = CredentialKind.UserPassword, UserName = @"ZZZQA\svc-doku", Secret = CredentialProfile.ToSecure("x") };
+        var collector = new FakeCollector(ctx => throw AuthErrors.RejectedHere(ctx.Target.Address, "HTTP"));
+        await runner.RunAsync([Job("10.0.0.1", collector, domain), Job("10.0.0.2", collector, domain)], TestContext.Current.CancellationToken);
+
+        Assert.True(domain.IsDisabled);
+        Assert.Equal(1, collector.Calls);
+    }
+
+    [Fact]
     public async Task Failed_login_disables_profile_and_prevents_further_attempts()
     {
         var (runner, store, events) = Create();

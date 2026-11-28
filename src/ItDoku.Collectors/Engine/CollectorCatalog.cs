@@ -1,4 +1,5 @@
 using ItDoku.Collectors.ActiveDirectory;
+using ItDoku.Collectors.Redfish;
 using ItDoku.Collectors.Veeam;
 using ItDoku.Collectors.Windows;
 using ItDoku.Core;
@@ -9,7 +10,7 @@ namespace ItDoku.Collectors.Engine;
 /// <summary>Alle verfügbaren Collectors und die Zuordnung zu Zielen und Zugangsprofilen.</summary>
 public static class CollectorCatalog
 {
-    public static IReadOnlyList<ICollector> All { get; } = [new WindowsCollector(), new AdCollector(), new VeeamCollector()];
+    public static IReadOnlyList<ICollector> All { get; } = [new WindowsCollector(), new AdCollector(), new VeeamCollector(), new RedfishCollector()];
 
     /// <summary>
     /// Plant die Aufträge: je Ziel jeder passende Collector, mit allen Profilen passender Art

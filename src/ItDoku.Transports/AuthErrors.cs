@@ -109,6 +109,13 @@ public static partial class AuthErrors
         return new AuthenticationFailedException(message, inner, accessDenied);
     }
 
+    /// <summary>
+    /// Ein Gerät mit eigenen Konten (BMC) lehnt das Profil ab: keine Sperre für den Lauf, nur für dieses Ziel
+    /// (siehe <see cref="AuthenticationFailedException.TargetOnly"/>). Domänenkonten gehen gar nicht erst dorthin.
+    /// </summary>
+    public static AuthenticationFailedException RejectedHere(string target, string transport) =>
+        new($"{target}: Anmeldung per {transport} abgelehnt (Konto auf diesem Gerät unbekannt oder Kennwort falsch)", targetOnly: true);
+
     /// <summary>Anmeldung angenommen, aber ohne Recht (z. B. HTTP 403 beim Login): sperrt nicht selbst, der Runner entscheidet.</summary>
     public static AuthenticationFailedException Denied(string target, string transport) =>
         new($"{target}: Zugriff per {transport} verweigert (Konto ohne ausreichende Rechte auf diesem System)", accessDenied: true);

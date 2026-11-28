@@ -17,7 +17,7 @@ namespace ItDoku.Transports.Http;
 /// - nur HTTP/1.1 (der QUIC-Weg von HTTP/3 ginge am ConnectCallback vorbei),
 /// - keinen Proxy (ein Firmen-Proxy wie Zscaler würde Verkehr aus dem Netz leiten),
 /// - keine Weiterleitungen, kein Nachladen von Zertifikaten oder Sperrlisten aus dem Internet,
-/// - Zugangsdaten nur über HTTPS; 401 sperrt das Profil (außer beim Abmelden, siehe <see cref="SendAsync"/>),
+/// - Zugangsdaten nur über HTTPS; 401 sperrt das Profil (außer beim Abmelden und bei Geräte-Konten, siehe <see cref="SendAsync"/>),
 /// - Audit-Eintrag je Anfrage (ohne Query-Werte, die Tokens enthalten können).
 /// Das HttpClient-Objekt wird bewusst nicht herausgegeben.
 /// </summary>
@@ -35,11 +35,18 @@ public sealed class SafeHttp : IDisposable
     private readonly HttpWritePolicy _policy;
     private readonly CredentialProfile? _credential;
     private readonly string _target;
+    private readonly bool _deviceAccounts;
 
-    public SafeHttp(TransportSettings settings, HttpWritePolicy? writePolicy = null, CredentialProfile? basicAuth = null, string target = "")
+    /// <param name="deviceAccounts">
+    /// Das Ziel hat eigene Konten (BMC): Ein 401 sperrt das Profil dann nicht für den Lauf, sondern gilt nur
+    /// für dieses Ziel (<see cref="AuthErrors.RejectedHere"/>). Nur für Collectors, die keine Domänenkonten annehmen.
+    /// </param>
+    public SafeHttp(TransportSettings settings, HttpWritePolicy? writePolicy = null, CredentialProfile? basicAuth = null, string target = "",
+        bool deviceAccounts = false)
     {
         AuthErrors.EnsureUsable(basicAuth);
         _policy = writePolicy ?? HttpWritePolicy.ReadOnly;
+        _deviceAccounts = deviceAccounts;
         _credential = basicAuth;
         _target = target;
         var guard = new ReadOnlyGuardHandler(_policy, settings.Audit) { InnerHandler = CreateSocketsHandler(settings) };
@@ -113,7 +120,8 @@ public sealed class SafeHttp : IDisposable
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
     /// <summary>
-    /// Sendet eine Anfrage. 401 sperrt das Profil und führt zu <see cref="AuthenticationFailedException"/>.
+    /// Sendet eine Anfrage. 401 sperrt das Profil und führt zu <see cref="AuthenticationFailedException"/>; bei Geräte-Konten
+    /// (<c>deviceAccounts</c>) sperrt es nicht, sondern gilt nur für dieses Ziel (<see cref="AuthErrors.RejectedHere"/>).
     /// Beim Login-POST: 403 heißt „Konto ohne Rechte“ (der Runner entscheidet über die Sperre), 400 sperrt nur
     /// mit OAuth-Fehlercode für falsche Zugangsdaten; ein 400 eines fremden Dienstes ist kein Anmeldefehler.
     /// </summary>
@@ -142,6 +150,7 @@ public sealed class SafeHttp : IDisposable
         if (rejected)
         {
             response.Dispose();
+            if (_deviceAccounts && !isLogin) throw AuthErrors.RejectedHere(target, "HTTP");
             // Ein in diesem Lauf schon bestätigtes Kennwort kann nicht falsch sein: Das Konto hat hier keine Rechte.
             // Ob trotzdem gesperrt wird, entscheidet der Runner (wie bei „Zugriff verweigert“ unter Windows).
             throw isLogin && credentialVerified ? AuthErrors.Denied(target, "HTTP") : AuthErrors.Fail(credential, target, "HTTP");
@@ -182,9 +191,16 @@ public sealed class SafeHttp : IDisposable
         SendAsync(new HttpRequestMessage(HttpMethod.Get, uri), ct);
 
     /// <summary>GET und JSON lesen.</summary>
-    public async Task<JsonDocument> GetJsonAsync(Uri uri, CancellationToken ct)
+    public async Task<JsonDocument> GetJsonAsync(Uri uri, CancellationToken ct) =>
+        await GetJsonOrNullAsync(uri, ct, notFoundAsNull: false).ConfigureAwait(false) ?? throw new InvalidOperationException("unerreichbar");
+
+    /// <summary>GET und JSON lesen; null, wenn es die Ressource nicht gibt (404). So brauchen Collectors keine Netzwerktypen.</summary>
+    public Task<JsonDocument?> GetJsonOrNullAsync(Uri uri, CancellationToken ct) => GetJsonOrNullAsync(uri, ct, notFoundAsNull: true);
+
+    private async Task<JsonDocument?> GetJsonOrNullAsync(Uri uri, CancellationToken ct, bool notFoundAsNull)
     {
         using var response = await GetAsync(uri, ct).ConfigureAwait(false);
+        if (notFoundAsNull && response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         return await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
