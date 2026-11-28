@@ -1,0 +1,26 @@
+# Build-Ausgaben
+bin/
+obj/
+publish/
+artifacts/
+TestResults/
+*.user
+.vs/
+.idea/
+
+# Ergebnisse von Läufen: enthalten Kundendaten und gehören nie ins Repository
+/projects/
+/Ausgabe/
+*.itdoku/
+
+# Schlüssel, Zertifikate, Zugangsdaten
+*.pfx
+*.p12
+*.pem
+*.key
+*.cer
+.env
+*.secret.json
+
+# Lokale Claude-Einstellungen
+.claude/settings.local.json

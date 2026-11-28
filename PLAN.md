@@ -1,0 +1,263 @@
+# IT-Dokumentations-Collector – Architektur- und Umsetzungsplan
+
+Stand: 2026-11-28 · Version 2 (nach Abstimmung) · Status: Entwurf zur Freigabe
+
+## 1. Ziel und harte Anforderungen
+
+Eine portable Windows-Anwendung, die beim Kunden IT-Systeme **nur ausliest**, die Ergebnisse **lokal** ablegt und daraus eine bearbeitbare Dokumentation erzeugt, die als PDF an den Kunden geht.
+
+| Anforderung | Konsequenz für die Architektur |
+|---|---|
+| Nur lesen, nie ändern | Read-only wird technisch erzwungen (Transport-Schicht), nicht nur per Konvention |
+| Keine Daten ins Internet | Keine Telemetrie, kein Update-Check, keine CDNs; Verbindungen nur in freigegebene Netzbereiche |
+| Portabel, keine Installation | Ordner/ZIP mit EXE, Start per Doppelklick, keine Adminrechte, keine Spuren im System |
+| Einsatz auf Jump-Host beim Kunden | Kerberos über das Domänenkonto, AppLocker-tauglich, Ergebnisse nicht auf dem Kundenrechner liegen lassen |
+| Alle gängigen Hersteller | Standards zuerst (Redfish, SNMP, CIM/WinRM, SSH), Herstellertiefe über **deklarative Geräteprofile** und Zusatzmodule |
+| Fortschritt sichtbar | Ereignisstrom „[12/48] srv-dc01 · Windows · Dienste lesen …“ in der Oberfläche und im Log |
+| Ergebnis bearbeitbar, Kunde bekommt PDF | Redaktion in der App + Word-Dokument aus Firmenvorlage + PDF (siehe 8) |
+
+## 2. Was die Zielsysteme sprechen
+
+| Bereich | Primäre Schnittstelle | Fallback |
+|---|---|---|
+| Server-Hardware (Dell iDRAC, HPE iLO, Fujitsu iRMC, Lenovo XCC, Supermicro, Cisco CIMC, Huawei/xFusion iBMC) | **Redfish** (REST/JSON; iDRAC 8/9, iLO 4 ab 2.30/5/6/7, iRMC S4–S6, XCC/XCC2) + OEM-Erweiterungen (`Oem.Dell`, `Oem.Hpe` …) | IPMI, SNMP mit Hersteller-MIBs, In-Band über das OS |
+| Windows Server | **WinRM/CIM** (Kerberos) | CIM über **DCOM** für Altsysteme ohne WinRM |
+| Active Directory | **LDAP** + PowerShell-Remoting auf einen DC (Replikation, GPOs, DNS) | – |
+| Hyper-V / Failover-Cluster | PowerShell-Remoting (`Get-VM`, `Get-VMSwitch`, `Get-Cluster*`) | CIM-Namespace `root\virtualization\v2` |
+| Veeam B&R | PowerShell-Modul auf dem VBR-Server per Remoting | Veeam REST API (v12+) |
+| Linux | **SSH**, festes read-only Collector-Skript | – |
+| Switches/Router/APs | **SNMP v2c/v3** (IF-, ENTITY-, LLDP-, CDP-, BRIDGE-, Q-BRIDGE-, IP-, IP-FORWARD-MIB) | SSH-CLI (`show …`/`display …`), Hersteller-APIs |
+| Firewalls (Sophos, Palo Alto, Fortinet, Cisco, OPNsense/pfSense, WatchGuard, Lancom) | Hersteller-API mit Read-only-Konto (Palo Alto XML/REST, FortiGate REST, Sophos Firewall XML-API, OPNsense API) | SNMP, SSH-CLI |
+| WLAN/Controller (UniFi, Omada, Aruba Instant/Mobility Conductor, Cisco WLC/9800, Ruckus) | Lokale Controller-API bzw. SNMP am Controller | SNMP je AP |
+| VMware | vSphere REST (`/api`) + gezielte SOAP-Aufrufe (Snapshots, CDP/LLDP-Hinweise) | **RVTools-Export importieren** |
+| Proxmox VE | REST-API mit API-Token (`PVEAuditor`) | SSH (`pvesh get …`) |
+| Storage (Synology, QNAP, NetApp, Dell ME/Unity/PowerStore, HPE MSA/Alletra/Nimble, Fujitsu ETERNUS, Lenovo DE) | Hersteller-REST-API bzw. SSH-CLI mit `show`-Befehlen | SNMP |
+| USV (APC, Eaton, Riello, CyberPower, Socomec, Vertiv, Legrand) | **SNMP**: RFC 1628 UPS-MIB + APC PowerNet-MIB + Eaton XUPS-MIB | USB-USVs über den angeschlossenen Host (PowerChute/Eaton IPP, NUT `upsc`) |
+
+**Erkenntnis:** Fünf Protokoll-Bausteine (HTTP/REST, WinRM/CIM inkl. PowerShell-Remoting, SSH, SNMP, LDAP) tragen alles. Die Etappen in Abschnitt 10 folgen daher den Protokoll-Familien: Ist ein Baustein fertig, werden darauf viele Hersteller günstig.
+
+**Cloud-verwaltete Geräte** (Meraki, Aruba Central, UniFi Site Manager, Sophos Central) liefern lokal oft nur SNMP/LLDP. Ihre Cloud-APIs bräuchten Internet und sind deshalb **nicht** im Umfang (offene Frage, Abschnitt 13).
+
+## 3. Architekturentscheidung: direkt .NET-Anwendung
+
+Entschieden: **.NET 10 (LTS bis Nov. 2028), WPF-Oberfläche, C#**, Ausgabe als portabler Ordner. Kein Umweg über ein reines PowerShell-Werkzeug.
+
+### Warum das gut passt
+- **Kein Constrained-Language-Problem für die Netzwerk-Teile:** SNMP (SharpSnmpLib), SSH (SSH.NET), HTTP und LDAP laufen als normaler .NET-Code. Der Sperrmodus von PowerShell auf dem Jump-Host betrifft sie nicht.
+- **Windows-Tiefe bleibt erhalten:** CIM über `Microsoft.Management.Infrastructure` (WinRM und DCOM, Kerberos) direkt aus C#. Für Hyper-V, Veeam, AD-Details und Rollen wird das **PowerShell-SDK** eingebettet und baut **Remote-Runspaces** auf; die Skripte laufen auf dem Zielserver. Diese Remote-Skripte bleiben lesbare `.ps1`-Dateien, die du prüfen und erweitern kannst.
+- Eine Codebasis, eine Oberfläche, typisiertes Datenmodell, gute Testbarkeit.
+
+### Was dagegen spricht (und wie wir damit umgehen)
+| Einwand | Umgang |
+|---|---|
+| Längerer Weg bis zum ersten Ergebnis | Etappe 0 liefert schon einen durchgehenden Lauf (Discovery → ein Collector → Dokument), danach wächst es in Breite |
+| C# statt PowerShell | Windows-spezifische Logik bleibt in `.ps1`-Remote-Skripten; Herstellerwissen steckt in Profil-Dateien (JSON), nicht in C# |
+| AppLocker sperrt EXEs außerhalb `Windows`/`Programme` | Gilt für jede Lösung; Code-Signing + Herausgeber-Regel (siehe 5) |
+| Größe (~150–250 MB mit PowerShell-SDK) | Akzeptabel für USB-Stick; als Ordner, nicht als Single-File (s. u.) |
+| .NET SDK auf dem Entwicklungsrechner nötig | Nur zum Bauen; auf dem Jump-Host läuft das Paket **self-contained** ohne installiertes .NET |
+
+### Technische Festlegungen
+- **Self-contained als Ordner, nicht Single-File:** Single-File entpackt native Bibliotheken nach `%TEMP%` (Spuren im Profil) und verträgt sich schlecht mit dem PowerShell-SDK.
+- **WPF statt Web-Oberfläche:** Kein offener Port. Eine lokale Web-UI wäre auf einem Mehrbenutzer-Jump-Host (RDS) für andere angemeldete Benutzer erreichbar; WebView2 fehlt auf älteren Servern.
+- **Mindest-Windows** des Jump-Hosts im Spike von Etappe 0 prüfen (Server 2016+ als Ziel).
+- **Zusätzlich eine Kommandozeile** (`itdoku-cli`) auf demselben Kern: für automatisierte Tests und Wiederholläufe, kostet bei sauberer Schichtung fast nichts.
+
+### Bibliotheken (alle MIT/Apache, vor Aufnahme jeweils Lizenz und Version vermerken)
+SharpSnmpLib (SNMP, SNMPv3 SHA-2/AES-256 im Spike prüfen), SSH.NET, Microsoft.PowerShell.SDK, Microsoft.Management.Infrastructure, System.DirectoryServices.Protocols (LDAP), DocumentFormat.OpenXml (Word), ClosedXML (Excel), PDFsharp/MigraDoc (PDF), CommunityToolkit.Mvvm (WPF), Cytoscape.js (Netzwerkkarte im HTML, eingebettet), xUnit (Tests). **Nicht** QuestPDF (Lizenzpflicht ab Umsatzgrenze).
+
+## 4. Aufbau
+
+```
+ITDoku/  (Repository)
+  src/
+    ItDoku.Core/            Datenmodell, Collector-Schnittstellen, Runner, Fortschritt, Audit-Log
+    ItDoku.Transports/      SafeHttp, SafeSnmp, SafeSsh, SafeCim, SafePsRemoting, SafeLdap
+    ItDoku.Discovery/       Port-Check, Fingerprinting, DNS-Auflösung
+    ItDoku.Collectors.*/    Windows, ActiveDirectory, HyperV, Veeam, Redfish, VMware, Proxmox,
+                            Snmp (Netzwerk/USV/Storage-Fallback), Linux, NetworkCli, Firewalls, Storage …
+      Scripts/*.ps1         Remote-Skripte (eingebettet, signiert, Hash geprüft)
+    ItDoku.Profiles/        Geräteprofile (JSON): OID-Zuordnungen, CLI-Befehlslisten, Parser je Hersteller
+    ItDoku.Model/           Normalisierung, Asset-Korrelation, Netzwerkgraph
+    ItDoku.Report/          Word (Vorlage), PDF, HTML-Ansicht, Excel, draw.io
+    ItDoku.App/             WPF-Oberfläche
+    ItDoku.Cli/             Kommandozeile
+  tests/                    xUnit, Fixtures (anonymisierte Rohdaten), Simulatoren-Setup
+  build/                    Publish-, Signier- und Prüfsummen-Skripte
+  docs/                     Datenblatt, Kunden-Voraussetzungen, Anleitung „Neuen Hersteller ergänzen“
+```
+
+Ausgeliefertes Paket: `ITDoku/ITDoku.exe` + Bibliotheken + `profiles/` + `templates/`; Ergebnisse in einem wählbaren Ausgabeordner (Standard: neben der EXE, also auf dem USB-Stick).
+
+### Geräteprofile statt Code für jeden Hersteller
+„Alle bekannten Hersteller“ ist nur machbar, wenn ein neuer Hersteller meist **eine Datei** ist und kein neuer Code:
+- Zuordnung über SNMP `sysObjectID` (Enterprise-Nummer: Cisco 9, HPE/Aruba 11/14823/47196, Ubiquiti 41112, Sophos 2604/21067, Palo Alto 25461, Fortinet 12356, Juniper 2636, Lancom 2356, MikroTik 14988, Zyxel 890, Netgear 4526, Dell 674/6027, Extreme 1916, Huawei 2011 …), Redfish-`Vendor`, SSH-Banner.
+- Profil enthält: Hersteller-OIDs (Seriennummer, Modell, Firmware, Sensoren), erlaubte CLI-Befehle und Parser, Besonderheiten (Paging abschalten per Sitzungsbefehl, z. B. `terminal length 0`).
+- **Immer ein generischer Rückfall:** Unbekannte Geräte liefern trotzdem die Standard-MIBs (Ports, LLDP, MAC-Tabelle) und werden als „Profil fehlt“ markiert.
+- **Mitschnitt-Funktion:** Für ein unbekanntes Gerät lässt sich ein SNMP-Walk/die CLI-Ausgabe der erlaubten Befehle (maskiert) speichern. Daraus entstehen neue Profile und Testdaten, ohne beim Kunden noch einmal hinzumüssen.
+
+### Ablauf in der Oberfläche (Assistent)
+1. **Projekt:** Kunde, Netzbereiche (CIDR/Listen), Ausschlüsse, Ausgabeordner.
+2. **Vorabprüfung:** Windows-Version, Domäne/Benutzer, AppLocker-Status, Schreibrecht im Ausgabeordner, Erreichbarkeit je Netzbereich.
+3. **Zugangsdaten-Profile:** Domänensysteme über das angemeldete Konto (Kerberos); eigene Profile für BMCs, SNMPv3, Linux, Switches, vCenter, Proxmox, Firewalls, Storage, USV. Nur im Arbeitsspeicher; Speichern auf dem Kundenrechner standardmäßig aus.
+4. **Discovery:** Port-Check (22/80/161/443/623/5985/5986/8006/9392 …), Fingerprint, DNS-Namen; Ergebnisliste zum Bestätigen, Zuordnen der Zugangsprofile, Abwählen.
+5. **Sammeln:** parallel, mit Fortschritt je Ziel und Schritt, Timeouts, Einzelfehler brechen den Lauf nicht ab; abbrechbar.
+6. **Auswerten:** Normalisieren, Assets korrelieren (Seriennummer, BIOS-UUID, MAC, Hostname: „VM srv-app01 läuft auf esx02, das ist ein Dell R750 mit Service-Tag …, angeschlossen an sw-core Port 1/0/12“).
+7. **Redaktion:** siehe 8.
+8. **Export:** Word, PDF, Excel, draw.io, HTML-Ansicht.
+
+### Collector-Vertrag
+```csharp
+public interface ICollector
+{
+    string Name { get; }                       // "redfish"
+    Category Category { get; }                 // Hardware, Windows, Network, …
+    Task<DetectResult> DetectAsync(Target t, DetectContext ctx, CancellationToken ct);
+    Task<CollectResult> CollectAsync(Target t, CredentialRef cred, CollectContext ctx, CancellationToken ct);
+}
+```
+Jedes Ergebnis wird zusätzlich roh gespeichert (`raw/<ziel>/<collector>.json`), damit Auswertung und Dokument ohne neuen Lauf verbessert werden können.
+
+## 5. Einsatz auf dem Jump-Host
+
+**Vorteile**
+- **Kerberos-SSO** mit deinem Domänenkonto beim Kunden: Windows, AD, Hyper-V, Veeam ohne Passworteingabe und ohne `TrustedHosts`. Ziele per **FQDN** ansprechen (Kerberos braucht den Namen); die Discovery löst IPs per DNS (PTR) auf.
+- Der Jump-Host erreicht meist auch Management-Netze (iDRAC/iLO, Switch-Management).
+
+**Pflichten**
+- **Keine Adminrechte, keine Spuren:** nichts installieren, keine Registry-/Systemeinstellungen, nichts ins Benutzerprofil (Konfiguration, SSH-Host-Keys, Temp-Dateien im Programm- bzw. Projektordner).
+- **Ergebnisse nicht auf dem Jump-Host:** Ausgabe auf den (BitLocker-verschlüsselten) USB-Stick oder in ein verschlüsseltes Archiv; am Ende eigene Temp-Dateien löschen und melden, falls etwas lokal verblieben ist.
+- **Protokollierung beim Kunden:** Script Block Logging (Ereignis 4104) zeichnet die Remote-Skripte auf. Erwünscht (Transparenz), deshalb nie Passwörter im Skripttext oder als Argument, nur als Credential-Objekt.
+- **EDR beim Kunden:** Läufe vorher ankündigen (Datenblatt, Abschnitt 11); Discovery ratenbegrenzt und abschaltbar.
+
+### Code-Signing (noch kein Zertifikat vorhanden)
+Signiert wird **einmal beim Bauen** auf dem Entwicklungsrechner, nie beim Kunden; der eingebettete Zeitstempel braucht beim Kunden kein Internet. Signiert werden EXE, DLLs und Remote-Skripte.
+
+| Weg | Aufwand / Kosten (Richtwerte, vor Kauf prüfen) | Beim Kunden vertraut? | Bewertung |
+|---|---|---|---|
+| **Microsoft Artifact Signing** (früher „Trusted Signing“) | Abo, niedriger zweistelliger €-Betrag/Monat; Firmenprüfung, Verfügbarkeit prüfen | Ja | **Empfohlen**, wenn verfügbar: kein Token, gut automatisierbar |
+| **OV-Zertifikat** einer CA (Certum, Sectigo, DigiCert …) | einige hundert €/Jahr; nur auf Hardware-Token/HSM | Ja | Bewährt |
+| Selbstsigniert | kostenlos | Nein (Import beim Kunden = Systemänderung) | Nur Entwicklung/Test |
+
+Bis zum Zertifikat: Entwicklung unsigniert, Signierschritt im Build schon vorhanden und mit Testzertifikat geübt. Kunden ohne AppLocker/WDAC (häufig) sind nicht betroffen; bei Kunden mit AppLocker liefert die Vorabprüfung eine klare Meldung und wir eine Vorlage für die Herausgeber-Regel.
+
+## 6. Read-only und Sicherheit
+
+### Technisch erzwungen (Transport-Schicht, alle Collectors müssen darüber gehen)
+- **SafeHttp:** nur `GET`; Ausnahmen nur für ausdrücklich gelistete Login-/Logout-Endpunkte (vCenter-Session, Veeam-Token, Proxmox-Ticket, Redfish-Session schließen). Alles andere wird abgelehnt, bevor eine Anfrage rausgeht.
+- **SafeSnmp:** nur GET/GETNEXT/GETBULK; die Transport-Klasse bietet gar kein SET an.
+- **SafeSsh (Netzwerkgeräte, Storage-CLI):** Befehle nur aus der Allowlist des Profils (`show …`, `display …`, `get …`); kein Konfigurationsmodus, Zeichen wie `;`, `|`, `>` abgelehnt.
+- **Linux:** ein festes, mitgeliefertes Collector-Skript (per `sh -s`), dessen SHA256 im Paket gepinnt ist; `sudo` nur `sudo -n` für die darin gelisteten Befehle.
+- **SafeCim / SafePsRemoting:** nur Abfragen (`Get-*`, CIM-Queries); kein `Invoke-CimMethod`. Ein Test prüft per PowerShell-AST alle Remote-Skripte auf verändernde Befehle (`Set-`, `New-`, `Remove-`, `Start-`, `Stop-` …).
+- **Architekturtest:** Collectors dürfen keine eigene Netzwerkverbindung öffnen (kein direkter `HttpClient`, `Socket`, `SshClient`); geprüft per Test über die Abhängigkeiten.
+- **Bekannte Fallen vermeiden:** kein `Win32_Product` (löst MSI-Konsistenzprüfung/Reparatur aus) → Software aus der Registry; kein `apt update`/`yum makecache`; Redfish-Sessions immer schließen (wenige Session-Slots).
+- **Kontosperren verhindern:** Nach einer fehlgeschlagenen Anmeldung wird das Profil für den Rest des Laufs nicht mehr verwendet.
+
+### Kein Datenabfluss
+- Keine Telemetrie, kein Update-Check, keine Online-Ressourcen; HTML und Word-Vorlagen enthalten alles eingebettet.
+- Das eingebettete PowerShell-SDK: Telemetrie aus (`POWERSHELL_TELEMETRY_OPTOUT=1`, `POWERSHELL_UPDATECHECK=Off` im Prozess gesetzt).
+- **Zielbereich-Sperre:** Verbindungen nur zu Adressen in den angegebenen Bereichen; öffentliche IPs standardmäßig blockiert (zentral in der Transport-Schicht).
+- **Abnahmetest:** Lauf mit Verbindungsmitschnitt (`netstat`/Firewall-Log) belegt, dass keine Verbindung außerhalb der Zielbereiche entsteht.
+- Keine Garantieabfragen bei Herstellern; stattdessen Seriennummern-Liste für die manuelle Prüfung.
+
+### Schutz der Ergebnisse
+- Geheimnisse in Konfigurationen werden **maskiert** (Cisco `secret`/`password`, SNMP-Communities, PSKs, Hashes, API-Keys).
+- **Audit-Log** je Lauf: Ziele, Abfragen/Befehle, verwendetes Profil (ohne Passwort), Dauer, Fehler. Belegt dem Kunden, dass nur gelesen wurde.
+
+### Empfohlene Leserechte beim Kunden
+| System | Konto/Rolle |
+|---|---|
+| iDRAC / iLO / iRMC / XCC | eigener Benutzer „Read Only“ / iLO nur „Login“ |
+| vSphere | Rolle „Read-only“ auf vCenter-Ebene |
+| Proxmox | API-Token mit `PVEAuditor` |
+| Veeam | „Backup Viewer“ + Remoting-Recht auf dem VBR-Server |
+| Netzwerk | SNMPv3 authPriv mit Read-View; SSH-Benutzer mit Read-only-Rolle |
+| Palo Alto / FortiGate / Sophos | Read-only-Admin bzw. API-Profil nur lesen (Sophos: API muss beim Kunden aktiviert und die IP des Jump-Hosts freigegeben sein) |
+| Windows | Ehrlich: Dienste, Software, Ereignisse remote brauchen meist lokale Admin-Rechte. Alternative: JEA-Endpunkt nur mit Get-Befehlen |
+| AD | Normales Domänenkonto liest das meiste; Replikation/GPO über Remoting auf einen DC |
+
+## 7. Inhalte je Bereich (Auszug, wird bei der Umsetzung ergänzt)
+
+- **Server-Hardware:** Modell, Seriennummer/Service-Tag, BIOS/BMC-Firmware, CPUs, DIMMs, RAID-Controller, Laufwerke mit Zustand, Netzteile, Lüfter, Temperaturen, NICs mit MAC, Lizenz, Ereignisprotokoll (letzte Fehler).
+- **Windows:** OS/Build, Patchstand, letzter Update-Zeitpunkt, Neustart ausstehend, Rollen/Features, Software, Dienste (Auto aber gestoppt; Dienstkonten), geplante Aufgaben, lokale Admins, Freigaben, Datenträger/BitLocker, Netzwerk, Firewall-Profile, **Virenschutz** (Defender; Drittanbieter über Dienst-/Produktliste, da `SecurityCenter2` auf Servern fehlt), Zertifikate mit Ablauf, kritische Ereignisse (7 Tage), SMB1/TLS/RDP. Rollen: DNS, DHCP, IIS, SQL, Druck, WSUS, RDS, Zertifizierungsstelle.
+- **Active Directory:** Forest/Domain-Level, FSMO, DCs, Sites/Subnetze, Replikation, Trusts, OUs, GPOs mit Verknüpfungen, privilegierte Gruppen, Kennwortrichtlinien inkl. FGPP, Benutzer-/Computerstatistik, krbtgt-Alter, LAPS, Papierkorb, Hinweis auf Entra Connect (ohne Cloudabfrage).
+- **Linux:** Distribution/Kernel, Hardware, Speicher/Dateisysteme, Netzwerk, offene Ports, Dienste, Pakete und ausstehende Updates (nur aus Cache), Firewall, SELinux/AppArmor, Cronjobs, Benutzer mit Shell, Container.
+- **Netzwerk:** Modell/Seriennummer/Firmware, Module/Stack-Mitglieder, Ports (Status/Speed/Beschreibung/Fehler), VLANs je Port, LAGs, LLDP/CDP, MAC-Tabelle, ARP, Routing, PoE, Konfiguration als Text (maskiert).
+- **Firewalls:** Modell/Firmware/Lizenzen und Ablauf, Interfaces/Zonen, VPNs (Status, ohne Schlüssel), Regelanzahl, HA-Status, Routing.
+- **WLAN:** Controller, APs mit Modell/Firmware/Standort/Uplink-Port, SSIDs (ohne Kennwort), Kanäle.
+- **Hypervisor:** Hosts, Cluster, HA/DRS, Datastores/CSV, VMs (vCPU, RAM, Disks, **Snapshots/Checkpoints mit Alter**, Tools/Integrationsdienste, Gast-OS), virtuelle Switches/Portgruppen/VLANs, Lizenzen, Versionen.
+- **Backup (Veeam):** Jobs (Zeitplan, letztes Ergebnis, Dauer, Aufbewahrung), Repositories mit Kapazität und Immutability, Proxies, Copy-/Tape-Jobs, SureBackup, Agent-Jobs, Lizenz, **Konfigurations-Backup**.
+- **Storage:** Modell/Firmware, Controller, Pools/Volumes/LUNs mit Belegung, Laufwerke mit Zustand, Host-Mappings, Replikation, Snapshots, Ereignisse.
+- **USV:** Modell, Seriennummer, Firmware, Nennleistung (VA/W), Last, Kapazität %, **Restlaufzeit**, Batteriezustand, Batteriepakete, **letzter Tausch/Herstelldatum → Batteriealter**, letzter Selbsttest, Temperatur, Spannungen. Batteriegröße (Ah) über lokale Modelltabelle, da selten in der MIB.
+
+## 8. Dokument: bearbeitbar für dich, PDF für den Kunden
+
+Entschieden: **Word + PDF + HTML-Ansicht** wie unten beschrieben.
+
+HTML ist sehr gut zum **Anschauen** (Suche, aufklappbare Tabellen, interaktive Netzwerkkarte), aber unbequem zum **Bearbeiten**, und das Seitenlayout fürs PDF ist mühsam. Daher drei Ebenen:
+
+1. **Redaktion in der App (bleibt bei Neuläufen erhalten):** Abschnitte und einzelne Geräte ein-/ausblenden, eigene Texte je Abschnitt (Einleitung, Bewertung), **Befunde und Empfehlungen** mit Priorität (z. B. „Snapshot älter als 30 Tage“, „USV-Batterie 5 Jahre alt“; Vorschläge macht die App, du entscheidest), Kundenlogo, Ansprechpartner. Gespeichert im Projekt, nicht im Dokument, damit ein erneuter Lauf deine Arbeit nicht überschreibt.
+2. **Word-Dokument (.docx) aus eurer Firmenvorlage (.dotx):** für den letzten Feinschliff in Word. Erzeugt ohne installiertes Office.
+3. **PDF für den Kunden:** entweder direkt aus der App (gleiches Layout, für schnelle Ausgabe) oder nach dem Feinschliff aus Word „Speichern als PDF“.
+
+Zusätzlich für dich: **HTML-Ansicht** mit allen Details und interaktiver Karte, **Excel** mit allen Tabellen, **draw.io**-Dateien der Netzwerkkarte (Bilder davon landen auch im Word/PDF).
+
+## 9. Netzwerkkarte
+
+Datenquellen, kombiniert:
+1. **LLDP/CDP** (SNMP oder CLI): direkte Kanten Gerät/Port ↔ Gerät/Port.
+2. **MAC-Tabellen + ARP:** Server und Endgeräte ohne LLDP einem Switchport zuordnen; Ports mit vielen MACs als Uplinks erkennen.
+3. **Hypervisor:** CDP/LLDP-Hinweise der ESXi-NICs, MACs der VMs und vSwitches.
+4. **Server:** `lldpd` auf Linux, MACs/IPs der Windows-NICs, Redfish-NIC-MACs der BMCs.
+5. **STP** (BRIDGE-MIB): Root-Bridge, blockierte Ports.
+6. **Controller/Firewalls:** AP-Uplinks, Interfaces/Zonen.
+7. **L3:** Interface-IPs, Subnetze, Routing, Gateways → logische Ansicht.
+
+Ansichten **physisch** (Geräte, Kabel, Ports) und **logisch** (VLANs, Subnetze, Routing). Jede Kante trägt Quelle und Konfidenz („LLDP bestätigt“ / „aus MAC-Tabelle abgeleitet“).
+
+## 10. Etappen (nach Protokoll-Familien)
+
+Jede Etappe ist für sich nutzbar und baut auf den Transport-Bausteinen der vorherigen auf.
+
+| Etappe | Inhalt | Ergebnis |
+|---|---|---|
+| **0 Fundament** | Repository, Projektstruktur, Build/Publish/Signieren (Testzertifikat), Kern (Modell, Runner, Fortschritt, Audit), Transport-Schicht mit Read-only-Erzwingung + Tests, Zielbereich-Sperre, Discovery, WPF-Assistent (Projekt → Vorabprüfung → Zugangsdaten → Discovery → Lauf → Ergebnis), Rohdaten-Ablage, einfaches Dokument (Word + PDF), **Datenblatt v1**. Spikes: PowerShell-SDK-Remoting auf dem Jump-Host, SNMPv3 SHA-2/AES-256, Mindest-Windows | Durchgehender Lauf mit einem ersten Collector (Windows-Basis) |
+| **1 Windows-Familie** (CIM, PS-Remoting, LDAP) | Windows Server vollständig, Rollen, Virenschutz, Active Directory, Hyper-V + Failover-Cluster, Veeam | Kern jeder Windows-Umgebung dokumentiert |
+| **2 REST-Familie** | Redfish (Dell, HPE, Fujitsu, Lenovo, Supermicro, Cisco, Huawei) mit OEM-Erweiterungen, vSphere, **RVTools-Import**, Proxmox | Hardware und Virtualisierung |
+| **3 SNMP-Familie + Karte** | Generisches Netzwerk über Standard-MIBs, Geräteprofile (erste 15 Hersteller), USV, SNMP-Rückfall für Storage, **Netzwerkkarte** physisch + logisch, draw.io, Mitschnitt-Funktion | Netzwerk und USV, Topologie |
+| **4 SSH-Familie** | Linux, Switch-/Router-CLI je Hersteller (Cisco IOS/IOS-XE/NX-OS, Aruba-CX/ProCurve, HPE Comware, Dell OS10, Juniper, Lancom …), Storage-CLIs | Konfigurationen und Details |
+| **5 Hersteller-APIs** | Firewalls (Palo Alto, FortiGate, Sophos, OPNsense/pfSense, WatchGuard), Controller (UniFi, Omada, Aruba, Cisco WLC), Storage-APIs (Synology, QNAP, NetApp, Dell, HPE, Lenovo, Fujitsu) | Tiefe bei Sicherheit, WLAN, Storage |
+| **6 Dokument & Komfort** | Redaktion ausbauen (Befundvorschläge), Firmenvorlage final, Vergleich zweier Läufe („was hat sich geändert“), weitere Hersteller nach Bedarf | Fertiges Kundenprodukt |
+
+Bei jeder Etappe prüfe ich zusätzlich, ob für die Dokumentation Wichtiges fehlt, und schlage es vor.
+
+## 11. Datenblatt (für Kunden und Kollegen)
+
+Liegt als `docs/Datenblatt.md` im Repository, wächst mit jeder Etappe und wird als PDF erzeugt. Inhalt:
+- Zweck und Funktionsweise in einem Absatz; agentenlos, nur lesend, offline.
+- Was gelesen wird (je Bereich) und was **nicht** (keine Inhalte von Dateien/Postfächern/Datenbanken, keine Kennwörter).
+- Wie „nur lesen“ technisch sichergestellt ist; Audit-Log als Nachweis.
+- Netzwerk: benötigte Ports und Protokolle, Verbindungen nur in freigegebene Bereiche, kein Internet.
+- Benötigte Konten und Rechte je System (Tabelle aus Abschnitt 6) mit Anleitung zum Anlegen.
+- Datenablage, Verschlüsselung, Löschung; Hinweis für SOC/EDR (Port-Checks, LDAP/WinRM-Abfragen).
+- Signatur/Prüfsummen des Pakets und Vorlage für eine AppLocker-Herausgeber-Regel.
+
+## 12. Testen ohne Kundenhardware
+
+- **Redfish:** DMTF Redfish Mockup Server mit veröffentlichten Hersteller-Mockups.
+- **SNMP:** `snmpsim` mit aufgezeichneten Walks (Mitschnitt-Funktion, anonymisiert).
+- **Fixtures:** anonymisierte Rohdaten als Testdaten; Golden-Master-Tests für Normalisierung und Dokumentmodell.
+- **Read-only mit Gegenprobe:** SafeHttp lehnt `POST` ab *und* lässt `GET` durch; AST-Prüfung findet ein absichtlich eingebautes `Set-Item` in einem Testskript; Zielbereich-Sperre blockiert eine öffentliche IP *und* lässt eine freigegebene durch.
+- Simulatoren nur in der Entwicklung, nicht im ausgelieferten Paket.
+- **Echte Läufe:** zuerst in einer eigenen Testumgebung, dann beim ersten Kunden.
+
+## 13. Bewusst nicht im Umfang / offene Fragen
+
+Nicht im Umfang:
+- Agenten auf Zielsystemen; schreibende Aktionen jeder Art.
+- Internet-Abfragen (Garantie-Portale, Entra ID/M365, Cloud-Controller).
+
+Offen:
+1. **Cloud-verwaltete Geräte** (Meraki, Aruba Central, UniFi Site Manager, Sophos Central): dauerhaft ausschließen oder später als ausdrücklich einzuschaltendes Zusatzmodul mit eigener Kundenfreigabe?
+2. **Firmenvorlage** für das Word-Dokument: vorhanden (.dotx) oder entwerfe ich eine neutrale, die ihr anpasst?
+3. **Code-Signing-Zertifikat:** Beschaffung anstoßen (blockiert die Entwicklung nicht).
+4. **.NET 10 SDK** auf dem Entwicklungsrechner ist noch nicht installiert (nur zum Bauen nötig).
