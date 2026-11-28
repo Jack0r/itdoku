@@ -12,5 +12,6 @@
     <PackageReference Include="Microsoft.PowerShell.SDK" />
     <PackageReference Include="Lextm.SharpSnmpLib" />
     <PackageReference Include="SSH.NET" />
+    <PackageReference Include="System.DirectoryServices.Protocols" />
   </ItemGroup>
 </Project>

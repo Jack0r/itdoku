@@ -19,6 +19,8 @@ public interface ICollector
     IReadOnlySet<CredentialKind> CredentialKinds { get; }
     /// <summary>Entscheidung anhand der Discovery-Merkmale, ohne weitere Verbindung.</summary>
     bool AppliesTo(Target target);
+    /// <summary>Ob ein Profil passender Art hier sinnvoll ist (z. B. am DC keine lokalen Konten).</summary>
+    bool Accepts(CredentialProfile profile) => true;
     Task CollectAsync(CollectContext context, CancellationToken ct);
 }
 
@@ -30,9 +32,11 @@ public sealed class CollectContext
     private readonly Action? _authenticated;
 
     public CollectContext(Target target, CredentialProfile? credential, TransportSettings transport, CollectorOutput output, Action<string> step,
-        CancellationToken cancellation = default, Action? authenticated = null)
+        CancellationToken cancellation = default, Action? authenticated = null, RunShared? shared = null, SharedWait? sharedWait = null)
     {
         Cancellation = cancellation;
+        _shared = shared ?? new RunShared();
+        _sharedWait = sharedWait;
         _authenticated = authenticated;
         Target = target;
         Credential = credential;
@@ -45,6 +49,34 @@ public sealed class CollectContext
     public CredentialProfile? Credential { get; }
     public TransportSettings Transport { get; }
     public CollectorOutput Output { get; }
+    private readonly RunShared _shared;
+    private readonly SharedWait? _sharedWait;
+    private readonly List<string> _claims = [];
+
+    /// <summary>
+    /// Liest etwas, das im ganzen Lauf nur einmal gebraucht wird (siehe <see cref="RunShared.OnceAsync"/>).
+    /// Beim Warten auf einen anderen Auftrag ruht das eigene Zeitlimit, und der Parallel-Platz ist frei.
+    /// </summary>
+    /// <returns><c>true</c>, wenn dieser Auftrag gelesen hat.</returns>
+    public Task<bool> OnceAsync(string key, Func<Task<bool>> action) =>
+        _shared.OnceAsync(key, async () =>
+        {
+            var done = await action().ConfigureAwait(false);
+            if (done)
+                lock (_claims) _claims.Add(key);
+            return done;
+        }, Cancellation, _sharedWait);
+
+    /// <summary>Vom Runner, bevor er die Daten dieses Versuchs verwirft: Das Gelesene muss ein anderer erneut lesen.</summary>
+    public void ReleaseShared()
+    {
+        lock (_claims)
+        {
+            foreach (var key in _claims) _shared.Release(key);
+            _claims.Clear();
+        }
+    }
+
     /// <summary>Abbruch und Zeitlimit des Auftrags.</summary>
     public CancellationToken Cancellation { get; }
 

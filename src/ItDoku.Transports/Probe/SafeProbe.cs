@@ -98,7 +98,10 @@ public static class SafeDns
         try
         {
             var entry = await Dns.GetHostEntryAsync(ip.ToString(), ct).ConfigureAwait(false);
-            return string.IsNullOrWhiteSpace(entry.HostName) || entry.HostName == ip.ToString() ? null : entry.HostName.ToLowerInvariant();
+            // Ungültige PTR-Namen (Leerzeichen, Doppelpunkt …) verwerfen: Sie würden später als Verbindungsname dienen.
+            return string.IsNullOrWhiteSpace(entry.HostName) || entry.HostName == ip.ToString() || !ScopedResolver.IsPlainHostName(entry.HostName)
+                ? null
+                : entry.HostName.ToLowerInvariant();
         }
         catch (SocketException)
         {

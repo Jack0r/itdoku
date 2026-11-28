@@ -1,3 +1,4 @@
+using ItDoku.Collectors.ActiveDirectory;
 using ItDoku.Collectors.Windows;
 using ItDoku.Core;
 using ItDoku.Core.Model;
@@ -7,7 +8,7 @@ namespace ItDoku.Collectors.Engine;
 /// <summary>Alle verfügbaren Collectors und die Zuordnung zu Zielen und Zugangsprofilen.</summary>
 public static class CollectorCatalog
 {
-    public static IReadOnlyList<ICollector> All { get; } = [new WindowsCollector()];
+    public static IReadOnlyList<ICollector> All { get; } = [new WindowsCollector(), new AdCollector()];
 
     /// <summary>
     /// Plant die Aufträge: je Ziel jeder passende Collector, mit allen Profilen passender Art
@@ -22,7 +23,7 @@ public static class CollectorCatalog
         {
             foreach (var c in list.Where(c => c.AppliesTo(target)))
             {
-                IReadOnlyList<CredentialProfile?> creds = profiles.Where(p => c.CredentialKinds.Contains(p.Kind)).ToArray();
+                IReadOnlyList<CredentialProfile?> creds = profiles.Where(p => c.CredentialKinds.Contains(p.Kind) && c.Accepts(p)).ToArray();
                 // Windows ohne eigenes Profil: angemeldetes Konto (Kerberos) verwenden.
                 if (creds.Count == 0 && c.CredentialKinds.Contains(CredentialKind.CurrentUser)) creds = [null];
                 if (creds.Count == 0) continue;

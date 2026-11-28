@@ -57,6 +57,10 @@ public static class ScopedResolver
     /// </summary>
     public static async Task EnsureAllAddressesAllowedAsync(string host, ScopePolicy scope, CancellationToken ct)
     {
+        // Der Windows-Stapel liest den Text selbst: wldap32 etwa versteht "a b" als Serverliste und "a:636" als Port.
+        // Geprüft würde dann nur der ganze Text als ein Name, verbunden aber zu einem anderen Server.
+        if (!IsPlainHostName(host))
+            throw new ScopeViolationException($"Verbindung zu \"{host}\" verweigert: kein gültiger Rechnername und keine IP-Adresse");
         IPAddress[] candidates = IPAddress.TryParse(host, out var literal)
             ? [literal]
             : await Dns.GetHostAddressesAsync(host, ct).ConfigureAwait(false);
@@ -65,6 +69,22 @@ public static class ScopedResolver
         var denied = candidates.Select(ip => scope.Check(ip)).Where(d => !d.Allowed).Select(d => d.Reason).ToArray();
         if (denied.Length > 0)
             throw new ScopeViolationException($"Verbindung zu {host} verweigert, weil nicht alle Adressen freigegeben sind: {string.Join("; ", denied)}");
+    }
+
+    /// <summary>
+    /// IP-Adresse oder DNS-Name nach RFC 1123 (Buchstaben, Ziffern, Bindestrich, Punkte; Labels bis 63 Zeichen).
+    /// Unterstriche sind zusätzlich erlaubt: Ältere Windows-Namen enthalten sie, und sie trennen nichts.
+    /// Eine Stelle für Verbindungen und die Rückwärtsauflösung der Suche (PTR-Antworten kommen aus fremdem DNS).
+    /// </summary>
+    public static bool IsPlainHostName(string? host)
+    {
+        if (string.IsNullOrEmpty(host) || host.Length > 253) return false;
+        // IPAddress.TryParse nimmt auch "[::1]" oder "[::1]:636" an; Klammern und Leerraum lässt erst gar nicht zu.
+        if (host.AsSpan().IndexOfAny(" \t[]/\\") >= 0) return false;
+        if (IPAddress.TryParse(host, out _)) return true;
+        var labels = host.TrimEnd('.').Split('.');
+        return labels.All(l => l.Length is > 0 and <= 63 && l[0] != '-' && l[^1] != '-'
+                               && l.All(c => c is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '-' or '_'));
     }
 
     public static async Task<Socket> ConnectTcpAsync(string host, int port, ScopePolicy scope, CancellationToken ct)

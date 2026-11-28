@@ -78,6 +78,18 @@ public class ArchitectureTests
         Assert.Equal([typeof(ItDoku.Transports.Windows.SafeCim)], implementations);
     }
 
+    /// <summary>Wie bei CIM: Eine eigene Umsetzung von ILdapReader würde Attribut- und Filtersperren von SafeLdap umgehen.</summary>
+    [Fact]
+    public void Only_the_transport_implements_ldap_reader()
+    {
+        var reader = typeof(ItDoku.Transports.Ldap.ILdapReader);
+        var implementations = new[] { typeof(ItDoku.Collectors.CollectorsAssembly).Assembly, typeof(ItDoku.ViewModels.WizardViewModel).Assembly, reader.Assembly }
+            .SelectMany(a => a.GetTypes())
+            .Where(t => t is { IsInterface: false } && reader.IsAssignableFrom(t))
+            .ToArray();
+        Assert.Equal([typeof(ItDoku.Transports.Ldap.SafeLdap)], implementations);
+    }
+
     [Fact]
     public void ViewModels_use_no_network_libraries_directly()
     {
@@ -96,5 +108,6 @@ public class ArchitectureTests
         Assert.Contains(hits, h => h.StartsWith("Renci.SshNet", StringComparison.Ordinal));
         Assert.Contains(hits, h => h == "System.Net.Dns");
         Assert.Contains(hits, h => h.StartsWith("Microsoft.Win32", StringComparison.Ordinal));
+        Assert.Contains(hits, h => h.StartsWith("System.DirectoryServices.Protocols", StringComparison.Ordinal));
     }
 }

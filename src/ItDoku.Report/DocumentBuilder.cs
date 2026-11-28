@@ -15,6 +15,7 @@ public static partial class DocumentBuilder
             .OrderBy(o => Name(o), StringComparer.OrdinalIgnoreCase)
             .ToList();
         if (windows.Count > 0) doc.Sections.Add(WindowsSection(windows));
+        if (ActiveDirectorySection(outputs, date) is { } ad) doc.Sections.Add(ad);
 
         doc.Sections.Add(ProtocolSection(outputs));
         return doc;

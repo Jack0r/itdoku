@@ -67,6 +67,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
     {
         var total = jobs.Count;
         var results = new CollectorOutput[total];
+        var shared = new RunShared();
         using var slots = new SemaphoreSlim(Math.Max(1, options.Parallelism));
         Report(RunEventLevel.Info, $"{total} Abfragen auf {jobs.Select(j => j.Target.Address).Distinct().Count()} Systemen gestartet");
 
@@ -75,7 +76,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             await slots.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                results[index] = await RunJobAsync(job, total, slots, ct).ConfigureAwait(false);
+                results[index] = await RunJobAsync(job, total, slots, shared, ct).ConfigureAwait(false);
             }
             finally
             {
@@ -92,7 +93,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
         return results;
     }
 
-    private async Task<CollectorOutput> RunJobAsync(CollectJob job, int total, SemaphoreSlim slots, CancellationToken ct)
+    private async Task<CollectorOutput> RunJobAsync(CollectJob job, int total, SemaphoreSlim slots, RunShared shared, CancellationToken ct)
     {
         var target = job.Target;
         var collector = job.Collector;
@@ -109,6 +110,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
         // Warnungen eines verworfenen Versuchs (z. B. "Rückfall auf DCOM") gehören nicht dazu.
         var carried = new List<string>();
         var attempted = false;
+        CollectContext? previous = null;
 
         foreach (var credential in candidates)
         {
@@ -122,6 +124,8 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             }
 
             attempted = true;
+            // Die Daten des vorigen Versuchs werden gleich verworfen; was er für den ganzen Lauf gelesen hatte, muss neu gelesen werden.
+            previous?.ReleaseShared();
             output.CredentialProfile = credential?.Name;
             output.Status = CollectStatus.Ok;
             output.Errors.Clear();
@@ -140,9 +144,28 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
                 if (lease is not null) lease.MarkVerified();
                 else profileGate.Verified = true;
             };
+            // Wartet der Auftrag auf einen anderen (z. B. Domänendaten von einem anderen DC), belegt er weder
+            // einen Parallel-Platz noch verbraucht er sein Zeitlimit; gewartet wird bis zum Abbruch des Laufs.
+            var active = Stopwatch.StartNew();
+            var sharedWait = new SharedWait(
+                () =>
+                {
+                    timeout.CancelAfter(Timeout.InfiniteTimeSpan);
+                    active.Stop();
+                    slots.Release();
+                },
+                async () =>
+                {
+                    await slots.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+                    active.Start();
+                    var rest = options.CollectorTimeout - active.Elapsed;
+                    timeout.CancelAfter(rest > TimeSpan.Zero ? rest : TimeSpan.Zero);
+                },
+                ct);
             var context = new CollectContext(target, credential, transport, output,
                 step => Report(RunEventLevel.Step, step, target.DisplayName, collector.Name),
-                timeout.Token, authenticated);
+                timeout.Token, authenticated, shared, sharedWait);
+            previous = context;
             try
             {
                 await collector.CollectAsync(context, timeout.Token).ConfigureAwait(false);

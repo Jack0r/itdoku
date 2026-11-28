@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.DirectoryServices.Protocols;
 using System.Globalization;
 using System.Management.Automation.Remoting;
 using System.Text.RegularExpressions;
@@ -41,6 +42,11 @@ public static partial class AuthErrors
                 codes.Add(a.AccessDenied ? AccessDeniedCode : 1326);
             if (e is Win32Exception w) codes.Add(w.NativeErrorCode);
             if (e is PSRemotingTransportException t) codes.Add(t.ErrorCode);
+            // LDAP meldet eigene Ergebniscodes: 49 = ungültige Anmeldedaten (auch gesperrt/abgelaufen), 50 = keine Rechte.
+            if (e is LdapException { ErrorCode: Ldap.SafeLdap.InvalidCredentials }) codes.Add(1326);
+            if (e is LdapException { ErrorCode: Ldap.SafeLdap.InsufficientAccessRights }
+                || e is DirectoryOperationException { Response.ResultCode: ResultCode.InsufficientAccessRights })
+                codes.Add(AccessDeniedCode);
             if (e is CimException c)
             {
                 if (c.NativeErrorCode == NativeErrorCode.AccessDenied) codes.Add(AccessDeniedCode);

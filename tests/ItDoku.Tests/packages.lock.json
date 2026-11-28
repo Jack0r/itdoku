@@ -526,11 +526,6 @@
           "System.DirectoryServices.Protocols": "10.0.15"
         }
       },
-      "System.DirectoryServices.Protocols": {
-        "type": "Transitive",
-        "resolved": "10.0.15",
-        "contentHash": "VEiti20nQKFx5SjmlxaLJ3mPpDInxH6D2J2jislLF1pmp3aKyrh87E/pqczt1P9f0Pdc5QbpySnEJcniDKjmCg=="
-      },
       "System.Drawing.Common": {
         "type": "Transitive",
         "resolved": "10.0.15",
@@ -785,7 +780,8 @@
           "ItDoku.Core": "[0.1.0, )",
           "Lextm.SharpSnmpLib": "[12.5.8, )",
           "Microsoft.PowerShell.SDK": "[7.6.10, )",
-          "SSH.NET": "[2026.0.1, )"
+          "SSH.NET": "[2026.0.1, )",
+          "System.DirectoryServices.Protocols": "[10.0.15, )"
         }
       },
       "itdoku.viewmodels": {
@@ -888,6 +884,12 @@
           "BouncyCastle.Cryptography": "2.7.0",
           "Microsoft.Extensions.Logging.Abstractions": "8.0.3"
         }
+      },
+      "System.DirectoryServices.Protocols": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.15, )",
+        "resolved": "10.0.15",
+        "contentHash": "VEiti20nQKFx5SjmlxaLJ3mPpDInxH6D2J2jislLF1pmp3aKyrh87E/pqczt1P9f0Pdc5QbpySnEJcniDKjmCg=="
       }
     }
   }

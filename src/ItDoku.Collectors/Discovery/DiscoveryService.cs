@@ -13,10 +13,10 @@ namespace ItDoku.Collectors.Discovery;
 public sealed class DiscoveryOptions
 {
     /// <summary>
-    /// Geprüfte Ports. 22 SSH, 80/443 Web/Redfish, 135/445 Windows, 161 ist UDP (SNMP, über Profile),
-    /// 623 IPMI ist UDP, 5985/5986 WinRM, 8006 Proxmox, 9392 Veeam, 902 ESXi.
+    /// Geprüfte Ports. 22 SSH, 80/443 Web/Redfish, 88/389 Domänencontroller (Kerberos, LDAP), 135/445 Windows,
+    /// 161 ist UDP (SNMP, über Profile), 623 IPMI ist UDP, 5985/5986 WinRM, 8006 Proxmox, 9392 Veeam, 902 ESXi.
     /// </summary>
-    public IReadOnlyList<int> TcpPorts { get; init; } = [22, 80, 135, 443, 445, 902, 5985, 5986, 8006, 9392];
+    public IReadOnlyList<int> TcpPorts { get; init; } = [22, 80, 88, 135, 389, 443, 445, 902, 5985, 5986, 8006, 9392];
     public TimeSpan ProbeTimeout { get; init; } = TimeSpan.FromMilliseconds(1500);
     /// <summary>Gleichzeitig geprüfte Hosts (begrenzt die Last und EDR-Auffälligkeit).</summary>
     public int Parallelism { get; init; } = 32;

@@ -31,13 +31,124 @@ public sealed class CollectionRunnerTests : IDisposable
         }
     }
 
-    private (CollectionRunner Runner, RunStore Store, List<RunEvent> Events) Create(int parallelism = 1)
+    private (CollectionRunner Runner, RunStore Store, List<RunEvent> Events) Create(int parallelism = 1, TimeSpan? timeout = null)
     {
         var store = RunStore.Create(_dir, "ZZZ QA Kunde", DateTimeOffset.Now);
         var events = new List<RunEvent>();
         var progress = new SyncProgress<RunEvent>(e => { lock (events) events.Add(e); });
         var transport = new TransportSettings(ScopePolicy.Parse(["127.0.0.1"]), new MemoryAuditSink());
-        return (new CollectionRunner(transport, store, progress, new RunOptions { Parallelism = parallelism }), store, events);
+        var options = new RunOptions { Parallelism = parallelism };
+        if (timeout is { } t) options = new RunOptions { Parallelism = parallelism, CollectorTimeout = t };
+        return (new CollectionRunner(transport, store, progress, options), store, events);
+    }
+
+    private static CollectJob Job(string address, ICollector collector, params CredentialProfile[] profiles) =>
+        new(new Target { Address = address }, collector, profiles);
+
+    [Fact]
+    public async Task Shared_data_is_read_once_per_run_and_again_in_the_next_run()
+    {
+        var (runner, store, _) = Create(parallelism: 2);
+        using var _s = store;
+        var reads = 0;
+        var collector = new FakeCollector(ctx => ctx.OnceAsync("domain", () =>
+        {
+            Interlocked.Increment(ref reads);
+            return Task.FromResult(true);
+        }));
+        await runner.RunAsync([Job("10.0.0.1", collector), Job("10.0.0.2", collector), Job("10.0.0.3", collector)], TestContext.Current.CancellationToken);
+        Assert.Equal(1, reads);
+
+        // Gegenprobe: Ein neuer Lauf hat eine eigene Abstimmung und liest erneut.
+        await runner.RunAsync([Job("10.0.0.1", collector)], TestContext.Current.CancellationToken);
+        Assert.Equal(2, reads);
+    }
+
+    [Fact]
+    public async Task Shared_data_is_read_again_when_its_reader_switches_profile()
+    {
+        var (runner, store, _) = Create();
+        using var _s = store;
+        var bad = Profile("Alt");
+        var good = Profile("Neu");
+        var reads = 0;
+        var collector = new FakeCollector(async ctx =>
+        {
+            await ctx.OnceAsync("domain", () =>
+            {
+                Interlocked.Increment(ref reads);
+                ctx.Output.Data["domain"] = ctx.Credential!.Name;
+                return Task.FromResult(true);
+            });
+            // Anmeldefehler erst nach dem gemeinsamen Teil (z. B. LDAP 49 mitten im Lesen).
+            if (ctx.Credential == bad) throw new AuthenticationFailedException("abgelehnt");
+        });
+
+        var results = await runner.RunAsync([Job("10.0.0.1", collector, bad, good)], TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, reads);
+        Assert.Equal("Neu", (string?)results[0].Data["domain"]);
+    }
+
+    [Fact]
+    public async Task Waiting_for_shared_data_frees_the_parallel_slot_and_pauses_the_time_limit()
+    {
+        // Zwei Plätze: A liest und wartet auf C; B wartet auf A. Hielte B seinen Platz, käme C nie dran (Test liefe ins Leere);
+        // liefe Bs Zeitlimit beim Warten weiter, wäre B danach abgebrochen.
+        var (runner, store, _) = Create(parallelism: 2, timeout: TimeSpan.FromMilliseconds(300));
+        using var _s = store;
+        var holding = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var collector = new FakeCollector(async ctx =>
+        {
+            switch (ctx.Target.Address)
+            {
+                case "10.0.0.1":
+                    // A ignoriert sein Zeitlimit bewusst, damit nur B geprüft wird.
+                    await ctx.OnceAsync("domain", async () =>
+                    {
+                        holding.SetResult();
+                        await gate.Task;
+                        return true;
+                    });
+                    break;
+                case "10.0.0.2":
+                    await holding.Task;
+                    await ctx.OnceAsync("domain", () => Task.FromResult(true));
+                    ctx.Cancellation.ThrowIfCancellationRequested();
+                    ctx.Output.Data["b"] = true;
+                    break;
+                default:
+                    // C simuliert Arbeit, die länger dauert als Bs Zeitlimit, und gibt A dann frei.
+                    await Task.Delay(TimeSpan.FromMilliseconds(600), TestContext.Current.CancellationToken);
+                    gate.SetResult();
+                    break;
+            }
+        });
+
+        using var guard = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        guard.CancelAfter(TimeSpan.FromSeconds(30));
+        var results = await runner.RunAsync([Job("10.0.0.1", collector), Job("10.0.0.2", collector), Job("10.0.0.3", collector)], guard.Token);
+
+        Assert.Equal(CollectStatus.Ok, results[1].Status);
+        Assert.Equal(true, (bool?)results[1].Data["b"]);
+    }
+
+    [Fact]
+    public void Ad_collector_is_not_planned_with_local_accounts()
+    {
+        var local = new CredentialProfile { Name = "Lokal", Kind = CredentialKind.UserPassword, UserName = @".\Administrator", Secret = CredentialProfile.ToSecure("x") };
+        var plain = new CredentialProfile { Name = "Ohne Domäne", Kind = CredentialKind.UserPassword, UserName = "admin", Secret = CredentialProfile.ToSecure("x") };
+        var domain = new CredentialProfile { Name = "Domäne", Kind = CredentialKind.UserPassword, UserName = @"CORP\admin", Secret = CredentialProfile.ToSecure("x") };
+        var dc = new Target { Address = "10.0.0.5", OpenPorts = [88, 135, 389, 445] };
+
+        var jobs = CollectorCatalog.Plan([dc], [local, plain, domain]);
+
+        Assert.Equal(["Domäne"], jobs.Single(j => j.Collector.Name == "activedirectory").Credentials.Select(c => c!.Name));
+        // Gegenprobe: Der Windows-Collector bekommt weiterhin alle Profile.
+        Assert.Equal(3, jobs.Single(j => j.Collector.Name == "windows").Credentials.Count);
+        // Nur lokale Profile: dann das angemeldete Konto statt eines aussichtslosen Versuchs.
+        Assert.Equal([null], CollectorCatalog.Plan([dc], [local]).Single(j => j.Collector.Name == "activedirectory").Credentials);
     }
 
     private static CredentialProfile Profile(string name) =>
