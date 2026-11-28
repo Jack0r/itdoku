@@ -33,7 +33,6 @@ public sealed class WindowsCollector : ICollector
         var credential = ctx.Credential is { Kind: CredentialKind.UserPassword } ? ctx.Credential : null;
         ctx.Step("Verbindung aufbauen");
         using var cim = await ConnectAsync(ctx, credential, ct).ConfigureAwait(false);
-        ctx.MarkAuthenticated();
         var data = ctx.Output.Data;
         // Unbekannt (null), wenn "System lesen" scheitert: dann lieber auslassen als auf einem DC die Domäne aufzählen.
         uint? domainRole = null;
@@ -53,6 +52,10 @@ public sealed class WindowsCollector : ICollector
                 domainRole = Convert.ToUInt32(role);
             if (os.Count > 0 && os[0].TryGetValue("ProductType", out var pt) && pt is not null)
                 productType = Convert.ToUInt32(pt);
+            // Bestätigt ist das Profil erst nach einer echten Abfrage: Der Verbindungstest könnte ohne
+            // Anmeldung laufen. Der eigene Rechner zählt nie (lokal werden Zugangsdaten nicht geprüft).
+            if (os.Count > 0 && !ScopedResolver.IsLocalName(ctx.Target.ConnectName))
+                ctx.MarkAuthenticated();
         }).ConfigureAwait(false);
 
         await ctx.SectionAsync("Prozessoren und Arbeitsspeicher lesen", () =>

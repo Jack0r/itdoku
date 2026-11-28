@@ -58,8 +58,9 @@ public sealed class SecurityReviewTests : IDisposable
         using var _ = store;
         var running = 0;
         var maxParallel = 0;
-        var collector = new LambdaCollector(async _ =>
+        var collector = new LambdaCollector(async ctx =>
         {
+            ctx.MarkAuthenticated(); // erst eine gemeldete Anmeldung bestätigt das Profil
             var now = Interlocked.Increment(ref running);
             InterlockedMax(ref maxParallel, now);
             await Task.Delay(100, Ct);

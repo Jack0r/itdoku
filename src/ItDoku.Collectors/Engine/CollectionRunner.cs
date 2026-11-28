@@ -35,7 +35,16 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
     {
         public SemaphoreSlim Lock { get; } = new(1, 1);
         public volatile bool Verified;
+        /// <summary>„Zugriff verweigert“ in Folge, ohne Erfolg dazwischen.</summary>
+        public int DeniedStreak;
     }
+
+    /// <summary>
+    /// Code 5 kann bei NTLM/DCOM auch ein falsches Kennwort sein und zählt dann am DC als Fehlversuch.
+    /// Deshalb sperrt auch ein bestätigtes Profil nach so vielen Code-5-Fehlern in Folge.
+    /// Sicherheitsparameter unter üblichen Sperrschwellen (5–10), bewusst keine Einstellung.
+    /// </summary>
+    internal const int MaxAccessDeniedStreak = 3;
 
     /// <summary>Hält die Profilsperre eines Versuchs; Freigabe genau einmal (nach Anmeldung oder am Ende).</summary>
     private sealed class GateLease(ProfileGate gate)
@@ -122,19 +131,28 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
 
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(options.CollectorTimeout);
+            var profileGate = credential is null ? null : _profileGates.GetOrAdd(credential.Id, _ => new ProfileGate());
+            // Bestätigt wird ein Profil nur, wenn der Collector eine echte Anmeldung meldet
+            // (ein Lauf gegen den eigenen Rechner prüft das Kennwort nicht).
+            Action? authenticated = profileGate is null ? null : () =>
+            {
+                Volatile.Write(ref profileGate.DeniedStreak, 0);
+                if (lease is not null) lease.MarkVerified();
+                else profileGate.Verified = true;
+            };
             var context = new CollectContext(target, credential, transport, output,
                 step => Report(RunEventLevel.Step, step, target.DisplayName, collector.Name),
-                timeout.Token, lease is null ? null : lease.MarkVerified);
+                timeout.Token, authenticated);
             try
             {
                 await collector.CollectAsync(context, timeout.Token).ConfigureAwait(false);
-                lease?.MarkVerified();
                 break;
             }
-            catch (AuthenticationFailedException ex) when (credential is not null && ex.AccessDenied && IsVerified(credential))
+            catch (AuthenticationFailedException ex) when (credential is not null && profileGate is { Verified: true }
+                                                           && ex.AccessDenied && IsDomainAccount(credential)
+                                                           && Interlocked.Increment(ref profileGate.DeniedStreak) < MaxAccessDeniedStreak)
             {
-                // Bestätigtes Profil, nur auf diesem System ohne Rechte: nicht sperren (Code 5 zählt nicht als
-                // Fehlversuch am DC), aber hier das nächste Profil versuchen.
+                // Bestätigtes Domänenkonto, auf diesem System ohne Rechte: nicht sperren, hier das nächste Profil versuchen.
                 output.Status = CollectStatus.Failed;
                 output.Errors.Add(ex.Message);
                 carried.Add($"Profil '{credential.Name}': Zugriff verweigert");
@@ -217,8 +235,17 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
         return output;
     }
 
-    private bool IsVerified(CredentialProfile credential) =>
-        _profileGates.TryGetValue(credential.Id, out var gate) && gate.Verified;
+    /// <summary>
+    /// DOMÄNE\Benutzer oder UPN. Bei lokalen oder unqualifizierten Konten ist auf jedem Zielsystem ein
+    /// anderes Konto gemeint; eine Anmeldung an einem System bestätigt dort nichts.
+    /// </summary>
+    internal static bool IsDomainAccount(CredentialProfile credential)
+    {
+        var user = credential.UserName ?? "";
+        if (user.Contains('@', StringComparison.Ordinal)) return true;
+        var i = user.IndexOf('\\', StringComparison.Ordinal);
+        return i > 0 && user[..i] is not ("." or "localhost");
+    }
 
     private static bool SkipDisabled(CredentialProfile? credential, List<string> carried)
     {

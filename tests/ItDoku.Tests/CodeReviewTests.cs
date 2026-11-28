@@ -248,22 +248,96 @@ public sealed class CodeReviewTests : IDisposable
         Assert.True(profile.IsDisabled);
     }
 
+    private static CredentialProfile DomainProfile(string user = @"ZZZQA\qa") =>
+        new() { Name = "QA-Domäne", Kind = CredentialKind.UserPassword, UserName = user, Secret = CredentialProfile.ToSecure("x") };
+
+    [Theory]
+    [InlineData(@"ZZZQA\qa", true)]
+    [InlineData("qa@zzzqa.example", true)]
+    [InlineData("qa", false)]
+    [InlineData(@".\qa", false)]
+    [InlineData(@"localhost\qa", false)]
+    public void Domain_accounts_are_recognized(string user, bool expected) =>
+        Assert.Equal(expected, CollectionRunner.IsDomainAccount(DomainProfile(user)));
+
+    private static LambdaCollector DeniedOn(params string[] addresses) => new(ctx =>
+    {
+        if (addresses.Contains(ctx.Target.Address))
+            throw AuthErrors.Fail(ctx.Credential, ctx.Target.Address, "CIM", new System.ComponentModel.Win32Exception(5));
+        ctx.MarkAuthenticated();
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public async Task Access_denied_on_one_host_keeps_verified_profile()
     {
         var (runner, store) = Runner(parallelism: 1);
         using var _ = store;
-        var profile = Profile();
-        var collector = new LambdaCollector(ctx =>
-        {
-            if (ctx.Target.Address == "10.0.0.2")
-                throw AuthErrors.Fail(ctx.Credential, ctx.Target.Address, "CIM", new System.ComponentModel.Win32Exception(5));
-            ctx.MarkAuthenticated();
-            return Task.CompletedTask;
-        });
-        var results = await runner.RunAsync(Jobs(collector, 3, profile), Ct);
+        var profile = DomainProfile();
+        var results = await runner.RunAsync(Jobs(DeniedOn("10.0.0.2"), 3, profile), Ct);
         Assert.Equal([CollectStatus.Ok, CollectStatus.Failed, CollectStatus.Ok], results.Select(r => r.Status));
         Assert.False(profile.IsDisabled);
+    }
+
+    [Fact]
+    public async Task Access_denied_streak_disables_verified_profile()
+    {
+        // Code 5 kann ein falsches Kennwort sein (NTLM/DCOM): nach MaxAccessDeniedStreak in Folge sperren.
+        var (runner, store) = Runner(parallelism: 1);
+        using var _ = store;
+        var profile = DomainProfile();
+        var results = await runner.RunAsync(Jobs(DeniedOn("10.0.0.2", "10.0.0.3", "10.0.0.4", "10.0.0.5"), 6, profile), Ct);
+        Assert.Equal(3, CollectionRunner.MaxAccessDeniedStreak);
+        Assert.True(profile.IsDisabled);
+        Assert.Equal([CollectStatus.Ok, CollectStatus.Failed, CollectStatus.Failed, CollectStatus.Failed, CollectStatus.Skipped, CollectStatus.Skipped],
+            results.Select(r => r.Status));
+    }
+
+    [Fact]
+    public async Task Success_resets_access_denied_streak()
+    {
+        // Gegenprobe zum Zähler: Erfolge dazwischen setzen ihn zurück
+        var (runner, store) = Runner(parallelism: 1);
+        using var _ = store;
+        var profile = DomainProfile();
+        var results = await runner.RunAsync(Jobs(DeniedOn("10.0.0.2", "10.0.0.3", "10.0.0.5", "10.0.0.6"), 6, profile), Ct);
+        Assert.False(profile.IsDisabled);
+        Assert.Equal(2, results.Count(r => r.Status == CollectStatus.Ok));
+    }
+
+    [Fact]
+    public async Task Access_denied_for_local_account_disables_even_when_verified()
+    {
+        var (runner, store) = Runner(parallelism: 1);
+        using var _ = store;
+        var profile = DomainProfile("qa");
+        var results = await runner.RunAsync(Jobs(DeniedOn("10.0.0.2"), 3, profile), Ct);
+        Assert.True(profile.IsDisabled);
+        Assert.Equal(CollectStatus.Skipped, results[2].Status);
+    }
+
+    [Fact]
+    public async Task Job_success_without_reported_login_does_not_verify_profile()
+    {
+        // Ein Lauf gegen den eigenen Rechner prüft kein Kennwort: ohne MarkAuthenticated bleibt das Profil unbestätigt,
+        // ein anschließendes „Zugriff verweigert“ sperrt dann sofort.
+        var (runner, store) = Runner(parallelism: 1);
+        using var _ = store;
+        var profile = DomainProfile();
+        var collector = new LambdaCollector(ctx => ctx.Target.Address == "10.0.0.1"
+            ? Task.CompletedTask
+            : throw AuthErrors.Fail(ctx.Credential, ctx.Target.Address, "CIM", new System.ComponentModel.Win32Exception(5)));
+        await runner.RunAsync(Jobs(collector, 2, profile), Ct);
+        Assert.True(profile.IsDisabled);
+    }
+
+    [Fact]
+    public void Sspi_logon_denied_is_logon_failure()
+    {
+        Assert.True(AuthErrors.IsAuthFailure(new Exception("Fehler 0x8009030C bei der Anmeldung")));
+        Assert.False(AuthErrors.IsAccessDeniedOnly(new Exception("x", new Exception("Code 0x8009030C")) { HResult = unchecked((int)0x80070005) }));
+        Assert.True(AuthErrors.IsAuthFailure(new System.ComponentModel.Win32Exception(1793)));
+        Assert.False(AuthErrors.IsAuthFailure(new Exception("Fehler 0x80090301"))); // Gegenprobe: anderer SSPI-Code
     }
 
     [Fact]

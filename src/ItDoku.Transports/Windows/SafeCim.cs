@@ -32,10 +32,12 @@ public sealed partial class SafeCim : IDisposable
     private readonly TransportSettings _ctx;
     // Abbruch und Zeitlimit des Auftrags gelten für alle Abfragen dieser Verbindung.
     private readonly CancellationToken _ct;
+    private readonly CredentialProfile? _credential;
     public string Computer { get; }
 
-    private SafeCim(CimSession session, TransportSettings ctx, string computer, CancellationToken ct)
+    private SafeCim(CimSession session, TransportSettings ctx, string computer, CredentialProfile? credential, CancellationToken ct)
     {
+        _credential = credential;
         _session = session;
         _ctx = ctx;
         Computer = computer;
@@ -89,7 +91,7 @@ public sealed partial class SafeCim : IDisposable
             throw;
         }
         ctx.Audit.Record(computer, $"CIM/{protocol}", "Verbindung", "ok");
-        return new SafeCim(session, ctx, computer, ct);
+        return new SafeCim(session, ctx, computer, credential, ct);
     }
 
     public IReadOnlyList<IReadOnlyDictionary<string, object?>> Query(string cimNamespace, string wql)
@@ -108,8 +110,20 @@ public sealed partial class SafeCim : IDisposable
         catch (Exception ex)
         {
             _ctx.Audit.Record(Computer, "CIM", $"{cimNamespace}: {wql}", "Fehler", ex.GetType().Name);
+            ThrowIfLogonFailure(ex);
             throw;
         }
+    }
+
+    /// <summary>
+    /// Ein echter Anmeldefehler mitten im Lesen (z. B. Kennwort während des Laufs geändert) darf nicht als
+    /// Hinweis untergehen, sonst folgt je Abfrage ein weiterer Fehlversuch. Reines „Zugriff verweigert“
+    /// (z. B. ein geschützter Namespace) bleibt ein Hinweis des Abschnitts.
+    /// </summary>
+    private void ThrowIfLogonFailure(Exception ex)
+    {
+        if (ex is not AuthenticationFailedException && AuthErrors.IsAuthFailure(ex) && !AuthErrors.IsAccessDeniedOnly(ex))
+            throw AuthErrors.Fail(_credential, Computer, "CIM", ex);
     }
 
     /// <summary>Ruft eine der freigegebenen, lesenden Methoden auf (z. B. StdRegProv.GetStringValue).</summary>
@@ -126,7 +140,18 @@ public sealed partial class SafeCim : IDisposable
         foreach (var (name, value) in parameters)
             args.Add(CimMethodParameter.Create(name, value, CimFlags.In));
         using var options = new CimOperationOptions { Timeout = _ctx.Timeout, CancellationToken = _ct };
-        using var result = _session.InvokeMethod(cimNamespace, className, methodName, args, options);
+        CimMethodResult invoked;
+        try
+        {
+            invoked = _session.InvokeMethod(cimNamespace, className, methodName, args, options);
+        }
+        catch (Exception ex)
+        {
+            _ctx.Audit.Record(Computer, "CIM", $"Methode {key}", "Fehler", ex.GetType().Name);
+            ThrowIfLogonFailure(ex);
+            throw;
+        }
+        using var result = invoked;
         var dict = result.OutParameters.ToDictionary(p => p.Name, p => CimConvert.ToValue(p.Value), StringComparer.OrdinalIgnoreCase);
         dict["ReturnValue"] = CimConvert.ToValue(result.ReturnValue?.Value);
         _ctx.Audit.Record(Computer, "CIM", $"Methode {key}", "ok");

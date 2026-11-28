@@ -31,7 +31,7 @@ Alle Zugriffe laufen über eine zentrale Transport-Schicht, die verändernde Akt
 | SNMP | nur GET/GETNEXT/GETBULK; die Schicht kennt kein SET. SNMPv3 mit SHA-2 und AES-256 |
 | SSH | nur Befehle aus einer festen Freigabeliste je Gerätetyp; keine Sonderzeichen, keine Platzhalter |
 
-**Schutz vor Kontosperren:** Wird eine Anmeldung abgelehnt (falsches Kennwort, Konto gesperrt oder abgelaufen), verwendet ITDoku dieses Zugangsprofil für den Rest des Laufs nicht mehr. Ein noch nicht bestätigtes Profil wird nie gleichzeitig an mehreren Systemen ausprobiert. „Zugriff verweigert“ (gültiges Konto ohne Rechte auf einem System) zählt am Domänencontroller nicht als Fehlversuch: Nach einer ersten erfolgreichen Anmeldung scheitert dann nur dieses eine System, vorher wird das Profil ebenfalls gesperrt.
+**Schutz vor Kontosperren:** Wird eine Anmeldung abgelehnt (falsches Kennwort, Konto gesperrt oder abgelaufen), verwendet ITDoku dieses Zugangsprofil für den Rest des Laufs nicht mehr. Ein noch nicht bestätigtes Profil wird nie gleichzeitig an mehreren Systemen ausprobiert. „Zugriff verweigert“ ist nicht eindeutig: Es kann ein Konto ohne Rechte auf diesem System sein, bei NTLM/DCOM aber auch ein falsches Kennwort. Deshalb gilt: Vor der ersten erfolgreichen Anmeldung sperrt es das Profil sofort. Danach scheitert bei einem Domänenkonto zunächst nur dieses eine System; nach drei solchen Fehlern in Folge ohne Erfolg dazwischen wird das Profil ebenfalls gesperrt. Lokale Konten sperren immer sofort. Eine Anmeldung am eigenen Rechner gilt nicht als Bestätigung.
 
 **Nachweis:** Jeder Lauf schreibt ein Audit-Log (`audit.jsonl`) mit Ziel, Protokoll, Abfrage, Ergebnis und tatsächlich verbundener IP-Adresse; ohne Kennwörter und ohne Token.
 

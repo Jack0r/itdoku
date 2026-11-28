@@ -14,8 +14,11 @@ namespace ItDoku.Transports;
 public static partial class AuthErrors
 {
     // ERROR_ACCESS_DENIED, LOGON_FAILURE, ACCOUNT_RESTRICTION, INVALID_LOGON_HOURS, INVALID_WORKSTATION,
-    // PASSWORD_EXPIRED, ACCOUNT_DISABLED, PASSWORD_MUST_CHANGE, ACCOUNT_LOCKED_OUT, WRONG_PASSWORD
-    private static readonly HashSet<int> Win32Codes = [5, 1326, 1327, 1328, 1329, 1330, 1331, 1907, 1909, 86];
+    // PASSWORD_EXPIRED, ACCOUNT_DISABLED, PASSWORD_MUST_CHANGE, ACCOUNT_LOCKED_OUT, WRONG_PASSWORD, ACCOUNT_EXPIRED
+    private static readonly HashSet<int> Win32Codes = [5, 1326, 1327, 1328, 1329, 1330, 1331, 1907, 1909, 86, 1793];
+
+    // SSPI meldet ein falsches Kennwort bei Negotiate/Kerberos als SEC_E_LOGON_DENIED, nicht als 0x8007xxxx.
+    private const int SecELogonDenied = unchecked((int)0x8009030C);
 
     private const int AccessDeniedCode = 5;
 
@@ -44,9 +47,14 @@ public static partial class AuthErrors
                 if (CimErrorCode(c) is { } cimCode) codes.Add(cimCode);
             }
             if (Win32FromHResult(e.HResult) is { } h) codes.Add(h);
+            if (e.HResult == SecELogonDenied) codes.Add(1326);
             // Manche Schichten nennen den Code nur im Text als 0x8007xxxx; das ist sprachunabhängig.
             foreach (Match m in HexCode().Matches(e.Message))
-                if (Win32FromHResult(int.Parse(m.Groups[1].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture)) is { } t2) codes.Add(t2);
+            {
+                var value = int.Parse(m.Groups[1].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+                if (value == SecELogonDenied) codes.Add(1326);
+                else if (Win32FromHResult(value) is { } t2) codes.Add(t2);
+            }
         }
         codes.IntersectWith(Win32Codes);
         if (codes.Count == 0) return AuthFailureKind.None;
@@ -78,7 +86,7 @@ public static partial class AuthErrors
         }
     }
 
-    [GeneratedRegex(@"0x(8007[0-9A-Fa-f]{4})")]
+    [GeneratedRegex(@"0x(8007[0-9A-Fa-f]{4}|8009030[Cc])")]
     private static partial Regex HexCode();
 
     /// <summary>
