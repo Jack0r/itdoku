@@ -63,6 +63,21 @@ public class ArchitectureTests
         Assert.Empty(ForbiddenReferences(collectors));
     }
 
+    /// <summary>
+    /// ICimReader ist öffentlich, damit Leser mit Beispieldaten testbar sind. Eine eigene Umsetzung in den
+    /// Collectors würde die Prüfungen von SafeCim (nur SELECT, gesperrte Klassen, Registry-Sperren) umgehen.
+    /// </summary>
+    [Fact]
+    public void Only_the_transport_implements_cim_reader()
+    {
+        var reader = typeof(ItDoku.Transports.Windows.ICimReader);
+        var implementations = new[] { typeof(ItDoku.Collectors.CollectorsAssembly).Assembly, typeof(ItDoku.ViewModels.WizardViewModel).Assembly, reader.Assembly }
+            .SelectMany(a => a.GetTypes())
+            .Where(t => t is { IsInterface: false } && reader.IsAssignableFrom(t))
+            .ToArray();
+        Assert.Equal([typeof(ItDoku.Transports.Windows.SafeCim)], implementations);
+    }
+
     [Fact]
     public void ViewModels_use_no_network_libraries_directly()
     {

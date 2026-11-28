@@ -20,7 +20,12 @@ public static partial class CimClassPolicy
     [GeneratedRegex(
         @"\b(CIM_\w+|Win32_Product\w*|Win32_SoftwareElement\w*|Win32_SoftwareFeature\w*|Win32_Patch\w*|Win32_Property|" +
         @"Win32_ApplicationService|Win32_ActionCheck|Win32_CheckCheck|Win32_ShortcutAction|Win32_ODBC\w*|Win32_Binary|" +
-        @"Win32_\w+(Action|Specification\w*)|Win32_LaunchCondition|Win32_Condition|Win32_ReserveCost|Win32_ServiceControl)\b",
+        @"Win32_\w+(Action|Specification\w*)|Win32_LaunchCondition|Win32_Condition|Win32_ReserveCost|Win32_ServiceControl|" +
+        // Assoziationen des MSI-Providers (msi.mof), die auf Win32_Product/Win32_SoftwareElement verweisen
+        @"Win32_InstalledSoftwareElement|Win32_ApplicationCommandLine|Win32_CommandLineAccess|Win32_MSIResource|" +
+        @"Win32_SettingCheck|Win32_ManagedSystemElementResource|Win32_ShortcutSAP|" +
+        // SCCM-Netzwerkzugriffskonto: Zugangsdaten (DPAPI-verschlüsselt), kein Doku-Inhalt
+        @"CCM_NetworkAccessAccount)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Blocked();
 }

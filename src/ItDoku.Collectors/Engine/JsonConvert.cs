@@ -20,14 +20,37 @@ public static class JsonConvert
         double d => JsonValue.Create(d),
         // Über die kürzeste Textform, sonst wird 0.1f zu 0.100000001…
         float f => JsonValue.Create(decimal.Parse(f.ToString("R", CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture)),
-        DateTime dt => JsonValue.Create(new DateTimeOffset(dt.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(dt, DateTimeKind.Local) : dt)),
-        DateTimeOffset dto => JsonValue.Create(dto),
+        DateTime or DateTimeOffset => ToTime(value) is { } time ? JsonValue.Create(time) : null,
         TimeSpan ts => JsonValue.Create(ts.ToString("c", CultureInfo.InvariantCulture)),
         byte[] bytes => JsonValue.Create(Convert.ToHexString(bytes)),
         IReadOnlyDictionary<string, object?> dict => ToObject(dict),
         System.Collections.IEnumerable list => new JsonArray(list.Cast<object?>().Select(ToNode).ToArray()),
         _ => JsonValue.Create(Convert.ToString(value, CultureInfo.InvariantCulture)),
     };
+
+    /// <summary>
+    /// Zeitpunkt aus CIM: DateTime ohne Zeitzone gilt als lokale Zeit des Rechners, der die Werte umgewandelt hat.
+    /// Fehlende Werte (DateTime.MinValue) ergeben null statt einer Ausnahme bei Zeitzonen östlich von UTC.
+    /// </summary>
+    public static DateTimeOffset? ToTime(object? value)
+    {
+        switch (value)
+        {
+            case DateTimeOffset dto:
+                return dto == DateTimeOffset.MinValue || dto == DateTimeOffset.MaxValue ? null : dto;
+            case DateTime dt when dt != DateTime.MinValue && dt != DateTime.MaxValue:
+                try
+                {
+                    return new DateTimeOffset(dt.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(dt, DateTimeKind.Local) : dt);
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    return null;
+                }
+            default:
+                return null;
+        }
+    }
 
     public static JsonObject ToObject(IReadOnlyDictionary<string, object?> dict, IEnumerable<string>? keep = null)
     {

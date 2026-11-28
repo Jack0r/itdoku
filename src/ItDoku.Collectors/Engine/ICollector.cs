@@ -71,12 +71,16 @@ public sealed class CollectContext
         {
             await action().ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not (AuthenticationFailedException or OperationCanceledException or ReadOnlyViolationException or ScopeViolationException))
+        catch (Exception ex) when (!IsFatal(ex))
         {
             Output.Warnings.Add($"{step}: {ex.Message}");
             Output.Status = CollectStatus.Partial;
         }
     }
+
+    /// <summary>Fehler, die nie zu einem Hinweis werden dürfen (siehe <see cref="SectionAsync(string, Func{Task})"/>).</summary>
+    public static bool IsFatal(Exception ex) =>
+        ex is AuthenticationFailedException or OperationCanceledException or ReadOnlyViolationException or ScopeViolationException;
 
     public Task SectionAsync(string step, Action action) => SectionAsync(step, () =>
     {

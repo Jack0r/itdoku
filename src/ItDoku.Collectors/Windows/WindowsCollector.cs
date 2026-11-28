@@ -16,7 +16,6 @@ namespace ItDoku.Collectors.Windows;
 public sealed class WindowsCollector : ICollector
 {
     private const string Cimv2 = @"root\cimv2";
-    private const uint Hklm = 0x80000002;
 
     public string Name => "windows";
     public string DisplayName => "Windows-Basis";
@@ -101,7 +100,15 @@ public sealed class WindowsCollector : ICollector
             ctx.Output.Warnings.Add("Lokale Administratoren nicht gelesen: Rolle des Systems unbekannt (auf einem Domänencontroller wäre das die ganze Domäne)");
         }
 
-        await ctx.SectionAsync("Installierte Software lesen", () => data["software"] = ReadSoftware(cim)).ConfigureAwait(false);
+        await ctx.SectionAsync("Installierte Software lesen", () =>
+        {
+            var warnings = new List<string>();
+            data["software"] = ReadSoftware(cim, warnings);
+            if (warnings.Count == 0) return;
+            // Unvollständige Liste: wie ein Abschnittsfehler kennzeichnen.
+            ctx.Output.Warnings.AddRange(warnings);
+            ctx.Output.Status = CollectStatus.Partial;
+        }).ConfigureAwait(false);
 
         // Win32_ServerFeature gibt es nur auf Windows Server; auf Clients wäre "Ungültige Klasse" ein Fehlhinweis.
         if (productType is not null and not 1)
@@ -119,6 +126,54 @@ public sealed class WindowsCollector : ICollector
         }).ConfigureAwait(false);
 
         await ctx.SectionAsync("Ausstehenden Neustart prüfen", () => data["pendingReboot"] = ReadPendingReboot(cim)).ConfigureAwait(false);
+        await ReadDetailsAsync(ctx, cim, productType, DateTimeOffset.Now).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Abschnitte aus Etappe 1a. Eigene Methode auf <see cref="ICimReader"/>, damit sie mit Beispieldaten testbar ist.
+    /// </summary>
+    internal static async Task ReadDetailsAsync(CollectContext ctx, ICimReader cim, uint? productType, DateTimeOffset now)
+    {
+        var data = ctx.Output.Data;
+        await ctx.SectionAsync("Geplante Aufgaben lesen", () => data["scheduledTasks"] = WindowsDetails.ReadScheduledTasks(cim)).ConfigureAwait(false);
+        await ctx.SectionAsync("Zertifikate lesen", () => data["certificates"] = WindowsDetails.ReadCertificates(cim)).ConfigureAwait(false);
+        await ctx.SectionAsync("Fehler der letzten 7 Tage lesen", () => data["events"] = WindowsDetails.ReadEvents(cim, now)).ConfigureAwait(false);
+        await ctx.SectionAsync("BitLocker lesen", () => data["bitlocker"] = WindowsDetails.ReadBitLocker(cim)).ConfigureAwait(false);
+        await ctx.SectionAsync("SMB-Einstellungen lesen", () => data["smbServer"] = WindowsDetails.ReadSmbServer(cim)).ConfigureAwait(false);
+        // Drei getrennte Abschnitte: ein unlesbarer SCHANNEL-Schlüssel soll RDP und Updatequelle nicht mitreißen.
+        var security = new JsonObject();
+        data["security"] = security;
+        await ctx.SectionAsync("TLS/SSL-Einstellungen lesen", () => security["schannel"] = WindowsDetails.ReadSchannel(cim)).ConfigureAwait(false);
+        await ctx.SectionAsync("Remotedesktop-Einstellungen lesen", () => security["rdp"] = WindowsDetails.ReadRdp(cim)).ConfigureAwait(false);
+        await ctx.SectionAsync("Updatequelle lesen", () => security["updateSource"] = WindowsDetails.ReadUpdateSource(cim)).ConfigureAwait(false);
+
+        // Rollen nur auf Servern; welche es gibt, zeigen die Dienste (vorher gelesen). Ohne Dienstliste keine Fehlversuche.
+        // Je Rolle ein eigener Abschnitt: Fehlt z. B. das Recht auf den DNS-Namespace, bleiben SQL und CA erhalten.
+        if (productType is not null and not 1 && data["services"] is JsonArray services)
+        {
+            var names = services.Select(s => (s?["Name"] as JsonValue)?.TryGetValue<string>(out var n) == true ? n : null)
+                .OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var roles = new JsonObject { ["notCollected"] = WindowsDetails.NotCollectedRoles(names) };
+            data["roles"] = roles;
+            if (WindowsDetails.HasDns(names))
+                await ctx.SectionAsync("DNS-Server lesen", () =>
+                {
+                    var (zones, forwarders) = WindowsDetails.ReadDns(cim);
+                    roles["dnsZones"] = zones;
+                    roles["dnsForwarders"] = forwarders;
+                }).ConfigureAwait(false);
+            if (WindowsDetails.HasSql(names))
+                await ctx.SectionAsync("SQL-Server-Instanzen lesen", () => roles["sqlInstances"] = WindowsDetails.ReadSql(cim)).ConfigureAwait(false);
+            if (WindowsDetails.HasCa(names))
+                await ctx.SectionAsync("Zertifizierungsstelle lesen", () => roles["certificateAuthority"] = WindowsDetails.ReadCertificateAuthority(cim)).ConfigureAwait(false);
+            if (WindowsDetails.HasWsus(names))
+                await ctx.SectionAsync("WSUS lesen", () => roles["wsus"] = WindowsDetails.ReadWsus(cim)).ConfigureAwait(false);
+        }
+
+        await ctx.SectionAsync("Hyper-V lesen", () =>
+        {
+            if (HyperVReader.IsInstalled(cim)) data["hyperV"] = HyperVReader.Read(cim);
+        }).ConfigureAwait(false);
     }
 
     private static async Task<SafeCim> ConnectAsync(CollectContext ctx, CredentialProfile? credential, CancellationToken ct)
@@ -138,7 +193,7 @@ public sealed class WindowsCollector : ICollector
         }
     }
 
-    private static JsonArray ReadLocalAdmins(SafeCim cim)
+    private static JsonArray ReadLocalAdmins(ICimReader cim)
     {
         // Gruppenname ist sprachabhängig ("Administratoren"), daher über die bekannte SID.
         var group = cim.Query(Cimv2, "SELECT Name, Domain FROM Win32_Group WHERE LocalAccount = TRUE AND SID = 'S-1-5-32-544'");
@@ -155,50 +210,58 @@ public sealed class WindowsCollector : ICollector
         _ => part?.ToString() ?? "",
     };
 
-    private static string Escape(string? s) => (s ?? "").Replace("\\", "\\\\").Replace("'", "\\'");
+    // WQL-Zeichenkette in '…', die selbst in "…" steht (GroupComponent): alle drei Sonderzeichen maskieren.
+    private static string Escape(string? s) => (s ?? "").Replace("\\", "\\\\").Replace("'", "\\'").Replace("\"", "\\\"");
 
-    private static JsonArray ReadSoftware(SafeCim cim)
+    /// <summary>
+    /// Installierte Software aus den Uninstall-Schlüsseln. Ein unlesbarer Eintrag kostet nur sich selbst;
+    /// wie viele fehlen, steht als Hinweis in <paramref name="warnings"/>, damit die Liste nicht vollständig wirkt.
+    /// </summary>
+    internal static JsonArray ReadSoftware(ICimReader cim, ICollection<string> warnings)
     {
         var result = new JsonArray();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var failed = 0;
+        string? firstError = null;
         foreach (var root in new[] { @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall" })
         {
-            var keys = Registry(cim, "EnumKey", root, null);
-            // 2 = Schlüssel fehlt (z. B. kein WOW6432Node); alles andere ist ein echter Fehler, sonst stünde "keine Software" im Bericht.
-            var rc = Convert.ToUInt32(keys.GetValueOrDefault("ReturnValue") ?? 0u);
-            if (rc == 2) continue;
-            if (rc != 0) throw new InvalidOperationException($"Registry {root} nicht lesbar (Fehler {rc})");
-            if (keys.GetValueOrDefault("sNames") is not object?[] names) continue;
-            foreach (var sub in names.OfType<string>())
+            // Fehlt der Schlüssel (kein WOW6432Node), ist das kein Fehler; „Zugriff verweigert“ dagegen wirft,
+            // sonst stünde „keine Software“ im Bericht.
+            foreach (var sub in CimRegistry.SubKeys(cim, root) ?? [])
             {
                 var path = $@"{root}\{sub}";
-                var name = String(cim, path, "DisplayName");
-                if (string.IsNullOrWhiteSpace(name)) continue;
-                if (Dword(cim, path, "SystemComponent") == 1) continue;
-                var version = String(cim, path, "DisplayVersion");
-                if (!seen.Add($"{name}|{version}")) continue;
-                result.Add(new JsonObject
+                try
                 {
-                    ["name"] = name,
-                    ["version"] = version,
-                    ["publisher"] = String(cim, path, "Publisher"),
-                    ["installDate"] = String(cim, path, "InstallDate"),
-                    ["architecture"] = root.Contains("WOW6432Node", StringComparison.Ordinal) ? "x86" : "x64",
-                });
+                    var name = String(cim, path, "DisplayName");
+                    if (string.IsNullOrWhiteSpace(name)) continue;
+                    if (Dword(cim, path, "SystemComponent") == 1) continue;
+                    var version = String(cim, path, "DisplayVersion");
+                    if (!seen.Add($"{name}|{version}")) continue;
+                    result.Add(new JsonObject
+                    {
+                        ["name"] = name,
+                        ["version"] = version,
+                        ["publisher"] = String(cim, path, "Publisher"),
+                        ["installDate"] = String(cim, path, "InstallDate"),
+                        ["architecture"] = root.Contains("WOW6432Node", StringComparison.Ordinal) ? "x86" : "x64",
+                    });
+                }
+                catch (Exception ex) when (!CollectContext.IsFatal(ex))
+                {
+                    failed++;
+                    firstError ??= ex.Message;
+                }
             }
         }
+        if (failed > 0) warnings.Add($"Installierte Software: {failed} Einträge nicht lesbar ({firstError})");
         return result;
     }
 
-    private static JsonObject ReadPendingReboot(SafeCim cim)
+    internal static JsonObject ReadPendingReboot(ICimReader cim)
     {
-        static bool KeyExists(SafeCim c, string path) =>
-            Convert.ToUInt32(Registry(c, "EnumKey", path, null).GetValueOrDefault("ReturnValue") ?? 1u) == 0;
-
-        var cbs = KeyExists(cim, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending");
-        var wu = KeyExists(cim, @"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired");
-        var pfro = Registry(cim, "GetMultiStringValue", @"SYSTEM\CurrentControlSet\Control\Session Manager", "PendingFileRenameOperations")
-            .GetValueOrDefault("sValue") is object?[] { Length: > 0 };
+        var cbs = CimRegistry.KeyExists(cim, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending");
+        var wu = CimRegistry.KeyExists(cim, @"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired");
+        var pfro = CimRegistry.MultiString(cim, @"SYSTEM\CurrentControlSet\Control\Session Manager", "PendingFileRenameOperations") is { Count: > 0 };
         return new JsonObject
         {
             ["pending"] = cbs || wu || pfro,
@@ -208,7 +271,7 @@ public sealed class WindowsCollector : ICollector
         };
     }
 
-    private static JsonObject ReadAntivirus(SafeCim cim)
+    private static JsonObject ReadAntivirus(ICimReader cim)
     {
         var result = new JsonObject();
         try
@@ -233,16 +296,7 @@ public sealed class WindowsCollector : ICollector
         return result;
     }
 
-    private static IReadOnlyDictionary<string, object?> Registry(SafeCim cim, string method, string key, string? value)
-    {
-        var args = new Dictionary<string, object> { ["hDefKey"] = Hklm, ["sSubKeyName"] = key };
-        if (value is not null) args["sValueName"] = value;
-        return cim.InvokeReadMethod(@"root\default", "StdRegProv", method, args);
-    }
+    private static string? String(ICimReader cim, string key, string value) => CimRegistry.String(cim, key, value);
 
-    private static string? String(SafeCim cim, string key, string value) =>
-        Registry(cim, "GetStringValue", key, value).GetValueOrDefault("sValue") as string;
-
-    private static uint? Dword(SafeCim cim, string key, string value) =>
-        Registry(cim, "GetDWORDValue", key, value).GetValueOrDefault("uValue") is { } v ? Convert.ToUInt32(v) : null;
+    private static uint? Dword(ICimReader cim, string key, string value) => CimRegistry.Dword(cim, key, value);
 }

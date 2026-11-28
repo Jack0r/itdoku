@@ -5,7 +5,7 @@ using static ItDoku.Report.Fmt;
 namespace ItDoku.Report;
 
 /// <summary>Baut aus den Rohdaten eines Laufs das Dokumentmodell.</summary>
-public static class DocumentBuilder
+public static partial class DocumentBuilder
 {
     public static DocumentModel Build(string customer, IReadOnlyList<CollectorOutput> outputs, DateTimeOffset date)
     {
@@ -106,9 +106,16 @@ public static class DocumentBuilder
             ]));
         var admins = Rows(d, "localAdministrators").Select(a => a.ToString()).ToList();
         if (admins.Count > 0) security.KeyValues(("Lokale Administratoren", string.Join(", ", admins)));
+        AddSecurityDetails(security, d);
 
         var features = Rows(d, "serverFeatures").Where(f => Num(f, "ParentID") is null or 0).Select(f => Str(f, "Name") ?? "").Order().ToList();
-        if (features.Count > 0) s.Sub("Rollen und Features").Paragraph(string.Join(", ", features));
+        if (features.Count > 0 || d["roles"] is not null)
+        {
+            var roles = s.Sub("Rollen und Features");
+            if (features.Count > 0) roles.Paragraph(string.Join(", ", features));
+            AddRoleDetails(roles, d);
+        }
+        AddHyperV(s, o);
 
         var services = Rows(d, "services").ToList();
         var stopped = services.Where(sv => Str(sv, "StartMode") == "Auto" && Str(sv, "State") != "Running").ToList();
@@ -133,6 +140,11 @@ public static class DocumentBuilder
         updates.Table(["Update", "Art", "Installiert am"],
             hotfixes.Take(10).Select(h => (IReadOnlyList<string>)[Str(h, "HotFixID") ?? "", Str(h, "Description") ?? "", DateText(Date(h, "InstalledOn"))]),
             "Die zehn neuesten Updates");
+        AddUpdateSource(updates, d);
+
+        AddScheduledTasks(s, d);
+        AddCertificates(s, o);
+        AddEvents(s, o);
 
         var software = Rows(d, "software").OrderBy(sw => Str(sw, "name"), StringComparer.OrdinalIgnoreCase).ToList();
         s.Sub("Installierte Software").Table(["Name", "Version", "Hersteller"],
