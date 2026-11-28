@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Ablauf des Assistenten ohne WPF-Abhängigkeit, damit er sich ohne Oberfläche testen lässt. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ItDoku.Core\ItDoku.Core.csproj" />
+    <ProjectReference Include="..\ItDoku.Transports\ItDoku.Transports.csproj" />
+    <ProjectReference Include="..\ItDoku.Collectors\ItDoku.Collectors.csproj" />
+    <ProjectReference Include="..\ItDoku.Report\ItDoku.Report.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="ItDoku.Tests" />
+  </ItemGroup>
+</Project>

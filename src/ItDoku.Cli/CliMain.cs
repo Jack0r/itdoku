@@ -65,7 +65,7 @@ internal static class CliMain
 
     private static int Preflight(Options o)
     {
-        var output = o.Single("output") ?? Path.Combine(AppContext.BaseDirectory, "Ausgabe");
+        var output = o.Single("output") ?? RunPlanning.DefaultOutputDirectory;
         var results = PreflightRunner.Run(output);
         foreach (var r in results)
             Console.WriteLine($"[{Label(r.Status)}] {r.Name}: {r.Message}");
@@ -79,12 +79,12 @@ internal static class CliMain
             Customer = o.Single("customer") ?? throw new ArgumentException("--customer fehlt"),
             Ranges = o.Many("range"),
             Exclusions = o.Many("exclude"),
-            OutputDirectory = o.Single("output") ?? Path.Combine(AppContext.BaseDirectory, "Ausgabe"),
+            OutputDirectory = o.Single("output") ?? RunPlanning.DefaultOutputDirectory,
         };
         var explicitTargets = o.Many("target");
-        if (project.Ranges.Count == 0 && explicitTargets.All(t => t is not ("localhost" or ".")))
-            throw new ArgumentException("Mindestens ein --range angeben (Zielbereich).");
-        if (project.Ranges.Count == 0) project.Ranges.Add("127.0.0.1");
+        var problems = RunPlanning.Validate(project, explicitTargets);
+        if (problems.Count > 0)
+            throw new ArgumentException(string.Join(" ", problems));
 
         var profiles = new List<CredentialProfile>();
         if (o.Single("user") is { } user)
@@ -98,7 +98,7 @@ internal static class CliMain
         Console.WriteLine($"Laufordner: {session.Store.Directory}");
 
         IReadOnlyList<Target> targets = explicitTargets.Count > 0
-            ? explicitTargets.Select(t => new Target { Address = t, Kind = TargetKind.Windows }).ToArray()
+            ? RunPlanning.ManualTargets(explicitTargets)
             : await session.DiscoverAsync(new DiscoveryOptions(), ct);
 
         var outputs = await session.CollectAsync(targets, profiles, ct);

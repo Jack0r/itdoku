@@ -1,0 +1,53 @@
+using ItDoku.Collectors.Discovery;
+using ItDoku.Collectors.Engine;
+using ItDoku.Core;
+using ItDoku.Core.Model;
+using ItDoku.Report;
+using ItDoku.Transports.Preflight;
+
+namespace ItDoku.ViewModels;
+
+/// <summary>Was der Assistent vom eigentlichen Lauf braucht; in Tests durch eine Attrappe ersetzbar.</summary>
+public interface IRunEngine
+{
+    IReadOnlyList<PreflightResult> Preflight(string outputDirectory);
+    IRunHandle Start(ProjectDefinition project, IProgress<RunEvent> progress);
+}
+
+/// <summary>Ein gestarteter Lauf (Laufordner ist angelegt).</summary>
+public interface IRunHandle : IDisposable
+{
+    string Directory { get; }
+    Task<IReadOnlyList<Target>> DiscoverAsync(CancellationToken ct);
+    Task<IReadOnlyList<CollectorOutput>> CollectAsync(IReadOnlyList<Target> targets, IReadOnlyList<CredentialProfile> profiles, CancellationToken ct);
+    ReportFiles WriteReport();
+}
+
+/// <summary>Bindeglied zu <see cref="RunSession"/>, Vorabprüfung und Dokumenterzeugung.</summary>
+public sealed class RunEngine : IRunEngine
+{
+    public IReadOnlyList<PreflightResult> Preflight(string outputDirectory) => PreflightRunner.Run(outputDirectory);
+
+    public IRunHandle Start(ProjectDefinition project, IProgress<RunEvent> progress) => new Handle(new RunSession(project, progress));
+
+    private sealed class Handle(RunSession session) : IRunHandle
+    {
+        public string Directory => session.Store.Directory;
+
+        public Task<IReadOnlyList<Target>> DiscoverAsync(CancellationToken ct) => session.DiscoverAsync(new DiscoveryOptions(), ct);
+
+        public Task<IReadOnlyList<CollectorOutput>> CollectAsync(IReadOnlyList<Target> targets, IReadOnlyList<CredentialProfile> profiles, CancellationToken ct) =>
+            session.CollectAsync(targets, profiles, ct);
+
+        public ReportFiles WriteReport() => ReportWriter.WriteAll(session.Store.Directory, session.Project.Customer, session.Started);
+
+        public void Dispose() => session.Dispose();
+    }
+}
+
+/// <summary>Aktionen, die nur die Oberfläche ausführen kann (Explorer, Ordnerauswahl).</summary>
+public interface IShell
+{
+    void Open(string path);
+    string? PickFolder(string initialDirectory);
+}

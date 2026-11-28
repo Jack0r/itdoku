@@ -9,6 +9,7 @@
     <ProjectReference Include="..\..\src\ItDoku.Transports\ItDoku.Transports.csproj" />
     <ProjectReference Include="..\..\src\ItDoku.Collectors\ItDoku.Collectors.csproj" />
     <ProjectReference Include="..\..\src\ItDoku.Report\ItDoku.Report.csproj" />
+    <ProjectReference Include="..\..\src\ItDoku.ViewModels\ItDoku.ViewModels.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3" />

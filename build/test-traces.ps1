@@ -33,6 +33,11 @@ try {
         New-Item -ItemType File -Path (Join-Path $env:TEMP "itdoku-selftest-$([guid]::NewGuid().ToString('N')).txt") | Out-Null
     } else {
         & (Join-Path $runDir 'itdoku-cli.exe') preflight (Join-Path $runDir 'Ausgabe') | Out-Host
+        # Oberflaeche: WPF laedt eigene Bausteine (Schriften, Themes); das Fenster schliesst sich nach dem Laden selbst.
+        $gui = Start-Process (Join-Path $runDir 'ITDoku.exe') -ArgumentList '--smoke-exit' -WorkingDirectory $runDir -PassThru
+        if (-not $gui.WaitForExit(60000)) { taskkill /PID $gui.Id /T /F | Out-Null; "Oberflaeche nach 60 s nicht beendet"; exit 1 }
+        if ($gui.ExitCode -ne 0) { "Oberflaeche endete mit Exit $($gui.ExitCode)"; exit 1 }
+        "Oberflaeche gestartet und geschlossen."
     }
     $hits = foreach ($dir in $watch) {
         if (-not (Test-Path $dir)) { continue }

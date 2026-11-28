@@ -28,7 +28,9 @@ public static class ScopedResolver
     /// Eine Stelle für CIM, PS-Remoting und Collectors.
     /// </summary>
     public static bool IsLocalName(string computer) =>
-        computer is "." or "localhost" || string.Equals(computer, Environment.MachineName, StringComparison.OrdinalIgnoreCase);
+        computer == "."
+        || string.Equals(computer, "localhost", StringComparison.OrdinalIgnoreCase) // Hostnamen: Groß-/Kleinschreibung egal
+        || string.Equals(computer, Environment.MachineName, StringComparison.OrdinalIgnoreCase);
 
     public static async Task<IPAddress> ResolveAllowedAsync(string host, ScopePolicy scope, CancellationToken ct)
     {

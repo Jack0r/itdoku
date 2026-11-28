@@ -1,23 +1,81 @@
-﻿using System.Text;
+﻿using System.Collections.Specialized;
+using System.ComponentModel;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Data;
-using System.Windows.Documents;
 using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Navigation;
-using System.Windows.Shapes;
+using ItDoku.ViewModels;
 
 namespace ItDoku.App;
 
-/// <summary>
-/// Interaction logic for MainWindow.xaml
-/// </summary>
 public partial class MainWindow : Window
 {
-    public MainWindow()
+    /// <summary>So lange wartet das Schließen höchstens auf das Ende eines abgebrochenen Laufs (samt Bericht).</summary>
+    private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(60);
+
+    private readonly WizardViewModel _vm;
+    private bool _closeConfirmed;
+
+    public MainWindow(bool smokeExit = false)
     {
         InitializeComponent();
+        _vm = new WizardViewModel(new RunEngine(), new WpfShell(this));
+        DataContext = _vm;
+        _vm.Events.CollectionChanged += OnEventsChanged;
+        _vm.PropertyChanged += OnViewModelChanged;
+        Loaded += (_, _) =>
+        {
+            if (smokeExit) Close();
+            else CustomerBox.Focus();
+        };
+        Closing += OnClosing;
+        Closed += (_, _) =>
+        {
+            PasswordInput.Clear();
+            _vm.Dispose();
+        };
+    }
+
+    /// <summary>
+    /// Kennwort direkt als SecureString aus der PasswordBox übergeben; es wird nie an einen string gebunden.
+    /// SecurePassword liefert bei jedem Zugriff eine neue Kopie: die wird hier freigegeben.
+    /// </summary>
+    private void OnAddCredential(object sender, RoutedEventArgs e)
+    {
+        using var password = PasswordInput.SecurePassword;
+        if (_vm.AddCredential(password))
+            PasswordInput.Clear();
+    }
+
+    private void OnPasswordKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        OnAddCredential(sender, e);
+    }
+
+    private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        // Ein eingetipptes, aber nicht hinzugefügtes Kennwort nicht über den Schritt hinaus stehen lassen.
+        if (e.PropertyName == nameof(WizardViewModel.Step) && _vm.Step != WizardStep.Credentials)
+            PasswordInput.Clear();
+    }
+
+    private void OnEventsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.Action == NotifyCollectionChangedAction.Add && e.NewItems is { Count: > 0 } items)
+            EventList.ScrollIntoView(items[items.Count - 1]);
+    }
+
+    private async void OnClosing(object? sender, CancelEventArgs e)
+    {
+        if (_closeConfirmed || !_vm.IsBusy) return;
+        e.Cancel = true;
+        var answer = MessageBox.Show(this, "Ein Lauf ist aktiv. Abbrechen und beenden? Bereits gelesene Daten kommen ins Dokument, Rohdaten bleiben im Laufordner.",
+            "ITDoku", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        if (answer != MessageBoxResult.Yes) return;
+        // Erst abbrechen und warten, dann freigeben: laufende Abfragen nutzen Ablage, Audit-Log und Kennwörter noch.
+        IsEnabled = false;
+        await _vm.StopAsync(StopTimeout);
+        _closeConfirmed = true;
+        Close();
     }
 }

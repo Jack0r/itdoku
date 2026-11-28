@@ -788,6 +788,22 @@
           "SSH.NET": "[2026.0.1, )"
         }
       },
+      "itdoku.viewmodels": {
+        "type": "Project",
+        "dependencies": {
+          "CommunityToolkit.Mvvm": "[8.4.2, )",
+          "ItDoku.Collectors": "[0.1.0, )",
+          "ItDoku.Core": "[0.1.0, )",
+          "ItDoku.Report": "[0.1.0, )",
+          "ItDoku.Transports": "[0.1.0, )"
+        }
+      },
+      "CommunityToolkit.Mvvm": {
+        "type": "CentralTransitive",
+        "requested": "[8.4.2, )",
+        "resolved": "8.4.2",
+        "contentHash": "WadCzGEc2U+3e20avRLng4qNtt4zoOGWrdUISqJWrHe3/FSnrYjuM5Sb4yQb09LhkBXrrI4Zt3dLKgRMbItsrg=="
+      },
       "Lextm.SharpSnmpLib": {
         "type": "CentralTransitive",
         "requested": "[12.5.8, )",

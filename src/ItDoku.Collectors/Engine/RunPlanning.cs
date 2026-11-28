@@ -1,0 +1,80 @@
+using System.Text.RegularExpressions;
+using ItDoku.Core.Model;
+using ItDoku.Core.Scope;
+using ItDoku.Transports;
+
+namespace ItDoku.Collectors.Engine;
+
+/// <summary>
+/// Regeln für einen Lauf, die Oberfläche und Kommandozeile gleich anwenden müssen
+/// (eine Stelle, damit beide nicht auseinanderlaufen).
+/// </summary>
+public static class RunPlanning
+{
+    /// <summary>Standard-Ausgabeordner: neben dem Programm (portabel, z. B. auf dem USB-Stick).</summary>
+    public static string DefaultOutputDirectory => Path.Combine(AppContext.BaseDirectory, "Ausgabe");
+
+    /// <summary>
+    /// Prüft die Projektangaben und ergänzt den Zielbereich für reine localhost-Läufe.
+    /// Liefert die Fehlermeldungen (leer = in Ordnung); wirft nicht, damit die Oberfläche sie anzeigen kann.
+    /// </summary>
+    public static IReadOnlyList<string> Validate(ProjectDefinition project, IReadOnlyCollection<string> manualTargets)
+    {
+        var errors = new List<string>();
+        if (string.IsNullOrWhiteSpace(project.Customer))
+            errors.Add("Kundenname fehlt.");
+        if (string.IsNullOrWhiteSpace(project.OutputDirectory))
+            errors.Add("Ausgabeordner fehlt.");
+
+        foreach (var text in project.Ranges.Concat(project.Exclusions))
+        {
+            try
+            {
+                IpRange.Parse(text);
+            }
+            catch (FormatException ex)
+            {
+                errors.Add(ex.Message);
+            }
+        }
+
+        if (project.Ranges.Count == 0)
+        {
+            // Ohne Zielbereich ist nur der eigene Rechner erlaubt; alles andere wäre ungeprüft.
+            if (manualTargets.Count == 0 || manualTargets.Any(t => !IsAllowedWithoutRange(t)))
+                errors.Add("Mindestens einen Zielbereich angeben (z. B. 10.0.0.0/24). Ohne Bereich ist nur der eigene Rechner (localhost) möglich.");
+            else
+                project.Ranges.Add("127.0.0.1");
+        }
+
+        if (project.Parallelism is < 1 or > 64)
+            errors.Add("Gleichzeitige Abfragen: 1 bis 64.");
+        if (project.ConnectionTimeoutSeconds is < 1 or > 600)
+            errors.Add("Zeitlimit je Verbindung: 1 bis 600 Sekunden.");
+        if (project.CollectorTimeoutMinutes is < 1 or > 240)
+            errors.Add("Zeitlimit je System: 1 bis 240 Minuten.");
+        return errors;
+    }
+
+    /// <summary>
+    /// Von Hand eingegebene Ziele (Name oder IP). Ohne Discovery wissen wir nur, dass es Windows
+    /// sein soll (bisher einziger Collector); der Zielbereich wird beim Verbinden geprüft.
+    /// </summary>
+    public static IReadOnlyList<Target> ManualTargets(IEnumerable<string> entries) =>
+        entries.Select(e => e.Trim())
+            .Where(e => e.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(e => new Target { Address = e, Kind = TargetKind.Windows })
+            .ToArray();
+
+    /// <summary>Ziel, das auch ohne Zielbereich erlaubt ist: nur der eigene Rechner.</summary>
+    public static bool IsAllowedWithoutRange(string target) => ScopedResolver.IsLocalName(target.Trim());
+
+    /// <summary>
+    /// Mehrzeilige Eingabe (Zeilen, Kommas, Semikolons, Leerzeichen) in einzelne Einträge.
+    /// "10.0.0.5 - 10.0.0.40" bleibt ein Bereich (Leerzeichen um den Bindestrich werden entfernt).
+    /// </summary>
+    public static List<string> SplitList(string? text) =>
+        Regex.Replace(text ?? "", @"[ \t]*-[ \t]*", "-")
+            .Split(['\r', '\n', ',', ';', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+}

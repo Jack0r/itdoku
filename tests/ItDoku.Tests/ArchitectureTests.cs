@@ -64,6 +64,14 @@ public class ArchitectureTests
     }
 
     [Fact]
+    public void ViewModels_use_no_network_libraries_directly()
+    {
+        // Die Oberfläche geht nur über die Engine; Prozessstart (Explorer) liegt bewusst in der App, nicht hier.
+        var viewModels = typeof(ItDoku.ViewModels.WizardViewModel).Assembly;
+        Assert.Empty(ForbiddenReferences(viewModels));
+    }
+
+    [Fact]
     public void Check_detects_direct_usage()
     {
         // Gegenprobe: In der Transport-Schicht sind diese Bibliotheken natürlich referenziert.

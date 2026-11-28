@@ -4,9 +4,261 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:ItDoku.App"
+        xmlns:vm="clr-namespace:ItDoku.ViewModels;assembly=ItDoku.ViewModels"
         mc:Ignorable="d"
-        Title="MainWindow" Height="450" Width="800">
-    <Grid>
+        d:DataContext="{d:DesignInstance Type=vm:WizardViewModel}"
+        Title="ITDoku – IT-Dokumentation (nur lesend)" Height="720" Width="1040" MinHeight="560" MinWidth="820"
+        WindowStartupLocation="CenterScreen" FontSize="13">
+    <Window.Resources>
+        <local:EventTextConverter x:Key="EventText" />
+        <local:LevelBrushConverter x:Key="LevelBrush" />
+        <local:CheckStatusConverter x:Key="CheckText" />
+        <Style x:Key="StepPill" TargetType="Border">
+            <Setter Property="Padding" Value="12,6" />
+            <Setter Property="Margin" Value="0,0,6,0" />
+            <Setter Property="CornerRadius" Value="3" />
+            <Setter Property="Background" Value="#EDEDED" />
+            <Style.Triggers>
+                <Trigger Property="Tag" Value="current">
+                    <Setter Property="Background" Value="#1F3864" />
+                    <Setter Property="TextElement.Foreground" Value="White" />
+                </Trigger>
+                <Trigger Property="Tag" Value="done">
+                    <Setter Property="Background" Value="#D9E2F3" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
 
-    </Grid>
+    <DockPanel>
+        <!-- Schrittanzeige -->
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="16,14,16,8">
+            <Border Style="{StaticResource StepPill}" Tag="{Binding Step, Converter={StaticResource StepState}, ConverterParameter=Project}"><TextBlock Text="1 Projekt" /></Border>
+            <Border Style="{StaticResource StepPill}" Tag="{Binding Step, Converter={StaticResource StepState}, ConverterParameter=Preflight}"><TextBlock Text="2 Vorabprüfung" /></Border>
+            <Border Style="{StaticResource StepPill}" Tag="{Binding Step, Converter={StaticResource StepState}, ConverterParameter=Credentials}"><TextBlock Text="3 Zugangsdaten" /></Border>
+            <Border Style="{StaticResource StepPill}" Tag="{Binding Step, Converter={StaticResource StepState}, ConverterParameter=Targets}"><TextBlock Text="4 Systeme" /></Border>
+            <Border Style="{StaticResource StepPill}" Tag="{Binding Step, Converter={StaticResource StepState}, ConverterParameter=Run}"><TextBlock Text="5 Auslesen" /></Border>
+            <Border Style="{StaticResource StepPill}" Tag="{Binding Step, Converter={StaticResource StepState}, ConverterParameter=Result}"><TextBlock Text="6 Ergebnis" /></Border>
+        </StackPanel>
+
+        <!-- Fußzeile: Meldung und Navigation -->
+        <Border DockPanel.Dock="Bottom" BorderBrush="#DDDDDD" BorderThickness="0,1,0,0" Padding="16,10">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="Zurück" Command="{Binding BackCommand}" />
+                    <Button Content="Abbrechen" Command="{Binding CancelCommand}"
+                            Visibility="{Binding IsEnabled, RelativeSource={RelativeSource Self}, Converter={StaticResource BoolVisible}}" />
+                    <Button x:Name="NextButton" Command="{Binding NextCommand}">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                <Setter Property="Content" Value="Weiter" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Step}" Value="Targets">
+                                        <Setter Property="Content" Value="Auslesen starten" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Step}" Value="Run">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Step}" Value="Result">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </StackPanel>
+                <TextBlock Text="{Binding Error}" Foreground="#C00000" TextWrapping="Wrap" VerticalAlignment="Center" />
+            </DockPanel>
+        </Border>
+
+        <Grid Margin="16,4,16,8">
+            <!-- 1 Projekt -->
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Project}">
+                <StackPanel MaxWidth="760" HorizontalAlignment="Left">
+                    <TextBlock Style="{StaticResource Heading}" Text="Projekt" />
+                    <TextBlock Style="{StaticResource Hint}" Text="ITDoku liest nur und speichert alles lokal im Ausgabeordner. Verbindungen gehen ausschließlich in die angegebenen Zielbereiche, nie ins Internet." />
+                    <TextBlock Style="{StaticResource Label}" Text="Kunde" />
+                    <TextBox x:Name="CustomerBox" Text="{Binding Customer, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBlock Style="{StaticResource Label}" Text="Zielbereiche (z. B. 10.0.0.0/24 oder 10.0.0.5-10.0.0.40; eine Angabe je Zeile)" />
+                    <TextBox Text="{Binding RangesText, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" Height="70" VerticalScrollBarVisibility="Auto" />
+                    <TextBlock Style="{StaticResource Label}" Text="Ausnehmen (Adressen oder Bereiche, die nie abgefragt werden)" />
+                    <TextBox Text="{Binding ExclusionsText, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" Height="46" VerticalScrollBarVisibility="Auto" />
+                    <CheckBox Content="Systeme in den Zielbereichen suchen (Ping und Port-Prüfung)" IsChecked="{Binding UseDiscovery}" Margin="0,4,0,6" />
+                    <TextBlock Style="{StaticResource Label}" Text="Systeme von Hand (Namen oder Adressen; für Kerberos besser den vollständigen DNS-Namen)" />
+                    <TextBox Text="{Binding ManualTargetsText, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" Height="46" VerticalScrollBarVisibility="Auto" />
+                    <TextBlock Style="{StaticResource Label}" Text="Ausgabeordner (am besten auf einem verschlüsselten USB-Stick)" />
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Wählen …" Command="{Binding PickOutputDirectoryCommand}" Margin="6,2,0,8" />
+                        <TextBox Text="{Binding OutputDirectory, UpdateSourceTrigger=PropertyChanged}" />
+                    </DockPanel>
+                    <Expander Header="Erweitert" Margin="0,6,0,0">
+                        <Grid Margin="0,6,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="260" />
+                                <ColumnDefinition Width="100" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition /><RowDefinition /><RowDefinition />
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="Gleichzeitige Abfragen" VerticalAlignment="Center" />
+                            <TextBox Grid.Column="1" Text="{Binding Parallelism, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Grid.Row="1" Text="Zeitlimit je Verbindung (Sekunden)" VerticalAlignment="Center" />
+                            <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ConnectionTimeoutSeconds, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Grid.Row="2" Text="Zeitlimit je System (Minuten)" VerticalAlignment="Center" />
+                            <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding CollectorTimeoutMinutes, UpdateSourceTrigger=PropertyChanged}" />
+                        </Grid>
+                    </Expander>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- 2 Vorabprüfung -->
+            <DockPanel Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Preflight}">
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock Style="{StaticResource Heading}" Text="Vorabprüfung dieses Rechners" />
+                    <TextBlock Style="{StaticResource Hint}" Text="Prüft, ob ITDoku hier sicher und vollständig arbeiten kann. Warnungen sind Hinweise; bei einem Fehler geht es erst nach der Behebung weiter." />
+                </StackPanel>
+                <ItemsControl ItemsSource="{Binding PreflightResults}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0,3">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="80" />
+                                    <ColumnDefinition Width="170" />
+                                    <ColumnDefinition />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Status, Converter={StaticResource CheckText}}" FontWeight="SemiBold" />
+                                <TextBlock Grid.Column="1" Text="{Binding Name}" />
+                                <TextBlock Grid.Column="2" Text="{Binding Message}" TextWrapping="Wrap" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </DockPanel>
+
+            <!-- 3 Zugangsdaten -->
+            <DockPanel Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Credentials}">
+                <StackPanel DockPanel.Dock="Top" MaxWidth="760" HorizontalAlignment="Left">
+                    <TextBlock Style="{StaticResource Heading}" Text="Zugangsdaten" />
+                    <TextBlock Style="{StaticResource Hint}" Text="Ohne Profil verwendet ITDoku das angemeldete Windows-Konto (Kerberos). Profile werden der Reihe nach versucht. Kennwörter bleiben nur im Arbeitsspeicher und werden nie gespeichert. Wird eine Anmeldung abgelehnt, sperrt ITDoku das Profil für diesen Lauf, damit kein Konto beim Kunden gesperrt wird." />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="170" />
+                            <ColumnDefinition Width="230" />
+                            <ColumnDefinition Width="190" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,8,0">
+                            <TextBlock Style="{StaticResource Label}" Text="Profilname (optional)" />
+                            <TextBox Text="{Binding NewProfileName, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                            <TextBlock Style="{StaticResource Label}" Text="Benutzer (DOMÄNE\name)" />
+                            <TextBox Text="{Binding NewUserName, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Margin="0,0,8,0">
+                            <TextBlock Style="{StaticResource Label}" Text="Kennwort" />
+                            <PasswordBox x:Name="PasswordInput" KeyDown="OnPasswordKeyDown" />
+                        </StackPanel>
+                        <Button Grid.Column="3" Content="Hinzufügen" Click="OnAddCredential" VerticalAlignment="Bottom" Margin="0,0,0,8" />
+                    </Grid>
+                </StackPanel>
+                <ListView ItemsSource="{Binding Credentials}" MaxWidth="760" HorizontalAlignment="Left" MinWidth="560">
+                    <ListView.View>
+                        <GridView>
+                            <GridViewColumn Header="Profil" Width="200" DisplayMemberBinding="{Binding Name}" />
+                            <GridViewColumn Header="Benutzer" Width="260" DisplayMemberBinding="{Binding UserName}" />
+                            <GridViewColumn Width="110">
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Button Content="Entfernen" MinWidth="0" Margin="0"
+                                                Command="{Binding DataContext.RemoveCredentialCommand, RelativeSource={RelativeSource AncestorType=ListView}}"
+                                                CommandParameter="{Binding}" />
+                                    </DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
+                        </GridView>
+                    </ListView.View>
+                </ListView>
+            </DockPanel>
+
+            <!-- 4 Systeme -->
+            <DockPanel Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Targets}">
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock Style="{StaticResource Heading}" Text="Systeme auswählen" />
+                    <TextBlock Style="{StaticResource Hint}" Text="Ausgewählt sind alle Systeme, die diese Version auslesen kann (bisher Windows). Andere werden gefunden und aufgelistet; ihre Abfrage folgt in den nächsten Etappen." />
+                    <DockPanel Margin="0,0,0,8">
+                        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                            <Button Content="Erneut suchen" Command="{Binding DiscoverCommand}" Margin="0" />
+                            <Button Content="Alle" Command="{Binding SelectAllCommand}">
+                                <Button.CommandParameter><x:Static Member="local:Boxes.True" /></Button.CommandParameter>
+                            </Button>
+                            <Button Content="Keine" Command="{Binding SelectAllCommand}">
+                                <Button.CommandParameter><x:Static Member="local:Boxes.False" /></Button.CommandParameter>
+                            </Button>
+                        </StackPanel>
+                        <Button DockPanel.Dock="Right" Content="Hinzufügen" Command="{Binding AddTargetCommand}" />
+                        <TextBox Text="{Binding AddTargetText, UpdateSourceTrigger=PropertyChanged}" Margin="12,0,0,0" ToolTip="Name oder Adresse eines weiteren Systems">
+                            <TextBox.InputBindings>
+                                <KeyBinding Key="Return" Command="{Binding AddTargetCommand}" />
+                            </TextBox.InputBindings>
+                        </TextBox>
+                    </DockPanel>
+                    <TextBlock Text="{Binding CurrentActivity}" Foreground="{StaticResource Muted}" Margin="0,0,0,6"
+                               Visibility="{Binding IsBusy, Converter={StaticResource BoolVisible}}" />
+                </StackPanel>
+                <DataGrid ItemsSource="{Binding Targets}" AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column"
+                          GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#EEEEEE" IsReadOnly="False">
+                    <DataGrid.Columns>
+                        <DataGridTemplateColumn Header="" Width="34">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <CheckBox IsChecked="{Binding Selected, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" />
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="Adresse" Binding="{Binding Address, Mode=OneWay}" IsReadOnly="True" Width="130" />
+                        <DataGridTextColumn Header="Name" Binding="{Binding HostName, Mode=OneWay}" IsReadOnly="True" Width="200" />
+                        <DataGridTextColumn Header="Art" Binding="{Binding Kind, Mode=OneWay}" IsReadOnly="True" Width="170" />
+                        <DataGridTextColumn Header="Offene Ports" Binding="{Binding Ports, Mode=OneWay}" IsReadOnly="True" Width="160" />
+                        <DataGridTextColumn Header="Merkmale" Binding="{Binding Details, Mode=OneWay}" IsReadOnly="True" Width="*" />
+                        <DataGridCheckBoxColumn Header="Wird ausgelesen" Binding="{Binding Supported, Mode=OneWay}" IsReadOnly="True" Width="110" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </DockPanel>
+
+            <!-- 5 Auslesen -->
+            <DockPanel Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Run}">
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock Style="{StaticResource Heading}" Text="Auslesen" />
+                    <ProgressBar Height="16" Maximum="{Binding Total}" Value="{Binding Completed}" Margin="0,4,0,4" />
+                    <TextBlock Margin="0,0,0,8">
+                        <Run Text="{Binding Completed, Mode=OneWay}" /><Run Text=" von " /><Run Text="{Binding Total, Mode=OneWay}" /><Run Text=" Abfragen fertig" />
+                    </TextBlock>
+                </StackPanel>
+                <ListBox x:Name="EventList" ItemsSource="{Binding Events}" FontFamily="Consolas" FontSize="12">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Converter={StaticResource EventText}}" Foreground="{Binding Level, Converter={StaticResource LevelBrush}}" />
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+
+            <!-- 6 Ergebnis -->
+            <StackPanel MaxWidth="760" HorizontalAlignment="Left" Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Result}">
+                <TextBlock Style="{StaticResource Heading}" Text="Ergebnis" />
+                <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" Margin="0,0,0,12" />
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                    <Button Content="Word-Dokument öffnen" Command="{Binding OpenWordCommand}" Margin="0" />
+                    <Button Content="HTML-Ansicht öffnen" Command="{Binding OpenHtmlCommand}" />
+                    <Button Content="Laufordner öffnen" Command="{Binding OpenFolderCommand}" />
+                </StackPanel>
+                <TextBlock Style="{StaticResource Hint}" Text="PDF für den Kunden: das Word-Dokument nach dem Feinschliff in Word über „Speichern unter → PDF“ ablegen." />
+                <TextBlock Style="{StaticResource Hint}" Text="Der Laufordner enthält Kundendaten (Rohdaten, Audit-Log, Dokumente). Nach dem Einsatz vom Jump-Host entfernen." />
+                <TextBlock Style="{StaticResource Hint}" Text="Hinweis: ITDoku selbst hinterlässt keine Spuren im Profil, Word, Browser und Explorer aber schon (zuletzt verwendete Dateien, Verlauf). Dokumente möglichst erst auf dem eigenen Rechner öffnen." />
+                <TextBlock Style="{StaticResource Hint}" Text="{Binding RunDirectory}" />
+                <Button Content="Neuer Lauf" Command="{Binding NewRunCommand}" HorizontalAlignment="Left" Margin="0,8,0,0" />
+            </StackPanel>
+        </Grid>
+    </DockPanel>
 </Window>

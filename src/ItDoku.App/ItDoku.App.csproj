@@ -6,14 +6,16 @@
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <UseWPF>true</UseWPF>
     <AssemblyName>ITDoku</AssemblyName>
+    <!-- Eigenes Main (Program.cs): ProcessHardening muss vor WPF und PowerShell laufen. -->
+    <StartupObject>ItDoku.App.Program</StartupObject>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\ItDoku.Core\ItDoku.Core.csproj" />
-    <ProjectReference Include="..\ItDoku.Transports\ItDoku.Transports.csproj" />
-    <ProjectReference Include="..\ItDoku.Collectors\ItDoku.Collectors.csproj" />
-    <ProjectReference Include="..\ItDoku.Report\ItDoku.Report.csproj" />
+    <!-- App.xaml nicht als ApplicationDefinition, sonst erzeugt WPF ein eigenes Main. -->
+    <ApplicationDefinition Remove="App.xaml" />
+    <Page Include="App.xaml" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="CommunityToolkit.Mvvm" />
+    <ProjectReference Include="..\ItDoku.Core\ItDoku.Core.csproj" />
+    <ProjectReference Include="..\ItDoku.ViewModels\ItDoku.ViewModels.csproj" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,610 @@
+using System.Security;
+using ItDoku.Core;
+using ItDoku.Core.Model;
+using ItDoku.Report;
+using ItDoku.ViewModels;
+
+namespace ItDoku.Tests;
+
+public sealed class WizardViewModelTests
+{
+    private sealed class FakeEngine : IRunEngine
+    {
+        public List<PreflightResult> PreflightResults { get; } = [new("Betriebssystem", CheckStatus.Ok, "ok"), new("Domäne", CheckStatus.Warning, "keine Domäne")];
+        public FakeRun? LastRun { get; private set; }
+        public int Starts { get; private set; }
+        public Func<CancellationToken, Task<IReadOnlyList<Target>>> Discover { get; set; } = _ => Task.FromResult<IReadOnlyList<Target>>([]);
+        public Func<IReadOnlyList<Target>, IReadOnlyList<CredentialProfile>, CancellationToken, Task<IReadOnlyList<CollectorOutput>>> Collect { get; set; } =
+            (t, _, _) => Task.FromResult<IReadOnlyList<CollectorOutput>>(t.Select(x => new CollectorOutput { Collector = "windows", Target = x.Address }).ToArray());
+
+        public Exception? ReportFailure { get; set; }
+        /// <summary>Simuliert Berichtspfade außerhalb des Laufordners (dürfen nicht geöffnet werden).</summary>
+        public string? ReportDirectory { get; set; }
+        public Exception? PreflightFailure { get; set; }
+        public Exception? StartFailure { get; set; }
+
+        public IReadOnlyList<PreflightResult> Preflight(string outputDirectory) => PreflightFailure is { } f ? throw f : PreflightResults;
+
+        public IRunHandle Start(ProjectDefinition project, IProgress<RunEvent> progress)
+        {
+            if (StartFailure is { } f) throw f;
+            Starts++;
+            LastRun = new FakeRun(this, project, progress);
+            return LastRun;
+        }
+    }
+
+    private sealed class FakeRun(FakeEngine engine, ProjectDefinition project, IProgress<RunEvent> progress) : IRunHandle
+    {
+        public ProjectDefinition Project { get; } = project;
+        public IProgress<RunEvent> Progress { get; } = progress;
+        public bool Disposed { get; private set; }
+        public bool ReportWritten { get; private set; }
+        public IReadOnlyList<Target>? CollectedTargets { get; private set; }
+        public IReadOnlyList<CredentialProfile>? CollectedProfiles { get; private set; }
+        public string Directory => @"X:\Ausgabe\ZZZ QA\lauf";
+
+        public int DiscoverCalls { get; private set; }
+
+        public Task<IReadOnlyList<Target>> DiscoverAsync(CancellationToken ct)
+        {
+            DiscoverCalls++;
+            return engine.Discover(ct);
+        }
+
+        public Task<IReadOnlyList<CollectorOutput>> CollectAsync(IReadOnlyList<Target> targets, IReadOnlyList<CredentialProfile> profiles, CancellationToken ct)
+        {
+            CollectedTargets = targets;
+            CollectedProfiles = profiles;
+            return engine.Collect(targets, profiles, ct);
+        }
+
+        public ReportFiles WriteReport()
+        {
+            ReportWritten = true;
+            if (engine.ReportFailure is { } failure) throw failure;
+            var dir = engine.ReportDirectory ?? Directory;
+            return new ReportFiles(dir + @"\a.docx", dir + @"\a.html");
+        }
+
+        public void Dispose() => Disposed = true;
+    }
+
+    private sealed class FakeShell : IShell
+    {
+        public List<string> Opened { get; } = [];
+        public void Open(string path) => Opened.Add(path);
+        public string? PickFolder(string initialDirectory) => @"X:\Stick";
+    }
+
+    private static (WizardViewModel Vm, FakeEngine Engine, FakeShell Shell) Create()
+    {
+        var engine = new FakeEngine();
+        var shell = new FakeShell();
+        var vm = new WizardViewModel(engine, shell, a => new SyncProgress<RunEvent>(a))
+        {
+            Customer = "ZZZ QA Kunde",
+            RangesText = "10.0.0.0/24",
+            OutputDirectory = @"X:\Ausgabe",
+        };
+        return (vm, engine, shell);
+    }
+
+    private static SecureString Secret(string s) => CredentialProfile.ToSecure(s);
+
+    [Fact]
+    public async Task Invalid_project_stays_on_first_step()
+    {
+        var (vm, engine, _) = Create();
+        vm.Customer = " ";
+        vm.RangesText = "10.1.2.3/8";
+        await vm.NextCommand.ExecuteAsync(null);
+        Assert.Equal(WizardStep.Project, vm.Step);
+        Assert.Contains("Kundenname", vm.Error);
+        Assert.Contains("10.0.0.0/8", vm.Error); // Vorschlag aus IpRange
+        Assert.Equal(0, engine.Starts);
+
+        // Gegenprobe: gültige Angaben führen zur Vorabprüfung
+        vm.Customer = "ZZZ QA Kunde";
+        vm.RangesText = "10.0.0.0/8";
+        await vm.NextCommand.ExecuteAsync(null);
+        Assert.Equal(WizardStep.Preflight, vm.Step);
+        Assert.Null(vm.Error);
+        Assert.Equal(2, vm.PreflightResults.Count);
+    }
+
+    [Theory]
+    [InlineData("", "localhost", true)]
+    [InlineData("", "srv01.firma.local", false)]
+    [InlineData("", "", false)]
+    public async Task Without_ranges_only_localhost_is_allowed(string ranges, string manual, bool allowed)
+    {
+        var (vm, _, _) = Create();
+        vm.RangesText = ranges;
+        vm.ManualTargetsText = manual;
+        await vm.NextCommand.ExecuteAsync(null);
+        Assert.Equal(allowed ? WizardStep.Preflight : WizardStep.Project, vm.Step);
+    }
+
+    [Fact]
+    public async Task Without_discovery_a_manual_target_is_required()
+    {
+        var (vm, _, _) = Create();
+        vm.UseDiscovery = false;
+        await vm.NextCommand.ExecuteAsync(null);
+        Assert.Equal(WizardStep.Project, vm.Step);
+        vm.ManualTargetsText = "10.0.0.5";
+        await vm.NextCommand.ExecuteAsync(null);
+        Assert.Equal(WizardStep.Preflight, vm.Step);
+    }
+
+    [Fact]
+    public async Task Preflight_error_blocks_and_warning_does_not()
+    {
+        var (vm, engine, _) = Create();
+        engine.PreflightResults.Add(new PreflightResult("Ausgabeordner", CheckStatus.Error, "nicht beschreibbar"));
+        await vm.NextCommand.ExecuteAsync(null);
+        await vm.NextCommand.ExecuteAsync(null);
+        Assert.Equal(WizardStep.Preflight, vm.Step);
+        Assert.NotNull(vm.Error);
+
+        // Gegenprobe: nur Warnungen
+        engine.PreflightResults.RemoveAt(engine.PreflightResults.Count - 1);
+        vm.BackCommand.Execute(null);
+        await vm.NextCommand.ExecuteAsync(null);
+        await vm.NextCommand.ExecuteAsync(null);
+        Assert.Equal(WizardStep.Credentials, vm.Step);
+    }
+
+    [Fact]
+    public void Credentials_are_validated_and_copied()
+    {
+        var (vm, _, _) = Create();
+        vm.NewUserName = @"ZZZQA\admin";
+        Assert.False(vm.AddCredential(new SecureString()));
+        Assert.Empty(vm.Credentials);
+
+        var input = Secret("geheim");
+        Assert.True(vm.AddCredential(input));
+        var profile = vm.Credentials.Single().Profile;
+        Assert.Equal(@"ZZZQA\admin", profile.Name); // Name fällt auf den Benutzer zurück
+        Assert.True(profile.Secret!.IsReadOnly());
+        input.Dispose(); // die PasswordBox gibt ihre Kopie frei; das Profil behält seine eigene
+        Assert.Equal("geheim", profile.RevealSecret());
+
+        vm.NewUserName = @"ZZZQA\admin";
+        Assert.False(vm.AddCredential(Secret("x"))); // doppelter Name
+        Assert.Single(vm.Credentials);
+    }
+
+    [Fact]
+    public void Removing_a_profile_disposes_its_secret()
+    {
+        var (vm, _, _) = Create();
+        vm.NewUserName = @"ZZZQA\admin";
+        vm.AddCredential(Secret("geheim"));
+        var profile = vm.Credentials.Single().Profile;
+        vm.RemoveCredentialCommand.Execute(vm.Credentials.Single());
+        Assert.Empty(vm.Credentials);
+        Assert.Throws<ObjectDisposedException>(() => profile.Secret!.Length);
+    }
+
+    private static async Task GoToTargets(WizardViewModel vm)
+    {
+        await vm.NextCommand.ExecuteAsync(null); // → Vorabprüfung
+        await vm.NextCommand.ExecuteAsync(null); // → Zugangsdaten
+        await vm.NextCommand.ExecuteAsync(null); // → Systeme
+        Assert.Equal(WizardStep.Targets, vm.Step);
+    }
+
+    [Fact]
+    public async Task Discovery_preselects_only_supported_systems()
+    {
+        var (vm, engine, _) = Create();
+        engine.Discover = _ => Task.FromResult<IReadOnlyList<Target>>(
+        [
+            new Target { Address = "10.0.0.10", OpenPorts = [135, 445, 5985] },
+            new Target { Address = "10.0.0.20", OpenPorts = [22], Kind = TargetKind.Linux },
+        ]);
+        vm.ManualTargetsText = "srv-manuell";
+        await GoToTargets(vm);
+
+        Assert.Equal(3, vm.Targets.Count);
+        Assert.True(vm.Targets.Single(t => t.Address == "10.0.0.10").Selected);
+        Assert.False(vm.Targets.Single(t => t.Address == "10.0.0.20").Selected); // wird (noch) nicht ausgelesen
+        Assert.True(vm.Targets.Single(t => t.Address == "srv-manuell").Selected);
+    }
+
+    [Fact]
+    public async Task Run_collects_selected_targets_with_profiles_and_writes_report()
+    {
+        var (vm, engine, shell) = Create();
+        vm.ManualTargetsText = "10.0.0.5 10.0.0.6";
+        vm.UseDiscovery = false;
+        vm.NewUserName = @"ZZZQA\admin";
+        await GoToTargets(vm);
+        vm.AddCredential(Secret("geheim"));
+        vm.Targets.Single(t => t.Address == "10.0.0.6").Selected = false;
+
+        await vm.NextCommand.ExecuteAsync(null);
+
+        var run = engine.LastRun!;
+        Assert.Equal(["10.0.0.5"], run.CollectedTargets!.Select(t => t.Address));
+        Assert.Single(run.CollectedProfiles!);
+        Assert.True(run.ReportWritten);
+        Assert.Equal(WizardStep.Result, vm.Step);
+        Assert.Contains("1 vollständig", vm.Summary);
+        Assert.False(vm.IsBusy);
+
+        vm.OpenWordCommand.Execute(null);
+        Assert.Equal([@"X:\Ausgabe\ZZZ QA\lauf\a.docx"], shell.Opened);
+    }
+
+    [Fact]
+    public async Task Run_without_selection_is_refused()
+    {
+        var (vm, engine, _) = Create();
+        vm.UseDiscovery = false;
+        vm.ManualTargetsText = "10.0.0.5";
+        await GoToTargets(vm);
+        vm.SelectAllCommand.Execute(false);
+        await vm.NextCommand.ExecuteAsync(null);
+        Assert.Equal(WizardStep.Targets, vm.Step);
+        Assert.Null(engine.LastRun!.CollectedTargets);
+    }
+
+    [Fact]
+    public async Task Cancel_keeps_collected_data_and_still_writes_report()
+    {
+        var (vm, engine, _) = Create();
+        vm.UseDiscovery = false;
+        vm.ManualTargetsText = "10.0.0.5";
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        engine.Collect = async (_, _, ct) =>
+        {
+            started.SetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+            return [];
+        };
+        await GoToTargets(vm);
+
+        var running = vm.NextCommand.ExecuteAsync(null);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.True(vm.IsBusy);
+        Assert.False(vm.BackCommand.CanExecute(null));
+        Assert.True(vm.CancelCommand.CanExecute(null));
+        vm.CancelCommand.Execute(null);
+        await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        Assert.Equal(WizardStep.Result, vm.Step);
+        Assert.Contains("abgebrochen", vm.Summary);
+        Assert.True(engine.LastRun!.ReportWritten);
+    }
+
+    [Fact]
+    public async Task Going_back_to_project_closes_the_run()
+    {
+        var (vm, engine, _) = Create();
+        vm.UseDiscovery = false;
+        vm.ManualTargetsText = "10.0.0.5";
+        await GoToTargets(vm);
+        var first = engine.LastRun!;
+
+        vm.BackCommand.Execute(null); // → Zugangsdaten: Lauf bleibt
+        Assert.False(first.Disposed);
+        vm.BackCommand.Execute(null); // → Vorabprüfung
+        vm.BackCommand.Execute(null); // → Projekt: Bereiche können sich ändern
+        Assert.True(first.Disposed);
+        Assert.Empty(vm.Targets);
+
+        vm.RangesText = "10.0.1.0/24";
+        await GoToTargets(vm);
+        Assert.Equal(2, engine.Starts);
+        Assert.Equal(["10.0.1.0/24"], engine.LastRun!.Project.Ranges);
+    }
+
+    [Fact]
+    public async Task Events_are_capped_and_update_progress()
+    {
+        var (vm, engine, _) = Create();
+        vm.UseDiscovery = false;
+        vm.ManualTargetsText = "10.0.0.5";
+        await GoToTargets(vm);
+        var progress = engine.LastRun!.Progress;
+        for (var i = 0; i < WizardViewModel.MaxEvents + 50; i++)
+            progress.Report(new RunEvent(DateTimeOffset.Now, RunEventLevel.Step, $"Schritt {i}", Completed: 3, Total: 7));
+        Assert.Equal(WizardViewModel.MaxEvents, vm.Events.Count);
+        Assert.Equal("Schritt 50", vm.Events[0].Message);
+        Assert.Equal(3, vm.Completed);
+        Assert.Equal(7, vm.Total);
+    }
+
+    [Fact]
+    public async Task New_run_resets_and_discards_secrets()
+    {
+        var (vm, engine, _) = Create();
+        vm.UseDiscovery = false;
+        vm.ManualTargetsText = "10.0.0.5";
+        vm.NewUserName = @"ZZZQA\admin";
+        vm.AddCredential(Secret("geheim"));
+        var profile = vm.Credentials.Single().Profile;
+        await GoToTargets(vm);
+        await vm.NextCommand.ExecuteAsync(null);
+
+        vm.NewRunCommand.Execute(null);
+
+        Assert.Equal(WizardStep.Project, vm.Step);
+        Assert.Empty(vm.Credentials);
+        Assert.Empty(vm.Targets);
+        Assert.Null(vm.Report);
+        Assert.True(engine.LastRun!.Disposed);
+        Assert.Throws<ObjectDisposedException>(() => profile.Secret!.Length);
+    }
+
+    [Fact]
+    public void Advanced_defaults_match_project_defaults()
+    {
+        // Einstellbare Werte: Standard exakt wie bisher (ProjectDefinition)
+        var (vm, _, _) = Create();
+        var defaults = new ProjectDefinition();
+        Assert.Equal(defaults.Parallelism, vm.Parallelism);
+        Assert.Equal(defaults.ConnectionTimeoutSeconds, vm.ConnectionTimeoutSeconds);
+        Assert.Equal(defaults.CollectorTimeoutMinutes, vm.CollectorTimeoutMinutes);
+    }
+
+    // ---------- Befunde aus dem Review ----------
+
+    private static (WizardViewModel Vm, FakeEngine Engine, FakeShell Shell) CreateManual()
+    {
+        var c = Create();
+        c.Vm.UseDiscovery = false;
+        c.Vm.ManualTargetsText = "10.0.0.5";
+        return c;
+    }
+
+    [Theory]
+    [InlineData(typeof(InvalidOperationException))]
+    [InlineData(typeof(IOException))]
+    public async Task Unexpected_collect_failure_still_ends_on_result_with_report(Type failure)
+    {
+        var (vm, engine, _) = CreateManual();
+        engine.Collect = (_, _, _) => throw (Exception)Activator.CreateInstance(failure, "Stick weg")!;
+        await GoToTargets(vm);
+
+        await vm.NextCommand.ExecuteAsync(null);
+
+        Assert.False(vm.IsBusy);
+        Assert.Equal(WizardStep.Result, vm.Step);
+        Assert.True(engine.LastRun!.ReportWritten);
+        Assert.Contains("Stick weg", vm.Summary);
+        Assert.DoesNotContain("0 vollständig", vm.Summary);
+        Assert.True(vm.NewRunCommand.CanExecute(null));
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(InvalidOperationException))]
+    public async Task Report_failure_still_ends_on_result(Type failure)
+    {
+        var (vm, engine, _) = CreateManual();
+        engine.ReportFailure = (Exception)Activator.CreateInstance(failure, "kein Platz")!;
+        await GoToTargets(vm);
+
+        await vm.NextCommand.ExecuteAsync(null);
+
+        Assert.False(vm.IsBusy);
+        Assert.Equal(WizardStep.Result, vm.Step);
+        Assert.Null(vm.Report);
+        Assert.Contains("nicht geschrieben", vm.Summary);
+        Assert.Contains("kein Platz", vm.Summary);
+        Assert.NotNull(vm.RunDirectory); // Rohdaten bleiben erreichbar
+    }
+
+    [Fact]
+    public async Task Cancelled_run_reports_no_misleading_counts()
+    {
+        var (vm, engine, _) = CreateManual();
+        engine.Collect = async (_, _, ct) =>
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+            return [];
+        };
+        await GoToTargets(vm);
+        var running = vm.NextCommand.ExecuteAsync(null);
+        vm.CancelCommand.Execute(null);
+        await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        Assert.Contains("abgebrochen", vm.Summary);
+        Assert.DoesNotContain("0 vollständig", vm.Summary);
+    }
+
+    [Fact]
+    public async Task Rediscover_is_available_on_targets_step_without_initial_discovery()
+    {
+        var (vm, _, _) = CreateManual(); // Bereich 10.0.0.0/24 vorhanden, Suche aus
+        await vm.NextCommand.ExecuteAsync(null);
+        await vm.NextCommand.ExecuteAsync(null);
+        Assert.False(vm.DiscoverCommand.CanExecute(null)); // Gegenprobe: in Schritt 3 nicht
+        await vm.NextCommand.ExecuteAsync(null);
+        Assert.True(vm.DiscoverCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Discovery_failure_and_cancel_leave_wizard_usable()
+    {
+        var (vm, engine, _) = CreateManual();
+        await GoToTargets(vm);
+
+        engine.Discover = _ => throw new IOException("Stick weg");
+        await vm.DiscoverCommand.ExecuteAsync(null);
+        Assert.False(vm.IsBusy);
+        Assert.Contains("Stick weg", vm.Error);
+
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        engine.Discover = async ct =>
+        {
+            started.SetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+            return [];
+        };
+        var running = vm.DiscoverCommand.ExecuteAsync(null);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        vm.CancelCommand.Execute(null);
+        await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.False(vm.IsBusy);
+        Assert.Equal("Suche abgebrochen.", vm.Error);
+        Assert.True(vm.NextCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Discovery_progress_does_not_leak_into_run_progress()
+    {
+        var (vm, engine, _) = Create();
+        await GoToTargets(vm);
+        var progress = engine.LastRun!.Progress;
+        progress.Report(new RunEvent(DateTimeOffset.Now, RunEventLevel.Step, "Suche", Completed: 254, Total: 256));
+        Assert.Equal(254, vm.Completed);
+
+        engine.Collect = (t, _, _) => Task.FromResult<IReadOnlyList<CollectorOutput>>([]);
+        vm.ManualTargetsText = "";
+        vm.AddTargetText = "10.0.0.7";
+        vm.AddTargetCommand.Execute(null);
+        await vm.NextCommand.ExecuteAsync(null);
+
+        Assert.Equal(0, vm.Completed);
+        Assert.Equal(0, vm.Total);
+        Assert.DoesNotContain(vm.Events, e => e.Message == "Suche");
+    }
+
+    [Fact]
+    public async Task Stop_cancels_waits_for_report_and_only_then_returns()
+    {
+        var (vm, engine, _) = CreateManual();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        engine.Collect = async (_, _, ct) =>
+        {
+            started.SetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+            return [];
+        };
+        await GoToTargets(vm);
+        _ = vm.NextCommand.ExecuteAsync(null);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        var run = engine.LastRun!;
+
+        Assert.True(await vm.StopAsync(TimeSpan.FromSeconds(10)));
+
+        Assert.True(run.ReportWritten);
+        Assert.False(vm.IsBusy);
+        Assert.False(run.Disposed); // freigegeben wird erst beim Schließen (Dispose)
+        vm.Dispose();
+        Assert.True(run.Disposed);
+    }
+
+    [Fact]
+    public async Task Stop_reports_timeout_when_run_does_not_end()
+    {
+        var (vm, engine, _) = CreateManual();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource();
+        engine.Collect = async (_, _, _) =>
+        {
+            started.SetResult();
+            await release.Task; // ignoriert den Abbruch, wie ein hängender synchroner Aufruf
+            return [];
+        };
+        await GoToTargets(vm);
+        var running = vm.NextCommand.ExecuteAsync(null);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        Assert.False(await vm.StopAsync(TimeSpan.FromMilliseconds(100)));
+        release.SetResult();
+        await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task Localhost_only_skips_discovery_and_refuses_other_targets()
+    {
+        var (vm, engine, _) = Create();
+        vm.RangesText = "";
+        vm.ManualTargetsText = "localhost";
+        Assert.True(vm.UseDiscovery);
+        await GoToTargets(vm);
+
+        Assert.Equal(0, engine.LastRun!.DiscoverCalls);
+        Assert.Equal(["localhost"], vm.Targets.Select(t => t.Address));
+        Assert.False(vm.DiscoverCommand.CanExecute(null));
+
+        vm.AddTargetText = "srv01.firma.local";
+        vm.AddTargetCommand.Execute(null);
+        Assert.Single(vm.Targets);
+        Assert.NotNull(vm.Error);
+
+        // Gegenprobe: mit Bereich wird gesucht und ein weiteres Ziel angenommen
+        var (vm2, engine2, _) = Create();
+        await GoToTargets(vm2);
+        Assert.Equal(1, engine2.LastRun!.DiscoverCalls);
+        vm2.AddTargetText = "srv01.firma.local";
+        vm2.AddTargetCommand.Execute(null);
+        Assert.Single(vm2.Targets);
+        Assert.Null(vm2.Error);
+    }
+
+    [Fact]
+    public async Task Preflight_exception_blocks_like_an_error()
+    {
+        var (vm, engine, _) = Create();
+        engine.PreflightFailure = new InvalidOperationException("WMI kaputt");
+        await vm.NextCommand.ExecuteAsync(null);
+        Assert.Contains(vm.PreflightResults, r => r.Status == CheckStatus.Error && r.Message.Contains("WMI kaputt"));
+        await vm.NextCommand.ExecuteAsync(null);
+        Assert.Equal(WizardStep.Preflight, vm.Step);
+    }
+
+    [Fact]
+    public async Task Failure_to_create_run_is_shown()
+    {
+        var (vm, engine, _) = CreateManual();
+        engine.StartFailure = new IOException("Ordner gesperrt");
+        await vm.NextCommand.ExecuteAsync(null);
+        await vm.NextCommand.ExecuteAsync(null);
+        await vm.NextCommand.ExecuteAsync(null);
+        Assert.Contains("Ordner gesperrt", vm.Error);
+        Assert.False(vm.IsBusy);
+        Assert.True(vm.BackCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Only_documents_inside_the_run_folder_are_opened()
+    {
+        var (vm, engine, shell) = CreateManual();
+        engine.ReportDirectory = @"X:\Ausgabe\ZZZ QA\lauf-anders"; // Präfix gleich, Ordner fremd
+        await GoToTargets(vm);
+        await vm.NextCommand.ExecuteAsync(null);
+
+        vm.OpenWordCommand.Execute(null);
+        vm.OpenHtmlCommand.Execute(null);
+        Assert.Empty(shell.Opened);
+
+        vm.OpenFolderCommand.Execute(null); // Gegenprobe: der Laufordner selbst
+        Assert.Equal([@"X:\Ausgabe\ZZZ QA\lauf"], shell.Opened);
+    }
+
+    [Fact]
+    public async Task Late_events_of_a_closed_run_are_ignored()
+    {
+        var (vm, engine, _) = CreateManual();
+        await GoToTargets(vm);
+        var oldProgress = engine.LastRun!.Progress;
+        vm.BackCommand.Execute(null);
+        vm.BackCommand.Execute(null);
+        vm.BackCommand.Execute(null); // Projekt: Lauf geschlossen
+
+        oldProgress.Report(new RunEvent(DateTimeOffset.Now, RunEventLevel.Step, "alt", Completed: 9, Total: 9));
+        Assert.Empty(vm.Events);
+
+        await GoToTargets(vm);
+        engine.LastRun!.Progress.Report(new RunEvent(DateTimeOffset.Now, RunEventLevel.Step, "neu"));
+        Assert.Single(vm.Events); // Gegenprobe: der neue Lauf meldet
+    }
+}

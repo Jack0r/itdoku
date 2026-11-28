@@ -6,6 +6,7 @@
     <Project Path="src/ItDoku.Core/ItDoku.Core.csproj" />
     <Project Path="src/ItDoku.Report/ItDoku.Report.csproj" />
     <Project Path="src/ItDoku.Transports/ItDoku.Transports.csproj" />
+    <Project Path="src/ItDoku.ViewModels/ItDoku.ViewModels.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/ItDoku.Tests/ItDoku.Tests.csproj" />
