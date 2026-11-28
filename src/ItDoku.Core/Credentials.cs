@@ -83,3 +83,13 @@ public sealed class AuthenticationFailedException(string message, Exception? inn
 
 /// <summary>Eine verändernde Aktion wurde blockiert (Read-only-Erzwingung).</summary>
 public sealed class ReadOnlyViolationException(string message) : Exception(message);
+
+public static class ExceptionExtensions
+{
+    /// <summary>Die innerste Ausnahme (eigentliche Ursache hinter HttpRequestException, AggregateException usw.).</summary>
+    public static Exception Innermost(this Exception ex)
+    {
+        while (ex.InnerException is not null) ex = ex.InnerException;
+        return ex;
+    }
+}

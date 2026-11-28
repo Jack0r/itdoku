@@ -1,6 +1,9 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 
 namespace ItDoku.Tests.Support;
@@ -9,6 +12,7 @@ namespace ItDoku.Tests.Support;
 /// Minimaler HTTP-Server auf 127.0.0.1 für Transport-Tests. Zählt Verbindungen und
 /// merkt sich die Anfragezeilen. Antwortet mit einer festen Antwort je Anfrage.
 /// Auch als "Proxy" nutzbar: Ein Proxy würde Anfragen der Form "GET http://..." erhalten.
+/// Mit <c>tls: true</c> HTTPS mit selbstsigniertem Zertifikat (wie bei Geräten und Veeam üblich).
 /// </summary>
 public sealed class TestHttpServer : IAsyncDisposable
 {
@@ -16,16 +20,20 @@ public sealed class TestHttpServer : IAsyncDisposable
     private readonly CancellationTokenSource _cts = new();
     private readonly Task _loop;
     private readonly Func<string, string> _respond;
+    private readonly X509Certificate2? _certificate;
     private int _connections;
 
     public ConcurrentQueue<string> RequestLines { get; } = new();
+    /// <summary>Ganze Anfragen (Kopf und Rumpf), z. B. um einen Anmelde-POST zu prüfen.</summary>
+    public ConcurrentQueue<string> Requests { get; } = new();
     public int Connections => Volatile.Read(ref _connections);
     public int Port { get; }
-    public Uri BaseUri => new($"http://127.0.0.1:{Port}/");
+    public Uri BaseUri => new($"{(_certificate is null ? "http" : "https")}://127.0.0.1:{Port}/");
 
-    public TestHttpServer(Func<string, string>? respond = null)
+    public TestHttpServer(Func<string, string>? respond = null, bool tls = false)
     {
         _respond = respond ?? (_ => Response(200, "{}"));
+        if (tls) _certificate = SelfSigned();
         _listener = new TcpListener(IPAddress.Loopback, 0);
         _listener.Start();
         Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
@@ -39,6 +47,15 @@ public sealed class TestHttpServer : IAsyncDisposable
         foreach (var h in headers) sb.Append(h).Append("\r\n");
         sb.Append("\r\n").Append(body);
         return sb.ToString();
+    }
+
+    private static X509Certificate2 SelfSigned()
+    {
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest("CN=127.0.0.1", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var cert = request.CreateSelfSigned(DateTimeOffset.Now.AddDays(-1), DateTimeOffset.Now.AddDays(1));
+        // SChannel braucht einen gespeicherten Schlüssel; ein flüchtiger reicht nicht.
+        return X509CertificateLoader.LoadPkcs12(cert.Export(X509ContentType.Pfx), null);
     }
 
     private async Task AcceptLoop()
@@ -57,17 +74,39 @@ public sealed class TestHttpServer : IAsyncDisposable
     {
         using (client)
         {
-            var stream = client.GetStream();
+            Stream stream = client.GetStream();
+            if (_certificate is not null)
+            {
+                var ssl = new SslStream(stream, leaveInnerStreamOpen: false);
+                try { await ssl.AuthenticateAsServerAsync(_certificate); }
+                catch { return; }
+                stream = ssl;
+            }
+            await using var _ = stream;
             var buffer = new byte[8192];
             var received = new StringBuilder();
-            while (!received.ToString().Contains("\r\n\r\n"))
+            int headerEnd;
+            while ((headerEnd = received.ToString().IndexOf("\r\n\r\n", StringComparison.Ordinal)) < 0)
             {
                 var n = await stream.ReadAsync(buffer);
                 if (n == 0) return;
-                received.Append(Encoding.ASCII.GetString(buffer, 0, n));
+                received.Append(Encoding.UTF8.GetString(buffer, 0, n));
             }
-            var requestLine = received.ToString().Split("\r\n")[0];
+            var head = received.ToString()[..headerEnd];
+            var length = head.Split("\r\n")
+                .Select(l => l.Split(':', 2))
+                .Where(p => p.Length == 2 && p[0].Trim().Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
+                .Select(p => int.Parse(p[1].Trim(), System.Globalization.CultureInfo.InvariantCulture))
+                .FirstOrDefault();
+            while (Encoding.UTF8.GetByteCount(received.ToString()[(headerEnd + 4)..]) < length)
+            {
+                var n = await stream.ReadAsync(buffer);
+                if (n == 0) break;
+                received.Append(Encoding.UTF8.GetString(buffer, 0, n));
+            }
+            var requestLine = head.Split("\r\n")[0];
             RequestLines.Enqueue(requestLine);
+            Requests.Enqueue(received.ToString());
             var bytes = Encoding.UTF8.GetBytes(_respond(requestLine));
             await stream.WriteAsync(bytes);
         }
@@ -79,5 +118,6 @@ public sealed class TestHttpServer : IAsyncDisposable
         _listener.Stop();
         try { await _loop; } catch { /* beendet */ }
         _cts.Dispose();
+        _certificate?.Dispose();
     }
 }

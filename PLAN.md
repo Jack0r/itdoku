@@ -23,8 +23,8 @@ Eine portable Windows-Anwendung, die beim Kunden IT-Systeme **nur ausliest**, di
 | Server-Hardware (Dell iDRAC, HPE iLO, Fujitsu iRMC, Lenovo XCC, Supermicro, Cisco CIMC, Huawei/xFusion iBMC) | **Redfish** (REST/JSON; iDRAC 8/9, iLO 4 ab 2.30/5/6/7, iRMC S4–S6, XCC/XCC2) + OEM-Erweiterungen (`Oem.Dell`, `Oem.Hpe` …) | IPMI, SNMP mit Hersteller-MIBs, In-Band über das OS |
 | Windows Server | **WinRM/CIM** (Kerberos) | CIM über **DCOM** für Altsysteme ohne WinRM |
 | Active Directory | **LDAP** + PowerShell-Remoting auf einen DC (Replikation, GPOs, DNS) | – |
-| Hyper-V / Failover-Cluster | PowerShell-Remoting (`Get-VM`, `Get-VMSwitch`, `Get-Cluster*`) | CIM-Namespace `root\virtualization\v2` |
-| Veeam B&R | PowerShell-Modul auf dem VBR-Server per Remoting | Veeam REST API (v12+) |
+| Hyper-V / Failover-Cluster | PowerShell-Remoting (`Get-VM`, `Get-VMSwitch`); Failover-Cluster umgesetzt über CIM `root\MSCluster` (Etappe 1c, einmal je Cluster) | CIM-Namespace `root\virtualization\v2` |
+| Veeam B&R | PowerShell-Modul auf dem VBR-Server per Remoting (Kerberos) | Veeam REST API (v12+), nur als Rückfall, da sie das Kennwort an ein ungeprüftes Zertifikat sendet (Entscheidung Etappe 1c) |
 | Linux | **SSH**, festes read-only Collector-Skript | – |
 | Switches/Router/APs | **SNMP v2c/v3** (IF-, ENTITY-, LLDP-, CDP-, BRIDGE-, Q-BRIDGE-, IP-, IP-FORWARD-MIB) | SSH-CLI (`show …`/`display …`), Hersteller-APIs |
 | Firewalls (Sophos, Palo Alto, Fortinet, Cisco, OPNsense/pfSense, WatchGuard, Lancom) | Hersteller-API mit Read-only-Konto (Palo Alto XML/REST, FortiGate REST, Sophos Firewall XML-API, OPNsense API) | SNMP, SSH-CLI |

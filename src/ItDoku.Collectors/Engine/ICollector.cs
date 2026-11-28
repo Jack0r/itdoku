@@ -32,8 +32,10 @@ public sealed class CollectContext
     private readonly Action? _authenticated;
 
     public CollectContext(Target target, CredentialProfile? credential, TransportSettings transport, CollectorOutput output, Action<string> step,
-        CancellationToken cancellation = default, Action? authenticated = null, RunShared? shared = null, SharedWait? sharedWait = null)
+        CancellationToken cancellation = default, Action? authenticated = null, RunShared? shared = null, SharedWait? sharedWait = null,
+        Func<bool>? credentialVerified = null)
     {
+        _credentialVerified = credentialVerified;
         Cancellation = cancellation;
         _shared = shared ?? new RunShared();
         _sharedWait = sharedWait;
@@ -86,6 +88,14 @@ public sealed class CollectContext
     /// </summary>
     public void MarkAuthenticated() => _authenticated?.Invoke();
 
+    private readonly Func<bool>? _credentialVerified;
+
+    /// <summary>
+    /// Das Profil hat sich in diesem Lauf schon irgendwo angemeldet: Sein Kennwort ist richtig. Eine Ablehnung
+    /// heißt dann „keine Rechte hier“ und darf das Profil nicht für den ganzen Lauf sperren.
+    /// </summary>
+    public bool CredentialVerified => _credentialVerified?.Invoke() ?? false;
+
     /// <summary>Meldet den aktuellen Schritt an die Oberfläche („Dienste lesen“).</summary>
     public void Step(string message) => _step(message);
 
@@ -111,8 +121,14 @@ public sealed class CollectContext
     }
 
     /// <summary>Fehler, die nie zu einem Hinweis werden dürfen (siehe <see cref="SectionAsync(string, Func{Task})"/>).</summary>
-    public static bool IsFatal(Exception ex) =>
-        ex is AuthenticationFailedException or OperationCanceledException or ReadOnlyViolationException or ScopeViolationException;
+    public static bool IsFatal(Exception ex)
+    {
+        // Auch eingepackt: HttpClient meldet einen Zielbereich-Verstoß aus dem Verbindungsaufbau als HttpRequestException.
+        for (var e = ex; e is not null; e = e.InnerException)
+            if (e is AuthenticationFailedException or OperationCanceledException or ReadOnlyViolationException or ScopeViolationException)
+                return true;
+        return false;
+    }
 
     public Task SectionAsync(string step, Action action) => SectionAsync(step, () =>
     {

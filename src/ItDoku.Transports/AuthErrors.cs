@@ -109,6 +109,10 @@ public static partial class AuthErrors
         return new AuthenticationFailedException(message, inner, accessDenied);
     }
 
+    /// <summary>Anmeldung angenommen, aber ohne Recht (z. B. HTTP 403 beim Login): sperrt nicht selbst, der Runner entscheidet.</summary>
+    public static AuthenticationFailedException Denied(string target, string transport) =>
+        new($"{target}: Zugriff per {transport} verweigert (Konto ohne ausreichende Rechte auf diesem System)", accessDenied: true);
+
     /// <summary>Vor jeder Verbindung: gesperrte Profile werden nicht mehr verwendet.</summary>
     public static void EnsureUsable(CredentialProfile? credential)
     {

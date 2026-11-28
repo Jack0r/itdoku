@@ -46,8 +46,8 @@ public class SafeHttpTests
         await using var server = new TestHttpServer();
         var audit = new MemoryAuditSink();
         using var http = new SafeHttp(Ctx(audit, "10.0.0.0/8"));
-        var ex = await Assert.ThrowsAsync<HttpRequestException>(() => http.GetAsync(server.BaseUri, TestContext.Current.CancellationToken));
-        Assert.IsType<ScopeViolationException>(ex.InnerException ?? ex.GetBaseException(), exactMatch: false);
+        // Ausgepackt, damit der Runner den Auftrag als Zielbereich-Verstoß kennzeichnet (nicht als Netzwerkfehler).
+        await Assert.ThrowsAsync<ScopeViolationException>(() => http.GetAsync(server.BaseUri, TestContext.Current.CancellationToken));
         Assert.Equal(0, server.Connections);
     }
 
@@ -120,5 +120,66 @@ public class SafeHttpTests
         // Andere POSTs bleiben verboten
         var action = new HttpRequestMessage(HttpMethod.Post, new Uri(server.BaseUri, "redfish/v1/Systems/1/Actions/ComputerSystem.Reset"));
         await Assert.ThrowsAsync<ReadOnlyViolationException>(() => http.SendAsync(action, ct));
+    }
+
+    private static CredentialProfile Profile() =>
+        new() { Name = "ZZZ QA Veeam", Kind = CredentialKind.UserPassword, UserName = "zzzqa", Secret = CredentialProfile.ToSecure("geheim") };
+
+    [Fact]
+    public async Task Request_body_is_sent_over_https_only()
+    {
+        var policy = () => new HttpWritePolicy().AllowLoginPost("/api/oauth2/token");
+        FormUrlEncodedContent Body() => new([new("grant_type", "password"), new("username", "zzzqa"), new("password", "geheim")]);
+        var ct = TestContext.Current.CancellationToken;
+
+        await using var plain = new TestHttpServer();
+        using (var http = new SafeHttp(Ctx(new MemoryAuditSink()), policy()))
+        {
+            var req = new HttpRequestMessage(HttpMethod.Post, new Uri(plain.BaseUri, "api/oauth2/token")) { Content = Body() };
+            await Assert.ThrowsAsync<ReadOnlyViolationException>(() => http.SendAsync(req, ct));
+        }
+        Assert.Equal(0, plain.Connections);
+
+        // Gegenprobe: über HTTPS (selbstsigniert) geht derselbe Login, und der Rumpf kommt an.
+        await using var tls = new TestHttpServer(tls: true);
+        using (var http = new SafeHttp(Ctx(new MemoryAuditSink()), policy()))
+        {
+            using var resp = await http.SendAsync(new HttpRequestMessage(HttpMethod.Post, new Uri(tls.BaseUri, "api/oauth2/token")) { Content = Body() }, ct);
+            Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        }
+        Assert.Contains(tls.Requests, r => r.EndsWith("grant_type=password&username=zzzqa&password=geheim", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Logout_post_is_allowed_and_a_rejection_does_not_lock_the_profile()
+    {
+        await using var server = new TestHttpServer(_ => TestHttpServer.Response(401));
+        var profile = Profile();
+        using var http = new SafeHttp(Ctx(new MemoryAuditSink()), new HttpWritePolicy().AllowLogoutPost("/api/oauth2/logout"));
+        var ct = TestContext.Current.CancellationToken;
+
+        using (var resp = await http.SendAsync(new HttpRequestMessage(HttpMethod.Post, new Uri(server.BaseUri, "api/oauth2/logout")), ct, profile))
+            Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);
+        Assert.False(profile.IsDisabled);
+
+        // Andere POSTs bleiben verboten, auch ähnliche Pfade.
+        await Assert.ThrowsAsync<ReadOnlyViolationException>(() =>
+            http.SendAsync(new HttpRequestMessage(HttpMethod.Post, new Uri(server.BaseUri, "api/oauth2/logout/x")), ct, profile));
+        await Assert.ThrowsAsync<ReadOnlyViolationException>(() =>
+            http.SendAsync(new HttpRequestMessage(HttpMethod.Post, new Uri(server.BaseUri, "api/v1/jobs/1/start")), ct, profile));
+
+        // Gegenprobe: 401 auf eine gewöhnliche Abfrage sperrt das Profil weiterhin.
+        await Assert.ThrowsAsync<AuthenticationFailedException>(() =>
+            http.SendAsync(new HttpRequestMessage(HttpMethod.Get, new Uri(server.BaseUri, "api/v1/jobs")), ct, profile));
+        Assert.True(profile.IsDisabled);
+    }
+
+    [Fact]
+    public void Veeam_api_version_header_is_allowed()
+    {
+        using var http = new SafeHttp(Ctx(new MemoryAuditSink()));
+        http.SetSessionHeader("x-api-version", "1.1-rev0");
+        // Gegenprobe: unbekannte Header bleiben gesperrt.
+        Assert.Throws<ReadOnlyViolationException>(() => http.SetSessionHeader("x-forwarded-for", "1.2.3.4"));
     }
 }

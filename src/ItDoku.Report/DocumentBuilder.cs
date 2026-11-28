@@ -7,6 +7,11 @@ namespace ItDoku.Report;
 /// <summary>Baut aus den Rohdaten eines Laufs das Dokumentmodell.</summary>
 public static partial class DocumentBuilder
 {
+    /// <summary>Ab weniger freiem Platz weist das Dokument auf Volumes und Repositories hin (Cluster und Veeam).</summary>
+    internal const decimal LowFreePercent = 10;
+
+    internal static bool IsLow(decimal? free, decimal? size) => free is { } f && size is > 0 && f * 100 / size.Value < LowFreePercent;
+
     public static DocumentModel Build(string customer, IReadOnlyList<CollectorOutput> outputs, DateTimeOffset date)
     {
         var doc = new DocumentModel { Title = $"IT-Dokumentation {customer}", Customer = customer, Date = date };
@@ -15,7 +20,9 @@ public static partial class DocumentBuilder
             .OrderBy(o => Name(o), StringComparer.OrdinalIgnoreCase)
             .ToList();
         if (windows.Count > 0) doc.Sections.Add(WindowsSection(windows));
+        if (ClusterSection(windows) is { } cluster) doc.Sections.Add(cluster);
         if (ActiveDirectorySection(outputs, date) is { } ad) doc.Sections.Add(ad);
+        if (VeeamSection(outputs) is { } veeam) doc.Sections.Add(veeam);
 
         doc.Sections.Add(ProtocolSection(outputs));
         return doc;
@@ -69,6 +76,7 @@ public static partial class DocumentBuilder
             ("Version / Build", $"{Str(os, "Version")}"),
             ("Rolle", DomainRole(Num(cs, "DomainRole"))),
             ("Domäne", Str(cs, "Domain")),
+            ("Failover-Cluster", Str(d, "clusterName") is { } cluster ? $"Knoten von {cluster} (siehe Kapitel Failover-Cluster)" : null),
             ("Hersteller / Modell", $"{Str(cs, "Manufacturer")} {Str(cs, "Model")}".Trim()),
             ("Seriennummer", Str(bios, "SerialNumber")),
             ("BIOS", $"{Str(bios, "Manufacturer")} {Str(bios, "SMBIOSBIOSVersion")}".Trim()),

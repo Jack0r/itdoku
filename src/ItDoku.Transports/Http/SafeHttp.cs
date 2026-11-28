@@ -6,6 +6,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using ItDoku.Core;
+using ItDoku.Core.Scope;
 
 namespace ItDoku.Transports.Http;
 
@@ -16,7 +17,7 @@ namespace ItDoku.Transports.Http;
 /// - nur HTTP/1.1 (der QUIC-Weg von HTTP/3 ginge am ConnectCallback vorbei),
 /// - keinen Proxy (ein Firmen-Proxy wie Zscaler würde Verkehr aus dem Netz leiten),
 /// - keine Weiterleitungen, kein Nachladen von Zertifikaten oder Sperrlisten aus dem Internet,
-/// - Zugangsdaten nur über HTTPS; 401 sperrt das Profil,
+/// - Zugangsdaten nur über HTTPS; 401 sperrt das Profil (außer beim Abmelden, siehe <see cref="SendAsync"/>),
 /// - Audit-Eintrag je Anfrage (ohne Query-Werte, die Tokens enthalten können).
 /// Das HttpClient-Objekt wird bewusst nicht herausgegeben.
 /// </summary>
@@ -25,7 +26,10 @@ public sealed class SafeHttp : IDisposable
     private static readonly HashSet<string> AllowedSessionHeaders = new(StringComparer.OrdinalIgnoreCase)
     {
         "X-Auth-Token", "Accept", "Accept-Language", "OData-Version", "vmware-api-session-id", "CSRFPreventionToken",
+        "x-api-version", // Veeam: Pflichtangabe der API-Revision
     };
+
+    internal const int MaxResponseBytes = 32 * 1024 * 1024;
 
     private readonly HttpClient _client;
     private readonly HttpWritePolicy _policy;
@@ -44,6 +48,8 @@ public sealed class SafeHttp : IDisposable
             Timeout = settings.Timeout,
             DefaultRequestVersion = HttpVersion.Version11,
             DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact,
+            // Schutz vor übergroßen Antworten eines fremden Dienstes (Speicher); echte API-Antworten sind weit kleiner.
+            MaxResponseContentBufferSize = MaxResponseBytes,
         };
         _client.DefaultRequestHeaders.UserAgent.ParseAdd("ItDoku/0.1");
         if (basicAuth is not null)
@@ -107,22 +113,69 @@ public sealed class SafeHttp : IDisposable
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
     /// <summary>
-    /// Sendet eine Anfrage. 401 (und jede Ablehnung eines Login-POST) sperrt das Profil und
-    /// führt zu <see cref="AuthenticationFailedException"/>.
+    /// Sendet eine Anfrage. 401 sperrt das Profil und führt zu <see cref="AuthenticationFailedException"/>.
+    /// Beim Login-POST: 403 heißt „Konto ohne Rechte“ (der Runner entscheidet über die Sperre), 400 sperrt nur
+    /// mit OAuth-Fehlercode für falsche Zugangsdaten; ein 400 eines fremden Dienstes ist kein Anmeldefehler.
     /// </summary>
-    public async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct, CredentialProfile? loginCredential = null)
+    public async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct, CredentialProfile? loginCredential = null,
+        bool credentialVerified = false)
     {
         var credential = loginCredential ?? _credential;
         AuthErrors.EnsureUsable(credential);
         var isLogin = request.RequestUri is not null && _policy.IsLoginPost(request.Method, request.RequestUri);
-        var response = await _client.SendAsync(request, ct).ConfigureAwait(false);
-        if (response.StatusCode == HttpStatusCode.Unauthorized
-            || isLogin && response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.BadRequest)
+        var isLogout = request.RequestUri is not null && _policy.IsLogoutPost(request.Method, request.RequestUri);
+        var target = request.RequestUri?.Host ?? _target;
+        HttpResponseMessage response;
+        try
+        {
+            response = await _client.SendAsync(request, ct).ConfigureAwait(false);
+        }
+        catch (HttpRequestException ex) when (FirstScopeViolation(ex) is { } scope)
+        {
+            // HttpClient packt den Verstoß aus dem Verbindungsaufbau ein; der Runner soll ihn als solchen erkennen.
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(scope).Throw();
+            throw;
+        }
+        // Abmelden mit abgelaufenem Token: kein Anmeldefehler, das Profil bleibt nutzbar.
+        var rejected = !isLogout && response.StatusCode == HttpStatusCode.Unauthorized
+                       || isLogin && response.StatusCode == HttpStatusCode.BadRequest && await IsOAuthCredentialError(response, ct).ConfigureAwait(false);
+        if (rejected)
         {
             response.Dispose();
-            throw AuthErrors.Fail(credential, request.RequestUri?.Host ?? _target, "HTTP");
+            // Ein in diesem Lauf schon bestätigtes Kennwort kann nicht falsch sein: Das Konto hat hier keine Rechte.
+            // Ob trotzdem gesperrt wird, entscheidet der Runner (wie bei „Zugriff verweigert“ unter Windows).
+            throw isLogin && credentialVerified ? AuthErrors.Denied(target, "HTTP") : AuthErrors.Fail(credential, target, "HTTP");
+        }
+        if (isLogin && response.StatusCode == HttpStatusCode.Forbidden)
+        {
+            response.Dispose();
+            throw AuthErrors.Denied(target, "HTTP");
         }
         return response;
+    }
+
+    private static ScopeViolationException? FirstScopeViolation(Exception ex)
+    {
+        for (Exception? e = ex; e is not null; e = e.InnerException)
+            if (e is ScopeViolationException scope) return scope;
+        return null;
+    }
+
+    /// <summary>RFC 6749: falsche Zugangsdaten melden „invalid_grant“ bzw. „invalid_client“ im JSON-Rumpf.</summary>
+    private static async Task<bool> IsOAuthCredentialError(HttpResponseMessage response, CancellationToken ct)
+    {
+        try
+        {
+            await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                   && doc.RootElement.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.String
+                   && error.GetString() is "invalid_grant" or "invalid_client" or "unauthorized_client";
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     public Task<HttpResponseMessage> GetAsync(Uri uri, CancellationToken ct) =>
@@ -135,6 +188,38 @@ public sealed class SafeHttp : IDisposable
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         return await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// OAuth2-Anmeldung mit Kennwort (RFC 6749, „password grant“, z. B. Veeam). Das Kennwort verlässt die
+    /// Transport-Schicht nur im Rumpf dieser Anfrage, und die geht nur über HTTPS an einen freigegebenen Anmelde-Endpunkt.
+    /// Ablehnung sperrt das Profil (<see cref="AuthenticationFailedException"/>); andere Fehler als <see cref="IOException"/>.
+    /// </summary>
+    /// <param name="credentialVerified">Profil hat sich in diesem Lauf schon angemeldet: Ablehnung sperrt dann nicht selbst.</param>
+    public async Task<JsonDocument> PasswordGrantAsync(Uri tokenUri, CredentialProfile credential, CancellationToken ct, bool credentialVerified = false)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, tokenUri)
+        {
+            Content = new FormUrlEncodedContent(
+            [
+                new("grant_type", "password"),
+                new("username", credential.UserName ?? ""),
+                new("password", credential.RevealSecret()),
+            ]),
+        };
+        using var response = await SendAsync(request, ct, credential, credentialVerified).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            throw new IOException($"Anmeldung an {tokenUri.AbsolutePath}: HTTP {(int)response.StatusCode}");
+        await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        return await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+    }
+
+    /// <summary>POST ohne Inhalt, z. B. Abmelden (nur an freigegebene Endpunkte). Liefert den Statuscode.</summary>
+    public async Task<int> PostAsync(Uri uri, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, uri);
+        using var response = await SendAsync(request, ct).ConfigureAwait(false);
+        return (int)response.StatusCode;
     }
 
     public void Dispose() => _client.Dispose();
@@ -158,6 +243,9 @@ internal sealed class ReadOnlyGuardHandler(HttpWritePolicy policy, IAuditSink au
             reason = "Methoden-Override über '_method' ist nicht erlaubt";
         else if (request.Headers.Authorization is not null && uri.Scheme != Uri.UriSchemeHttps)
             reason = "Zugangsdaten werden nur über HTTPS gesendet";
+        // Einen Rumpf gibt es nur bei Anmelde-POSTs (Benutzername und Kennwort): nie unverschlüsselt.
+        else if (request.Content is not null && uri.Scheme != Uri.UriSchemeHttps)
+            reason = "Anfragen mit Inhalt (Zugangsdaten) werden nur über HTTPS gesendet";
         if (reason is not null)
         {
             audit.Record(uri.Host, "HTTP", operation, "blockiert", reason);
@@ -179,14 +267,8 @@ internal sealed class ReadOnlyGuardHandler(HttpWritePolicy policy, IAuditSink au
         }
         catch (Exception ex)
         {
-            audit.Record(uri.Host, "HTTP", operation, "Fehler", Root(ex).GetType().Name);
+            audit.Record(uri.Host, "HTTP", operation, "Fehler", ex.Innermost().GetType().Name);
             throw;
         }
-    }
-
-    private static Exception Root(Exception ex)
-    {
-        while (ex.InnerException is not null) ex = ex.InnerException;
-        return ex;
     }
 }

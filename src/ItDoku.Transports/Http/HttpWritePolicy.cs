@@ -5,14 +5,17 @@ namespace ItDoku.Transports.Http;
 
 /// <summary>
 /// Ausnahmen vom reinen Lesen für HTTP. Standard: nur GET/HEAD.
-/// Erlaubt werden können ausschließlich Anmelde-Endpunkte (POST) und das Abmelden der
-/// eigenen, zuvor per POST angelegten Sitzung (DELETE genau auf deren Location, die ein
-/// direktes Kind des Anmelde-Pfads sein muss). So werden Session-Slots auf BMCs
-/// (iDRAC/iLO) freigegeben, ohne dass irgendein anderes DELETE möglich ist.
+/// Erlaubt werden können ausschließlich Anmelde-Endpunkte (POST), das Abmelden per POST
+/// (z. B. Veeam: Token ungültig machen) und das Abmelden der eigenen, zuvor per POST
+/// angelegten Sitzung (DELETE genau auf deren Location, die ein direktes Kind des Anmelde-Pfads
+/// sein muss). So werden Session-Slots auf BMCs (iDRAC/iLO) freigegeben, ohne dass irgendein
+/// anderes DELETE möglich ist.
 /// </summary>
 public sealed class HttpWritePolicy
 {
-    private readonly List<(Regex Path, bool TrackLocation)> _posts = [];
+    private enum PostKind { Login, Session, Logout }
+
+    private readonly List<(Regex Path, PostKind Kind)> _posts = [];
     private readonly ConcurrentDictionary<string, byte> _ownResources = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Nur GET/HEAD.</summary>
@@ -21,19 +24,33 @@ public sealed class HttpWritePolicy
     /// <summary>POST auf einen Sitzungs-Endpunkt; die zurückgegebene Location darf später per DELETE geschlossen werden.</summary>
     public HttpWritePolicy AllowSessionLogin(string pathPattern)
     {
-        _posts.Add((Compile(pathPattern), true));
+        _posts.Add((Compile(pathPattern), PostKind.Session));
         return this;
     }
 
     /// <summary>POST auf einen Token-/Login-Endpunkt ohne anschließendes DELETE.</summary>
     public HttpWritePolicy AllowLoginPost(string pathPattern)
     {
-        _posts.Add((Compile(pathPattern), false));
+        _posts.Add((Compile(pathPattern), PostKind.Login));
         return this;
     }
 
-    internal bool IsLoginPost(HttpMethod method, Uri uri) =>
-        method == HttpMethod.Post && _posts.Any(p => p.Path.IsMatch(uri.AbsolutePath));
+    /// <summary>
+    /// POST, das die eigene Anmeldung beendet (z. B. Token widerrufen). Eine Ablehnung dort (abgelaufenes Token)
+    /// ist kein Anmeldefehler und sperrt das Profil nicht.
+    /// </summary>
+    public HttpWritePolicy AllowLogoutPost(string pathPattern)
+    {
+        _posts.Add((Compile(pathPattern), PostKind.Logout));
+        return this;
+    }
+
+    internal bool IsLoginPost(HttpMethod method, Uri uri) => IsPost(method, uri, PostKind.Login, PostKind.Session);
+
+    internal bool IsLogoutPost(HttpMethod method, Uri uri) => IsPost(method, uri, PostKind.Logout);
+
+    private bool IsPost(HttpMethod method, Uri uri, params PostKind[] kinds) =>
+        method == HttpMethod.Post && _posts.Any(p => kinds.Contains(p.Kind) && p.Path.IsMatch(uri.AbsolutePath));
 
     internal bool IsAllowed(HttpMethod method, Uri uri, out string reason)
     {
@@ -47,6 +64,11 @@ public sealed class HttpWritePolicy
             reason = "freigegebener Anmelde-Endpunkt";
             return true;
         }
+        if (IsLogoutPost(method, uri))
+        {
+            reason = "freigegebener Abmelde-Endpunkt";
+            return true;
+        }
         if (method == HttpMethod.Delete && _ownResources.ContainsKey(Key(uri)))
         {
             reason = "Abmelden der eigenen Sitzung";
@@ -58,7 +80,7 @@ public sealed class HttpWritePolicy
 
     internal void TrackCreated(Uri requestUri, HttpResponseMessage response)
     {
-        if (!_posts.Any(p => p.TrackLocation && p.Path.IsMatch(requestUri.AbsolutePath))) return;
+        if (!_posts.Any(p => p.Kind == PostKind.Session && p.Path.IsMatch(requestUri.AbsolutePath))) return;
         if (response.Headers.Location is not { } location) return;
         var absolute = location.IsAbsoluteUri ? location : new Uri(requestUri, location);
         if (!string.Equals(absolute.Authority, requestUri.Authority, StringComparison.OrdinalIgnoreCase)) return;

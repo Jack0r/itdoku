@@ -69,10 +69,7 @@ public sealed partial class SafeCim : ICimReader, IDisposable
         if (!isLocal)
             await ScopedResolver.EnsureAllAddressesAllowedAsync(computer, ctx.Scope, ct).ConfigureAwait(false);
 
-        using CimSessionOptions options = protocol == CimProtocol.Dcom
-            ? new DComSessionOptions()
-            : new WSManSessionOptions { ProxyType = ProxyType.None };
-        options.Timeout = ctx.Timeout;
+        using var options = CreateOptions(protocol, ctx.Timeout);
         if (credential is { Kind: CredentialKind.UserPassword, Secret: not null })
         {
             var (domain, user) = SplitUser(credential.UserName ?? "");
@@ -251,6 +248,17 @@ public sealed partial class SafeCim : ICimReader, IDisposable
         // Ganze Schlüsselnamen vergleichen: "SAM" sperrt "SAM\…", aber nicht "SAMPLE".
         if (SecretKey().IsMatch(path) || value is not null && SecretValue().IsMatch(value.Trim()))
             throw new ReadOnlyViolationException($"Registry {path} [{value}] ist gesperrt: dort liegen Geheimnisse.");
+    }
+
+    internal static CimSessionOptions CreateOptions(CimProtocol protocol, TimeSpan timeout)
+    {
+        CimSessionOptions options = protocol == CimProtocol.Dcom
+            // Verschlüsselt (Packet Privacy): root\MSCluster verlangt es, und Antworten wie Dienstkonten gehören nicht im Klartext ins Netz.
+            // WinRM verschlüsselt mit Kerberos/Negotiate ohnehin (kein NoEncryption).
+            ? new DComSessionOptions { PacketPrivacy = true, PacketIntegrity = true }
+            : new WSManSessionOptions { ProxyType = ProxyType.None };
+        options.Timeout = timeout;
+        return options;
     }
 
     internal static void ValidateQuery(string wql)

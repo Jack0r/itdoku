@@ -204,4 +204,15 @@ public class TransportPolicyTests
         // Gegenprobe: die Prüfung erkennt Methodennamen überhaupt
         Assert.Contains(methods, n => n.Contains("Walk", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void Dcom_sessions_are_encrypted()
+    {
+        using var dcom = (Microsoft.Management.Infrastructure.Options.DComSessionOptions)SafeCim.CreateOptions(CimProtocol.Dcom, TimeSpan.FromSeconds(5));
+        Assert.True(dcom.PacketPrivacy);
+        Assert.True(dcom.PacketIntegrity);
+        // Gegenprobe: Der Getter liest wirklich den gesetzten Wert (nicht gesetzte Optionen wirft MI als „nicht gefunden“).
+        using var plain = new Microsoft.Management.Infrastructure.Options.DComSessionOptions { PacketPrivacy = false };
+        Assert.False(plain.PacketPrivacy);
+    }
 }

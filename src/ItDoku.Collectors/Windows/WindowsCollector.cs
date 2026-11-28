@@ -174,6 +174,18 @@ public sealed class WindowsCollector : ICollector
         {
             if (HyperVReader.IsInstalled(cim)) data["hyperV"] = HyperVReader.Read(cim);
         }).ConfigureAwait(false);
+
+        await ctx.SectionAsync("Failover-Cluster lesen", async () =>
+        {
+            if (!ClusterReader.IsInstalled(cim) || ClusterReader.ReadName(cim) is not { Length: > 0 } name) return;
+            // Jeder Knoten zeigt denselben Cluster: einmal je Lauf lesen; scheitert es, holt der nächste Knoten nach.
+            data["clusterName"] = name;
+            await ctx.OnceAsync("cluster:" + name, async () =>
+            {
+                data["cluster"] = await ClusterReader.ReadAsync(cim, ctx).ConfigureAwait(false);
+                return true;
+            }).ConfigureAwait(false);
+        }).ConfigureAwait(false);
     }
 
     private static async Task<SafeCim> ConnectAsync(CollectContext ctx, CredentialProfile? credential, CancellationToken ct)
@@ -185,7 +197,7 @@ public sealed class WindowsCollector : ICollector
         {
             return await SafeCim.ConnectAsync(ctx.Transport, name, CimProtocol.WsMan, credential, ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not (AuthenticationFailedException or OperationCanceledException or ScopeViolationException))
+        catch (Exception ex) when (!CollectContext.IsFatal(ex))
         {
             ctx.Output.Warnings.Add($"WinRM nicht erreichbar ({ex.Message}); Rückfall auf DCOM");
             ctx.Step("Rückfall auf DCOM");

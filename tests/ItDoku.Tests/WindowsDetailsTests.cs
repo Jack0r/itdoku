@@ -20,7 +20,7 @@ namespace ItDoku.Tests;
 public sealed class WindowsDetailsTests
 {
     /// <summary>CIM-Attrappe: Antworten je (Namespace, Klasse); Registry als Pfad → Werte.</summary>
-    private sealed class FakeCim : ICimReader
+    internal sealed class FakeCim : ICimReader
     {
         public string Computer => "zzzqa-srv01";
         public List<(string Ns, string Class, IReadOnlyList<IReadOnlyDictionary<string, object?>> Rows)> Answers { get; } = [];
@@ -93,7 +93,7 @@ public sealed class WindowsDetailsTests
         }
     }
 
-    private static Dictionary<string, object?> Row(params (string Key, object? Value)[] values) =>
+    internal static Dictionary<string, object?> Row(params (string Key, object? Value)[] values) =>
         values.ToDictionary(v => v.Key, v => v.Value, StringComparer.OrdinalIgnoreCase);
 
     // ---------- Geplante Aufgaben ----------
@@ -721,7 +721,7 @@ public sealed class WindowsDetailsTests
 
     // ---------- Dokument ----------
 
-    private static IEnumerable<string> Texts(Section s) =>
+    internal static IEnumerable<string> Texts(Section s) =>
         s.Blocks.SelectMany(b => b switch
         {
             ParagraphBlock p => [p.Text],
