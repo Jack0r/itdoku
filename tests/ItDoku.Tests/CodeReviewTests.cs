@@ -231,6 +231,60 @@ public sealed class CodeReviewTests : IDisposable
         Assert.Contains(r.Warnings, w => w.Contains("abgelehnt", StringComparison.Ordinal)); // Gegenprobe: Hinweis bleibt
     }
 
+    // Entscheidung Nutzer: „Zugriff verweigert“ sperrt nur ein unbestätigtes Profil
+    [Fact]
+    public void Access_denied_is_distinguished_from_logon_failure()
+    {
+        Assert.True(AuthErrors.IsAccessDeniedOnly(new System.ComponentModel.Win32Exception(5)));
+        Assert.False(AuthErrors.IsAccessDeniedOnly(new System.ComponentModel.Win32Exception(1326)));
+        Assert.False(AuthErrors.IsAccessDeniedOnly(new InvalidOperationException("x", new System.ComponentModel.Win32Exception(1909))));
+        var profile = Profile();
+        var ex = AuthErrors.Fail(profile, "srv", "CIM", new System.ComponentModel.Win32Exception(5));
+        Assert.True(ex.AccessDenied);
+        Assert.False(profile.IsDisabled); // Transport sperrt bei Code 5 nicht selbst
+        // Gegenprobe: falsches Kennwort sperrt sofort
+        var ex2 = AuthErrors.Fail(profile, "srv", "CIM", new System.ComponentModel.Win32Exception(1326));
+        Assert.False(ex2.AccessDenied);
+        Assert.True(profile.IsDisabled);
+    }
+
+    [Fact]
+    public async Task Access_denied_on_one_host_keeps_verified_profile()
+    {
+        var (runner, store) = Runner(parallelism: 1);
+        using var _ = store;
+        var profile = Profile();
+        var collector = new LambdaCollector(ctx =>
+        {
+            if (ctx.Target.Address == "10.0.0.2")
+                throw AuthErrors.Fail(ctx.Credential, ctx.Target.Address, "CIM", new System.ComponentModel.Win32Exception(5));
+            ctx.MarkAuthenticated();
+            return Task.CompletedTask;
+        });
+        var results = await runner.RunAsync(Jobs(collector, 3, profile), Ct);
+        Assert.Equal([CollectStatus.Ok, CollectStatus.Failed, CollectStatus.Ok], results.Select(r => r.Status));
+        Assert.False(profile.IsDisabled);
+    }
+
+    [Fact]
+    public async Task Access_denied_on_unverified_profile_disables_it()
+    {
+        // Gegenprobe: ohne vorherigen Erfolg wird weiterhin gesperrt
+        var (runner, store) = Runner(parallelism: 1);
+        using var _ = store;
+        var profile = Profile();
+        var calls = 0;
+        var collector = new LambdaCollector(ctx =>
+        {
+            Interlocked.Increment(ref calls);
+            throw AuthErrors.Fail(ctx.Credential, ctx.Target.Address, "CIM", new System.ComponentModel.Win32Exception(5));
+        });
+        var results = await runner.RunAsync(Jobs(collector, 3, profile), Ct);
+        Assert.True(profile.IsDisabled);
+        Assert.Equal(1, calls);
+        Assert.Equal(CollectStatus.Skipped, results[2].Status);
+    }
+
     // 10: Limit vor dem Aufzählen
     [Fact]
     public async Task Huge_range_is_refused_before_enumeration()

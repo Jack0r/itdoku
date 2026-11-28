@@ -131,6 +131,14 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
                 lease?.MarkVerified();
                 break;
             }
+            catch (AuthenticationFailedException ex) when (credential is not null && ex.AccessDenied && IsVerified(credential))
+            {
+                // Bestätigtes Profil, nur auf diesem System ohne Rechte: nicht sperren (Code 5 zählt nicht als
+                // Fehlversuch am DC), aber hier das nächste Profil versuchen.
+                output.Status = CollectStatus.Failed;
+                output.Errors.Add(ex.Message);
+                carried.Add($"Profil '{credential.Name}': Zugriff verweigert");
+            }
             catch (AuthenticationFailedException ex) when (credential is not null)
             {
                 // Sofort sperren: weitere Versuche mit diesem Profil könnten das Konto beim Kunden sperren.
@@ -208,6 +216,9 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
         Report(level, text, target.DisplayName, collector.Name, done, total);
         return output;
     }
+
+    private bool IsVerified(CredentialProfile credential) =>
+        _profileGates.TryGetValue(credential.Id, out var gate) && gate.Verified;
 
     private static bool SkipDisabled(CredentialProfile? credential, List<string> carried)
     {

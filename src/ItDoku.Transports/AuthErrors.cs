@@ -17,53 +17,82 @@ public static partial class AuthErrors
     // PASSWORD_EXPIRED, ACCOUNT_DISABLED, PASSWORD_MUST_CHANGE, ACCOUNT_LOCKED_OUT, WRONG_PASSWORD
     private static readonly HashSet<int> Win32Codes = [5, 1326, 1327, 1328, 1329, 1330, 1331, 1907, 1909, 86];
 
-    public static bool IsAuthFailure(Exception ex)
+    private const int AccessDeniedCode = 5;
+
+    public static bool IsAuthFailure(Exception ex) => Classify(ex) != AuthFailureKind.None;
+
+    /// <summary>
+    /// Nur „Zugriff verweigert“ (Code 5) und kein echter Anmeldefehler: Das Konto ist gültig,
+    /// hat aber auf diesem System keine Rechte.
+    /// </summary>
+    public static bool IsAccessDeniedOnly(Exception ex) => Classify(ex) == AuthFailureKind.AccessDenied;
+
+    internal enum AuthFailureKind { None, AccessDenied, LogonFailure }
+
+    internal static AuthFailureKind Classify(Exception ex)
     {
+        var codes = new HashSet<int>();
         for (var e = ex; e is not null; e = e.InnerException)
         {
-            if (e is AuthenticationFailedException) return true;
-            if (e is Win32Exception w && Win32Codes.Contains(w.NativeErrorCode)) return true;
-            if (e is PSRemotingTransportException t && Win32Codes.Contains(t.ErrorCode)) return true;
-            if (e is CimException c && (c.NativeErrorCode == NativeErrorCode.AccessDenied || FromCimErrorData(c))) return true;
-            if (FromHResult(e.HResult)) return true;
+            if (e is AuthenticationFailedException a)
+                codes.Add(a.AccessDenied ? AccessDeniedCode : 1326);
+            if (e is Win32Exception w) codes.Add(w.NativeErrorCode);
+            if (e is PSRemotingTransportException t) codes.Add(t.ErrorCode);
+            if (e is CimException c)
+            {
+                if (c.NativeErrorCode == NativeErrorCode.AccessDenied) codes.Add(AccessDeniedCode);
+                if (CimErrorCode(c) is { } cimCode) codes.Add(cimCode);
+            }
+            if (Win32FromHResult(e.HResult) is { } h) codes.Add(h);
             // Manche Schichten nennen den Code nur im Text als 0x8007xxxx; das ist sprachunabhängig.
             foreach (Match m in HexCode().Matches(e.Message))
-                if (FromHResult(int.Parse(m.Groups[1].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture))) return true;
+                if (Win32FromHResult(int.Parse(m.Groups[1].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture)) is { } t2) codes.Add(t2);
         }
-        return false;
+        codes.IntersectWith(Win32Codes);
+        if (codes.Count == 0) return AuthFailureKind.None;
+        return codes.All(c => c == AccessDeniedCode) ? AuthFailureKind.AccessDenied : AuthFailureKind.LogonFailure;
     }
 
     /// <summary>Win32-Code (z. B. 1326) oder HRESULT der Form 0x8007xxxx mit einem Anmelde-Code.</summary>
-    internal static bool IsAuthCode(long code) =>
-        code is >= 0 and < 0x10000 ? Win32Codes.Contains((int)code) : FromHResult(unchecked((int)code));
+    internal static bool IsAuthCode(long code) => ToWin32(code) is { } w && Win32Codes.Contains(w);
+
+    /// <summary>Win32-Code aus einem nackten Code oder einem HRESULT der Form 0x8007xxxx.</summary>
+    private static int? ToWin32(long code) =>
+        code is >= 0 and < 0x10000 ? (int)code : Win32FromHResult(unchecked((int)code));
 
     // Als uint vergleichen: int & 0xFFFF0000 wäre long und nie gleich dem negativen int 0x80070000.
-    private static bool FromHResult(int hresult) =>
-        ((uint)hresult & 0xFFFF0000u) == 0x80070000u && Win32Codes.Contains(hresult & 0xFFFF);
+    private static int? Win32FromHResult(int hresult) =>
+        ((uint)hresult & 0xFFFF0000u) == 0x80070000u ? hresult & 0xFFFF : null;
 
-    private static bool FromCimErrorData(CimException c)
+    private static int? CimErrorCode(CimException c)
     {
         try
         {
             var code = c.ErrorData?.CimInstanceProperties["error_Code"]?.Value;
             // error_Code ist uint32 und kann ein HRESULT (0x8007xxxx) sein: als long lesen, sonst Überlauf.
-            return code is not null && IsAuthCode(Convert.ToInt64(code, CultureInfo.InvariantCulture));
+            return code is null ? null : ToWin32(Convert.ToInt64(code, CultureInfo.InvariantCulture));
         }
         catch (Exception)
         {
-            return false;
+            return null;
         }
     }
 
     [GeneratedRegex(@"0x(8007[0-9A-Fa-f]{4})")]
     private static partial Regex HexCode();
 
-    /// <summary>Sperrt das Profil und liefert die Ausnahme für den Aufrufer.</summary>
+    /// <summary>
+    /// Liefert die Ausnahme für den Aufrufer und sperrt das Profil bei einem echten Anmeldefehler.
+    /// Bei „Zugriff verweigert“ entscheidet der Runner (nur ein unbestätigtes Profil wird gesperrt).
+    /// </summary>
     public static AuthenticationFailedException Fail(CredentialProfile? credential, string target, string transport, Exception? inner = null)
     {
-        var message = $"{target}: Anmeldung per {transport} abgelehnt";
-        credential?.Disable(message);
-        return new AuthenticationFailedException(message, inner);
+        var accessDenied = inner is not null && IsAccessDeniedOnly(inner);
+        var message = accessDenied
+            ? $"{target}: Zugriff per {transport} verweigert (Konto ohne ausreichende Rechte auf diesem System)"
+            : $"{target}: Anmeldung per {transport} abgelehnt";
+        if (!accessDenied) credential?.Disable(message);
+        return new AuthenticationFailedException(message, inner, accessDenied);
     }
 
     /// <summary>Vor jeder Verbindung: gesperrte Profile werden nicht mehr verwendet.</summary>

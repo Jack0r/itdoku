@@ -71,8 +71,15 @@ public sealed class CredentialProfile
     public override string ToString() => $"{Name} ({Kind}{(UserName is null ? "" : ", " + UserName)})";
 }
 
-/// <summary>Anmeldung abgelehnt: Profil wird gesperrt, keine weiteren Versuche.</summary>
-public sealed class AuthenticationFailedException(string message, Exception? inner = null) : Exception(message, inner);
+/// <summary>
+/// Anmeldung abgelehnt: Profil wird gesperrt, keine weiteren Versuche.
+/// <see cref="AccessDenied"/>: Anmeldung gültig, aber keine Rechte auf diesem System (Win32-Code 5).
+/// Das zählt beim Domänencontroller nicht als Fehlversuch; der Runner sperrt dann nur ein noch unbestätigtes Profil.
+/// </summary>
+public sealed class AuthenticationFailedException(string message, Exception? inner = null, bool accessDenied = false) : Exception(message, inner)
+{
+    public bool AccessDenied { get; } = accessDenied;
+}
 
 /// <summary>Eine verändernde Aktion wurde blockiert (Read-only-Erzwingung).</summary>
 public sealed class ReadOnlyViolationException(string message) : Exception(message);

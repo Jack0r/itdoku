@@ -198,7 +198,7 @@ HTML ist sehr gut zum **Anschauen** (Suche, aufklappbare Tabellen, interaktive N
 
 1. **Redaktion in der App (bleibt bei Neuläufen erhalten):** Abschnitte und einzelne Geräte ein-/ausblenden, eigene Texte je Abschnitt (Einleitung, Bewertung), **Befunde und Empfehlungen** mit Priorität (z. B. „Snapshot älter als 30 Tage“, „USV-Batterie 5 Jahre alt“; Vorschläge macht die App, du entscheidest), Kundenlogo, Ansprechpartner. Gespeichert im Projekt, nicht im Dokument, damit ein erneuter Lauf deine Arbeit nicht überschreibt.
 2. **Word-Dokument (.docx) aus eurer Firmenvorlage (.dotx):** für den letzten Feinschliff in Word. Erzeugt ohne installiertes Office.
-3. **PDF für den Kunden:** entweder direkt aus der App (gleiches Layout, für schnelle Ausgabe) oder nach dem Feinschliff aus Word „Speichern als PDF“.
+3. **PDF für den Kunden:** nach dem Feinschliff aus Word „Speichern als PDF“ (entschieden 28.11.2026: kein eigener PDF-Renderer in der App, PDFsharp ab 6.5 ist AGPL).
 
 Zusätzlich für dich: **HTML-Ansicht** mit allen Details und interaktiver Karte, **Excel** mit allen Tabellen, **draw.io**-Dateien der Netzwerkkarte (Bilder davon landen auch im Word/PDF).
 
