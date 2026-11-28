@@ -4,6 +4,7 @@ obj/
 publish/
 artifacts/
 TestResults/
+_work/
 *.user
 .vs/
 .idea/

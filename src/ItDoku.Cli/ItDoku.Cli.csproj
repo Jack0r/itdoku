@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AssemblyName>itdoku-cli</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ItDoku.Core\ItDoku.Core.csproj" />
+    <ProjectReference Include="..\ItDoku.Transports\ItDoku.Transports.csproj" />
+    <ProjectReference Include="..\ItDoku.Collectors\ItDoku.Collectors.csproj" />
+    <ProjectReference Include="..\ItDoku.Report\ItDoku.Report.csproj" />
+  </ItemGroup>
+</Project>

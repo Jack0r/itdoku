@@ -63,7 +63,9 @@ Entschieden: **.NET 10 (LTS bis Nov. 2028), WPF-Oberfläche, C#**, Ausgabe als p
 - **Zusätzlich eine Kommandozeile** (`itdoku-cli`) auf demselben Kern: für automatisierte Tests und Wiederholläufe, kostet bei sauberer Schichtung fast nichts.
 
 ### Bibliotheken (alle MIT/Apache, vor Aufnahme jeweils Lizenz und Version vermerken)
-SharpSnmpLib (SNMP, SNMPv3 SHA-2/AES-256 im Spike prüfen), SSH.NET, Microsoft.PowerShell.SDK, Microsoft.Management.Infrastructure, System.DirectoryServices.Protocols (LDAP), DocumentFormat.OpenXml (Word), ClosedXML (Excel), PDFsharp/MigraDoc (PDF), CommunityToolkit.Mvvm (WPF), Cytoscape.js (Netzwerkkarte im HTML, eingebettet), xUnit (Tests). **Nicht** QuestPDF (Lizenzpflicht ab Umsatzgrenze).
+Stand und Lizenzen: [docs/Abhaengigkeiten.md](docs/Abhaengigkeiten.md). SharpSnmpLib (SNMPv3 SHA-2/AES-256 per Test bestätigt), SSH.NET, Microsoft.PowerShell.SDK 7.6 (bringt CIM und DirectoryServices mit), DocumentFormat.OpenXml (Word), CommunityToolkit.Mvvm (WPF), xUnit v3; später ClosedXML (Excel), Cytoscape.js (Karte). **Nicht** PDFsharp/MigraDoc ab 6.5 (AGPL) und **nicht** QuestPDF (Lizenzpflicht ab Umsatzgrenze); der PDF-Weg wird in Etappe 0 gesondert entschieden.
+
+**Ergebnis des Spikes (2026-11-28):** Eingebettetes PowerShell 7.6 startet im FullLanguage-Modus; das self-contained Paket (201 MB) hinterlässt laut `build/test-traces.ps1` (mit Gegenprobe) keine Dateien in Profilorten. Remote-Runspaces über WinRM/Kerberos sind auf dem Entwicklungsrechner (keine Domäne, WinRM aus) **nicht verifiziert**.
 
 ## 4. Aufbau
 
@@ -72,12 +74,11 @@ ITDoku/  (Repository)
   src/
     ItDoku.Core/            Datenmodell, Collector-Schnittstellen, Runner, Fortschritt, Audit-Log
     ItDoku.Transports/      SafeHttp, SafeSnmp, SafeSsh, SafeCim, SafePsRemoting, SafeLdap
-    ItDoku.Discovery/       Port-Check, Fingerprinting, DNS-Auflösung
-    ItDoku.Collectors.*/    Windows, ActiveDirectory, HyperV, Veeam, Redfish, VMware, Proxmox,
-                            Snmp (Netzwerk/USV/Storage-Fallback), Linux, NetworkCli, Firewalls, Storage …
+    ItDoku.Collectors/      ein Projekt, Ordner je Familie (Windows, Redfish, Snmp, …) sowie
+                            Discovery und Geräteprofile; wird erst aufgeteilt, wenn es zu groß wird
       Scripts/*.ps1         Remote-Skripte (eingebettet, signiert, Hash geprüft)
-    ItDoku.Profiles/        Geräteprofile (JSON): OID-Zuordnungen, CLI-Befehlslisten, Parser je Hersteller
-    ItDoku.Model/           Normalisierung, Asset-Korrelation, Netzwerkgraph
+      Profiles/*.json       Geräteprofile: OID-Zuordnungen, CLI-Befehlslisten je Hersteller
+    (Normalisierung, Korrelation und Netzwerkgraph liegen zunächst in ItDoku.Core)
     ItDoku.Report/          Word (Vorlage), PDF, HTML-Ansicht, Excel, draw.io
     ItDoku.App/             WPF-Oberfläche
     ItDoku.Cli/             Kommandozeile

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ItDoku.Core\ItDoku.Core.csproj" />
+    <ProjectReference Include="..\ItDoku.Transports\ItDoku.Transports.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Remote-Skripte werden eingebettet und vor der Ausführung per SHA256 geprüft -->
+    <EmbeddedResource Include="Scripts\**\*.ps1" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ItDoku.Core\ItDoku.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.PowerShell.SDK" />
+    <PackageReference Include="Lextm.SharpSnmpLib" />
+    <PackageReference Include="SSH.NET" />
+  </ItemGroup>
+</Project>

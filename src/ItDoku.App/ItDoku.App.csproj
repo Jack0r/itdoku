@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>ITDoku</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ItDoku.Core\ItDoku.Core.csproj" />
+    <ProjectReference Include="..\ItDoku.Transports\ItDoku.Transports.csproj" />
+    <ProjectReference Include="..\ItDoku.Collectors\ItDoku.Collectors.csproj" />
+    <ProjectReference Include="..\ItDoku.Report\ItDoku.Report.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+  </ItemGroup>
+</Project>
