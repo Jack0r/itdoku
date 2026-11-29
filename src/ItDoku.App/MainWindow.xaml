@@ -166,33 +166,42 @@
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
                         <StackPanel Margin="0,0,8,0">
+                            <TextBlock Style="{StaticResource Label}" Text="Art" />
+                            <ComboBox ItemsSource="{x:Static vm:KindOption.Options}" SelectedItem="{Binding NewKind}" DisplayMemberPath="Label" />
+                        </StackPanel>
+                        <StackPanel Grid.Row="1" Margin="0,0,8,0">
                             <TextBlock Style="{StaticResource Label}" Text="Profilname (optional)" />
                             <TextBox Text="{Binding NewProfileName, UpdateSourceTrigger=PropertyChanged}" />
                         </StackPanel>
-                        <StackPanel Grid.Column="1" Margin="0,0,8,0">
-                            <TextBlock Style="{StaticResource Label}" Text="Benutzer (DOMÄNE\name)" />
+                        <StackPanel Grid.Row="1" Grid.Column="1" Margin="0,0,8,0">
+                            <TextBlock Style="{StaticResource Label}" Text="{Binding NewUserLabel}" />
                             <TextBox Text="{Binding NewUserName, UpdateSourceTrigger=PropertyChanged}" />
                         </StackPanel>
-                        <StackPanel Grid.Column="2" Margin="0,0,8,0">
-                            <TextBlock Style="{StaticResource Label}" Text="Kennwort" />
+                        <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,0,8,0">
+                            <TextBlock Style="{StaticResource Label}" Text="{Binding NewSecretLabel}" />
                             <PasswordBox x:Name="PasswordInput" KeyDown="OnPasswordKeyDown" />
                         </StackPanel>
-                        <Button Grid.Column="3" Content="Hinzufügen" Click="OnAddCredential" VerticalAlignment="Bottom" Margin="0,0,0,8" />
-                        <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,0,8,0">
+                        <Button Grid.Row="1" Grid.Column="3" Content="Hinzufügen" Click="OnAddCredential" VerticalAlignment="Bottom" Margin="0,0,0,8" />
+                        <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Margin="0,0,8,0" Visibility="{Binding NewIsPassword, Converter={StaticResource BoolVisible}}">
                             <TextBlock Style="{StaticResource Label}" Text="Verwenden für" />
                             <ComboBox ItemsSource="{x:Static vm:PurposeOption.Options}" SelectedItem="{Binding NewPurpose}" DisplayMemberPath="Label" />
                         </StackPanel>
-                        <TextBlock Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="2" Style="{StaticResource Hint}" VerticalAlignment="Bottom"
+                        <TextBlock Grid.Row="2" Grid.Column="2" Grid.ColumnSpan="2" Style="{StaticResource Hint}" VerticalAlignment="Bottom"
+                                   Visibility="{Binding NewIsPassword, Converter={StaticResource BoolVisible}}"
                                    Text="Konten ohne Domäne (z. B. root) auf „Nur Management-Boards“ oder „Nur Virtualisierung“ stellen: An Windows-Servern abgelehnt, wären sie für den ganzen Lauf gesperrt. Ans vCenter gehen nur Konten mit Domäne und Zweck „Nur Virtualisierung“ (z. B. itdoku@vsphere.local)." />
+                        <TextBlock Grid.Row="2" Grid.ColumnSpan="4" Style="{StaticResource Hint}"
+                                   Visibility="{Binding NewIsToken, Converter={StaticResource BoolVisible}}"
+                                   Text="Das Token geht nur an Systeme, die sich bei der Suche als Proxmox VE ausgeben (Port 8006). Ein Gerät im Netz kann das vortäuschen, daher ein Token anlegen, das nur lesen darf: Benutzer (z. B. itdoku@pve) mit der Rolle PVEAuditor auf „/“, Token mit Rechtetrennung und dieselbe Rolle am Token." />
                     </Grid>
                 </StackPanel>
                 <ListView ItemsSource="{Binding Credentials}" MaxWidth="760" HorizontalAlignment="Left" MinWidth="560">
                     <ListView.View>
                         <GridView>
                             <GridViewColumn Header="Profil" Width="170" DisplayMemberBinding="{Binding Name}" />
-                            <GridViewColumn Header="Benutzer" Width="180" DisplayMemberBinding="{Binding UserName}" />
+                            <GridViewColumn Header="Benutzer / Token-ID" Width="180" DisplayMemberBinding="{Binding UserName}" />
                             <GridViewColumn Header="Verwenden für" Width="210" DisplayMemberBinding="{Binding Purpose}" />
                             <GridViewColumn Width="110">
                                 <GridViewColumn.CellTemplate>

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
 using System.Xml.Linq;
+using ItDoku.Collectors.Proxmox;
 using ItDoku.Collectors.Vsphere;
 using ItDoku.Core;
 using ItDoku.Core.Model;
@@ -102,6 +103,8 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
             await ProbeRedfishAsync(target, ct).ConfigureAwait(false);
         if (open.Contains(443) && !target.Fingerprints.ContainsKey("redfish.version"))
             await ProbeVsphereAsync(target, ct).ConfigureAwait(false);
+        if (open.Contains(ProxmoxFingerprints.Port))
+            await ProbeProxmoxAsync(target, ct).ConfigureAwait(false);
 
         target.Kind = Classify(target);
         transport.Audit.Record(target.Address, "Discovery", "Ping/Port-Check", "gefunden",
@@ -150,12 +153,33 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
         }
     }
 
+    /// <param name="port">Nur für Tests (Testserver); Proxmox antwortet auf 8006.</param>
+    internal async Task ProbeProxmoxAsync(Target target, CancellationToken ct, int port = ProxmoxFingerprints.Port)
+    {
+        // Die Liste der Anmeldebereiche ist ohne Anmeldung lesbar (sonst 401 mit 3 s Verzögerung); jede Antwort nennt
+        // den Dienst im Server-Header, und nur Proxmox VE hat den Bereich „pve“ (das Mail Gateway antwortet gleich, hat aber „pmg“).
+        // Nur so erkannte Ziele bekommen später das Token. Das schützt vor Verwechslung, nicht vor Täuschung: Ein Gerät im
+        // Netz kann beides vorspielen. Deshalb soll das Token nur lesen dürfen (PVEAuditor), siehe Datenblatt.
+        try
+        {
+            using var http = new SafeHttp(transport.WithTimeout(TimeSpan.FromSeconds(5)));
+            var (_, server, body) = await http.ProbeAsync(new Uri(ProxmoxReader.BaseUri(target.Address, port), "access/domains"), ct).ConfigureAwait(false);
+            if (ProxmoxFingerprints.IsProxmoxVe(server) && ProxmoxFingerprints.HasPveRealm(body)) target.Fingerprints[ProxmoxFingerprints.Server] = server!;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            // Kein Proxmox: normal für andere Dienste auf diesem Port.
+        }
+    }
+
     internal static TargetKind Classify(Target t)
     {
-        if (t.Fingerprints.ContainsKey(VsphereFingerprints.ApiType)) return TargetKind.Hypervisor;
+        if (t.Fingerprints.ContainsKey(VsphereFingerprints.ApiType) || t.Fingerprints.ContainsKey(ProxmoxFingerprints.Server)) return TargetKind.Hypervisor;
         if (t.Fingerprints.ContainsKey("redfish.version")) return TargetKind.Bmc;
         if (t.OpenPorts.Contains(5985) || t.OpenPorts.Contains(5986) || t.OpenPorts.Contains(135) && t.OpenPorts.Contains(445))
             return TargetKind.Windows;
+        // Nur die Einstufung im Ergebnis (z. B. bei abgeschalteter Prüfung): Ein Mail Gateway auf 8006 erscheint so auch als
+        // Hypervisor, bekommt aber kein Token (das hängt an der Kennung, siehe ProxmoxCollector.AppliesTo).
         if (t.OpenPorts.Contains(8006) || t.OpenPorts.Contains(902)) return TargetKind.Hypervisor;
         var banner = t.Fingerprint("ssh.banner") ?? "";
         if (banner.Contains("OpenSSH", StringComparison.OrdinalIgnoreCase) && !banner.Contains("Cisco", StringComparison.OrdinalIgnoreCase))

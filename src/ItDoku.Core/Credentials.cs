@@ -26,7 +26,7 @@ public enum CredentialPurpose
     Windows,
     /// <summary>Management-Boards (Redfish).</summary>
     Bmc,
-    /// <summary>Virtualisierung: vCenter und ESXi (später auch Proxmox).</summary>
+    /// <summary>Virtualisierung: vCenter und ESXi; Proxmox-API-Tokens haben fest diesen Zweck.</summary>
     Virtualization,
 }
 
@@ -38,6 +38,7 @@ public static class CredentialPurposes
     {
         CredentialPurpose.Windows => "Nur Windows (Server, AD, Veeam)",
         CredentialPurpose.Bmc => "Nur Management-Boards (BMC)",
+        // Proxmox nicht: Dorthin gehen nur API-Tokens, ein eigener Profiltyp.
         CredentialPurpose.Virtualization => "Nur Virtualisierung (vCenter, ESXi)",
         CredentialPurpose.All => "Alle Systeme",
         _ => throw new ArgumentOutOfRangeException(nameof(purpose), purpose, "Zweck ohne Text"),
@@ -52,6 +53,43 @@ public static class CredentialPurposes
         "virtualisierung" or "vsphere" => CredentialPurpose.Virtualization,
         _ => null,
     };
+}
+
+/// <summary>
+/// Proxmox-API-Token (<see cref="CredentialKind.ApiToken"/>): Token-ID „benutzer@realm!name“ als Benutzer, die UUID als Secret.
+/// Die Prüfung steht hier, weil Assistent, Befehlszeile und Transport-Schicht dieselbe Regel brauchen: Was hier
+/// durchgeht, landet unverändert in einem HTTP-Header.
+/// </summary>
+public static partial class ProxmoxTokens
+{
+    public const string Example = "itdoku@pve!doku";
+
+    /// <summary>Fehlertext oder null.</summary>
+    public static string? IdProblem(string? tokenId) => tokenId is not null && IdPattern().IsMatch(tokenId)
+        ? null
+        : $"Token-ID bitte als benutzer@realm!tokenname angeben (z. B. {Example}).";
+
+    /// <summary>Proxmox erzeugt das Secret als UUID; alles andere ist ein Kopierfehler (oder ein Versuch, Header einzuschleusen).</summary>
+    public static bool IsValidSecret(string? secret) => secret is { Length: 36 } && Guid.TryParseExact(secret, "D", out _);
+
+    /// <summary>Wie <see cref="IsValidSecret(string?)"/> für die Eingabe aus Assistent und Befehlszeile.</summary>
+    public static bool IsValidSecret(SecureString? secret) =>
+        secret is { Length: 36 } && IsValidSecret(new NetworkCredential("", secret).Password);
+
+    /// <summary>
+    /// Dieselbe Token-ID zweimal ist ein Eingabefehler (das zweite Secret würde nur einmal mehr abgelehnt). Proxmox
+    /// unterscheidet Groß- und Kleinschreibung, daher genauer Vergleich.
+    /// </summary>
+    public static string? DuplicateProblem(IEnumerable<string?> existingIds, string tokenId) =>
+        existingIds.Any(id => string.Equals(id, tokenId, StringComparison.Ordinal)) ? $"Die Token-ID {tokenId} ist schon eingetragen." : null;
+
+    public const string SecretProblem = "Das Token-Secret ist eine UUID (36 Zeichen, z. B. 01234567-89ab-cdef-0123-456789abcdef).";
+
+    // Wie pve-access-control (Auth/Plugin.pm): Benutzer ohne Leerzeichen, „:“ und „/“ (ein @ ist erlaubt, z. B. bei
+    // AD-Realms „max@firma.de@ad“; der Realm folgt dem letzten @), hier zusätzlich nur druckbares ASCII ohne die Trennzeichen
+    // des Headers; Realm und Tokenname: Buchstabe, dann Buchstaben, Ziffern, . - _. \z statt $: $ ließe ein \n am Ende zu.
+    [System.Text.RegularExpressions.GeneratedRegex(@"\A(?=[!-~]+\z)[^:/=,;""!]{1,64}@[A-Za-z][A-Za-z0-9.\-_]{1,31}![A-Za-z][A-Za-z0-9.\-_]{1,63}\z")]
+    private static partial System.Text.RegularExpressions.Regex IdPattern();
 }
 
 public enum SnmpAuthProtocol { None, Md5, Sha1, Sha256, Sha384, Sha512 }

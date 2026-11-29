@@ -209,6 +209,91 @@ public sealed class WizardViewModelTests
         Assert.Equal("Nur Management-Boards (BMC)", vm.Credentials[1].Purpose);
     }
 
+    private const string ZzzqaTokenSecret = "5f0c1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b";
+
+    [Fact]
+    public void Same_proxmox_token_id_is_refused_a_second_time()
+    {
+        var (vm, _, _) = Create();
+        vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.ApiToken);
+        vm.NewProfileName = "ZZZ QA Token 1";
+        vm.NewUserName = "itdoku@pve!zzzqa";
+        Assert.True(vm.AddCredential(Secret(ZzzqaTokenSecret)));
+
+        vm.NewProfileName = "ZZZ QA Token 2";
+        vm.NewUserName = "itdoku@pve!zzzqa";
+        Assert.False(vm.AddCredential(Secret(ZzzqaTokenSecret)));
+        Assert.Contains("schon eingetragen", vm.Error, StringComparison.Ordinal);
+        // Gegenprobe: Proxmox unterscheidet Groß- und Kleinschreibung, ein anderer Tokenname geht.
+        vm.NewUserName = "itdoku@pve!Zzzqa";
+        Assert.True(vm.AddCredential(Secret(ZzzqaTokenSecret)));
+        Assert.Equal(2, vm.Credentials.Count);
+    }
+
+    [Fact]
+    public void Proxmox_token_is_added_with_fixed_purpose()
+    {
+        var (vm, _, _) = Create();
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        Assert.False(vm.NewIsToken);
+        Assert.Equal("Benutzer (DOMÄNE\\name)", vm.NewUserLabel);
+
+        vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.ApiToken);
+
+        Assert.True(vm.NewIsToken);
+        Assert.False(vm.NewIsPassword);
+        Assert.Contains("Token-ID", vm.NewUserLabel, StringComparison.Ordinal);
+        Assert.Equal("Secret (UUID)", vm.NewSecretLabel);
+        Assert.Contains(nameof(WizardViewModel.NewUserLabel), changed);
+        Assert.Contains(nameof(WizardViewModel.NewSecretLabel), changed);
+
+        // Ein anderer Zweck in der Auswahl gilt für Tokens nicht.
+        vm.NewPurpose = PurposeOption.Options.Single(o => o.Value == CredentialPurpose.Windows);
+        vm.NewUserName = " itdoku@pve!zzzqa ";
+        Assert.True(vm.AddCredential(Secret(ZzzqaTokenSecret)));
+
+        var item = Assert.Single(vm.Credentials);
+        Assert.Equal(CredentialKind.ApiToken, item.Profile.Kind);
+        Assert.Equal(CredentialPurpose.Virtualization, item.Profile.Purpose);
+        Assert.Equal("itdoku@pve!zzzqa", item.Profile.UserName);
+        Assert.Equal("Proxmox (API-Token)", item.Purpose);
+        Assert.Equal(ZzzqaTokenSecret, item.Profile.RevealSecret());
+        Assert.Null(vm.Error);
+
+        // Gegenprobe: zurück auf Kennwort, dann gilt der gewählte Zweck wieder und die Beschriftung ist die alte.
+        vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.UserPassword);
+        Assert.Equal("Kennwort", vm.NewSecretLabel);
+        vm.NewUserName = @"ZZZQA\admin";
+        Assert.True(vm.AddCredential(Secret("geheim")));
+        Assert.Equal(CredentialPurpose.Windows, vm.Credentials[1].Profile.Purpose);
+        Assert.Equal(CredentialKind.UserPassword, vm.Credentials[1].Profile.Kind);
+        Assert.Equal(CredentialPurposes.Label(CredentialPurpose.Windows), vm.Credentials[1].Purpose);
+    }
+
+    [Theory]
+    [InlineData("itdoku@pve!zzzqa", "zzzqa-kein-uuid", ProxmoxTokens.SecretProblem)]
+    [InlineData("itdoku@pve!zzzqa", "{" + ZzzqaTokenSecret + "}", ProxmoxTokens.SecretProblem)]
+    [InlineData("itdoku@pve!zzzqa", "", "Secret fehlt.")]
+    [InlineData("", ZzzqaTokenSecret, "Token-ID fehlt (z. B. " + ProxmoxTokens.Example + ").")]
+    [InlineData("itdoku@pve", ZzzqaTokenSecret, "Token-ID bitte als benutzer@realm!tokenname angeben (z. B. " + ProxmoxTokens.Example + ").")]
+    public void Invalid_proxmox_token_is_refused(string id, string secret, string error)
+    {
+        var (vm, _, _) = Create();
+        vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.ApiToken);
+        vm.NewUserName = id;
+
+        Assert.False(vm.AddCredential(Secret(secret)));
+        Assert.Equal(error, vm.Error);
+        Assert.Empty(vm.Credentials);
+
+        // Gegenprobe: mit gültiger ID und UUID im selben Zustand angenommen, der Fehler verschwindet.
+        vm.NewUserName = "itdoku@pve!zzzqa";
+        Assert.True(vm.AddCredential(Secret(ZzzqaTokenSecret)));
+        Assert.Null(vm.Error);
+        Assert.Single(vm.Credentials);
+    }
+
     [Fact]
     public void Removing_a_profile_disposes_its_secret()
     {

@@ -59,7 +59,7 @@ internal static class CliMain
     private static readonly Dictionary<string, string[]> AllowedOptions = new(StringComparer.Ordinal)
     {
         ["preflight"] = ["output"],
-        ["run"] = ["customer", "range", "exclude", "target", "user", "purpose", "output", "rvtools"],
+        ["run"] = ["customer", "range", "exclude", "target", "user", "purpose", "token", "output", "rvtools"],
         ["report"] = ["run", "customer"],
     };
 
@@ -97,12 +97,33 @@ internal static class CliMain
         if (o.Single("user") is { } u
             && CollectorCatalog.ProfileProblem(new CredentialProfile { Name = profileName, Kind = CredentialKind.UserPassword, UserName = u, Purpose = purpose }) is { } problem)
             throw new ArgumentException(problem);
+        var tokenIds = o.Many("token");
+        foreach (var id in tokenIds)
+            if (CollectorCatalog.ProfileProblem(TokenProfile(id, null)) is { } tokenProblem)
+                throw new ArgumentException("--token: " + tokenProblem);
+        for (var i = 1; i < tokenIds.Count; i++)
+            if (ProxmoxTokens.DuplicateProblem(tokenIds.Take(i), tokenIds[i]) is { } duplicate)
+                throw new ArgumentException("--token: " + duplicate);
+        // Proxmox wird nur über die Suche erkannt (Kennung auf Port 8006); feste Ziele werden nicht abgetastet.
+        if (tokenIds.Count > 0 && explicitTargets.Count > 0)
+            Console.Error.WriteLine("Hinweis: Mit --target wird Proxmox nicht erkannt; für Proxmox die Server über --range angeben.");
 
         var profiles = new List<CredentialProfile>();
         if (o.Single("user") is { } user)
         {
             Console.Write($"Kennwort für {user}: ");
             profiles.Add(new CredentialProfile { Name = profileName, Kind = CredentialKind.UserPassword, UserName = user, Secret = ReadSecret(), Purpose = purpose });
+        }
+        foreach (var id in tokenIds)
+        {
+            Console.Write($"Secret für {id}: ");
+            var secret = ReadSecret();
+            if (!ProxmoxTokens.IsValidSecret(secret))
+            {
+                secret.Dispose();
+                throw new ArgumentException("--token: " + ProxmoxTokens.SecretProblem);
+            }
+            profiles.Add(TokenProfile(id, secret));
         }
 
         var progress = new ConsoleProgress();
@@ -133,6 +154,12 @@ internal static class CliMain
         Console.WriteLine($"HTML: {files.Html}");
         return 0;
     }
+
+    /// <summary>Proxmox-API-Token: geht nur an Proxmox, der Zweck steht damit fest.</summary>
+    private static CredentialProfile TokenProfile(string tokenId, System.Security.SecureString? secret) => new()
+    {
+        Name = "Proxmox " + tokenId, Kind = CredentialKind.ApiToken, UserName = tokenId, Secret = secret, Purpose = CredentialPurpose.Virtualization,
+    };
 
     private static string FullPath(string file)
     {
@@ -176,11 +203,12 @@ internal static class CliMain
                 Vorabprüfung dieses Rechners.
             itdoku-cli run --customer <Name> --range <CIDR> [--range …] [--exclude <IP>] [--target <Host> …]
                            [--user <Benutzer> [--purpose alle|windows|bmc|virtualisierung]] [--output <Ordner>]
-                           [--rvtools <Datei.xlsx> …]
+                           [--token <benutzer@realm!name> …] [--rvtools <Datei.xlsx> …]
                 Systeme suchen (oder nur --target abfragen), auslesen und Dokumente erzeugen.
                 Ohne --user wird das angemeldete Konto verwendet (Kerberos). --purpose: wo das Profil
                 versucht wird (Standard alle; bmc = nur Management-Boards, Konto ohne Domäne;
                 virtualisierung (oder vsphere) = nur vCenter und ESXi).
+                --token: Proxmox-API-Token (Secret wird abgefragt), geht nur an Proxmox-Server.
                 --rvtools: RVTools-Export übernehmen; ohne --range und --target nur der Import.
             itdoku-cli report --run <Laufordner> [--customer <Name>]
                 Dokumente aus vorhandenen Rohdaten neu erzeugen.

@@ -30,7 +30,7 @@ Eine portable Windows-Anwendung, die beim Kunden IT-Systeme **nur ausliest**, di
 | Firewalls (Sophos, Palo Alto, Fortinet, Cisco, OPNsense/pfSense, WatchGuard, Lancom) | Hersteller-API mit Read-only-Konto (Palo Alto XML/REST, FortiGate REST, Sophos Firewall XML-API, OPNsense API) | SNMP, SSH-CLI |
 | WLAN/Controller (UniFi, Omada, Aruba Instant/Mobility Conductor, Cisco WLC/9800, Ruckus) | Lokale Controller-API bzw. SNMP am Controller | SNMP je AP |
 | VMware | vSphere-Webdienst (SOAP, eng begrenzt: sechs Methoden, gesperrte Eigenschaften; umgesetzt in 2b). REST (`/api`) bewusst nicht: Snapshots, Hardware und Lizenzen gibt es nur über SOAP | **RVTools-Export importieren** (umgesetzt in 2b: Assistent und `--rvtools`, Live-Stand geht vor) |
-| Proxmox VE | REST-API mit API-Token (`PVEAuditor`) | SSH (`pvesh get …`) |
+| Proxmox VE | REST-API (HTTPS 8006, nur GET) mit API-Token (`PVEAuditor`), eigener Profiltyp „API-Token“; umgesetzt in 2c (Cluster einmal gelesen, Erkennung ohne Anmeldung über die Server-Kennung) | SSH (`pvesh get …`, mit der SSH-Familie) |
 | Storage (Synology, QNAP, NetApp, Dell ME/Unity/PowerStore, HPE MSA/Alletra/Nimble, Fujitsu ETERNUS, Lenovo DE) | Hersteller-REST-API bzw. SSH-CLI mit `show`-Befehlen | SNMP |
 | USV (APC, Eaton, Riello, CyberPower, Socomec, Vertiv, Legrand) | **SNMP**: RFC 1628 UPS-MIB + APC PowerNet-MIB + Eaton XUPS-MIB | USB-USVs über den angeschlossenen Host (PowerChute/Eaton IPP, NUT `upsc`) |
 
@@ -99,7 +99,7 @@ Ausgeliefertes Paket: `ITDoku/ITDoku.exe` + Bibliotheken + `profiles/` + `templa
 ### Ablauf in der Oberfläche (Assistent)
 1. **Projekt:** Kunde, Netzbereiche (CIDR/Listen), Ausschlüsse, Ausgabeordner.
 2. **Vorabprüfung:** Windows-Version, Domäne/Benutzer, AppLocker-Status, Schreibrecht im Ausgabeordner, Erreichbarkeit je Netzbereich.
-3. **Zugangsdaten-Profile:** Domänensysteme über das angemeldete Konto (Kerberos); eigene Profile für BMCs, SNMPv3, Linux, Switches, vCenter, Proxmox, Firewalls, Storage, USV. Nur im Arbeitsspeicher; Speichern auf dem Kundenrechner standardmäßig aus. Jedes Profil hat einen Zweck (alle Systeme, nur Windows, nur BMC, nur Virtualisierung); jeder Collector nennt seinen Zweck, die Planung (`CollectorCatalog.Fits`) filtert danach. Neue Gerätearten (vSphere, Proxmox, SNMP) bekommen eigene Zwecke.
+3. **Zugangsdaten-Profile:** Domänensysteme über das angemeldete Konto (Kerberos); eigene Profile für BMCs, SNMPv3, Linux, Switches, vCenter, Proxmox, Firewalls, Storage, USV. Nur im Arbeitsspeicher; Speichern auf dem Kundenrechner standardmäßig aus. Jedes Profil hat einen Zweck (alle Systeme, nur Windows, nur BMC, nur Virtualisierung); jeder Collector nennt seinen Zweck, die Planung (`CollectorCatalog.Fits`) filtert danach. Neue Gerätearten (vSphere, Proxmox, SNMP) bekommen eigene Zwecke; Proxmox-Tokens sind ein eigener Profiltyp und gehen nur an Proxmox.
 4. **Discovery:** Port-Check (22/80/161/443/623/5985/5986/8006/9392 …), Fingerprint, DNS-Namen; Ergebnisliste zum Bestätigen, Zuordnen der Zugangsprofile, Abwählen.
 5. **Sammeln:** parallel, mit Fortschritt je Ziel und Schritt, Timeouts, Einzelfehler brechen den Lauf nicht ab; abbrechbar.
 6. **Auswerten:** Normalisieren, Assets korrelieren (Seriennummer, BIOS-UUID, MAC, Hostname: „VM srv-app01 läuft auf esx02, das ist ein Dell R750 mit Service-Tag …, angeschlossen an sw-core Port 1/0/12“).
@@ -145,7 +145,7 @@ Bis zum Zertifikat: Entwicklung unsigniert, Signierschritt im Build schon vorhan
 ## 6. Read-only und Sicherheit
 
 ### Technisch erzwungen (Transport-Schicht, alle Collectors müssen darüber gehen)
-- **SafeHttp:** nur `GET`; Ausnahmen nur für ausdrücklich gelistete Login-/Logout-Endpunkte (vCenter-Session, Veeam-Token, Proxmox-Ticket, Redfish-Session schließen). Alles andere wird abgelehnt, bevor eine Anfrage rausgeht.
+- **SafeHttp:** nur `GET`; Ausnahmen nur für ausdrücklich gelistete Login-/Logout-Endpunkte (vCenter-Session, Veeam-Token, Redfish-Session schließen; Proxmox braucht keine: das API-Token steht im Header). Alles andere wird abgelehnt, bevor eine Anfrage rausgeht.
 - **SafeSnmp:** nur GET/GETNEXT/GETBULK; die Transport-Klasse bietet gar kein SET an.
 - **SafeSsh (Netzwerkgeräte, Storage-CLI):** Befehle nur aus der Allowlist des Profils (`show …`, `display …`, `get …`); kein Konfigurationsmodus, Zeichen wie `;`, `|`, `>` abgelehnt.
 - **Linux:** ein festes, mitgeliefertes Collector-Skript (per `sh -s`), dessen SHA256 im Paket gepinnt ist; `sudo` nur `sudo -n` für die darin gelisteten Befehle.
@@ -224,7 +224,7 @@ Jede Etappe ist für sich nutzbar und baut auf den Transport-Bausteinen der vorh
 |---|---|---|
 | **0 Fundament** | Repository, Projektstruktur, Build/Publish/Signieren (Testzertifikat), Kern (Modell, Runner, Fortschritt, Audit), Transport-Schicht mit Read-only-Erzwingung + Tests, Zielbereich-Sperre, Discovery, WPF-Assistent (Projekt → Vorabprüfung → Zugangsdaten → Discovery → Lauf → Ergebnis), Rohdaten-Ablage, einfaches Dokument (Word + PDF), **Datenblatt v1**. Spikes: PowerShell-SDK-Remoting auf dem Jump-Host, SNMPv3 SHA-2/AES-256, Mindest-Windows | Durchgehender Lauf mit einem ersten Collector (Windows-Basis) |
 | **1 Windows-Familie** (CIM, PS-Remoting, LDAP) | Windows Server vollständig, Rollen, Virenschutz, Active Directory, Hyper-V + Failover-Cluster, Veeam | Kern jeder Windows-Umgebung dokumentiert |
-| **2 REST-Familie** | **2a** Redfish (Dell, HPE, Fujitsu, Lenovo, Supermicro, Cisco, Huawei), Standard plus Dell-Service-Tag, weitere OEM-Felder später (umgesetzt); **2b** vSphere und **RVTools-Import** (beide umgesetzt); **2c** Proxmox | Hardware und Virtualisierung |
+| **2 REST-Familie** | **2a** Redfish (Dell, HPE, Fujitsu, Lenovo, Supermicro, Cisco, Huawei), Standard plus Dell-Service-Tag, weitere OEM-Felder später (umgesetzt); **2b** vSphere und **RVTools-Import** (beide umgesetzt); **2c** Proxmox VE (umgesetzt) | Hardware und Virtualisierung |
 | **3 SNMP-Familie + Karte** | Generisches Netzwerk über Standard-MIBs, Geräteprofile (erste 15 Hersteller), USV, SNMP-Rückfall für Storage, **Netzwerkkarte** physisch + logisch, draw.io, Mitschnitt-Funktion | Netzwerk und USV, Topologie |
 | **4 SSH-Familie** | Linux, Switch-/Router-CLI je Hersteller (Cisco IOS/IOS-XE/NX-OS, Aruba-CX/ProCurve, HPE Comware, Dell OS10, Juniper, Lancom …), Storage-CLIs | Konfigurationen und Details |
 | **5 Hersteller-APIs** | Firewalls (Palo Alto, FortiGate, Sophos, OPNsense/pfSense, WatchGuard), Controller (UniFi, Omada, Aruba, Cisco WLC), Storage-APIs (Synology, QNAP, NetApp, Dell, HPE, Lenovo, Fujitsu) | Tiefe bei Sicherheit, WLAN, Storage |

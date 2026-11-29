@@ -16,8 +16,7 @@ internal static class VsphereReader
     /// <summary>Schlüssel, unter dem ein vCenter die Namen und Adressen seiner Hosts für die ESXi-Aufträge hinterlegt.</summary>
     internal const string ManagedHostsKey = "vsphere.managedHosts";
 
-    /// <summary>Längere Freitexte (Notizen) werden gekürzt, damit ein einzelnes Feld das Dokument nicht sprengt.</summary>
-    internal const int MaxTextLength = 4000;
+    internal const int MaxTextLength = CollectorText.MaxTextLength;
     private const int MaxSnapshotDepth = 32;
 
     private static readonly XNamespace V = "urn:vim25";
@@ -356,13 +355,7 @@ internal static class VsphereReader
         };
     }
 
-    internal static string? MaskKey(string key)
-    {
-        var clean = key.Trim();
-        if (clean.Length == 0) return null;
-        // Testlizenzen haben den Schlüssel „00000-…“; ein kurzer Wert wird nie ganz gezeigt.
-        return clean.Length > 10 ? "…" + clean[^5..] : "…";
-    }
+    internal static string? MaskKey(string key) => CollectorText.MaskKey(key);
 
     private static JsonObject About(XElement about) => new()
     {
@@ -423,8 +416,7 @@ internal static class VsphereReader
     private static string? TypeOf(XElement e) =>
         e.Attribute(XName.Get("type", "http://www.w3.org/2001/XMLSchema-instance"))?.Value.Split(':')[^1];
 
-    private static string? Shorten(string? text) =>
-        text is { Length: > MaxTextLength } ? text[..MaxTextLength] + "…" : text;
+    private static string? Shorten(string? text) => CollectorText.Shorten(text);
 
     private static JsonArray Array(IEnumerable<JsonNode?> items) => new(items.ToArray());
     private static JsonArray Array(IEnumerable<JsonObject> items) => new(items.Select(i => (JsonNode?)i).ToArray());

@@ -25,7 +25,7 @@ public sealed class SafeHttp : IDisposable
 {
     private static readonly HashSet<string> AllowedSessionHeaders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "X-Auth-Token", "Accept", "Accept-Language", "OData-Version", "vmware-api-session-id", "CSRFPreventionToken",
+        "X-Auth-Token", "Accept", "Accept-Language", "OData-Version", "vmware-api-session-id",
         "x-api-version", // Veeam: Pflichtangabe der API-Revision
     };
 
@@ -37,6 +37,7 @@ public sealed class SafeHttp : IDisposable
     private readonly string _target;
     private readonly bool _deviceAccounts;
 
+    /// <param name="basicAuth">Benutzer und Kennwort (Basic) oder ein Proxmox-API-Token (<see cref="CredentialKind.ApiToken"/>).</param>
     /// <param name="deviceAccounts">
     /// Das Ziel hat eigene Konten (BMC): Ein 401 sperrt das Profil dann nicht für den Lauf, sondern gilt nur
     /// für dieses Ziel (<see cref="AuthErrors.RejectedHere"/>). Nur für Collectors, die keine Domänenkonten annehmen.
@@ -59,7 +60,17 @@ public sealed class SafeHttp : IDisposable
             MaxResponseContentBufferSize = MaxResponseBytes,
         };
         _client.DefaultRequestHeaders.UserAgent.ParseAdd("ItDoku/0.1");
-        if (basicAuth is not null)
+        if (basicAuth is { Kind: CredentialKind.ApiToken })
+        {
+            // Proxmox: „Authorization: PVEAPIToken=benutzer@realm!name=UUID“. Die Form ist kein gültiges
+            // Authentifizierungsschema (kein Leerzeichen nach dem Schema), daher ohne Validierung gesetzt;
+            // deshalb hier noch einmal geprüft, damit nichts anderes als Token-ID und UUID im Header landet.
+            if (ProxmoxTokens.IdProblem(basicAuth.UserName) is { } problem) throw new ArgumentException(problem, nameof(basicAuth));
+            var secret = basicAuth.RevealSecret();
+            if (!ProxmoxTokens.IsValidSecret(secret)) throw new ArgumentException(ProxmoxTokens.SecretProblem, nameof(basicAuth));
+            _client.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", $"PVEAPIToken={basicAuth.UserName}={secret}");
+        }
+        else if (basicAuth is not null)
         {
             var raw = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{basicAuth.UserName}:{basicAuth.RevealSecret()}"));
             _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", raw);
@@ -187,6 +198,66 @@ public sealed class SafeHttp : IDisposable
         }
     }
 
+    /// <summary>Höchstens so viel Antworttext liest die Erkennung (<see cref="ProbeAsync"/>).</summary>
+    internal const int MaxProbeBodyBytes = 64 * 1024;
+
+    /// <summary>
+    /// Erkennung ohne Anmeldung: GET und nur Statuscode, Server-Kennung und bei Erfolg den Antworttext (gekürzt auf
+    /// <see cref="MaxProbeBodyBytes"/>) zurück, auch bei 401 ohne Profilsperre.
+    /// Nur an einer Instanz ohne Zugangsdaten, damit hierüber nie ein Kennwort oder Token geht.
+    /// </summary>
+    public async Task<(int Status, string? Server, string? Body)> ProbeAsync(Uri uri, CancellationToken ct)
+    {
+        // Auch keine Sitzungs-Header (SetBearer, SetSessionHeader), nicht nur kein Profil.
+        if (_credential is not null || ReadOnlyGuardHandler.CredentialHeaders.Any(h => _client.DefaultRequestHeaders.NonValidated.Contains(h)))
+            throw new InvalidOperationException("Erkennung nur ohne Zugangsdaten");
+        // Das Zeitlimit des Clients endet mit den Headern (ResponseHeadersRead): Für das Lesen des Rumpfs gilt es hier eigens,
+        // sonst hielte ein Gerät, das den Rumpf nie schickt, die Suche an.
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(_client.Timeout);
+        try
+        {
+            return await ProbeCoreAsync(uri, limit.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (limit.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            throw new TimeoutException($"Keine vollständige Antwort von {uri.Host} in {_client.Timeout.TotalSeconds:0} s");
+        }
+    }
+
+    private async Task<(int Status, string? Server, string? Body)> ProbeCoreAsync(Uri uri, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        HttpResponseMessage response;
+        try
+        {
+            response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        }
+        catch (HttpRequestException ex) when (FirstScopeViolation(ex) is { } scope)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(scope).Throw();
+            throw;
+        }
+        using (response)
+        {
+            var server = response.Headers.TryGetValues("Server", out var v) ? string.Join(" ", v) : null;
+            string? body = null;
+            if (response.IsSuccessStatusCode)
+            {
+                await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+                var buffer = new byte[MaxProbeBodyBytes];
+                var read = 0;
+                int n;
+                while (read < buffer.Length && (n = await stream.ReadAsync(buffer.AsMemory(read), ct).ConfigureAwait(false)) > 0) read += n;
+                body = System.Text.Encoding.UTF8.GetString(buffer, 0, read);
+            }
+            return ((int)response.StatusCode, server, body);
+        }
+    }
+
+    /// <summary>HTTP-Status einer gescheiterten Anfrage (z. B. 403), damit Collectors ohne Netzwerktypen eigene Texte geben können.</summary>
+    public static int? StatusOf(Exception ex) => ex is HttpRequestException { StatusCode: { } code } ? (int)code : null;
+
     public Task<HttpResponseMessage> GetAsync(Uri uri, CancellationToken ct) =>
         SendAsync(new HttpRequestMessage(HttpMethod.Get, uri), ct);
 
@@ -244,6 +315,7 @@ public sealed class SafeHttp : IDisposable
 internal sealed class ReadOnlyGuardHandler(HttpWritePolicy policy, IAuditSink audit) : DelegatingHandler
 {
     private static readonly string[] OverrideHeaders = ["X-HTTP-Method-Override", "X-HTTP-Method", "X-Method-Override"];
+    internal static readonly string[] CredentialHeaders = ["Authorization", "X-Auth-Token", "vmware-api-session-id"];
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
@@ -257,7 +329,9 @@ internal sealed class ReadOnlyGuardHandler(HttpWritePolicy policy, IAuditSink au
             reason = "Methoden-Override-Header sind nicht erlaubt";
         else if (uri.Query.Contains("_method", StringComparison.OrdinalIgnoreCase))
             reason = "Methoden-Override über '_method' ist nicht erlaubt";
-        else if (request.Headers.Authorization is not null && uri.Scheme != Uri.UriSchemeHttps)
+        // NonValidated: Ein Header, den .NET nicht als Schema erkennt (Proxmox-Token), wäre über Authorization unsichtbar.
+        // Sitzungs-Header (Redfish, vSphere) tragen nach dem Login dieselbe Berechtigung wie das Kennwort.
+        else if (CredentialHeaders.Any(h => request.Headers.NonValidated.Contains(h)) && uri.Scheme != Uri.UriSchemeHttps)
             reason = "Zugangsdaten werden nur über HTTPS gesendet";
         // Einen Rumpf gibt es nur bei Anmelde-POSTs (Benutzername und Kennwort): nie unverschlüsselt.
         else if (request.Content is not null && uri.Scheme != Uri.UriSchemeHttps)

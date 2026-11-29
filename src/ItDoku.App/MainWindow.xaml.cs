@@ -55,7 +55,9 @@ public partial class MainWindow : Window
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
     {
         // Ein eingetipptes, aber nicht hinzugefügtes Kennwort nicht über den Schritt hinaus stehen lassen.
-        if (e.PropertyName == nameof(WizardViewModel.Step) && _vm.Step != WizardStep.Credentials)
+        // Ebenso beim Wechsel der Art: Ein Kennwort soll nicht als Token-Secret mitgehen und umgekehrt.
+        if (e.PropertyName == nameof(WizardViewModel.Step) && _vm.Step != WizardStep.Credentials
+            || e.PropertyName == nameof(WizardViewModel.NewKind))
             PasswordInput.Clear();
     }
 

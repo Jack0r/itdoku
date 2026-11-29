@@ -199,6 +199,58 @@ public sealed class CollectionRunnerTests : IDisposable
         Assert.Equal(CollectionRunner.MaxDeviceRejections, collector.Calls);
     }
 
+    private sealed class TokenCollector(Func<CollectContext, Task> body) : ICollector
+    {
+        public int Calls;
+        public string Name => "fake-token";
+        public string DisplayName => "Fake-Token";
+        public CollectorCategory Category => CollectorCategory.Virtualization;
+        public CredentialPurpose Purpose => CredentialPurpose.Virtualization;
+        public IReadOnlySet<CredentialKind> CredentialKinds { get; } = new HashSet<CredentialKind> { CredentialKind.ApiToken };
+        public bool AppliesTo(Target target) => true;
+        public Task CollectAsync(CollectContext context, CancellationToken ct)
+        {
+            Interlocked.Increment(ref Calls);
+            return body(context);
+        }
+    }
+
+    [Fact]
+    public async Task Api_token_rejected_at_many_clusters_stays_usable()
+    {
+        // Ein Token gilt nur in seinem Proxmox-Cluster: Fremde Cluster lehnen es zu Recht ab; das sperrt es nicht für den Lauf
+        // (Gegenprobe mit Kennwort-Profil: Device_rejections_on_several_devices_in_a_row_disable_the_profile oben).
+        var (runner, store, _) = Create();
+        using var _s = store;
+        var token = new CredentialProfile
+        {
+            Name = "ZZZ QA Token", Kind = CredentialKind.ApiToken, UserName = "zzzqa@pve!doku",
+            Secret = CredentialProfile.ToSecure("01234567-89ab-cdef-0123-456789abcdef"), Purpose = CredentialPurpose.Virtualization,
+        };
+        var count = CollectionRunner.MaxDeviceRejections + 2;
+        var collector = new TokenCollector(ctx => ctx.Target.Address == $"10.0.0.{count}"
+            ? Task.CompletedTask
+            : throw AuthErrors.RejectedHere(ctx.Target.Address, "HTTP"));
+        var jobs = Enumerable.Range(1, count).Select(i => Job($"10.0.0.{i}", collector, token)).ToList();
+        var results = await runner.RunAsync(jobs, TestContext.Current.CancellationToken);
+
+        Assert.False(token.IsDisabled);
+        Assert.Equal(count, collector.Calls);
+        // Positivkontrolle: Im eigenen Cluster (letztes Ziel) wird mit dem Token gelesen.
+        Assert.Equal(CollectStatus.Ok, results.Single(r => r.Target == $"10.0.0.{count}").Status);
+
+        // Gegenprobe im selben Ablauf: Ein Kennwortprofil wird nach MaxDeviceRejections Ablehnungen gesperrt.
+        var (runner2, store2, _) = Create();
+        using var _s2 = store2;
+        var password = Profile("ZZZ QA BMC");
+        var bmc = new FakeCollector(ctx => ctx.Target.Address == $"10.0.0.{count}"
+            ? Task.CompletedTask
+            : throw AuthErrors.RejectedHere(ctx.Target.Address, "HTTP"));
+        await runner2.RunAsync(Enumerable.Range(1, count).Select(i => Job($"10.0.0.{i}", bmc, password)).ToList(), TestContext.Current.CancellationToken);
+        Assert.True(password.IsDisabled);
+        Assert.Equal(CollectionRunner.MaxDeviceRejections, bmc.Calls);
+    }
+
     [Fact]
     public async Task A_success_in_between_resets_the_device_rejection_count()
     {

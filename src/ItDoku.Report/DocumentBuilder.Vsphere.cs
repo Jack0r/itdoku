@@ -222,15 +222,19 @@ public static partial class DocumentBuilder
     /// Zuordnung über den Gastnamen oder eine IP-Adresse des Gasts. Kurzname nur, wenn eine Seite keinen Domänenteil
     /// hat (web01.a.local und web01.b.local sind verschiedene Rechner).
     /// </summary>
-    private static string? WindowsServerOf(JsonNode vm, IReadOnlyList<CollectorOutput> windows)
+    private static string? WindowsServerOf(JsonNode vm, IReadOnlyList<CollectorOutput> windows) =>
+        WindowsServerOf(Str(vm, "guestHostName"), Rows(vm, "ips").Select(i => i.ToString()).Append(Str(vm, "ip")), windows);
+
+    /// <summary>Gelesener Windows-Server zu einer VM (vSphere, Proxmox): über den Gastnamen oder eine IP-Adresse.</summary>
+    private static string? WindowsServerOf(string? guestName, IEnumerable<string?> ips, IReadOnlyList<CollectorOutput> windows)
     {
-        var guest = Str(vm, "guestHostName")?.Trim();
-        var ips = Rows(vm, "ips").Select(i => i.ToString()).Append(Str(vm, "ip")).Where(i => !string.IsNullOrEmpty(i)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var guest = guestName?.Trim();
+        var known = ips.Where(i => !string.IsNullOrEmpty(i)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var w in windows)
         {
             var name = Name(w);
             if (guest is { Length: > 0 } && SameHostName(guest, name)) return name;
-            if (ips.Contains(w.Target)) return name;
+            if (known.Contains(w.Target)) return name;
         }
         return null;
     }

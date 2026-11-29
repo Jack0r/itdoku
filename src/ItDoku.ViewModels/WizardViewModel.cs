@@ -225,20 +225,36 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     [ObservableProperty] public partial string NewUserName { get; set; } = "";
     [ObservableProperty] public partial PurposeOption? NewPurpose { get; set; } = PurposeOption.Options[0];
 
+    /// <summary>Art des neuen Profils: Benutzer und Kennwort oder Proxmox-API-Token.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NewIsToken), nameof(NewIsPassword), nameof(NewUserLabel), nameof(NewSecretLabel))]
+    public partial KindOption NewKind { get; set; } = KindOption.Options[0];
+
+    public bool NewIsToken => NewKind.Value == CredentialKind.ApiToken;
+    public bool NewIsPassword => !NewIsToken;
+    public string NewUserLabel => NewIsToken ? "Token-ID (benutzer@realm!name)" : "Benutzer (DOMÄNE\\name)";
+    public string NewSecretLabel => NewIsToken ? "Secret (UUID)" : "Kennwort";
+
     /// <summary>
-    /// Fügt ein Windows-Profil hinzu. Das Kennwort übernimmt die Oberfläche direkt aus der PasswordBox;
+    /// Fügt ein Profil hinzu. Kennwort bzw. Token-Secret übernimmt die Oberfläche direkt aus der PasswordBox;
     /// das Profil behält eine eigene, schreibgeschützte Kopie. Die übergebene Kopie gibt der Aufrufer frei.
     /// </summary>
     public bool AddCredential(SecureString password)
     {
         Error = null;
+        var token = NewIsToken;
+        var kind = token ? CredentialKind.ApiToken : CredentialKind.UserPassword;
+        // Tokens gibt es nur bei Proxmox: Der Zweck steht damit fest, die Auswahl gilt nicht.
+        var purpose = token ? CredentialPurpose.Virtualization : NewPurpose?.Value ?? CredentialPurpose.All;
         var name = NewProfileName.Trim();
         var user = NewUserName.Trim();
         if (name.Length == 0) name = user;
-        string? problem = user.Length == 0 ? "Benutzername fehlt (z. B. FIRMA\\admin oder admin@firma.local)."
-            : password.Length == 0 ? "Kennwort fehlt."
+        string? problem = user.Length == 0 ? token ? $"Token-ID fehlt (z. B. {ProxmoxTokens.Example})." : "Benutzername fehlt (z. B. FIRMA\\admin oder admin@firma.local)."
+            : password.Length == 0 ? token ? "Secret fehlt." : "Kennwort fehlt."
+            : token && !ProxmoxTokens.IsValidSecret(password) ? ProxmoxTokens.SecretProblem
             : Credentials.Any(c => string.Equals(c.Profile.Name, name, StringComparison.OrdinalIgnoreCase)) ? $"Ein Profil '{name}' gibt es schon."
-            : CollectorCatalog.ProfileProblem(new CredentialProfile { Name = name, Kind = CredentialKind.UserPassword, UserName = user, Purpose = NewPurpose?.Value ?? CredentialPurpose.All });
+            : token && ProxmoxTokens.DuplicateProblem(Credentials.Where(c => c.Profile.Kind == CredentialKind.ApiToken).Select(c => c.Profile.UserName), user) is { } duplicate ? duplicate
+            : CollectorCatalog.ProfileProblem(new CredentialProfile { Name = name, Kind = kind, UserName = user, Purpose = purpose });
         if (problem is not null)
         {
             Error = problem;
@@ -246,7 +262,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         }
         var secret = password.Copy();
         secret.MakeReadOnly();
-        Credentials.Add(new CredentialItem(new CredentialProfile { Name = name, Kind = CredentialKind.UserPassword, UserName = user, Secret = secret, Purpose = NewPurpose?.Value ?? CredentialPurpose.All }));
+        Credentials.Add(new CredentialItem(new CredentialProfile { Name = name, Kind = kind, UserName = user, Secret = secret, Purpose = purpose }));
         NewProfileName = "";
         NewUserName = "";
         // Zweck bewusst stehen lassen: Wer mehrere BMC-Konten einträgt, soll keines versehentlich auf „Alle“ stehen haben.
@@ -535,7 +551,19 @@ public sealed class CredentialItem(CredentialProfile profile)
     public CredentialProfile Profile { get; } = profile;
     public string Name => Profile.Name;
     public string UserName => Profile.UserName ?? "";
-    public string Purpose => CredentialPurposes.Label(Profile.Purpose);
+    public string Purpose => Profile.Kind == CredentialKind.ApiToken ? "Proxmox (API-Token)" : CredentialPurposes.Label(Profile.Purpose);
+}
+
+/// <summary>Eintrag der Auswahl „Art“ im Zugangsdaten-Schritt.</summary>
+public sealed record KindOption(CredentialKind Value, string Label)
+{
+    public static IReadOnlyList<KindOption> Options { get; } =
+    [
+        new(CredentialKind.UserPassword, "Benutzer und Kennwort"),
+        new(CredentialKind.ApiToken, "API-Token (Proxmox)"),
+    ];
+
+    public override string ToString() => Label;
 }
 
 /// <summary>Eintrag der Zweck-Auswahl (Wert und Text an einer Stelle, siehe <see cref="CredentialPurposes"/>).</summary>

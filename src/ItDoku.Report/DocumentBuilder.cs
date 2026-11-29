@@ -24,6 +24,7 @@ public static partial class DocumentBuilder
         if (ActiveDirectorySection(outputs, date) is { } ad) doc.Sections.Add(ad);
         if (HardwareSection(outputs, windows) is { } hardware) doc.Sections.Add(hardware);
         if (VsphereSection(outputs, windows, date) is { } vsphere) doc.Sections.Add(vsphere);
+        if (ProxmoxSection(outputs, windows) is { } proxmox) doc.Sections.Add(proxmox);
         if (VeeamSection(outputs) is { } veeam) doc.Sections.Add(veeam);
 
         doc.Sections.Add(ProtocolSection(outputs));

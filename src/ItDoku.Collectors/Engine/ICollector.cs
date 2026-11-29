@@ -79,7 +79,10 @@ public sealed class CollectContext
         }, Cancellation, _sharedWait);
 
     /// <summary>Hinterlegt einen Wert für spätere Aufträge (siehe <see cref="RunShared.Publish"/>).</summary>
-    public void Publish(string key, string value) => _shared.Publish(key, value, Target.DisplayName);
+    public void Publish(string key, string value, bool replace = false) => _shared.Publish(key, value, Target.DisplayName, replace);
+
+    /// <summary>Hinterlegte Werte mit dem Auftrag, der sie hinterlegt hat (siehe <see cref="RunShared.Published"/>).</summary>
+    public IReadOnlyDictionary<string, string> Published(string key) => _shared.Published(key);
 
     /// <summary>Vom Runner, bevor er die Daten dieses Versuchs verwirft: Das Gelesene muss ein anderer erneut lesen.</summary>
     public void ReleaseShared()

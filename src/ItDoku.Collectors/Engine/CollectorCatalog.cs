@@ -1,4 +1,5 @@
 using ItDoku.Collectors.ActiveDirectory;
+using ItDoku.Collectors.Proxmox;
 using ItDoku.Collectors.Redfish;
 using ItDoku.Collectors.Veeam;
 using ItDoku.Collectors.Vsphere;
@@ -11,7 +12,7 @@ namespace ItDoku.Collectors.Engine;
 /// <summary>Alle verfügbaren Collectors und die Zuordnung zu Zielen und Zugangsprofilen.</summary>
 public static class CollectorCatalog
 {
-    public static IReadOnlyList<ICollector> All { get; } = [new WindowsCollector(), new AdCollector(), new VeeamCollector(), new RedfishCollector(), new VcenterCollector(), new EsxiCollector()];
+    public static IReadOnlyList<ICollector> All { get; } = [new WindowsCollector(), new AdCollector(), new VeeamCollector(), new RedfishCollector(), new VcenterCollector(), new EsxiCollector(), new ProxmoxCollector()];
 
     /// <summary>
     /// Ob ein Profil an diesen Collector (und dieses Ziel) darf: passende Art, passender Zweck, vom Collector angenommen
@@ -40,6 +41,8 @@ public static class CollectorCatalog
     /// </summary>
     public static string? ProfileProblem(CredentialProfile profile)
     {
+        if (profile.Kind == CredentialKind.ApiToken)
+            return ProxmoxTokens.IdProblem(profile.UserName) ?? (IsUsable(profile) ? null : UnusableProfileText(profile.Purpose));
         var user = profile.UserName?.Trim() ?? "";
         if ((user.EndsWith("@vsphere.local", StringComparison.OrdinalIgnoreCase) || user.StartsWith(@"vsphere.local\", StringComparison.OrdinalIgnoreCase))
             && profile.Purpose != CredentialPurpose.Virtualization)

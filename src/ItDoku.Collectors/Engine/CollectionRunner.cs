@@ -220,8 +220,12 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             }
             catch (AuthenticationFailedException ex) when (credential is not null && profileGate is not null && ex.TargetOnly
                                                            && !IsDomainAccount(credential) && CollectorCatalog.Fits(collector, credential, target)
-                                                           && profileGate.DeviceRejections.AddOrUpdate(collector.Name, 1, (_, n) => n + 1) < MaxDeviceRejections)
+                                                           && (credential.Kind == CredentialKind.ApiToken
+                                                               || profileGate.DeviceRejections.AddOrUpdate(collector.Name, 1, (_, n) => n + 1) < MaxDeviceRejections))
             {
+                // API-Token ohne Zähler über Geräte hinweg: Ein Token gilt nur in seinem Proxmox-Cluster, mehrere fremde
+                // Cluster lehnen ein gültiges Token also zu Recht ab. Ein Token wird nicht gesperrt (kein Kennwort, keine
+                // Kontosperre); jedes Gerät sieht weiter höchstens einen Versuch je Profil.
                 // Gerät mit eigenen Konten (BMC) kennt das Profil nicht: Nur hier gilt es als falsch, das nächste wird
                 // versucht. Jedes Gerät sieht so höchstens einen Fehlversuch je Profil; Domänenkonten kommen nie hierher.
                 output.Status = CollectStatus.Failed;
@@ -344,6 +348,8 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
     /// </summary>
     internal static bool IsDomainAccount(CredentialProfile credential)
     {
+        // Ein Proxmox-Token „benutzer@realm!name“ enthält ein @, ist aber kein Konto, das an einem DC Fehlversuche zählt.
+        if (credential.Kind == CredentialKind.ApiToken) return false;
         var user = credential.UserName ?? "";
         if (user.Contains('@', StringComparison.Ordinal)) return true;
         return Prefix(user) is { } prefix && !IsLocalPrefix(prefix);

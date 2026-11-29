@@ -97,8 +97,14 @@ public sealed class RunShared
         _groups.TryGetValue(collector, out var group) ? group.Done.Task.WaitAsync(ct) : Task.CompletedTask;
 
     /// <summary>Hinterlegt einen Wert für andere Aufträge (z. B. die Adressen der Hosts, die ein vCenter verwaltet).</summary>
-    public void Publish(string key, string value, string source) =>
-        _published.GetOrAdd(key, _ => new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase)).TryAdd(value, source);
+    /// <param name="replace">Die Quelle eines schon hinterlegten Werts ersetzen (z. B. wer einen Cluster zuletzt gelesen hat,
+    /// nachdem ein verworfener Versuch freigegeben wurde); sonst gilt die erste.</param>
+    public void Publish(string key, string value, string source, bool replace = false)
+    {
+        var values = _published.GetOrAdd(key, _ => new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+        if (replace) values[value] = source;
+        else values.TryAdd(value, source);
+    }
 
     /// <summary>Hinterlegte Werte mit ihrer Quelle; leer, wenn keine.</summary>
     public IReadOnlyDictionary<string, string> Published(string key) =>
