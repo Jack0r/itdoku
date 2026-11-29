@@ -26,6 +26,8 @@ public sealed class ProjectDefinition
     public UpsThresholds Ups { get; set; } = new();
     /// <summary>Einstellungen der Netzwerkkarte.</summary>
     public NetworkMapSettings Map { get; set; } = new();
+    /// <summary>SNMP-Mitschnitt für diesen Lauf (Standard aus); steht so in project.json des Laufs.</summary>
+    public SnmpCaptureMode SnmpCapture { get; set; } = SnmpCaptureMode.Off;
     /// <summary>RVTools-Exporte (xlsx), die zusätzlich übernommen werden; ohne Netzwerkzugriff.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public List<string> RvToolsFiles { get; set; } = [];

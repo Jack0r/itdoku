@@ -12,8 +12,14 @@ public sealed class TransportSettings(ScopePolicy scope, IAuditSink audit)
     public IAuditSink Audit { get; } = audit;
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// SNMP-Mitschnitt mit Herstellerbaum für diesen Lauf ausdrücklich gewählt (siehe <see cref="Snmp.SafeSnmp.WalkVendorTreeAsync"/>).
+    /// Ohne diesen Schalter verweigert die Transport-Schicht jeden Walk außerhalb der freigegebenen Bäume.
+    /// </summary>
+    public bool AllowSnmpVendorWalk { get; init; }
+
     /// <summary>Gleiche Einstellungen mit anderem Zeitlimit (eine Stelle, damit neue Eigenschaften nicht verloren gehen).</summary>
-    public TransportSettings WithTimeout(TimeSpan timeout) => new(Scope, Audit) { Timeout = timeout };
+    public TransportSettings WithTimeout(TimeSpan timeout) => new(Scope, Audit) { Timeout = timeout, AllowSnmpVendorWalk = AllowSnmpVendorWalk };
 }
 
 /// <summary>

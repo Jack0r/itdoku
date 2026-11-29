@@ -93,7 +93,7 @@ public sealed class SnmpCollectorTests
     /// VLAN 10 untagged an Port 1 und 3, VLANs 20–22 tagged an Port 1 und 2; Port 2 im Port-Channel; LLDP an Port 1
     /// (über den Namen zugeordnet) und Port 2 (über die Bridge-Port-Nummer), CDP an Port 3.
     /// </summary>
-    private static SnmpTestAgent Switch()
+    internal static SnmpTestAgent Switch()
     {
         var a = MinimalAgent()
             .SetText(SysDescr, "zzzqa Switch OS 17.9")

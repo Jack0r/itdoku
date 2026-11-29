@@ -151,6 +151,13 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     [ObservableProperty] public partial int UpsBatteryAgeYears { get; set; }
     [ObservableProperty] public partial int UplinkMacs { get; set; }
 
+    /// <summary>SNMP-Mitschnitt; gilt nur für diesen Lauf (ein neuer Lauf beginnt wieder ohne).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowVendorTreeWarning))]
+    public partial SnmpCaptureOption SnmpCapture { get; set; } = SnmpCaptureOption.Default;
+
+    public bool ShowVendorTreeWarning => SnmpCapture.Value == SnmpCaptureMode.VendorTree;
+
     [RelayCommand]
     private void PickOutputDirectory()
     {
@@ -186,6 +193,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
             CollectorTimeoutMinutes = CollectorTimeoutMinutes,
             Ups = new UpsThresholds { RuntimeMinutes = UpsRuntimeMinutes, LoadPercent = UpsLoadPercent, BatteryAgeYears = UpsBatteryAgeYears },
             Map = new NetworkMapSettings { UplinkMacs = UplinkMacs },
+            SnmpCapture = SnmpCapture.Value,
             RvToolsFiles = [.. RvToolsFiles],
         };
         var manual = RunPlanning.SplitList(ManualTargetsText);
@@ -586,6 +594,8 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         Total = 0;
         CurrentActivity = "";
         Error = null;
+        // Der Herstellerbaum liest mehr als sonst: nicht still in den nächsten Lauf übernehmen.
+        SnmpCapture = SnmpCaptureOption.Default;
         Step = WizardStep.Project;
     }
 
@@ -696,6 +706,21 @@ public sealed record SnmpPrivOption(SnmpPrivProtocol Value, string Label)
     ];
 
     public static SnmpPrivOption Default { get; } = Options.Single(o => o.Value == SnmpProfiles.DefaultPriv);
+
+    public override string ToString() => Label;
+}
+
+/// <summary>Eintrag der Auswahl „SNMP-Mitschnitt“.</summary>
+public sealed record SnmpCaptureOption(SnmpCaptureMode Value, string Label)
+{
+    public static IReadOnlyList<SnmpCaptureOption> Options { get; } =
+    [
+        new(SnmpCaptureMode.Off, "Aus"),
+        new(SnmpCaptureMode.Read, "Gelesene Werte"),
+        new(SnmpCaptureMode.VendorTree, "Gelesene Werte und Herstellerbaum"),
+    ];
+
+    public static SnmpCaptureOption Default { get; } = Options[0];
 
     public override string ToString() => Label;
 }

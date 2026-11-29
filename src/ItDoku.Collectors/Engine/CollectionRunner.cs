@@ -16,6 +16,8 @@ public sealed class RunOptions
     public TimeSpan CollectorTimeout { get; init; } = TimeSpan.FromMinutes(ProjectDefinition.DefaultCollectorTimeoutMinutes);
     public UpsThresholds Ups { get; init; } = new();
     public NetworkMapSettings Map { get; init; } = new();
+    /// <summary>SNMP-Mitschnitt; null = keiner (Standard).</summary>
+    public Snmp.SnmpCaptureStore? SnmpCapture { get; init; }
 }
 
 /// <summary>
@@ -219,6 +221,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             {
                 Ups = options.Ups,
                 Map = options.Map,
+                SnmpCapture = options.SnmpCapture,
             };
             previous = context;
             try

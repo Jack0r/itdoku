@@ -1,4 +1,5 @@
 using ItDoku.Collectors.Discovery;
+using ItDoku.Collectors.Snmp;
 using ItDoku.Collectors.Vsphere;
 using ItDoku.Core;
 using ItDoku.Core.Model;
@@ -31,7 +32,12 @@ public sealed class RunSession : IDisposable
         {
             _auditFile = new JsonlAuditSink(Store.AuditPath);
             IAuditSink audit = extraAudit is null ? _auditFile : new CompositeAuditSink(_auditFile, extraAudit);
-            Transport = new TransportSettings(scope, audit) { Timeout = TimeSpan.FromSeconds(project.ConnectionTimeoutSeconds) };
+            Transport = new TransportSettings(scope, audit)
+            {
+                Timeout = TimeSpan.FromSeconds(project.ConnectionTimeoutSeconds),
+                // Nur mit ausdrücklich gewähltem Mitschnitt; die Transport-Schicht prüft das selbst.
+                AllowSnmpVendorWalk = project.SnmpCapture == SnmpCaptureMode.VendorTree,
+            };
             Store.WriteJson("project.json", project);
             Store.WriteJson("run.json", new RunInfo(project.Customer, Started));
         }
@@ -59,14 +65,41 @@ public sealed class RunSession : IDisposable
         var imported = ImportRvTools(ct);
         var jobs = CollectorCatalog.Plan(targets, profiles);
         if (jobs.Count == 0 && imported.Count > 0) return imported;
+        var capture = Project.SnmpCapture == SnmpCaptureMode.Off
+            ? null
+            : new SnmpCaptureStore(Project.SnmpCapture, Path.Combine(Store.Directory, SnmpCaptureStore.FolderName), profiles, Project.Customer);
         var runner = new CollectionRunner(Transport, Store, _progress, new RunOptions
         {
             Parallelism = Project.Parallelism,
             CollectorTimeout = TimeSpan.FromMinutes(Project.CollectorTimeoutMinutes),
             Ups = Project.Ups,
             Map = Project.Map,
+            SnmpCapture = capture,
         });
-        return [.. imported, .. await runner.RunAsync(jobs, ct).ConfigureAwait(false)];
+        try
+        {
+            return [.. imported, .. await runner.RunAsync(jobs, ct).ConfigureAwait(false)];
+        }
+        finally
+        {
+            // Auch bei Abbruch: Was bis dahin gelesen ist, wird maskiert abgelegt.
+            if (capture is not null) WriteCapture(capture);
+        }
+    }
+
+    private void WriteCapture(SnmpCaptureStore capture)
+    {
+        try
+        {
+            var count = capture.WriteAll();
+            Report(count > 0 ? RunEventLevel.Success : RunEventLevel.Info, "SNMP-Mitschnitt",
+                count > 0 ? $"{count} Geräte maskiert in {SnmpCaptureStore.FolderName}{Path.DirectorySeparatorChar} abgelegt" : "kein SNMP-Gerät gelesen", "snmp");
+        }
+        catch (Exception ex)
+        {
+            // Der Mitschnitt ist Beiwerk: Ein Fehler darin darf die Ergebnisse des Laufs nicht verlieren.
+            Report(RunEventLevel.Warning, "SNMP-Mitschnitt", $"nicht geschrieben: {ex.Message}", "snmp");
+        }
     }
 
     /// <summary>
@@ -133,9 +166,9 @@ public sealed class RunSession : IDisposable
         return [.. kept.Values];
     }
 
-    private void Report(RunEventLevel level, string target, string message)
+    private void Report(RunEventLevel level, string target, string message, string collector = RvToolsImport.CollectorName)
     {
-        var e = new RunEvent(DateTimeOffset.Now, level, message, target, RvToolsImport.CollectorName);
+        var e = new RunEvent(DateTimeOffset.Now, level, message, target, collector);
         Store.Log(e);
         _progress.Report(e);
     }

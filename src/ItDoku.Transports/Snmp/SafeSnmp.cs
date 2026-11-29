@@ -23,6 +23,12 @@ public sealed record SnmpValue(string Oid, string Value, string Type, byte[]? Ra
 /// <summary>Ergebnis eines Walks; <see cref="Truncated"/>, wenn die Obergrenze erreicht wurde.</summary>
 public sealed record SnmpWalk(IReadOnlyList<SnmpValue> Values, bool Truncated);
 
+/// <summary>
+/// Ergebnis eines Walks durch den Herstellerbaum (Mitschnitt). <see cref="SkippedDenied"/>: so oft lag der nächste Wert in
+/// einem gesperrten Baum; er wurde verworfen und der Walk dahinter fortgesetzt.
+/// </summary>
+public sealed record SnmpVendorWalk(IReadOnlyList<SnmpValue> Values, bool Truncated, int SkippedDenied);
+
 /// <summary>Das Gerät hat nicht geantwortet: kein SNMP, Port gefiltert oder (bei v2c) falsche Community.</summary>
 public sealed class SnmpNoResponseException(string message) : System.TimeoutException(message);
 
@@ -458,15 +464,19 @@ public sealed class SafeSnmp
     private readonly CredentialProfile _credential;
     public string Host { get; }
 
-    private SafeSnmp(TransportSettings ctx, string host, IPEndPoint endpoint, CredentialProfile credential)
+    private SafeSnmp(TransportSettings ctx, string host, IPEndPoint endpoint, CredentialProfile credential, Action<SnmpValue>? recorder)
     {
+        _recorder = recorder;
         _ctx = ctx;
         Host = host;
         _endpoint = endpoint;
         _credential = credential;
     }
 
-    public static async Task<SafeSnmp> CreateAsync(TransportSettings ctx, string host, CredentialProfile credential, CancellationToken ct, int port = 161)
+    /// <param name="recorder">Mitschnitt: nimmt jeden Wert auf, den diese Verbindung zurückgibt (siehe <see cref="Record"/>).
+    /// Nur hier festzulegen; die Klasse hat bewusst keine Methode mit „Set“ im Namen (Architekturtest).</param>
+    public static async Task<SafeSnmp> CreateAsync(TransportSettings ctx, string host, CredentialProfile credential, CancellationToken ct, int port = 161,
+        Action<SnmpValue>? recorder = null)
     {
         if (credential.Kind is not (CredentialKind.SnmpCommunity or CredentialKind.SnmpV3))
             throw new ArgumentException($"Profil {credential.Name} ist kein SNMP-Profil");
@@ -474,7 +484,7 @@ public sealed class SafeSnmp
         var ip = await ScopedResolver.ResolveAllowedAsync(host, ctx.Scope, ct).ConfigureAwait(false);
         // Nachweis im Audit: tatsächliche Adresse, nicht nur der Name.
         ctx.Audit.Record(host, "SNMP", $"Ziel {ip}:{port}", "ok");
-        return new SafeSnmp(ctx, host, new IPEndPoint(ip, port), credential);
+        return new SafeSnmp(ctx, host, new IPEndPoint(ip, port), credential, recorder);
     }
 
     /// <summary>
@@ -498,6 +508,7 @@ public sealed class SafeSnmp
         "1.3.6.1.4.1.9.9.10", // cisco ciscoFlashMIB: Steuerung
         "1.3.6.1.4.1.9.9.41", // cisco ciscoSyslogMIB: Log
         "1.3.6.1.4.1.9.9.43", // cisco ciscoConfigManMIB: Konfiguration
+        "1.3.6.1.4.1.9.9.96", // cisco ciscoConfigCopyMIB: Kennwort
         "1.3.6.1.4.1.9.9.171", // cisco ciscoIpSecFlowMonitorMIB: VPN
         "1.3.6.1.4.1.9.10.56", // cisco ciscoAAAServerMIB: Kennwort
         "1.3.6.1.4.1.11.2.14.4", // hpe-procurve icfSecurity: Kennwort
@@ -662,7 +673,9 @@ public sealed class SafeSnmp
             if (status != 0) throw new SnmpErrorException($"{Host}: Gerät meldet Fehler {(ErrorCode)status} bei GET");
             // Nur die angefragten Objekte, je eines: Was ein Gerät darüber hinaus schickt, liegt womöglich außerhalb der Freigabe.
             var asked = list.ToHashSet(StringComparer.Ordinal);
-            var result = reply.Pdu().Variables.Where(v => asked.Remove(v.Id.ToString())).Select(Convert).ToArray();
+            var answered = reply.Pdu().Variables.Where(v => asked.Remove(v.Id.ToString())).ToArray();
+            var result = answered.Select(Convert).ToArray();
+            foreach (var v in answered) Record(v);
             _ctx.Audit.Record(Host, "SNMP", opText, $"{result.Length} Werte");
             return result;
         }
@@ -746,6 +759,7 @@ public sealed class SafeSnmp
                         break;
                     }
                     list.Add(Convert(v));
+                    Record(v);
                     current = v.Id;
                     progressed = true;
                 }
@@ -762,6 +776,146 @@ public sealed class SafeSnmp
             if (IsForeign(ex)) throw Shielded(ex, "WALK");
             throw;
         }
+    }
+
+    private readonly Action<SnmpValue>? _recorder;
+
+    /// <summary>
+    /// Gibt jeden Wert, den diese Instanz an den Aufrufer zurückgibt (GET, Walk, Herstellerbaum), an den Mitschnitt weiter,
+    /// mit den Bytes von Octet-Strings bis <see cref="MaxValueLength"/>; fehlende Werte nicht. So enthält er genau das
+    /// Gelesene, nach denselben Freigaben und Sperren.
+    /// </summary>
+    private void Record(Variable v)
+    {
+        if (_recorder is not { } recorder) return;
+        var value = Convert(v);
+        if (value.IsMissing) return;
+        var raw = v.Data is OctetString s ? s.GetRaw() : null;
+        recorder(value with { Raw = raw is { Length: > MaxValueLength } ? raw[..MaxValueLength] : raw });
+    }
+
+    /// <summary>
+    /// Gesperrte Bäume, deren Objekte schon beim Lesen etwas ausführen. Ein Walk nähert sich einem gesperrten Baum immer
+    /// bis zu dessen erstem Objekt (GETNEXT holt das nächste vorhandene, wo immer es liegt); bei diesen Bäumen wäre schon
+    /// das zu viel. Ein Herstellerbaum, der einen davon enthält, wird deshalb gar nicht gelesen.
+    /// </summary>
+    public static IReadOnlyList<string> ReadEffectRoots { get; } =
+    [
+        "1.3.6.1.4.1.8072.1.3", // NET-SNMP-EXTEND-MIB nsExtend
+        "1.3.6.1.4.1.2021.2", // UCD-SNMP-MIB prTable
+        "1.3.6.1.4.1.2021.8", // UCD-SNMP-MIB extTable
+        "1.3.6.1.4.1.14988.1.1.18", // mikrotik mtxrScriptRun
+    ];
+
+    /// <summary>
+    /// Hersteller, deren Baum Zugangsdaten im Klartext lesbar ablegt (Benutzer, Kennwörter, Communities, Mail- und
+    /// Trap-Ziele der Netzwerkkarte) und für die keine vollständige Sperrliste recherchiert ist: Ihr Herstellerbaum wird
+    /// nicht gelesen. Die gelesenen Werte (Modell, Seriennummer, Zustand) kommen weiter in den Mitschnitt.
+    /// </summary>
+    public static IReadOnlyList<string> SecretVendorRoots { get; } =
+    [
+        "1.3.6.1.4.1.318", // APC PowerNet
+        "1.3.6.1.4.1.534", // Eaton XUPS
+        "1.3.6.1.4.1.705", // MGE (heute Eaton)
+    ];
+
+    /// <summary>Höchstzahl Werte je Herstellerbaum; Cisco- oder Huawei-Bäume können sehr groß sein.</summary>
+    public const int VendorWalkMaxValues = 20_000;
+
+    private static readonly System.Text.RegularExpressions.Regex VendorRootPattern = new(@"^1\.3\.6\.1\.4\.1\.[1-9][0-9]{0,8}$");
+
+    /// <summary>Warum der Herstellerbaum unter <paramref name="root"/> nicht gelesen wird, oder null.</summary>
+    public static string? VendorWalkRefusal(string root)
+    {
+        if (!VendorRootPattern.IsMatch(root)) return "keine Herstellerkennung (erwartet 1.3.6.1.4.1.<Nummer>)";
+        if (ReadEffectRoots.Any(r => IsUnder(r, root))) return "der Baum enthält Objekte, die beim Lesen Befehle oder Skripte ausführen";
+        if (DeniedRoots.Any(d => IsUnder(root, d))) return "der Baum ist gesperrt";
+        if (SecretVendorRoots.Any(r => IsUnder(root, r))) return "der Hersteller legt Zugangsdaten in seinem Baum ab";
+        return null;
+    }
+
+    /// <summary>
+    /// Liest den Baum eines Herstellers (genau 1.3.6.1.4.1.&lt;Nummer&gt;, aus sysObjectID) für den Mitschnitt, auch außerhalb
+    /// von <see cref="AllowedRoots"/>. Nur wenn der Lauf es ausdrücklich erlaubt (<see cref="TransportSettings.AllowSnmpVendorWalk"/>).
+    /// Die Sperren gelten weiter: Jede Runde holt nur ein Objekt; liegt es in einem gesperrten Baum, wird es verworfen und
+    /// der Walk hinter diesem Baum fortgesetzt. Das Gerät hat damit höchstens ein Objekt je gesperrtem Baum gelesen.
+    /// </summary>
+    public async Task<SnmpVendorWalk> WalkVendorTreeAsync(string root, CancellationToken ct, int maxValues = VendorWalkMaxValues)
+    {
+        AuthErrors.EnsureUsable(_credential);
+        if (!_ctx.AllowSnmpVendorWalk)
+            throw new ReadOnlyViolationException("SNMP-Herstellerbaum nur mit ausdrücklich gewähltem Mitschnitt");
+        if (VendorWalkRefusal(root) is { } reason)
+            throw new ReadOnlyViolationException($"SNMP-Herstellerbaum {root} wird nicht gelesen: {reason}");
+        var rootId = new ObjectIdentifier(root);
+        var denied = DeniedRoots.Where(d => IsUnder(d, root)).ToList();
+        var list = new List<SnmpValue>();
+        var current = rootId;
+        var truncated = false;
+        var skipped = 0;
+        var opText = $"WALK {root} (Herstellerbaum)";
+        try
+        {
+            while (true)
+            {
+                var start = current;
+                var reply = await SendAsync(async (priv, report, token) =>
+                {
+                    var vars = new List<Variable> { new(start) };
+                    ISnmpMessage request = _credential.Kind == CredentialKind.SnmpCommunity
+                        ? new GetBulkRequestMessage(Messenger.NextRequestId, VersionCode.V2, Community(), 0, 1, vars)
+                        : new GetBulkRequestMessage(VersionCode.V3, Messenger.NextMessageId, Messenger.NextRequestId, User(), OctetString.Empty, 0,
+                            1, vars, priv!, Messenger.MaxMessageSize, report!);
+                    return await request.GetResponseAsync(_endpoint, token).ConfigureAwait(false);
+                }, opText, ct).ConfigureAwait(false);
+                var pdu = reply.Pdu();
+                var status = pdu.ErrorStatus.ToInt32();
+                if (status != 0) throw new SnmpErrorException($"{Host}: Gerät meldet Fehler {(ErrorCode)status} beim Lesen von {root}");
+                if (pdu.Variables.Count == 0) break;
+                var v = pdu.Variables[0];
+                if (v.Data.TypeCode == SnmpType.EndOfMibView || !IsBelow(v.Id, rootId) || v.Id.CompareTo(current) <= 0) break;
+                var id = v.Id.ToString();
+                if (denied.Where(d => IsUnder(id, d)).MinBy(d => d.Length) is { } hit)
+                {
+                    // Verwerfen (weder zurückgeben noch mitschneiden) und hinter dem gesperrten Baum weiter: GETNEXT ab dem
+                    // folgenden Geschwisterknoten liefert das erste Objekt nach dem ganzen Teilbaum.
+                    skipped++;
+                    current = new ObjectIdentifier(Successor(hit));
+                    continue;
+                }
+                if (list.Count >= maxValues)
+                {
+                    truncated = true;
+                    break;
+                }
+                list.Add(Convert(v));
+                Record(v);
+                current = v.Id;
+            }
+            _ctx.Audit.Record(Host, "SNMP", opText, $"{list.Count} Werte{(truncated ? " (gekürzt)" : "")}, {skipped} gesperrte Bäume übersprungen");
+            return new SnmpVendorWalk(list, truncated, skipped);
+        }
+        catch (OperationCanceledException)
+        {
+            // Zeitbudget oder Abbruch des Laufs: Im Audit steht, wie weit gelesen wurde.
+            _ctx.Audit.Record(Host, "SNMP", opText, $"abgebrochen nach {list.Count} Werten, {skipped} gesperrte Bäume übersprungen");
+            throw;
+        }
+        catch (Exception ex) when (ex is not (AuthenticationFailedException or ReadOnlyViolationException or SnmpNoResponseException
+                                       or ScopeViolationException or OperationCanceledException))
+        {
+            _ctx.Audit.Record(Host, "SNMP", opText, "Fehler", ex.GetType().Name);
+            if (IsForeign(ex)) throw Shielded(ex, "WALK");
+            throw;
+        }
+    }
+
+    /// <summary>Nächster Geschwisterknoten (letzte Stelle + 1): liegt hinter dem ganzen Teilbaum von <paramref name="oid"/>.</summary>
+    internal static string Successor(string oid)
+    {
+        var dot = oid.LastIndexOf('.');
+        return oid[..(dot + 1)] + checked(uint.Parse(oid[(dot + 1)..], System.Globalization.CultureInfo.InvariantCulture) + 1)
+            .ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private static bool IsBelow(ObjectIdentifier oid, ObjectIdentifier root)

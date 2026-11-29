@@ -59,7 +59,7 @@ internal static class CliMain
     private static readonly Dictionary<string, string[]> AllowedOptions = new(StringComparer.Ordinal)
     {
         ["preflight"] = ["output"],
-        ["run"] = ["customer", "range", "exclude", "target", "user", "purpose", "token", "snmp-user", "snmp-auth", "snmp-priv", "snmp-community", "output", "rvtools", "ups-runtime", "ups-load", "ups-battery-age", "uplink-macs"],
+        ["run"] = ["customer", "range", "exclude", "target", "user", "purpose", "token", "snmp-user", "snmp-auth", "snmp-priv", "snmp-community", "output", "rvtools", "ups-runtime", "ups-load", "ups-battery-age", "uplink-macs", "mitschnitt"],
         ["report"] = ["run", "customer"],
     };
 
@@ -88,6 +88,13 @@ internal static class CliMain
                 BatteryAgeYears = Number(o, "ups-battery-age") ?? UpsThresholds.DefaultBatteryAgeYears,
             },
             Map = new NetworkMapSettings { UplinkMacs = Number(o, "uplink-macs") ?? NetworkMapSettings.DefaultUplinkMacs },
+            SnmpCapture = o.Single("mitschnitt") switch
+            {
+                null => SnmpCaptureMode.Off,
+                "gelesen" => SnmpCaptureMode.Read,
+                "hersteller" => SnmpCaptureMode.VendorTree,
+                _ => throw new ArgumentException("--mitschnitt: erlaubt sind gelesen, hersteller"),
+            },
         };
         var explicitTargets = o.Many("target");
         var problems = RunPlanning.Validate(project, explicitTargets);
@@ -131,6 +138,10 @@ internal static class CliMain
         // Proxmox wird nur über die Suche erkannt (Kennung auf Port 8006); feste Ziele werden nicht abgetastet.
         if (tokenIds.Count > 0 && explicitTargets.Count > 0)
             Console.Error.WriteLine("Hinweis: Mit --target wird Proxmox nicht erkannt; für Proxmox die Server über --range angeben.");
+        if (project.SnmpCapture == SnmpCaptureMode.VendorTree)
+            Console.Error.WriteLine("Achtung: --mitschnitt hersteller liest den ganzen Herstellerbaum jedes SNMP-Geräts, auch Objekte, die ITDoku sonst "
+                                    + "nicht liest. Gesperrte Bereiche bleiben außen vor, bei unbekannten Herstellern kann es aber Objekte geben, die beim "
+                                    + "Lesen etwas auslösen. Nur mit Zustimmung des Kunden; Freitexte im Mitschnitt vor der Weitergabe prüfen.");
 
         var profiles = new List<CredentialProfile>();
         if (o.Single("user") is { } user)
@@ -269,6 +280,7 @@ internal static class CliMain
                            [--snmp-user <Benutzer> … [--snmp-auth sha256|sha384|sha512|sha1|md5]
                             [--snmp-priv aes128|aes192|aes256|des]] [--snmp-community <Bezeichnung> …]
                            [--ups-runtime <Minuten>] [--ups-load <Prozent>] [--ups-battery-age <Jahre>]
+                           [--uplink-macs <Anzahl>] [--mitschnitt gelesen|hersteller]
                 Systeme suchen (oder nur --target abfragen), auslesen und Dokumente erzeugen.
                 Ohne --user wird das angemeldete Konto verwendet (Kerberos). --purpose: wo das Profil
                 versucht wird (Standard alle; bmc = nur Management-Boards, Konto ohne Domäne;
@@ -283,6 +295,10 @@ internal static class CliMain
                 ab wann das Dokument bei USVs auf knappe Laufzeit, hohe Last oder alte Batterien hinweist.
                 --uplink-macs <Anzahl> (Standard {NetworkMapSettings.DefaultUplinkMacs}): Netzwerkkarte; ein Port ohne LLDP/CDP-Nachbarn mit so
                 vielen MAC-Adressen gilt als Uplink (bekannte Systeme werden ihm nur zugeordnet, wenn es keinen anderen Port gibt).
+                --mitschnitt: SNMP-Werte jedes SNMP-Geräts (Netzwerk, USV, Speicher) pseudonymisiert als snmprec-Datei im
+                Laufordner (mitschnitt\) ablegen, für neue Geräteprofile. gelesen = nur was ITDoku ohnehin liest;
+                hersteller = zusätzlich der ganze Herstellerbaum ohne die gesperrten Bereiche (liest mehr als sonst;
+                nur mit Zustimmung des Kunden).
             itdoku-cli report --run <Laufordner> [--customer <Name>]
                 Dokumente aus vorhandenen Rohdaten neu erzeugen.
             """);

@@ -112,9 +112,11 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="260" />
                                 <ColumnDefinition Width="100" />
+                                <ColumnDefinition Width="200" />
                             </Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
                                 <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                                <RowDefinition /><RowDefinition />
                             </Grid.RowDefinitions>
                             <TextBlock Text="Gleichzeitige Abfragen" VerticalAlignment="Center" />
                             <TextBox Grid.Column="1" Text="{Binding Parallelism, UpdateSourceTrigger=PropertyChanged}" />
@@ -131,6 +133,13 @@
                             <TextBlock Grid.Row="6" Text="Netzwerkkarte: Uplink ab (MAC-Adressen)" VerticalAlignment="Center"
                                        ToolTip="Ein Port ohne LLDP/CDP-Nachbarn mit so vielen MAC-Adressen gilt als Uplink, z. B. zu einem nicht verwalteten Switch." />
                             <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding UplinkMacs, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Grid.Row="7" Text="SNMP-Mitschnitt (nur dieser Lauf)" VerticalAlignment="Center"
+                                       ToolTip="Legt die gelesenen SNMP-Werte jedes SNMP-Geräts (Netzwerk, USV, Speicher) pseudonymisiert als snmprec-Datei im Ordner „mitschnitt“ ab, um daraus Geräteprofile und Testdaten zu bauen. Pseudonymisiert heißt: Adressen, Namen und Seriennummern sind ersetzt, wer das Netz kennt, kann aber vieles zuordnen." />
+                            <ComboBox Grid.Row="7" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,2" ItemsSource="{x:Static vm:SnmpCaptureOption.Options}"
+                                      SelectedItem="{Binding SnmpCapture}" DisplayMemberPath="Label" />
+                            <TextBlock Grid.Row="8" Grid.ColumnSpan="3" Style="{StaticResource Hint}" Foreground="DarkRed" TextWrapping="Wrap" MaxWidth="560"
+                                       HorizontalAlignment="Left" Visibility="{Binding ShowVendorTreeWarning, Converter={StaticResource BoolVisible}}"
+                                       Text="Achtung: Der Herstellerbaum liest auch Objekte, die ITDoku sonst nicht liest. Gesperrte Bereiche (Kennwörter, Konfiguration, Befehle) bleiben außen vor, das Gerät liest aber das erste Objekt eines solchen Bereichs, bevor ITDoku es verwirft. Bei unbekannten Herstellern kann es Objekte geben, die beim Lesen etwas auslösen und noch in keiner Sperrliste stehen. Nur mit Zustimmung des Kunden und möglichst an einzelnen Geräten. Mit SNMPv2c geht alles unverschlüsselt über das Netz. Freitexte aus dem Herstellerbaum vor der Weitergabe prüfen." />
                         </Grid>
                     </Expander>
                 </StackPanel>

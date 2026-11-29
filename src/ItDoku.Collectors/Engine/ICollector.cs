@@ -71,6 +71,8 @@ public sealed class CollectContext
     public UpsThresholds Ups { get; init; } = new();
     /// <summary>Einstellungen der Netzwerkkarte; der SNMP-Collector übernimmt sie in die Rohdaten.</summary>
     public NetworkMapSettings Map { get; init; } = new();
+    /// <summary>SNMP-Mitschnitt des Laufs; null, wenn keiner gewählt ist.</summary>
+    public Snmp.SnmpCaptureStore? SnmpCapture { get; init; }
     private readonly RunShared _shared;
     private readonly SharedWait? _sharedWait;
     private readonly List<string> _claims = [];

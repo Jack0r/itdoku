@@ -75,7 +75,10 @@ internal static class SnmpReader
     public static async Task ReadAsync(CollectContext ctx, CredentialProfile credential, int port, TimeSpan timeout, CancellationToken ct)
     {
         var v3 = credential.Kind == CredentialKind.SnmpV3;
-        var snmp = await SafeSnmp.CreateAsync(ctx.Transport.WithTimeout(timeout), ctx.Target.Address, credential, ct, port).ConfigureAwait(false);
+        // Mitschnitt: alles, was diese Verbindung liest; übernommen nur, wenn dieser Auftrag das Gerät gelesen hat.
+        var recorded = ctx.SnmpCapture is null ? null : new List<SnmpValue>();
+        var snmp = await SafeSnmp.CreateAsync(ctx.Transport.WithTimeout(timeout), ctx.Target.Address, credential, ct, port,
+            recorded is null ? null : v => { lock (recorded) recorded.Add(v); }).ConfigureAwait(false);
 
         ctx.Step(v3 ? "Anmelden (SNMPv3)" : "Anfragen (SNMPv2c)");
         IReadOnlyList<SnmpValue> sys;
@@ -124,15 +127,33 @@ internal static class SnmpReader
             IReadOnlyList<string> upsMibs = [];
             await ctx.SectionAsync("USV erkennen", async () => upsMibs = await UpsReader.ProbeAsync(snmp, objectId, ct).ConfigureAwait(false))
                 .ConfigureAwait(false);
-            if (upsMibs.Count > 0)
+            string? vendorTree = null;
+            try
             {
-                // USV: Bridge-, VLAN-, MAC- und Routentabellen hat eine USV-Netzwerkkarte nicht oder nur ohne Aussage.
-                raw["class"] = "ups";
-                await UpsReader.ReadAsync(ctx, snmp, raw, upsMibs, ct).ConfigureAwait(false);
+                if (upsMibs.Count > 0)
+                {
+                    // USV: Bridge-, VLAN-, MAC- und Routentabellen hat eine USV-Netzwerkkarte nicht oder nur ohne Aussage.
+                    raw["class"] = "ups";
+                    await UpsReader.ReadAsync(ctx, snmp, raw, upsMibs, ct).ConfigureAwait(false);
+                }
+                else
+                    await ReadAllAsync(ctx, snmp, raw, ct).ConfigureAwait(false);
+                // Zuletzt, wenn alles Übrige gelesen ist: Was hier scheitert, kostet nur den Mitschnitt.
+                if (ctx.SnmpCapture?.Mode == SnmpCaptureMode.VendorTree)
+                    vendorTree = await WalkVendorTreeAsync(ctx, snmp, objectId, ct).ConfigureAwait(false);
                 return true;
             }
-            await ReadAllAsync(ctx, snmp, raw, ct).ConfigureAwait(false);
-            return true;
+            finally
+            {
+                // Auch bei Zeitlimit oder Fehler: Was gelesen ist, gehört in den Mitschnitt.
+                if (recorded is not null)
+                {
+                    SnmpValue[] values;
+                    lock (recorded) values = [.. recorded];
+                    ctx.SnmpCapture!.Commit(new CapturedDevice(key, ctx.Target.Address, ctx.Target.HostName, values,
+                        ctx.SnmpCapture.Mode == SnmpCaptureMode.VendorTree ? vendorTree ?? "nicht abgeschlossen (Abbruch oder Zeitlimit des Auftrags)" : null));
+                }
+            }
         }).ConfigureAwait(false);
 
         if (!read)
@@ -142,6 +163,65 @@ internal static class SnmpReader
             ctx.Output.Status = CollectStatus.Covered;
             ctx.Output.Warnings.Add($"Wird über {reader} dokumentiert (gleiches Gerät, Bridge-MAC {bridgeMac})");
         }
+    }
+
+    /// <summary>
+    /// Höchstdauer des Walks durch den Herstellerbaum. Er läuft zuletzt und muss vor dem Zeitlimit des Auftrags enden,
+    /// sonst gälte die ganze Abfrage als gescheitert.
+    /// </summary>
+    internal static readonly TimeSpan VendorWalkBudget = TimeSpan.FromMinutes(3);
+
+    /// <summary>Herstellerbaum für den Mitschnitt; liefert, was in der Übersicht des Mitschnitts steht; Abbrüche und Gerätefehler werfen nicht.</summary>
+    private static async Task<string> WalkVendorTreeAsync(CollectContext ctx, SafeSnmp snmp, string? objectId, CancellationToken ct)
+    {
+        var root = VendorRoot(objectId);
+        if (root is null) return "nicht gelesen: keine Herstellerkennung (sysObjectID)";
+        if (SafeSnmp.VendorWalkRefusal(root) is { } reason) return $"nicht gelesen ({root}): {reason}";
+        ctx.Step("Herstellerbaum mitschneiden");
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(VendorWalkBudget);
+        try
+        {
+            var walk = await snmp.WalkVendorTreeAsync(root, budget.Token).ConfigureAwait(false);
+            return $"gelesen ({root}): {walk.Values.Count} Werte"
+                   + (walk.Truncated ? $", nach {SafeSnmp.VendorWalkMaxValues} Werten gekürzt" : "")
+                   + (walk.SkippedDenied > 0 ? $", {walk.SkippedDenied} gesperrte Bereiche übersprungen" : "");
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return $"abgebrochen ({root}): nach {VendorWalkBudget.TotalMinutes:0} Minuten, Gelesenes enthalten";
+        }
+        catch (OperationCanceledException)
+        {
+            // Zeitlimit des Auftrags oder Abbruch des Laufs: Alles Übrige ist gelesen, der Auftrag soll daran nicht scheitern.
+            return $"abgebrochen ({root}): Zeitlimit des Auftrags oder Abbruch des Laufs, Gelesenes enthalten";
+        }
+        catch (AuthenticationFailedException)
+        {
+            return $"abgebrochen ({root}): Anmeldung abgelehnt, Gelesenes enthalten";
+        }
+        catch (SnmpNoResponseException)
+        {
+            return $"abgebrochen ({root}): Gerät antwortet nicht mehr, Gelesenes enthalten";
+        }
+        catch (SnmpErrorException)
+        {
+            return $"abgebrochen ({root}): Gerät meldet einen Fehler, Gelesenes enthalten";
+        }
+        catch (ReadOnlyViolationException ex)
+        {
+            // Die Transport-Schicht hat abgelehnt, bevor etwas gesendet wurde (Mitschnitt nicht für den Lauf freigegeben).
+            return $"nicht gelesen ({root}): {ex.Message}";
+        }
+    }
+
+    /// <summary>1.3.6.1.4.1.&lt;Nummer&gt; aus sysObjectID, sonst null.</summary>
+    internal static string? VendorRoot(string? objectId)
+    {
+        const string prefix = "1.3.6.1.4.1.";
+        if (objectId is null || !objectId.StartsWith(prefix, StringComparison.Ordinal)) return null;
+        var number = objectId[prefix.Length..].Split('.')[0];
+        return number.Length > 0 && number.All(char.IsAsciiDigit) ? prefix + number : null;
     }
 
     private static async Task ReadAllAsync(CollectContext ctx, SafeSnmp snmp, JsonObject raw, CancellationToken ct)

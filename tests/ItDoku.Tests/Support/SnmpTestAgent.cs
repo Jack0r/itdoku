@@ -64,6 +64,14 @@ public sealed class SnmpTestAgent : IAsyncDisposable
     /// <summary>GETs, die eine dieser OIDs enthalten, bleiben ohne Antwort (Agent schweigt zu diesem Baum).</summary>
     public HashSet<string> DropOids { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>GETBULK ab einer dieser OIDs bleibt ohne Antwort; <see cref="BulkDropped"/> meldet das erste Mal.</summary>
+    public HashSet<string> DropBulkFrom { get; } = new(StringComparer.Ordinal);
+
+    private readonly TaskCompletionSource _bulkDropped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Erfüllt, sobald eine GETBULK-Anfrage aus <see cref="DropBulkFrom"/> unbeantwortet blieb.</summary>
+    public Task BulkDropped => _bulkDropped.Task;
+
     /// <summary>GETBULK mit mehr Wiederholungen als hier wird mit tooBig beantwortet.</summary>
     public int? TooBigAbove { get; set; }
 
@@ -141,6 +149,38 @@ public sealed class SnmpTestAgent : IAsyncDisposable
     public SnmpTestAgent SetTimeTicks(string oid, uint hundredths) => Set(oid, new TimeTicks(hundredths));
     public SnmpTestAgent SetOid(string oid, string value) => Set(oid, new ObjectIdentifier(value));
     public SnmpTestAgent SetIp(string oid, string address) => Set(oid, new IP(address));
+
+    /// <summary>
+    /// Lädt eine snmprec-Datei (Format von snmpsim, wie der Mitschnitt sie schreibt): „OID|Typ|Wert“, Typ mit „x“ für
+    /// hexadezimale Werte. Wirft bei allem, was das Format nicht vorsieht, damit ein Formatfehler im Test auffällt.
+    /// </summary>
+    public SnmpTestAgent LoadSnmprec(string text)
+    {
+        foreach (var line in text.Split('\n'))
+        {
+            if (line.Length == 0) continue;
+            var parts = line.Split('|', 3);
+            if (parts.Length != 3) throw new FormatException($"snmprec-Zeile ohne drei Felder: {line}");
+            var hex = parts[1].EndsWith('x');
+            var tag = int.Parse(hex ? parts[1][..^1] : parts[1], System.Globalization.CultureInfo.InvariantCulture);
+            var value = parts[2];
+            byte[] Bytes() => hex ? Convert.FromHexString(value) : System.Text.Encoding.ASCII.GetBytes(value);
+            ISnmpData data = (tag, hex) switch
+            {
+                (2, false) => new Integer32(int.Parse(value, System.Globalization.CultureInfo.InvariantCulture)),
+                (4, _) => new OctetString(Bytes()),
+                (6, false) => new ObjectIdentifier(value),
+                (64, _) => hex ? new IP(Bytes()) : new IP(value),
+                (65, false) => new Counter32(uint.Parse(value, System.Globalization.CultureInfo.InvariantCulture)),
+                (66, false) => new Gauge32(uint.Parse(value, System.Globalization.CultureInfo.InvariantCulture)),
+                (67, false) => new TimeTicks(uint.Parse(value, System.Globalization.CultureInfo.InvariantCulture)),
+                (70, false) => new Counter64(ulong.Parse(value, System.Globalization.CultureInfo.InvariantCulture)),
+                _ => throw new FormatException($"snmprec-Typ {parts[1]} nicht vorgesehen: {line}"),
+            };
+            Set(parts[0], data);
+        }
+        return this;
+    }
 
     // ---------- v3-Benutzer ----------
 
@@ -380,6 +420,11 @@ public sealed class SnmpTestAgent : IAsyncDisposable
                 case SnmpType.GetBulkRequestPdu:
                 {
                     if (BulkError is { } error) return (error, 1, []);
+                    if (pdu.Variables.Any(v => DropBulkFrom.Contains(v.Id.ToString())))
+                    {
+                        _bulkDropped.TrySetResult();
+                        return (ErrorCode.NoError, 0, null);
+                    }
                     // In GetBulkRequestPdu stehen nonRepeaters und maxRepetitions in ErrorStatus und ErrorIndex.
                     var nonRepeaters = Math.Clamp(pdu.ErrorStatus.ToInt32(), 0, pdu.Variables.Count);
                     var maxRepetitions = Math.Max(0, pdu.ErrorIndex.ToInt32());
