@@ -29,16 +29,21 @@ public enum CredentialPurpose
     /// <summary>Virtualisierung: vCenter und ESXi; Proxmox-API-Tokens haben fest diesen Zweck.</summary>
     Virtualization,
     /// <summary>
-    /// Linux per SSH; SSH-Schlüssel haben fest diesen Zweck. Profile für „alle Systeme“ gehen bewusst nicht an SSH: Das
-    /// Windows-Kennwort ginge sonst an jeden Rechner mit offenem Port 22.
+    /// Linux per SSH. Profile für „alle Systeme“ gehen bewusst nicht an SSH: Das Windows-Kennwort ginge sonst an jeden
+    /// Rechner mit offenem Port 22.
     /// </summary>
     Linux,
+    /// <summary>
+    /// Switches und Router per SSH-CLI. Wie bei Linux gehen Profile für „alle Systeme“ nicht hierher; ein Linux-Profil auch
+    /// nicht (ein Switch soll das Linux-Kennwort nicht sehen und umgekehrt).
+    /// </summary>
+    Network,
 }
 
 public static class CredentialPurposes
 {
     public static IReadOnlyList<CredentialPurpose> Values { get; } =
-        [CredentialPurpose.All, CredentialPurpose.Windows, CredentialPurpose.Bmc, CredentialPurpose.Virtualization, CredentialPurpose.Linux];
+        [CredentialPurpose.All, CredentialPurpose.Windows, CredentialPurpose.Bmc, CredentialPurpose.Virtualization, CredentialPurpose.Linux, CredentialPurpose.Network];
 
     public static string Label(CredentialPurpose purpose) => purpose switch
     {
@@ -47,11 +52,12 @@ public static class CredentialPurposes
         // Proxmox nicht: Dorthin gehen nur API-Tokens, ein eigener Profiltyp.
         CredentialPurpose.Virtualization => "Nur Virtualisierung (vCenter, ESXi)",
         CredentialPurpose.Linux => "Nur Linux (SSH)",
-        CredentialPurpose.All => "Alle Systeme außer Linux",
+        CredentialPurpose.Network => "Nur Netzwerkgeräte (SSH)",
+        CredentialPurpose.All => "Alle Systeme außer SSH (Linux, Netzwerkgeräte)",
         _ => throw new ArgumentOutOfRangeException(nameof(purpose), purpose, "Zweck ohne Text"),
     };
 
-    /// <summary>Kurznamen für die Befehlszeile: alle, windows, bmc, virtualisierung, linux.</summary>
+    /// <summary>Kurznamen für die Befehlszeile: alle, windows, bmc, virtualisierung, linux, netzwerk.</summary>
     public static CredentialPurpose? Parse(string? text) => text?.Trim().ToLowerInvariant() switch
     {
         null or "" or "alle" or "all" => CredentialPurpose.All,
@@ -59,6 +65,7 @@ public static class CredentialPurposes
         "bmc" => CredentialPurpose.Bmc,
         "virtualisierung" or "vsphere" => CredentialPurpose.Virtualization,
         "linux" or "ssh" => CredentialPurpose.Linux,
+        "netzwerk" or "network" => CredentialPurpose.Network,
         _ => null,
     };
 }
@@ -126,6 +133,8 @@ public sealed class CredentialProfile
     public SnmpPrivProtocol SnmpPriv { get; init; } = SnmpPrivProtocol.None;
     /// <summary>SSH: Pfad zur privaten Schlüsseldatei.</summary>
     public string? KeyFile { get; init; }
+    /// <summary>Netzwerkgeräte: optionales enable-Kennwort (Cisco IOS), nur bei Zweck <see cref="CredentialPurpose.Network"/>.</summary>
+    public SecureString? EnableSecret { get; init; }
 
     public bool IsDisabled
     {
@@ -146,6 +155,18 @@ public sealed class CredentialProfile
     public string RevealSecret() => Secret is null ? "" : new NetworkCredential("", Secret).Password;
 
     public string RevealPrivacySecret() => PrivacySecret is null ? "" : new NetworkCredential("", PrivacySecret).Password;
+
+    public bool HasEnableSecret => EnableSecret is { Length: > 0 };
+
+    public string RevealEnableSecret() => EnableSecret is null ? "" : new NetworkCredential("", EnableSecret).Password;
+
+    /// <summary>Gibt alle Geheimnisse des Profils frei (Kennwort, SNMP-Privacy, enable).</summary>
+    public void DisposeSecrets()
+    {
+        Secret?.Dispose();
+        PrivacySecret?.Dispose();
+        EnableSecret?.Dispose();
+    }
 
     /// <summary>Ob ein Geheimnis einem Text gleicht (z. B. eine Community, die als Profilname eingetippt wurde).</summary>
     public static bool SecretEquals(SecureString secret, string text) => new NetworkCredential("", secret).Password == text;

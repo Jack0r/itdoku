@@ -1,4 +1,5 @@
 using ItDoku.Collectors.Engine;
+using ItDoku.Collectors.NetCli;
 using ItDoku.Collectors.Proxmox;
 using ItDoku.Collectors.Vsphere;
 using ItDoku.Core;
@@ -44,6 +45,15 @@ public sealed class LinuxCollector : ICollector
 
     /// <inheritdoc />
     public bool StopAfterRejection => true;
+
+    /// <summary>Erst nach SNMP: Erst dann ist bekannt, ob hinter einem OpenSSH-Banner ein Switch steckt (Aruba-CX, Dell OS10).</summary>
+    public string? RunsAfter => "snmp";
+
+    /// <summary>Netzwerkgeräte (Liste, SNMP, Banner) bekommen kein Linux-Kennwort; sie liest die SSH-CLI.</summary>
+    public string? SkipReason(Target target, RunShared shared) =>
+        NetPlatforms.Detect(target, shared.Published(NetPlatforms.SnmpPublishedKey)) is { } found
+            ? $"Netzwerkgerät ({found.Platform.Name}, erkannt über {found.Source}): kein Linux-Zugang; wird nur über die SSH-CLI gelesen (Profil „Nur Netzwerkgeräte“)"
+            : null;
 
     /// <summary>Nur ausdrücklich für Linux angelegte Profile (siehe Klassenbeschreibung).</summary>
     public bool Accepts(CredentialProfile profile) => profile.Purpose == CredentialPurpose.Linux;

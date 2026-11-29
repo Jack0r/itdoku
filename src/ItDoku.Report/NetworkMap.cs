@@ -106,8 +106,10 @@ internal static class NetworkMap
     {
         var vmMacs = new HashSet<string>(StringComparer.Ordinal);
         var candidates = new List<Candidate>();
+        // Geräte, die SNMP gelesen hat: Deren Ports, MAC-Tabellen und Nachbarn kommen von dort, nicht aus der SSH-CLI.
+        var snmpRead = outputs.Where(o => o.Collector == "snmp" && o.Data["snmp"] is JsonObject).Select(o => o.Target).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var o in outputs.OrderBy(o => o.Collector, StringComparer.Ordinal).ThenBy(o => o.Target, StringComparer.Ordinal))
-            AddCandidates(o, candidates, vmMacs);
+            AddCandidates(o, candidates, vmMacs, snmpRead);
         // Kennungen eindeutig halten (zwei Ausgaben mit demselben Gerät, etwa ein Cluster-Knoten zweimal gelesen).
         var usedIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var c in candidates)
@@ -340,9 +342,40 @@ internal static class NetworkMap
 
     // ---------- Geräte aus den Rohdaten ----------
 
-    private static void AddCandidates(CollectorOutput o, List<Candidate> list, HashSet<string> vmMacs)
+    private static void AddCandidates(CollectorOutput o, List<Candidate> list, HashSet<string> vmMacs, HashSet<string> snmpRead)
     {
         var d = o.Data;
+        if (o.Collector == "netcli" && d["netcli"] is JsonObject cli)
+        {
+            var sys = cli["system"];
+            // Ohne SNMP: Nachbarn aus LLDP/CDP der CLI in derselben Form wie bei SNMP (ohne ifIndex, Ports nur mit Namen).
+            var snmpLike = snmpRead.Contains(o.Target) ? null : new JsonObject
+            {
+                ["system"] = new JsonObject { ["name"] = Str(sys, "hostname"), ["vendor"] = Str(cli, "vendor") },
+                ["neighbors"] = new JsonArray(Rows(cli, "neighbors").Select(n => (JsonNode)new JsonObject
+                {
+                    ["protocol"] = Str(n, "protocol"),
+                    ["localPort"] = Str(n, "localPort"),
+                    ["name"] = Str(n, "name"),
+                    ["chassisId"] = Mac(Str(n, "chassisId")) ?? Str(n, "chassisId"),
+                    ["port"] = Str(n, "port"),
+                    ["address"] = Str(n, "address"),
+                }).ToArray()),
+                ["ports"] = new JsonArray(),
+            };
+            var c = new Candidate($"cli:{o.Target}", Str(sys, "hostname") ?? o.HostName ?? o.Target, MapNodeKind.Network, 0)
+            {
+                Detail = Str(sys, "model") ?? Str(cli, "vendor"),
+                Key = SectionKeys.Output(o),
+                Snmp = snmpLike,
+            };
+            AddMac(c, Str(sys, "baseMac"));
+            AddIp(c, o.Target);
+            foreach (var a in Rows(cli, "addresses")) AddIp(c, Str(a, "address"));
+            AddSerial(c, Str(sys, "serial"));
+            list.Add(c);
+            return;
+        }
         if (o.Collector == "snmp" && d["snmp"] is JsonObject snmp)
         {
             var sys = snmp["system"];

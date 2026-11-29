@@ -104,6 +104,10 @@ internal static class SnmpReader
         // eindeutig ist. Ohne sie (Router, Access Points) je Adresse, damit nicht zwei Geräte mit Werksnamen verschmelzen.
         var key = bridgeMac is not null ? $"snmp:mac:{bridgeMac}" : $"snmp:addr:{ctx.Target.Address}";
 
+        // Für die SSH-CLI: welche Plattform hier antwortet (je Adresse, auch wenn eine andere Adresse das Gerät liest).
+        if (NetCli.NetPlatforms.FromSnmp(Text(byOid.GetValueOrDefault(SysObjectId)), Text(byOid.GetValueOrDefault(SysDescr))) is { } platform)
+            ctx.Publish(NetCli.NetPlatforms.SnmpPublishedKey, $"{ctx.Target.Address.Trim()}|{platform}");
+
         var raw = new JsonObject();
         var read = await ctx.OnceAsync(key, async () =>
         {

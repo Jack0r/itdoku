@@ -26,6 +26,7 @@ public static partial class DocumentBuilder
         if (VsphereSection(outputs, windows, date) is { } vsphere) doc.Sections.Add(vsphere);
         if (ProxmoxSection(outputs, windows) is { } proxmox) doc.Sections.Add(proxmox);
         if (LinuxSection(outputs) is { } linux) doc.Sections.Add(linux);
+        if (NetCliSection(outputs) is { } netcli) doc.Sections.Add(netcli);
         if (VeeamSection(outputs) is { } veeam) doc.Sections.Add(veeam);
         if (NetworkMapSection(outputs) is { } map) doc.Sections.Add(map);
         if (SnmpSection(outputs) is { } snmp) doc.Sections.Add(snmp);

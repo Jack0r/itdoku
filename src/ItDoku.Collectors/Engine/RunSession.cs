@@ -63,8 +63,11 @@ public sealed class RunSession : IDisposable
         return targets;
     }
 
-    public async Task<IReadOnlyList<CollectorOutput>> CollectAsync(IReadOnlyList<Target> targets, IReadOnlyList<CredentialProfile> profiles, CancellationToken ct)
+    /// <param name="deselected">Im Assistenten abgewählte Adressen: Die Liste der Netzwerkgeräte fügt sie nicht wieder hinzu.</param>
+    public async Task<IReadOnlyList<CollectorOutput>> CollectAsync(IReadOnlyList<Target> targets, IReadOnlyList<CredentialProfile> profiles, CancellationToken ct,
+        IReadOnlyCollection<string>? deselected = null)
     {
+        targets = NetCli.NetPlatforms.ApplyList(targets, Project.NetworkDevices, deselected);
         Store.WriteJson("targets.json", targets);
         var imported = ImportRvTools(ct);
         var jobs = CollectorCatalog.Plan(targets, profiles);

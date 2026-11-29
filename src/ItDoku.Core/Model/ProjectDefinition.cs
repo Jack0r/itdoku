@@ -34,9 +34,17 @@ public sealed class ProjectDefinition
     /// Standard aus: Ohne Eintrag in sudoers meldet sudo jeden Versuch im Auth-Log und per Mail an root.
     /// </summary>
     public bool LinuxSudo { get; set; }
+    /// <summary>
+    /// Fest eingetragene Netzwerkgeräte für die SSH-CLI (Adresse und Plattform). Nötig für Geräte, die sich wie ein
+    /// Linux-Server mit OpenSSH melden und kein SNMP haben (Aruba-CX, Dell OS10); sonst erkennt ITDoku sie selbst.
+    /// </summary>
+    public List<NetworkDeviceEntry> NetworkDevices { get; set; } = [];
     /// <summary>RVTools-Exporte (xlsx), die zusätzlich übernommen werden; ohne Netzwerkzugriff.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public List<string> RvToolsFiles { get; set; } = [];
     /// <summary>Für project.json nur die Dateinamen: Der volle Pfad enthält oft den Benutzernamen auf dem Jump-Host.</summary>
     public IReadOnlyList<string> RvToolsFileNames => RvToolsFiles.Select(f => Path.GetFileName(f)).ToList();
 }
+
+/// <summary>Ein fest eingetragenes Netzwerkgerät; <see cref="Platform"/> ist ein Kurzname wie „cisco-ios“.</summary>
+public sealed record NetworkDeviceEntry(string Address, string Platform);

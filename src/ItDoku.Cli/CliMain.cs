@@ -1,3 +1,4 @@
+using System.Security;
 using ItDoku.Collectors.Discovery;
 using ItDoku.Collectors.Engine;
 using ItDoku.Core;
@@ -59,7 +60,7 @@ internal static class CliMain
     private static readonly Dictionary<string, string[]> AllowedOptions = new(StringComparer.Ordinal)
     {
         ["preflight"] = ["output"],
-        ["run"] = ["customer", "range", "exclude", "target", "user", "purpose", "token", "snmp-user", "snmp-auth", "snmp-priv", "snmp-community", "output", "rvtools", "ups-runtime", "ups-load", "ups-battery-age", "uplink-macs", "mitschnitt", "ssh-key", "linux-sudo"],
+        ["run"] = ["customer", "range", "exclude", "target", "user", "purpose", "token", "snmp-user", "snmp-auth", "snmp-priv", "snmp-community", "output", "rvtools", "ups-runtime", "ups-load", "ups-battery-age", "uplink-macs", "mitschnitt", "ssh-key", "linux-sudo", "network-device", "enable"],
         ["report"] = ["run", "customer"],
     };
 
@@ -101,6 +102,7 @@ internal static class CliMain
                 "ja" => true,
                 _ => throw new ArgumentException("--linux-sudo: erlaubt sind ja, nein"),
             },
+            NetworkDevices = o.Many("network-device").SelectMany(e => RunPlanning.ParseNetworkDevices(e)).ToList(),
         };
         var explicitTargets = o.Many("target");
         var problems = RunPlanning.Validate(project, explicitTargets);
@@ -109,18 +111,27 @@ internal static class CliMain
 
         // Vor der Kennwortabfrage prüfen, damit ein Tippfehler nicht erst nach der Eingabe auffällt.
         var purpose = CredentialPurposes.Parse(o.Single("purpose"))
-                      ?? throw new ArgumentException("--purpose: erlaubt sind alle, windows, bmc, virtualisierung, linux");
+                      ?? throw new ArgumentException("--purpose: erlaubt sind alle, windows, bmc, virtualisierung, linux, netzwerk");
         if (purpose != CredentialPurpose.All && o.Single("user") is null)
             throw new ArgumentException("--purpose gilt für das Profil aus --user");
-        // SSH-Schlüssel gehen nur an Linux: Mit --ssh-key ist der Zweck festgelegt.
+        // SSH-Schlüssel gehen nur an Linux oder Netzwerkgeräte; ohne --purpose an Linux (bisheriges Verhalten).
         var keyFile = o.Single("ssh-key") is { } key ? FullPath(key) : null;
-        if (keyFile is not null && (o.Single("user") is null || o.Single("purpose") is not null && purpose != CredentialPurpose.Linux))
-            throw new ArgumentException("--ssh-key gilt für das Profil aus --user und nur für Linux (--purpose linux oder ohne --purpose)");
-        if (keyFile is not null) purpose = CredentialPurpose.Linux;
+        if (keyFile is not null && (o.Single("user") is null || o.Single("purpose") is not null && purpose is not (CredentialPurpose.Linux or CredentialPurpose.Network)))
+            throw new ArgumentException("--ssh-key gilt für das Profil aus --user und nur für Linux oder Netzwerkgeräte (--purpose linux, netzwerk oder ohne --purpose)");
+        if (keyFile is not null && o.Single("purpose") is null) purpose = CredentialPurpose.Linux;
+        var withEnable = o.Single("enable") switch
+        {
+            null or "nein" => false,
+            "ja" => true,
+            _ => throw new ArgumentException("--enable: erlaubt sind ja, nein"),
+        };
+        if (withEnable && (o.Single("user") is null || purpose != CredentialPurpose.Network))
+            throw new ArgumentException("--enable ja gilt nur für das Profil aus --user mit --purpose netzwerk");
         // Name im Protokoll nach dem Zweck, damit Ablehnungen an BMCs nicht als „Windows“ erscheinen.
         var profileName = purpose switch
         {
-            CredentialPurpose.Bmc => "BMC", CredentialPurpose.Virtualization => "Virtualisierung", CredentialPurpose.Linux => "Linux", _ => "Windows",
+            CredentialPurpose.Bmc => "BMC", CredentialPurpose.Virtualization => "Virtualisierung", CredentialPurpose.Linux => "Linux",
+            CredentialPurpose.Network => "Netzwerk", _ => "Windows",
         };
         var userKind = keyFile is null ? CredentialKind.UserPassword : CredentialKind.SshKey;
         if (o.Single("user") is { } u
@@ -165,9 +176,16 @@ internal static class CliMain
         if (o.Single("user") is { } user)
         {
             Console.Write(keyFile is null ? $"Kennwort für {user}: " : $"Passphrase des Schlüssels für {user} (leer, wenn keine): ");
+            var userSecret = ReadSecret();
+            SecureString? enableSecret = null;
+            if (withEnable)
+            {
+                Console.Write("enable-Kennwort (Cisco IOS): ");
+                enableSecret = ReadSecret();
+            }
             profiles.Add(new CredentialProfile
             {
-                Name = profileName, Kind = userKind, UserName = user, Secret = ReadSecret(), Purpose = purpose, KeyFile = keyFile,
+                Name = profileName, Kind = userKind, UserName = user, Secret = userSecret, Purpose = purpose, KeyFile = keyFile, EnableSecret = enableSecret,
             });
         }
         foreach (var id in tokenIds)

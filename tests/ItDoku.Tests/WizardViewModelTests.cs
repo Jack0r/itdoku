@@ -43,6 +43,7 @@ public sealed class WizardViewModelTests
         public bool ReportWritten { get; private set; }
         public IReadOnlyList<Target>? CollectedTargets { get; private set; }
         public IReadOnlyList<CredentialProfile>? CollectedProfiles { get; private set; }
+        public IReadOnlyCollection<string>? Deselected { get; private set; }
         public string Directory => @"X:\Ausgabe\ZZZ QA\lauf";
 
         public int DiscoverCalls { get; private set; }
@@ -53,8 +54,10 @@ public sealed class WizardViewModelTests
             return engine.Discover(ct);
         }
 
-        public Task<IReadOnlyList<CollectorOutput>> CollectAsync(IReadOnlyList<Target> targets, IReadOnlyList<CredentialProfile> profiles, CancellationToken ct)
+        public Task<IReadOnlyList<CollectorOutput>> CollectAsync(IReadOnlyList<Target> targets, IReadOnlyList<CredentialProfile> profiles, CancellationToken ct,
+            IReadOnlyCollection<string>? deselected = null)
         {
+            Deselected = deselected;
             CollectedTargets = targets;
             CollectedProfiles = profiles;
             return engine.Collect(targets, profiles, ct);
@@ -476,6 +479,7 @@ public sealed class WizardViewModelTests
 
         var run = engine.LastRun!;
         Assert.Equal(["10.0.0.5"], run.CollectedTargets!.Select(t => t.Address));
+        Assert.Equal(["10.0.0.6"], run.Deselected!); // damit die Liste der Netzwerkgeräte es nicht zurückholt
         Assert.Single(run.CollectedProfiles!);
         Assert.True(run.ReportWritten);
         Assert.Equal(WizardStep.Result, vm.Step);
@@ -944,12 +948,12 @@ public sealed class WizardViewModelTests
             var (vm, _, _) = Create();
             vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.SshKey);
             Assert.True(vm.NewIsSshKey);
-            Assert.Equal(("Linux-Benutzer", "Passphrase (leer, wenn keine)"), (vm.NewUserLabel, vm.NewSecretLabel));
+            Assert.Equal(("SSH-Benutzer", "Passphrase (leer, wenn keine)"), (vm.NewUserLabel, vm.NewSecretLabel));
 
             // Gegenproben: ohne Benutzer, ohne Datei.
             vm.NewKeyFile = key;
             Assert.False(vm.AddCredential(Secret("")));
-            Assert.Equal("Linux-Benutzer fehlt.", vm.Error);
+            Assert.Equal("SSH-Benutzer fehlt.", vm.Error);
             vm.NewUserName = "zzzqa-doku";
             vm.NewKeyFile = key + ".fehlt";
             Assert.False(vm.AddCredential(Secret("")));
@@ -966,6 +970,67 @@ public sealed class WizardViewModelTests
         {
             File.Delete(key);
         }
+    }
+
+    [Fact]
+    public void Network_profiles_with_password_or_key_and_an_optional_enable_secret()
+    {
+        var key = Path.Combine(Path.GetTempPath(), "itdoku-test-" + Guid.NewGuid().ToString("N"));
+        File.WriteAllText(key, "zzzqa kein echter Schlüssel");
+        try
+        {
+            var (vm, _, _) = Create();
+            Assert.False(vm.NewShowsEnable); // Standard: Benutzer und Kennwort für alle Systeme
+            vm.NewPurpose = PurposeOption.Options.Single(o => o.Value == CredentialPurpose.Network);
+            Assert.True(vm.NewShowsEnable);
+            vm.NewUserName = "zzzqa-net";
+            Assert.True(vm.AddCredential(Secret("zzzqa"), null, Secret("zzzqa-en")));
+            var withEnable = vm.Credentials.Last().Profile;
+            Assert.Equal((CredentialPurpose.Network, true, "zzzqa-en"), (withEnable.Purpose, withEnable.HasEnableSecret, withEnable.RevealEnableSecret()));
+            Assert.Contains("enable", vm.Credentials.Last().Purpose, StringComparison.Ordinal);
+
+            // Gegenprobe: Ein Windows-Profil bekommt kein enable-Kennwort, auch wenn eines übergeben wird.
+            vm.NewPurpose = PurposeOption.Options.Single(o => o.Value == CredentialPurpose.Windows);
+            Assert.False(vm.NewShowsEnable);
+            vm.NewUserName = "zzzqa-win";
+            Assert.True(vm.AddCredential(Secret("zzzqa"), null, Secret("zzzqa-en")));
+            Assert.False(vm.Credentials.Last().Profile.HasEnableSecret);
+
+            // SSH-Schlüssel: Linux bleibt Standard, Netzwerkgeräte wählbar.
+            vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.SshKey);
+            Assert.Equal(CredentialPurpose.Linux, vm.NewSshPurpose.Value);
+            vm.NewSshPurpose = PurposeOption.SshOptions.Single(o => o.Value == CredentialPurpose.Network);
+            Assert.True(vm.NewShowsEnable);
+            vm.NewUserName = "zzzqa-netkey";
+            vm.NewKeyFile = key;
+            Assert.True(vm.AddCredential(Secret("")));
+            Assert.Equal((CredentialKind.SshKey, CredentialPurpose.Network), (vm.Credentials.Last().Profile.Kind, vm.Credentials.Last().Profile.Purpose));
+            Assert.Equal("Netzwerkgeräte (SSH-Schlüssel)", vm.Credentials.Last().Purpose);
+        }
+        finally
+        {
+            File.Delete(key);
+        }
+    }
+
+    [Fact]
+    public async Task Network_device_list_reaches_the_project_and_bad_entries_are_reported()
+    {
+        var (vm, engine, _) = Create();
+        vm.UseDiscovery = false;
+        vm.ManualTargetsText = "10.0.0.5";
+        vm.NetworkDevicesText = "10.0.0.2=aruba-cx\n10.0.0.3 = dell-os10";
+        await GoToTargets(vm);
+        Assert.Equal([new NetworkDeviceEntry("10.0.0.2", "aruba-cx"), new NetworkDeviceEntry("10.0.0.3", "dell-os10")], engine.LastRun!.Project.NetworkDevices);
+
+        // Gegenprobe: unbekannte Plattform hält den Assistenten an.
+        var (vm2, engine2, _) = Create();
+        vm2.UseDiscovery = false;
+        vm2.ManualTargetsText = "10.0.0.5";
+        vm2.NetworkDevicesText = "10.0.0.2=juniper";
+        await vm2.NextCommand.ExecuteAsync(null);
+        Assert.Equal(WizardStep.Project, vm2.Step);
+        Assert.Contains("Unbekannte Plattform", vm2.Error, StringComparison.Ordinal);
     }
 
     [Fact]

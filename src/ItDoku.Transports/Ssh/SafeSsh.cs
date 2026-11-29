@@ -82,6 +82,9 @@ public sealed partial class SafeSsh : IDisposable
     /// <summary>Der Host-Schlüssel war schon vor dieser Verbindung bekannt (und stimmte); false beim ersten Kontakt.</summary>
     public bool HostKeyKnown { get; }
 
+    /// <summary>Fingerabdruck des Host-Schlüssels („ssh-ed25519 SHA256:…“), z. B. um mehrere Adressen desselben Geräts zu erkennen.</summary>
+    public string? HostKeyFingerprint { get; private init; }
+
     private SafeSsh(SshClient client, TransportSettings ctx, string host, IReadOnlyList<Regex> allowed, bool hostKeyKnown)
     {
         _client = client;
@@ -114,9 +117,11 @@ public sealed partial class SafeSsh : IDisposable
         var client = new SshClient(info);
         var known = hostKeys.KnownBeforeRun(host);
         string? mismatch = null;
+        string? seen = null;
         client.HostKeyReceived += (_, e) =>
         {
             var fp = $"{e.HostKeyName} SHA256:{e.FingerPrintSHA256}";
+            seen = fp;
             e.CanTrust = hostKeys.Verify(host, fp);
             if (!e.CanTrust) mismatch = fp;
         };
@@ -142,7 +147,7 @@ public sealed partial class SafeSsh : IDisposable
             throw;
         }
         ctx.Audit.Record(host, "SSH", "Verbindung", "ok", known ? "Host-Schlüssel bekannt" : "Host-Schlüssel neu gespeichert");
-        return new SafeSsh(client, ctx, host, allowedCommands, known);
+        return new SafeSsh(client, ctx, host, allowedCommands, known) { HostKeyFingerprint = seen };
     }
 
     /// <summary>
@@ -220,6 +225,27 @@ public sealed partial class SafeSsh : IDisposable
         await cmd.ExecuteAsync(ct).ConfigureAwait(false);
         _ctx.Audit.Record(Host, "SSH", checkedCommand, $"Exit {cmd.ExitStatus}");
         return cmd.Result;
+    }
+
+    /// <summary>
+    /// Öffnet eine interaktive Geräte-Shell (Switches, Router) mit derselben Freigabeliste wie <see cref="RunAsync"/>.
+    /// Breites Terminal, damit lange Zeilen (Beschreibungen, Konfiguration) nicht umbrechen.
+    /// </summary>
+    public async Task<DeviceShell> OpenDeviceShellAsync(CancellationToken ct)
+    {
+        if (_allowed.Count == 0) throw new ReadOnlyViolationException("Geräte-Shell ohne freigegebene Befehle");
+        var stream = _client.CreateShellStream("vt100", 511, 200, 0, 0, 65536);
+        var shell = new DeviceShell(stream, _ctx.Audit, Host, _allowed, _ctx.Timeout);
+        try
+        {
+            await shell.StartAsync(ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            shell.Dispose();
+            throw;
+        }
+        return shell;
     }
 
     /// <summary>Erlaubte Schalter für mitgelieferte Skripte (als $1): nur Kleinbuchstaben, kein Leerraum, keine Shell-Zeichen.</summary>

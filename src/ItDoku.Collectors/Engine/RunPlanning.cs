@@ -67,8 +67,24 @@ public static class RunPlanning
             errors.Add("Zeitlimit je System: 1 bis 240 Minuten.");
         errors.AddRange(project.Ups.Problems());
         errors.AddRange(project.Map.Problems());
+        foreach (var entry in project.NetworkDevices)
+            if (NetCli.NetPlatforms.EntryProblem(entry.Address, entry.Platform) is { } deviceProblem)
+                errors.Add(deviceProblem);
+        if (project.NetworkDevices.GroupBy(e => e.Address.Trim(), StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice)
+            errors.Add($"Netzwerkgerät {twice.Key} ist doppelt eingetragen.");
         return errors;
     }
+
+    /// <summary>
+    /// Liste „Adresse=Plattform“ (Zeilen, Kommas, Semikolons, Leerzeichen) in Einträge. Einträge ohne „=“ ergeben eine leere
+    /// Plattform, die <see cref="Validate"/> als Fehler meldet.
+    /// </summary>
+    public static List<NetworkDeviceEntry> ParseNetworkDevices(string? text) =>
+        SplitList(Regex.Replace(text ?? "", @"[ \t]*=[ \t]*", "=")).Select(e =>
+        {
+            var at = e.IndexOf('=', StringComparison.Ordinal);
+            return at < 0 ? new NetworkDeviceEntry(e, "") : new NetworkDeviceEntry(e[..at].Trim(), e[(at + 1)..].Trim().ToLowerInvariant());
+        }).ToList();
 
     /// <summary>
     /// Von Hand eingegebene Ziele (Name oder IP). Ohne Discovery wissen wir nur, dass es Windows

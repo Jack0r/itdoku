@@ -31,6 +31,7 @@ public partial class MainWindow : Window
         {
             PasswordInput.Clear();
             PrivacyInput.Clear();
+            EnableInput.Clear();
             _vm.Dispose();
         };
     }
@@ -43,9 +44,11 @@ public partial class MainWindow : Window
     {
         using var password = PasswordInput.SecurePassword;
         using var privacy = PrivacyInput.SecurePassword;
-        if (!_vm.AddCredential(password, privacy)) return;
+        using var enable = EnableInput.SecurePassword;
+        if (!_vm.AddCredential(password, privacy, _vm.NewShowsEnable ? enable : null)) return;
         PasswordInput.Clear();
         PrivacyInput.Clear();
+        EnableInput.Clear();
     }
 
     private void OnPasswordKeyDown(object sender, KeyEventArgs e)
@@ -64,6 +67,7 @@ public partial class MainWindow : Window
         {
             PasswordInput.Clear();
             PrivacyInput.Clear();
+            EnableInput.Clear();
         }
     }
 

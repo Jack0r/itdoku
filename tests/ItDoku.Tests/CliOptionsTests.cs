@@ -35,6 +35,8 @@ public sealed partial class CliOptionsTests
         if (command == "run") Assert.Contains("uplink-macs", used);
         if (command == "run") Assert.Contains("linux-sudo", used);
         if (command == "run") Assert.Contains("ssh-key", used);
+        if (command == "run") Assert.Contains("network-device", used);
+        if (command == "run") Assert.Contains("enable", used);
         foreach (var key in used)
             Assert.True(allowed.Contains($"\"{key}\"", StringComparison.Ordinal), $"--{key} wird gelesen, steht aber nicht in den erlaubten Optionen von „{command}“");
     }

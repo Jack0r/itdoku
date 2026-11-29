@@ -19,7 +19,9 @@ public interface IRunHandle : IDisposable
 {
     string Directory { get; }
     Task<IReadOnlyList<Target>> DiscoverAsync(CancellationToken ct);
-    Task<IReadOnlyList<CollectorOutput>> CollectAsync(IReadOnlyList<Target> targets, IReadOnlyList<CredentialProfile> profiles, CancellationToken ct);
+    /// <param name="deselected">Abgewählte Adressen: Die Liste der Netzwerkgeräte fügt sie nicht wieder hinzu.</param>
+    Task<IReadOnlyList<CollectorOutput>> CollectAsync(IReadOnlyList<Target> targets, IReadOnlyList<CredentialProfile> profiles, CancellationToken ct,
+        IReadOnlyCollection<string>? deselected = null);
     ReportFiles WriteReport();
 }
 
@@ -36,8 +38,9 @@ public sealed class RunEngine : IRunEngine
 
         public Task<IReadOnlyList<Target>> DiscoverAsync(CancellationToken ct) => session.DiscoverAsync(new DiscoveryOptions(), ct);
 
-        public Task<IReadOnlyList<CollectorOutput>> CollectAsync(IReadOnlyList<Target> targets, IReadOnlyList<CredentialProfile> profiles, CancellationToken ct) =>
-            session.CollectAsync(targets, profiles, ct);
+        public Task<IReadOnlyList<CollectorOutput>> CollectAsync(IReadOnlyList<Target> targets, IReadOnlyList<CredentialProfile> profiles, CancellationToken ct,
+            IReadOnlyCollection<string>? deselected = null) =>
+            session.CollectAsync(targets, profiles, ct, deselected);
 
         public ReportFiles WriteReport() => ReportWriter.WriteAll(session.Store.Directory, session.Project.Customer, session.Started);
 

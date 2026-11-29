@@ -1,5 +1,6 @@
 using ItDoku.Collectors.ActiveDirectory;
 using ItDoku.Collectors.Linux;
+using ItDoku.Collectors.NetCli;
 using ItDoku.Collectors.Proxmox;
 using ItDoku.Collectors.Redfish;
 using ItDoku.Collectors.Snmp;
@@ -8,13 +9,14 @@ using ItDoku.Collectors.Vsphere;
 using ItDoku.Collectors.Windows;
 using ItDoku.Core;
 using ItDoku.Core.Model;
+using ItDoku.Transports.Ssh;
 
 namespace ItDoku.Collectors.Engine;
 
 /// <summary>Alle verfügbaren Collectors und die Zuordnung zu Zielen und Zugangsprofilen.</summary>
 public static class CollectorCatalog
 {
-    public static IReadOnlyList<ICollector> All { get; } = [new WindowsCollector(), new AdCollector(), new VeeamCollector(), new RedfishCollector(), new VcenterCollector(), new EsxiCollector(), new ProxmoxCollector(), new SnmpCollector(), new LinuxCollector()];
+    public static IReadOnlyList<ICollector> All { get; } = [new WindowsCollector(), new AdCollector(), new VeeamCollector(), new RedfishCollector(), new VcenterCollector(), new EsxiCollector(), new ProxmoxCollector(), new SnmpCollector(), new LinuxCollector(), new NetCliCollector()];
 
     /// <summary>
     /// Ob ein Profil an diesen Collector (und dieses Ziel) darf: passende Art, passender Zweck, vom Collector angenommen
@@ -45,9 +47,14 @@ public static class CollectorCatalog
     {
         if (profile.Kind is CredentialKind.SnmpV3 or CredentialKind.SnmpCommunity)
             return SnmpProfiles.Problem(profile) ?? (IsUsable(profile) ? null : UnusableProfileText(profile.Purpose));
+        if (profile.HasEnableSecret && profile.Purpose != CredentialPurpose.Network)
+            return "Ein enable-Kennwort gibt es nur bei Profilen für Netzwerkgeräte.";
+        if (profile.HasEnableSecret && !DeviceShell.IsSendableSecret(profile.RevealEnableSecret()))
+            return "Das enable-Kennwort darf nur druckbare ASCII-Zeichen enthalten (keine Umlaute, keine Zeilenumbrüche).";
         if (profile.Kind == CredentialKind.SshKey)
         {
-            if (profile.Purpose != CredentialPurpose.Linux) return "SSH-Schlüssel gehen nur an Linux (Zweck „Nur Linux“).";
+            if (profile.Purpose is not (CredentialPurpose.Linux or CredentialPurpose.Network))
+                return "SSH-Schlüssel gehen nur an Linux oder Netzwerkgeräte (Zweck „Nur Linux“ bzw. „Nur Netzwerkgeräte“).";
             if (string.IsNullOrWhiteSpace(profile.UserName)) return "Benutzer für den SSH-Schlüssel fehlt.";
             // Wie bei RVTools: Schon das Prüfen einer Datei im Netz wäre eine Anmeldung ohne Zielbereich-Prüfung.
             if (profile.KeyFile is not null && RunPlanning.IsNetworkPath(profile.KeyFile))
