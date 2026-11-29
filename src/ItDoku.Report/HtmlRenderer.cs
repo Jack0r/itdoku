@@ -187,8 +187,11 @@ public static class HtmlRenderer
                     sb.Append("<div class=\"map\"><div class=\"map-tools\" hidden>");
                     sb.Append("<button type=\"button\" data-zoom=\"in\">+</button><button type=\"button\" data-zoom=\"out\">−</button>");
                     sb.Append("<button type=\"button\" data-zoom=\"reset\">Ganze Karte</button>");
-                    sb.Append("<label><input type=\"checkbox\" data-hide=\"derived\" checked> abgeleitete Verbindungen</label>");
-                    sb.Append("<label><input type=\"checkbox\" data-hide=\"unread\" checked> nicht gelesene Nachbarn</label>");
+                    // Filter nur, wo es etwas zu filtern gibt (die logische Ansicht hat weder abgeleitete Linien noch Nachbarn).
+                    if (f.Drawing.Lines.Any(l => l.Derived))
+                        sb.Append("<label><input type=\"checkbox\" data-hide=\"derived\" checked> abgeleitete Verbindungen</label>");
+                    if (f.Drawing.Boxes.Any(b => b.Kind == MapNodeKind.Unread))
+                        sb.Append("<label><input type=\"checkbox\" data-hide=\"unread\" checked> nicht gelesene Nachbarn</label>");
                     sb.Append("<span class=\"hint\">Strg + Mausrad: zoomen, Ziehen: verschieben</span>");
                     sb.Append("<a class=\"map-info\" hidden></a></div>");
                     sb.Append(MapSvg.Render(f.Drawing, key => anchors.TryGetValue(key, out var a) ? "#" + a : null));

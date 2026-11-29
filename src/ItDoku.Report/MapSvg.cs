@@ -21,7 +21,9 @@ internal static class MapSvg
         MapNodeKind.Hypervisor => ("#ede9fe", "#6d28d9"),
         MapNodeKind.Storage => ("#fef3c7", "#b45309"),
         MapNodeKind.Ups => ("#fee2e2", "#b91c1c"),
-        _ => ("#f3f4f6", "#6b7280"),
+        MapNodeKind.Subnet => ("#ccfbf1", "#0f766e"),
+        MapNodeKind.Unread => ("#f3f4f6", "#6b7280"),
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 
     internal const string LinkColor = "#374151";
@@ -52,7 +54,7 @@ internal static class MapSvg
 
         if (d.LooseTop is { } top)
             sb.Append(CultureInfo.InvariantCulture,
-                $"<text x=\"20\" y=\"{N(top + 16)}\" font-size=\"12\" fill=\"#59636e\">Ohne erkannte Verbindung</text>");
+                $"<text x=\"20\" y=\"{N(top + 16)}\" font-size=\"12\" fill=\"#59636e\">{E(d.LooseTitle)}</text>");
 
         foreach (var b in d.Boxes)
         {

@@ -6,7 +6,8 @@ using static ItDoku.Report.Fmt;
 
 namespace ItDoku.Report;
 
-public enum MapNodeKind { Network, Server, Hypervisor, Storage, Ups, Unread }
+/// <summary>Art eines Kastens; <see cref="Subnet"/> nur in der logischen Ansicht.</summary>
+public enum MapNodeKind { Network, Server, Hypervisor, Storage, Ups, Unread, Subnet }
 
 /// <summary>Ein Gerät der Karte. <see cref="Key"/> verweist auf seinen Abschnitt im Dokument (siehe <see cref="Section.Key"/>).</summary>
 public sealed record MapNode(string Id, string Label, MapNodeKind Kind)
@@ -18,7 +19,8 @@ public sealed record MapNode(string Id, string Label, MapNodeKind Kind)
     public int Endpoints { get; init; }
 }
 
-public enum MapLinkSource { Lldp, Cdp, MacTable }
+/// <summary>Herkunft einer Verbindung; <see cref="Address"/>: Router-Adresse in einem Subnetz (logische Ansicht).</summary>
+public enum MapLinkSource { Lldp, Cdp, MacTable, Address }
 
 /// <summary>Verbindung zweier Geräte. Bei MAC-Tabellen ist A der Switch, an dessen Port B gelernt wurde.</summary>
 public sealed record MapLink(string A, string? PortA, string B, string? PortB, MapLinkSource Source)

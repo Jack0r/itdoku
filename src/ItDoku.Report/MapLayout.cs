@@ -34,8 +34,10 @@ public sealed class MapDrawing
     public double Height { get; init; }
     public List<MapBox> Boxes { get; } = [];
     public List<MapLine> Lines { get; } = [];
-    /// <summary>Oberkante des Bereichs „ohne erkannte Verbindung“ (null = keiner).</summary>
+    /// <summary>Oberkante des Bereichs der Kästen ohne Linie (null = keiner).</summary>
     public double? LooseTop { get; init; }
+    /// <summary>Überschrift dieses Bereichs.</summary>
+    public string LooseTitle { get; init; } = MapLayout.DefaultLooseTitle;
 }
 
 /// <summary>
@@ -58,9 +60,11 @@ internal static class MapLayout
     internal const int MaxUnreadLeaves = 6;
 
     private static readonly MapNodeKind[] KindOrder =
-        [MapNodeKind.Network, MapNodeKind.Hypervisor, MapNodeKind.Server, MapNodeKind.Storage, MapNodeKind.Ups, MapNodeKind.Unread];
+        [MapNodeKind.Network, MapNodeKind.Subnet, MapNodeKind.Hypervisor, MapNodeKind.Server, MapNodeKind.Storage, MapNodeKind.Ups, MapNodeKind.Unread];
 
-    public static MapDrawing Build(NetworkGraph graph, string title)
+    internal const string DefaultLooseTitle = "Ohne erkannte Verbindung";
+
+    public static MapDrawing Build(NetworkGraph graph, string title, string looseTitle = DefaultLooseTitle)
     {
         var nodes = graph.Nodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
         var neighbors = graph.Nodes.ToDictionary(n => n.Id, _ => new SortedSet<string>(StringComparer.Ordinal), StringComparer.Ordinal);
@@ -163,6 +167,7 @@ internal static class MapLayout
             Width = Math.Max(positions.Values.Select(p => p.X + BoxWidth).DefaultIfEmpty(0).Max(), loose.Count > 0 ? 400 : 0) + Margin,
             Height = maxBottom + Margin,
             LooseTop = looseTop,
+            LooseTitle = looseTitle,
         };
         foreach (var n in shown.Values.OrderBy(n => n.Id, StringComparer.Ordinal))
         {
@@ -218,7 +223,9 @@ internal static class MapLayout
     {
         MapLinkSource.Lldp => l.BothSides ? "LLDP, beidseitig" : "LLDP",
         MapLinkSource.Cdp => l.BothSides ? "CDP, beidseitig" : "CDP",
-        _ => l.BothSides ? "MAC-Tabellen, beidseitig" : "MAC-Tabelle, abgeleitet",
+        MapLinkSource.MacTable => l.BothSides ? "MAC-Tabellen, beidseitig" : "MAC-Tabelle, abgeleitet",
+        MapLinkSource.Address => "Adresse im Subnetz",
+        _ => throw new ArgumentOutOfRangeException(nameof(l), l.Source, null),
     };
 
     internal static string KindText(MapNodeKind kind) => kind switch
@@ -228,6 +235,8 @@ internal static class MapLayout
         MapNodeKind.Hypervisor => "Hypervisor-Host",
         MapNodeKind.Storage => "Speichersystem",
         MapNodeKind.Ups => "USV",
-        _ => "nicht gelesen (nur als Nachbar bekannt)",
+        MapNodeKind.Unread => "nicht gelesen (nur als Nachbar bekannt)",
+        MapNodeKind.Subnet => "IPv4-Subnetz",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 }

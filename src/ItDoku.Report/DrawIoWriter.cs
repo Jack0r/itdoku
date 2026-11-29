@@ -44,7 +44,7 @@ internal static class DrawIoWriter
                         new XElement("mxGeometry", new XAttribute("relative", "1"), new XAttribute("as", "geometry")))));
             }
             if (d.LooseTop is { } top)
-                root.Add(new XElement("mxCell", new XAttribute("id", "loose"), new XAttribute("value", "Ohne erkannte Verbindung"),
+                root.Add(new XElement("mxCell", new XAttribute("id", "loose"), new XAttribute("value", Clean(d.LooseTitle)),
                     new XAttribute("style", "text;html=0;align=left;fontColor=#59636e;"), new XAttribute("vertex", "1"), new XAttribute("parent", "1"),
                     Geometry(20, top, 300, 24)));
             file.Add(new XElement("diagram", new XAttribute("id", $"page{p + 1}"), new XAttribute("name", Clean(d.Title)),

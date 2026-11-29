@@ -160,6 +160,7 @@ public sealed class SnmpCollectorTests
 
         // IP-Adressen, ARP, Routen
         a.SetInteger($"{IpAddr}.2.192.0.2.10", 10).SetIp($"{IpAddr}.3.192.0.2.10", "255.255.255.0");
+        a.SetInteger("1.3.6.1.2.1.4.1.0", 2); // ipForwarding: routet nicht
         a.SetBytes($"{Arp}.10.192.0.2.20", [0x02, 0x00, 0x5E, 0xDD, 0x00, 0x20]);
         a.SetInteger($"{CidrRoute}.5.0.0.0.0.0.0.0.0.0.192.0.2.1", 10).SetInteger($"{CidrRoute}.7.0.0.0.0.0.0.0.0.0.192.0.2.1", 3);
         a.SetInteger($"{CidrRoute}.5.192.0.2.0.255.255.255.0.0.0.0.0.0", 10).SetInteger($"{CidrRoute}.7.192.0.2.0.255.255.255.0.0.0.0.0.0", 2);
@@ -344,6 +345,8 @@ public sealed class SnmpCollectorTests
         {
             var (data, _) = await Read(none);
             Assert.Null(data["stp"]);
+            // Ebenso ohne ipForwarding kein Eintrag (die logische Ansicht entscheidet dann nach den Adressen).
+            Assert.Null(data["ipForwarding"]);
         }
     }
 
@@ -376,6 +379,7 @@ public sealed class SnmpCollectorTests
 
         var address = Assert.Single(data["addresses"]!.AsArray().OfType<JsonObject>());
         Assert.Equal(("192.0.2.10", "255.255.255.0", 10), ((string?)address["address"], (string?)address["mask"], (int?)address["ifIndex"]));
+        Assert.Equal(2, (int?)data["ipForwarding"]);
         var arp = Assert.Single(data["arp"]!.AsArray().OfType<JsonObject>());
         Assert.Equal(("192.0.2.20", "02:00:5E:DD:00:20", 10), ((string?)arp["ip"], (string?)arp["mac"], (int?)arp["ifIndex"]));
 
@@ -392,6 +396,22 @@ public sealed class SnmpCollectorTests
         Assert.Null(Port(data, 3)["poe"]);
         var budget = Assert.Single(data["poeBudget"]!.AsArray().OfType<JsonObject>());
         Assert.Equal((1, 370, 15), ((int?)budget["group"], (int?)budget["powerW"], (int?)budget["consumptionW"]));
+    }
+
+    [Theory]
+    [InlineData(false)] // genErr wie alte Agenten bei einem unbekannten Objekt
+    [InlineData(true)]  // Agent schweigt zu diesem Objekt
+    public async Task Failing_ip_forwarding_costs_only_this_value(bool silent)
+    {
+        await using var agent = Switch();
+        if (silent) agent.DropOids.Add("1.3.6.1.2.1.4.1.0");
+        else agent.ErrorOids.Add("1.3.6.1.2.1.4.1.0");
+        var (data, _) = await Read(agent);
+        Assert.Null(data["ipForwarding"]);
+        // Adressen, ARP und Routen sind vorher gelesen und bleiben.
+        Assert.Single(data["addresses"]!.AsArray());
+        Assert.Single(data["arp"]!.AsArray());
+        Assert.Equal(2, data["routes"]!.AsArray().Count);
     }
 
     [Fact]

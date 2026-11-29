@@ -3,18 +3,38 @@ using static ItDoku.Report.Fmt;
 
 namespace ItDoku.Report;
 
-/// <summary>Kapitel Netzwerkkarte: physische Verbindungen aus LLDP/CDP und MAC-Tabellen, als Bild und als Tabelle.</summary>
+/// <summary>
+/// Kapitel Netzwerkkarte: physische Verbindungen aus LLDP/CDP und MAC-Tabellen, dazu die logische Ansicht (Subnetze und
+/// Router aus den Adressen), je als Bild und als Tabelle.
+/// </summary>
 public static partial class DocumentBuilder
 {
     /// <summary>Verbindungen in der Tabelle; viele IP-Telefone sprengten sie sonst. Alle stehen in der draw.io-Datei.</summary>
     internal const int MaxMapLinksShown = 1000;
 
+    /// <summary>Systeme je Subnetz in der Tabelle; alle stehen in den Abschnitten der Systeme.</summary>
+    internal const int MaxSubnetSystemsShown = 10;
+
     private static Section? NetworkMapSection(IReadOnlyList<CollectorOutput> outputs)
     {
-        var graph = NetworkMap.Build(outputs);
-        if (graph.Links.Count == 0) return null;
-        var nodes = graph.Nodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
         var section = new Section("Netzwerkkarte");
+        PhysicalMap(section, outputs);
+        LogicalView(section, outputs);
+        if (section.Blocks.Count == 0 && section.Subsections.Count == 0) return null;
+        // Einmal je Kapitel, sobald es ein Bild gibt (auch nur die logische Ansicht): ReportWriter schreibt dann die draw.io-Datei.
+        if (section.Blocks.Concat(section.Subsections.SelectMany(x => x.Blocks)).OfType<FigureBlock>().Any())
+            section.Note("Die Karten liegen zusätzlich als draw.io-Datei im Laufordner (eine Seite je Karte, zum Bearbeiten). Word zeigt sie ab "
+                         + "Word 2019 bzw. Microsoft 365; ältere Versionen zeigen nur eine graue Fläche. In der HTML-Ansicht lassen sie sich "
+                         + "vergrößern und ein Gerät anklicken; bei großen Netzen ist das Bild in Word klein, dann die HTML-Ansicht oder die "
+                         + "draw.io-Datei verwenden.");
+        return section;
+    }
+
+    private static void PhysicalMap(Section section, IReadOnlyList<CollectorOutput> outputs)
+    {
+        var graph = NetworkMap.Build(outputs);
+        if (graph.Links.Count == 0) return;
+        var nodes = graph.Nodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
         var reported = graph.Links.Count(l => !l.Derived);
         var unread = graph.Nodes.Count(n => n.Kind == MapNodeKind.Unread);
         section.Paragraph($"{graph.Nodes.Count - unread} gelesene Geräte, {unread} nur als Nachbar bekannt; {graph.Links.Count} Verbindungen: "
@@ -30,9 +50,6 @@ public static partial class DocumentBuilder
                      + "auf der Karte, Endgeräte nur als Anzahl je Switch (bei Hyper-V-Hosts zählen unbekannte MAC-Adressen mit dem "
                      + "Hyper-V-Präfix 00:15:5D als VM). Einseitige LLDP/CDP-Meldungen sind nicht bestätigt: Jedes Gerät kann beliebige "
                      + "Nachbardaten senden; „beidseitig“ heißt, beide gelesenen Geräte melden die Verbindung.");
-        section.Note("Die Karte liegt zusätzlich als draw.io-Datei im Laufordner (zum Bearbeiten). Word zeigt sie ab Word 2019 bzw. Microsoft 365; "
-                     + "ältere Versionen zeigen nur eine graue Fläche. In der HTML-Ansicht lässt sie sich vergrößern und ein Gerät anklicken; "
-                     + "bei großen Netzen ist das Bild in Word klein, dann die HTML-Ansicht oder die draw.io-Datei verwenden.");
 
         var roots = outputs.Select(o => Str(o.Data["snmp"]?["stp"], "rootBridge")).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (roots.Count > 1)
@@ -53,6 +70,43 @@ public static partial class DocumentBuilder
         if (graph.Ambiguous.Count > 0)
             section.Sub("Nicht eindeutig zugeordnet").Table(["System", "Hinweis"],
                 graph.Ambiguous.Select(a => (IReadOnlyList<string>)[a.Device, a.Text]));
-        return section;
+    }
+
+    /// <summary>
+    /// Logische Ansicht: Bild nur, wenn ein Router erkannt ist (sonst gäbe es nur lose Subnetz-Kästen); die Tabelle ohne Router
+    /// erst ab zwei Subnetzen mit zusammen mindestens zwei Systemen. Ein Server mit zweiter Netzwerkkarte (iSCSI, Sicherung)
+    /// zeigt nichts, was nicht in seinem eigenen Abschnitt steht.
+    /// </summary>
+    private static void LogicalView(Section section, IReadOnlyList<CollectorOutput> outputs)
+    {
+        var (graph, subnets, overlaps, systems) = LogicalMap.Build(outputs);
+        if (graph.Links.Count == 0 && (subnets.Count < 2 || systems < 2)) return;
+        var sub = section.Sub("Logische Ansicht");
+        var routers = graph.Nodes.Where(n => n.Kind == MapNodeKind.Network).ToList();
+        var unknown = routers.Count(r => r.Detail == "Routing unbekannt");
+        sub.Paragraph($"{subnets.Count} IPv4-Subnetze aus den gelesenen Adressen und Masken; {routers.Count} Router"
+                      + (unknown > 0 ? $", davon {unknown} mit unbekanntem Routing (Adressen in mehreren Subnetzen, ipForwarding nicht gemeldet)." : "."));
+        if (graph.Links.Count > 0) sub.Figure(MapLayout.Build(graph, "Netzwerkkarte (logisch)", "Ohne gelesenen Router"));
+        sub.Note("Subnetze ergeben sich aus Adresse und Maske der gelesenen Systeme (Windows auch als VM, ESXi-VMkernel, Proxmox, BMC, "
+                 + "SNMP-Geräte). Router: Netzwerkgerät mit Adressen in mindestens zwei Subnetzen, das nicht meldet, nicht zu routen "
+                 + "(ipForwarding); meldet es nichts dazu, steht „Routing unbekannt“ dabei. USVs, Speichersysteme sowie Server und "
+                 + "Hypervisoren mit SNMP-Dienst gelten nicht als Router; ein Linux-Server mit eingeschaltetem Routing (etwa für Docker "
+                 + "oder VPN) dagegen schon. Adressen, Masken, Namen und ipForwarding meldet jedes Gerät selbst, ungeprüft. Das VLAN ist "
+                 + "nur aus dem Namen der Schnittstelle abgeleitet (z. B. „Vlan10“), nicht gelesen. „Gateway laut Systemen“: von "
+                 + "Windows-Servern, Proxmox-Knoten und BMCs eingetragenes Standardgateway, auch wenn der Router selbst nicht gelesen ist.");
+        if (overlaps.Count > 0)
+            sub.Note("Überlappende Subnetze (meist eine falsche Maske an einem System): "
+                     + string.Join("; ", overlaps.Select(o => $"{o.Outer} enthält {o.Inner}")) + ".");
+        sub.Table(["Subnetz", "VLAN (abgeleitet)", "Router (Schnittstelle, Adresse)", "Gateway laut Systemen", "Systeme"],
+            subnets.Select(s => (IReadOnlyList<string>)
+            [
+                s.Cidr,
+                s.Vlan?.ToString(De) ?? (s.VlanConflict.Count > 0 ? $"widersprüchlich: {string.Join(", ", s.VlanConflict)}" : ""),
+                string.Join("; ", s.Gateways.Distinct().Select(g =>
+                    $"{g.Router} ({(g.Interface.Length > 0 ? g.Interface + ", " : "")}{g.Address}{(g.RoutingKnown ? "" : "; Routing unbekannt")})")),
+                string.Join(", ", s.ReportedGateways),
+                string.Join(", ", s.Systems.Take(MaxSubnetSystemsShown))
+                + (s.Systems.Count > MaxSubnetSystemsShown ? $" und {s.Systems.Count - MaxSubnetSystemsShown} weitere" : ""),
+            ]));
     }
 }

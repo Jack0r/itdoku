@@ -62,6 +62,8 @@ internal static class SnmpReader
     private const string Cdp = "1.3.6.1.4.1.9.9.23.1.2.1.1";
     private const string IpAddrIfIndex = "1.3.6.1.2.1.4.20.1.2";
     private const string IpAddrMask = "1.3.6.1.2.1.4.20.1.3";
+    /// <summary>ipForwarding.0: 1 = Gerät routet, 2 = nicht (logische Ansicht: Router oder nur mehrere Verwaltungsadressen).</summary>
+    private const string IpForwarding = "1.3.6.1.2.1.4.1.0";
     private const string ArpPhys = "1.3.6.1.2.1.4.22.1.2";
     private const string ArpType = "1.3.6.1.2.1.4.22.1.4";
     private const string CidrRouteIfIndex = "1.3.6.1.2.1.4.24.4.1.5";
@@ -186,6 +188,8 @@ internal static class SnmpReader
         await Part("IP-Adressen lesen", () => ReadAddressesAsync(ctx, snmp, raw, ct)).ConfigureAwait(false);
         await Part("ARP-Tabelle lesen", () => ReadArpAsync(ctx, snmp, raw, ct)).ConfigureAwait(false);
         await Part("Routen lesen", () => ReadRoutesAsync(ctx, snmp, raw, ct)).ConfigureAwait(false);
+        // Zuletzt: Ein Agent, der das Objekt nicht kennt und schweigt, kostet so nur diesen einen Wert.
+        await Part("Routing-Status lesen", () => ReadForwardingAsync(snmp, raw, ct)).ConfigureAwait(false);
         raw["ports"] = new JsonArray(ports.Values.Select(p => (JsonNode)p).ToArray());
         // Schwelle des Projekts für die Netzwerkkarte (siehe NetworkMapSettings); das Dokument rechnet damit.
         raw["uplinkMacs"] = ctx.Map.UplinkMacs;
@@ -616,6 +620,19 @@ internal static class SnmpReader
             ["mask"] = Text(mask.GetValueOrDefault(kv.Key)),
             ["ifIndex"] = Int(kv.Value),
         }).ToArray());
+    }
+
+    /// <summary>ipForwarding.0; alte Agenten antworten auf unbekannte Objekte mit einem Fehler: dann bleibt es unbekannt.</summary>
+    private static async Task ReadForwardingAsync(SafeSnmp snmp, JsonObject raw, CancellationToken ct)
+    {
+        try
+        {
+            foreach (var v in await snmp.GetAsync([IpForwarding], ct).ConfigureAwait(false))
+                if (!v.IsMissing && Int(v) is (1 or 2) and var forwarding) raw["ipForwarding"] = forwarding;
+        }
+        catch (SnmpErrorException)
+        {
+        }
     }
 
     private static async Task ReadArpAsync(CollectContext ctx, SafeSnmp snmp, JsonObject raw, CancellationToken ct)
