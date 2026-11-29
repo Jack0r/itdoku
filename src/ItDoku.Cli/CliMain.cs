@@ -59,7 +59,7 @@ internal static class CliMain
     private static readonly Dictionary<string, string[]> AllowedOptions = new(StringComparer.Ordinal)
     {
         ["preflight"] = ["output"],
-        ["run"] = ["customer", "range", "exclude", "target", "user", "purpose", "token", "snmp-user", "snmp-auth", "snmp-priv", "snmp-community", "output", "rvtools"],
+        ["run"] = ["customer", "range", "exclude", "target", "user", "purpose", "token", "snmp-user", "snmp-auth", "snmp-priv", "snmp-community", "output", "rvtools", "ups-runtime", "ups-load", "ups-battery-age"],
         ["report"] = ["run", "customer"],
     };
 
@@ -81,6 +81,12 @@ internal static class CliMain
             Exclusions = o.Many("exclude"),
             OutputDirectory = o.Single("output") ?? RunPlanning.DefaultOutputDirectory,
             RvToolsFiles = o.Many("rvtools").Select(FullPath).ToList(),
+            Ups = new UpsThresholds
+            {
+                RuntimeMinutes = Number(o, "ups-runtime") ?? UpsThresholds.DefaultRuntimeMinutes,
+                LoadPercent = Number(o, "ups-load") ?? UpsThresholds.DefaultLoadPercent,
+                BatteryAgeYears = Number(o, "ups-battery-age") ?? UpsThresholds.DefaultBatteryAgeYears,
+            },
         };
         var explicitTargets = o.Many("target");
         var problems = RunPlanning.Validate(project, explicitTargets);
@@ -253,7 +259,7 @@ internal static class CliMain
 
     private static int Help(int exitCode = 0)
     {
-        Console.WriteLine("""
+        Console.WriteLine($"""
             itdoku-cli preflight [<Ordner> | --output <Ordner>]
                 Vorabprüfung dieses Rechners.
             itdoku-cli run --customer <Name> --range <CIDR> [--range …] [--exclude <IP>] [--target <Host> …]
@@ -261,6 +267,7 @@ internal static class CliMain
                            [--token <benutzer@realm!name> …] [--rvtools <Datei.xlsx> …]
                            [--snmp-user <Benutzer> … [--snmp-auth sha256|sha384|sha512|sha1|md5]
                             [--snmp-priv aes128|aes192|aes256|des]] [--snmp-community <Bezeichnung> …]
+                           [--ups-runtime <Minuten>] [--ups-load <Prozent>] [--ups-battery-age <Jahre>]
                 Systeme suchen (oder nur --target abfragen), auslesen und Dokumente erzeugen.
                 Ohne --user wird das angemeldete Konto verwendet (Kerberos). --purpose: wo das Profil
                 versucht wird (Standard alle; bmc = nur Management-Boards, Konto ohne Domäne;
@@ -271,11 +278,18 @@ internal static class CliMain
                 die Community wird abgefragt; unverschlüsselt.
                 SNMP-Profile gehen nur an Netzwerkgeräte und nicht erkannte Systeme, v3 vor v2c.
                 --rvtools: RVTools-Export übernehmen; ohne --range und --target nur der Import.
+                --ups-runtime <Minuten> (Standard {UpsThresholds.DefaultRuntimeMinutes}), --ups-load <Prozent> ({UpsThresholds.DefaultLoadPercent}), --ups-battery-age <Jahre> ({UpsThresholds.DefaultBatteryAgeYears}):
+                ab wann das Dokument bei USVs auf knappe Laufzeit, hohe Last oder alte Batterien hinweist.
             itdoku-cli report --run <Laufordner> [--customer <Name>]
                 Dokumente aus vorhandenen Rohdaten neu erzeugen.
             """);
         return exitCode;
     }
+
+    private static int? Number(Options o, string key) =>
+        o.Single(key) is not { } text ? null
+        : int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n
+        : throw new ArgumentException($"--{key}: ganze Zahl erwartet");
 
     private sealed class ConsoleProgress : IProgress<RunEvent>
     {

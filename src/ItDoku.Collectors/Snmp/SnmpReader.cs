@@ -118,6 +118,16 @@ internal static class SnmpReader
                 ["bridgeMac"] = bridgeMac,
             };
             if (byOid.Count == 0) Warn(ctx, "Systemdaten nicht lesbar (Leserechte des SNMP-Zugangs prüfen)");
+            IReadOnlyList<string> upsMibs = [];
+            await ctx.SectionAsync("USV erkennen", async () => upsMibs = await UpsReader.ProbeAsync(snmp, objectId, ct).ConfigureAwait(false))
+                .ConfigureAwait(false);
+            if (upsMibs.Count > 0)
+            {
+                // USV: Bridge-, VLAN-, MAC- und Routentabellen hat eine USV-Netzwerkkarte nicht oder nur ohne Aussage.
+                raw["class"] = "ups";
+                await UpsReader.ReadAsync(ctx, snmp, raw, upsMibs, ct).ConfigureAwait(false);
+                return true;
+            }
             await ReadAllAsync(ctx, snmp, raw, ct).ConfigureAwait(false);
             return true;
         }).ConfigureAwait(false);

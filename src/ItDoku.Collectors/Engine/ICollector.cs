@@ -67,6 +67,8 @@ public sealed class CollectContext
     public CredentialProfile? Credential { get; }
     public TransportSettings Transport { get; }
     public CollectorOutput Output { get; }
+    /// <summary>Schwellen des Projekts für USV-Hinweise; werden in die Rohdaten übernommen, damit das Dokument sie nennt.</summary>
+    public UpsThresholds Ups { get; init; } = new();
     private readonly RunShared _shared;
     private readonly SharedWait? _sharedWait;
     private readonly List<string> _claims = [];

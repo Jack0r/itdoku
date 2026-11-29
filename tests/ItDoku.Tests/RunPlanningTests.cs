@@ -79,6 +79,30 @@ public sealed class RunPlanningTests
         Assert.Equal(valid, RunPlanning.Validate(project, []).Count == 0);
     }
 
+    [Theory]
+    [InlineData(10, 80, 4, true)] // Standard
+    [InlineData(1, 10, 1, true)]
+    [InlineData(240, 100, 15, true)]
+    [InlineData(0, 80, 4, false)]
+    [InlineData(241, 80, 4, false)]
+    [InlineData(10, 9, 4, false)]
+    [InlineData(10, 101, 4, false)]
+    [InlineData(10, 80, 0, false)]
+    [InlineData(10, 80, 16, false)]
+    public void Ups_thresholds_are_checked(int runtime, int load, int age, bool valid)
+    {
+        var project = Project("10.0.0.0/24");
+        project.Ups = new UpsThresholds { RuntimeMinutes = runtime, LoadPercent = load, BatteryAgeYears = age };
+        Assert.Equal(valid, RunPlanning.Validate(project, []).Count == 0);
+    }
+
+    [Fact]
+    public void Ups_threshold_defaults_are_the_agreed_values()
+    {
+        var ups = new ProjectDefinition().Ups;
+        Assert.Equal((10, 80, 4), (ups.RuntimeMinutes, ups.LoadPercent, ups.BatteryAgeYears));
+    }
+
     [Fact]
     public void SplitList_keeps_ranges_with_spaces_together()
     {

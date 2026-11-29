@@ -42,6 +42,7 @@ public sealed class SnmpTestAgent : IAsyncDisposable
     private readonly SortedDictionary<uint[], ISnmpData> _tree = new(OidComparer.Instance);
     private readonly Dictionary<string, IPrivacyProvider> _users = new(StringComparer.Ordinal);
     private readonly List<SnmpAgentRequest> _requests = [];
+    private readonly HashSet<string> _served = new(StringComparer.Ordinal);
     private readonly List<(int Count, TaskCompletionSource Done)> _waiters = [];
     private readonly DateTime _started = DateTime.UtcNow;
     private int _received;
@@ -56,6 +57,12 @@ public sealed class SnmpTestAgent : IAsyncDisposable
 
     /// <summary>GET wird mit diesem Fehlerstatus beantwortet (Variablen unverändert zurück, wie v1-artige Agenten).</summary>
     public ErrorCode? GetError { get; set; }
+
+    /// <summary>GETs, die eine dieser OIDs enthalten, bekommen genErr (wie alte Agenten bei einem unbekannten Objekt).</summary>
+    public HashSet<string> ErrorOids { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>GETs, die eine dieser OIDs enthalten, bleiben ohne Antwort (Agent schweigt zu diesem Baum).</summary>
+    public HashSet<string> DropOids { get; } = new(StringComparer.Ordinal);
 
     /// <summary>GETBULK mit mehr Wiederholungen als hier wird mit tooBig beantwortet.</summary>
     public int? TooBigAbove { get; set; }
@@ -103,6 +110,12 @@ public sealed class SnmpTestAgent : IAsyncDisposable
     public IReadOnlyList<SnmpAgentRequest> Requests
     {
         get { lock (_lock) return _requests.ToArray(); }
+    }
+
+    /// <summary>OIDs, deren Wert der Agent tatsächlich geschickt hat (auch GETBULK-Überhang hinter der angefragten Spalte).</summary>
+    public IReadOnlySet<string> Served
+    {
+        get { lock (_lock) return _served.ToHashSet(StringComparer.Ordinal); }
     }
 
     // ---------- Baum befüllen ----------
@@ -358,6 +371,9 @@ public sealed class SnmpTestAgent : IAsyncDisposable
             {
                 case SnmpType.GetRequestPdu:
                     if (GetError is { } getError) return (getError, 1, pdu.Variables.ToList());
+                    if (pdu.Variables.Any(v => DropOids.Contains(v.Id.ToString()))) return (ErrorCode.NoError, 0, null);
+                    var bad = pdu.Variables.ToList().FindIndex(v => ErrorOids.Contains(v.Id.ToString()));
+                    if (bad >= 0) return (ErrorCode.GenError, bad + 1, pdu.Variables.ToList());
                     return (ErrorCode.NoError, 0, pdu.Variables.Select(v => Exact(v.Id)).ToList());
                 case SnmpType.GetNextRequestPdu:
                     return (ErrorCode.NoError, 0, pdu.Variables.Select(v => Next(v.Id)).ToList());
@@ -391,7 +407,11 @@ public sealed class SnmpTestAgent : IAsyncDisposable
     private Variable Exact(ObjectIdentifier id)
     {
         var key = id.ToNumerical();
-        if (_tree.TryGetValue(key, out var value)) return new Variable(id, value);
+        if (_tree.TryGetValue(key, out var value))
+        {
+            _served.Add(id.ToString());
+            return new Variable(id, value);
+        }
         // Objekt bekannt (es gibt Instanzen mit derselben Spalte), nur diese Instanz fehlt → noSuchInstance.
         var parent = key.AsSpan(0, Math.Max(0, key.Length - 1)).ToArray();
         var objectExists = key.Length > 1 && _tree.Keys.Any(k => k.Length > parent.Length && k.AsSpan(0, parent.Length).SequenceEqual(parent));
@@ -404,7 +424,12 @@ public sealed class SnmpTestAgent : IAsyncDisposable
         if (RepeatRequestedOid && _tree.TryGetValue(key, out var same)) return new Variable(id, same);
         foreach (var (k, v) in _tree)
         {
-            if (OidComparer.Instance.Compare(k, key) > 0) return new Variable(new ObjectIdentifier(k), v);
+            if (OidComparer.Instance.Compare(k, key) > 0)
+            {
+                var found = new ObjectIdentifier(k);
+                _served.Add(found.ToString());
+                return new Variable(found, v);
+            }
         }
         return new Variable(id, new EndOfMibView());
     }

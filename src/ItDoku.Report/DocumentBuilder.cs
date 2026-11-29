@@ -27,6 +27,7 @@ public static partial class DocumentBuilder
         if (ProxmoxSection(outputs, windows) is { } proxmox) doc.Sections.Add(proxmox);
         if (VeeamSection(outputs) is { } veeam) doc.Sections.Add(veeam);
         if (SnmpSection(outputs) is { } snmp) doc.Sections.Add(snmp);
+        if (UpsSection(outputs) is { } ups) doc.Sections.Add(ups);
 
         doc.Sections.Add(ProtocolSection(outputs));
         return doc;

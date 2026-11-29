@@ -14,6 +14,7 @@ public sealed class RunOptions
 {
     public int Parallelism { get; init; } = ProjectDefinition.DefaultParallelism;
     public TimeSpan CollectorTimeout { get; init; } = TimeSpan.FromMinutes(ProjectDefinition.DefaultCollectorTimeoutMinutes);
+    public UpsThresholds Ups { get; init; } = new();
 }
 
 /// <summary>
@@ -213,7 +214,10 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             };
             var context = new CollectContext(target, credential, transport, output,
                 step => Report(RunEventLevel.Step, step, target.DisplayName, collector.Name),
-                timeout.Token, authenticated, shared, sharedWait, () => profileGate is { Verified: true }, loginAccepted);
+                timeout.Token, authenticated, shared, sharedWait, () => profileGate is { Verified: true }, loginAccepted)
+            {
+                Ups = options.Ups,
+            };
             previous = context;
             try
             {

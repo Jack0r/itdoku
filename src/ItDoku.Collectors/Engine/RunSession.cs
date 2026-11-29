@@ -63,6 +63,7 @@ public sealed class RunSession : IDisposable
         {
             Parallelism = Project.Parallelism,
             CollectorTimeout = TimeSpan.FromMinutes(Project.CollectorTimeoutMinutes),
+            Ups = Project.Ups,
         });
         return [.. imported, .. await runner.RunAsync(jobs, ct).ConfigureAwait(false)];
     }

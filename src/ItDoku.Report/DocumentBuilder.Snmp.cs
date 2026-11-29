@@ -19,19 +19,21 @@ public static partial class DocumentBuilder
 
     private static Section? SnmpSection(IReadOnlyList<CollectorOutput> outputs)
     {
-        var all = outputs.Where(o => o.Collector == "snmp").ToList();
+        // USVs haben ein eigenes Kapitel.
+        var all = outputs.Where(o => o.Collector == "snmp" && !IsUps(o)).ToList();
         if (all.Count == 0) return null;
         var section = new Section("Netzwerkgeräte (SNMP)");
         var read = all.Where(o => o.Data["snmp"] is JsonObject).OrderBy(SnmpTitle, StringComparer.OrdinalIgnoreCase).ToList();
+        var anyUps = outputs.Any(IsUps);
         section.Paragraph(read.Count switch
         {
+            // Wurden nur USVs gelesen, ist „kein Netzwerkgerät“ kein Fehler.
+            0 when anyUps => "Außer den USVs (eigenes Kapitel) wurde kein Gerät über SNMP gelesen.",
             0 => "Kein Netzwerkgerät konnte über SNMP gelesen werden.",
             1 => "1 Netzwerkgerät über SNMP gelesen.",
             _ => $"{read.Count} Netzwerkgeräte über SNMP gelesen.",
         });
-        var v2c = read.Where(o => Str(o.Data["snmp"], "version") == "v2c").Select(SnmpTitle).ToList();
-        if (v2c.Count > 0)
-            section.Note($"Über SNMPv2c gelesen (unverschlüsselt, Community im Klartext): {string.Join(", ", v2c)}. Empfehlung: SNMPv3 mit authPriv einrichten.");
+        AddV2cNote(section, read);
 
         var covered = all.Where(o => o.Status == CollectStatus.Covered).Select(o => o.HostName ?? o.Target)
             .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
@@ -64,6 +66,14 @@ public static partial class DocumentBuilder
     private static bool IsSnmpSilent(CollectorOutput o) =>
         o.Status == CollectStatus.Skipped && o.Data["snmp"] is null && o.Errors.Count > 0
         && o.Errors.All(e => e.Contains(SnmpTexts.NoAnswer, StringComparison.Ordinal));
+
+    /// <summary>Sicherheitshinweis für Geräte, die nur über SNMPv2c lesbar waren (Netzwerk- und USV-Kapitel).</summary>
+    private static void AddV2cNote(Section section, IEnumerable<CollectorOutput> read)
+    {
+        var v2c = read.Where(o => Str(o.Data["snmp"], "version") == "v2c").Select(SnmpTitle).ToList();
+        if (v2c.Count > 0)
+            section.Note($"Über SNMPv2c gelesen (unverschlüsselt, Community im Klartext): {string.Join(", ", v2c)}. Empfehlung: SNMPv3 mit authPriv einrichten.");
+    }
 
     private static string SnmpTitle(CollectorOutput o) => Str(o.Data["snmp"]?["system"], "name") ?? o.HostName ?? o.Target;
 

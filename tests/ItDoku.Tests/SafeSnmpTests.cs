@@ -399,6 +399,31 @@ public sealed class SafeSnmpTests
     [InlineData("1.3.6.1.2.1.47.1.1.1.1.13.1", true)] // entPhysicalModelName
     [InlineData("1.3.6.1.2.1.47.1.2.1.1.4.1", false)] // entLogicalCommunity (Cisco: Communities je VLAN)
     [InlineData("1.3.6.1.2.1.47", false)]
+    // USV: Messwerte ja, Steuerung, Konfiguration und Netzwerkkarte nein.
+    [InlineData("1.3.6.1.2.1.33.1.2.3.0", true)] // upsEstimatedMinutesRemaining
+    [InlineData("1.3.6.1.2.1.33.1.9.5.0", true)] // upsConfigOutputVA
+    [InlineData("1.3.6.1.2.1.33.1.7.1.0", false)] // upsTestId (startet Tests)
+    [InlineData("1.3.6.1.2.1.33.1.8.1.0", false)] // upsShutdownType
+    [InlineData("1.3.6.1.2.1.33.1.9.7.0", false)] // upsConfigLowBattTime
+    [InlineData("1.3.6.1.4.1.318.1.1.1.2.2.3.0", true)] // APC upsAdvBatteryRunTimeRemaining
+    [InlineData("1.3.6.1.4.1.318.1.1.1.5.2.15.0", false)] // APC upsAdvConfigPassword (Frontpanel)
+    [InlineData("1.3.6.1.4.1.318.1.1.1.6.2.1.0", false)] // APC upsControl
+    [InlineData("1.3.6.1.4.1.318.1.1.1.7.2.2.0", false)] // APC upsAdvTestDiagnostics (startet Selbsttest)
+    [InlineData("1.3.6.1.4.1.318.2.1.2.1.3.1", false)] // APC Trap-Community
+    [InlineData("1.3.6.1.4.1.318.2.4.2.3.3.0", false)] // APC FTP-Kennwort
+    [InlineData("1.3.6.1.4.1.534.1.2.1.0", true)] // Eaton xupsBatTimeRemaining
+    [InlineData("1.3.6.1.4.1.534.1.8.1.0", false)] // Eaton xupsTestStart
+    [InlineData("1.3.6.1.4.1.534.1.9.1.0", false)] // Eaton xupsControl
+    [InlineData("1.3.6.1.4.1.534.1.10.5.0", false)] // Eaton xupsConfigDateAndTime
+    [InlineData("1.3.6.1.4.1.534.1.11.1.0", false)] // Eaton xupsTrapControl
+    [InlineData("1.3.6.1.4.1.318.1.1.1.7.2.5.0", false)] // APC upsAdvTestRuntimeCalibration (startet Kalibrierung)
+    [InlineData("1.3.6.1.4.1.318.1.1.1.7.2.30.0", false)] // Punktgrenze gegen 7.2.3
+    [InlineData("1.3.6.1.4.1.534.1.12.1.0", false)] // Eaton xupsRecepTable (Steckdosensteuerung)
+    [InlineData("1.3.6.1.4.1.534.1.10.30.0", false)] // Punktgrenze gegen 10.3
+    [InlineData("1.3.6.1.4.1.534.1.6.1.0", true)] // xupsEnvAmbientTemp
+    [InlineData("1.3.6.1.4.1.534.1.6.2.0", false)] // übrige xupsEnvironment (Kontakt-Beschreibungen)
+    [InlineData("1.3.6.1.4.1.534.1.7.2.1.1", false)] // xupsAlarmTable wird nicht gelesen
+    [InlineData("1.3.6.1.2.1.33.1.7.2.0", false)] // upsTestSpinLock
     [InlineData("", false)]
     public void Allowlist_respects_dot_boundaries(string oid, bool allowed) => Assert.Equal(allowed, SafeSnmp.IsAllowed(oid));
 

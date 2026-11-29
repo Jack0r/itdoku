@@ -52,14 +52,16 @@ internal static class SnmpVendors
     };
 
     /// <summary>Hersteller zu einer sysObjectID; null, wenn die OID nicht unter „enterprises“ liegt.</summary>
-    internal static string? FromObjectId(string? objectId)
+    internal static string? FromObjectId(string? objectId) =>
+        Enterprise(objectId) is { } number ? Names.TryGetValue(number, out var name) ? name : $"Enterprise {number}" : null;
+
+    /// <summary>Enterprise-Nummer aus einer sysObjectID; null, wenn die OID nicht unter „enterprises“ liegt.</summary>
+    internal static int? Enterprise(string? objectId)
     {
         if (objectId is null || !objectId.StartsWith(EnterprisePrefix, StringComparison.Ordinal)) return null;
         var rest = objectId[EnterprisePrefix.Length..];
         var end = rest.IndexOf('.');
-        if (!int.TryParse(end < 0 ? rest : rest[..end], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture,
-                out var number))
-            return null;
-        return Names.TryGetValue(number, out var name) ? name : $"Enterprise {number}";
+        return int.TryParse(end < 0 ? rest : rest[..end], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture,
+            out var number) ? number : null;
     }
 }

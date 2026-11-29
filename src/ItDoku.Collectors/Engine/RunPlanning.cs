@@ -65,6 +65,7 @@ public static class RunPlanning
             errors.Add("Zeitlimit je Verbindung: 1 bis 600 Sekunden.");
         if (project.CollectorTimeoutMinutes is < 1 or > 240)
             errors.Add("Zeitlimit je System: 1 bis 240 Minuten.");
+        errors.AddRange(project.Ups.Problems());
         return errors;
     }
 

@@ -15,6 +15,9 @@ public sealed record SnmpValue(string Oid, string Value, string Type, byte[]? Ra
     public bool IsMissing => Type is nameof(SnmpType.NoSuchObject) or nameof(SnmpType.NoSuchInstance) or nameof(SnmpType.EndOfMibView)
         // Null: v1-artige Agenten geben bei Fehlern die Variablen leer zurück; sonst hieße ein Gerät „Null“.
         or nameof(SnmpType.Null);
+
+    /// <summary>Der Wert ist eine OID (z. B. Alarmtyp), kein Text.</summary>
+    public bool IsObjectId => Type == nameof(SnmpType.ObjectIdentifier);
 }
 
 /// <summary>Ergebnis eines Walks; <see cref="Truncated"/>, wenn die Obergrenze erreicht wurde.</summary>
@@ -30,7 +33,8 @@ public sealed class SnmpErrorException(string message) : Exception(message);
 /// SNMP nur lesend: GET und Walk (GETBULK). Diese Klasse bietet bewusst keinen SET-Aufruf an.
 /// Unterstützt v2c (Community) und v3 (authPriv mit SHA-2/AES). Gelesen wird nur unterhalb fest erlaubter
 /// OID-Bäume (<see cref="AllowedRoots"/>): So bleiben die SNMP-Verwaltungstabellen (Communities, v3-Benutzer,
-/// Zugriffsrechte) und herstellereigene Bereiche mit Konfiguration oder Geheimnissen außen vor.
+/// Zugriffsrechte) und herstellereigene Bereiche mit Konfiguration oder Geheimnissen außen vor; aus Herstellerbäumen
+/// sind nur einzelne Mess- und Kennwert-Gruppen freigegeben (CDP, USV-Werte von APC und Eaton).
 /// Hinweis: Falsche Communities erzeugen auf manchen Geräten Authentication-Failure-Traps.
 /// </summary>
 public sealed class SafeSnmp
@@ -45,8 +49,9 @@ public sealed class SafeSnmp
     private static readonly TimeSpan DiscoveryMaxAge = TimeSpan.FromSeconds(60);
 
     /// <summary>
-    /// Erlaubte OID-Bäume (Standard-MIBs für Netzwerkgeräte). Bewusst nicht: 1.3.6.1.6.3 (SNMP-Rahmen: Communities,
-    /// USM-Benutzer, VACM), HOST-RESOURCES (Prozesslisten), herstellereigene Bäume außer CDP.
+    /// Erlaubte OID-Bäume (Standard-MIBs für Netzwerkgeräte und USV). Bewusst nicht: 1.3.6.1.6.3 (SNMP-Rahmen:
+    /// Communities, USM-Benutzer, VACM), HOST-RESOURCES (Prozesslisten), herstellereigene Bäume außer CDP und den
+    /// USV-Messwerten von APC und Eaton.
     /// </summary>
     public static IReadOnlyList<string> AllowedRoots { get; } =
     [
@@ -61,6 +66,32 @@ public sealed class SafeSnmp
         "1.0.8802.1.1.2", // LLDP-MIB
         "1.2.840.10006.300.43", // IEEE8023-LAG-MIB
         "1.3.6.1.4.1.9.9.23", // CISCO-CDP-MIB (Nachbarn; viele Hersteller sprechen CDP)
+
+        // USV. Nur Mess- und Kennwerte; Steuerung, Konfiguration und Test-Start bleiben außen vor (lesen könnte sie
+        // nichts auslösen, aber dort stehen z. B. bei APC das Frontpanel-Kennwort und Trap-Communities).
+        "1.3.6.1.2.1.33.1.1", // UPS-MIB upsIdent
+        "1.3.6.1.2.1.33.1.2", // UPS-MIB upsBattery
+        "1.3.6.1.2.1.33.1.3", // UPS-MIB upsInput
+        "1.3.6.1.2.1.33.1.4", // UPS-MIB upsOutput
+        "1.3.6.1.2.1.33.1.6", // UPS-MIB upsAlarm
+        "1.3.6.1.2.1.33.1.7.3", // upsTestResultsSummary
+        "1.3.6.1.2.1.33.1.7.4", // upsTestResultsDetail
+        "1.3.6.1.2.1.33.1.9.5", // upsConfigOutputVA (Nennleistung)
+        "1.3.6.1.2.1.33.1.9.6", // upsConfigOutputPower
+        "1.3.6.1.4.1.318.1.1.1.1", // APC PowerNet upsIdent
+        "1.3.6.1.4.1.318.1.1.1.2", // APC upsBattery
+        "1.3.6.1.4.1.318.1.1.1.3", // APC upsInput
+        "1.3.6.1.4.1.318.1.1.1.4", // APC upsOutput
+        "1.3.6.1.4.1.318.1.1.1.7.2.3", // APC upsAdvTestDiagnosticsResults
+        "1.3.6.1.4.1.318.1.1.1.7.2.4", // APC upsAdvTestLastDiagnosticsDate
+        "1.3.6.1.4.1.534.1.1", // Eaton XUPS xupsIdent
+        "1.3.6.1.4.1.534.1.2", // XUPS xupsBattery
+        "1.3.6.1.4.1.534.1.3", // XUPS xupsInput
+        "1.3.6.1.4.1.534.1.4", // XUPS xupsOutput
+        "1.3.6.1.4.1.534.1.6.1", // xupsEnvAmbientTemp (der Rest von xupsEnvironment sind Kontakt-Beschreibungen)
+        "1.3.6.1.4.1.534.1.7.1", // xupsAlarms (Anzahl; die Alarmtabelle wird nicht gelesen)
+        "1.3.6.1.4.1.534.1.8.2", // xupsTestBatteryStatus
+        "1.3.6.1.4.1.534.1.10.3", // xupsConfigOutputWatts (Nennleistung)
     ];
 
     private readonly TransportSettings _ctx;

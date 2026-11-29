@@ -635,6 +635,30 @@ public sealed class WizardViewModelTests
         Assert.Equal(defaults.Parallelism, vm.Parallelism);
         Assert.Equal(defaults.ConnectionTimeoutSeconds, vm.ConnectionTimeoutSeconds);
         Assert.Equal(defaults.CollectorTimeoutMinutes, vm.CollectorTimeoutMinutes);
+        // USV-Schwellen: Standard exakt die abgestimmten Werte.
+        Assert.Equal((10, 80, 4), (vm.UpsRuntimeMinutes, vm.UpsLoadPercent, vm.UpsBatteryAgeYears));
+    }
+
+    [Fact]
+    public async Task Ups_thresholds_reach_the_project_and_are_validated()
+    {
+        var (vm, engine, _) = CreateManual();
+        vm.UpsRuntimeMinutes = 15;
+        vm.UpsLoadPercent = 70;
+        vm.UpsBatteryAgeYears = 3;
+
+        await GoToTargets(vm);
+
+        var ups = engine.LastRun!.Project.Ups;
+        Assert.Equal((15, 70, 3), (ups.RuntimeMinutes, ups.LoadPercent, ups.BatteryAgeYears));
+
+        // Gegenprobe: ein unplausibler Wert hält den Assistenten auf der Projektseite.
+        var (bad, badEngine, _) = CreateManual();
+        bad.UpsLoadPercent = 0;
+        await bad.NextCommand.ExecuteAsync(null);
+        Assert.Equal(WizardStep.Project, bad.Step);
+        Assert.Contains("USV-Last", bad.Error);
+        Assert.Equal(0, badEngine.Starts);
     }
 
     // ---------- Befunde aus dem Review ----------

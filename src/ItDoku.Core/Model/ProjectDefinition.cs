@@ -22,6 +22,8 @@ public sealed class ProjectDefinition
     public int ConnectionTimeoutSeconds { get; set; } = 30;
     /// <summary>Zeitlimit je Collector und Ziel in Minuten.</summary>
     public int CollectorTimeoutMinutes { get; set; } = DefaultCollectorTimeoutMinutes;
+    /// <summary>Schwellen für USV-Hinweise im Dokument.</summary>
+    public UpsThresholds Ups { get; set; } = new();
     /// <summary>RVTools-Exporte (xlsx), die zusätzlich übernommen werden; ohne Netzwerkzugriff.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public List<string> RvToolsFiles { get; set; } = [];

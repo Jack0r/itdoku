@@ -41,6 +41,9 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         Parallelism = defaults.Parallelism;
         ConnectionTimeoutSeconds = defaults.ConnectionTimeoutSeconds;
         CollectorTimeoutMinutes = defaults.CollectorTimeoutMinutes;
+        UpsRuntimeMinutes = defaults.Ups.RuntimeMinutes;
+        UpsLoadPercent = defaults.Ups.LoadPercent;
+        UpsBatteryAgeYears = defaults.Ups.BatteryAgeYears;
     }
 
     // ---------- Ablauf ----------
@@ -142,6 +145,9 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     [ObservableProperty] public partial int Parallelism { get; set; }
     [ObservableProperty] public partial int ConnectionTimeoutSeconds { get; set; }
     [ObservableProperty] public partial int CollectorTimeoutMinutes { get; set; }
+    [ObservableProperty] public partial int UpsRuntimeMinutes { get; set; }
+    [ObservableProperty] public partial int UpsLoadPercent { get; set; }
+    [ObservableProperty] public partial int UpsBatteryAgeYears { get; set; }
 
     [RelayCommand]
     private void PickOutputDirectory()
@@ -176,6 +182,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
             Parallelism = Parallelism,
             ConnectionTimeoutSeconds = ConnectionTimeoutSeconds,
             CollectorTimeoutMinutes = CollectorTimeoutMinutes,
+            Ups = new UpsThresholds { RuntimeMinutes = UpsRuntimeMinutes, LoadPercent = UpsLoadPercent, BatteryAgeYears = UpsBatteryAgeYears },
             RvToolsFiles = [.. RvToolsFiles],
         };
         var manual = RunPlanning.SplitList(ManualTargetsText);

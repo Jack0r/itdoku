@@ -114,7 +114,7 @@
                                 <ColumnDefinition Width="100" />
                             </Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
-                                <RowDefinition /><RowDefinition /><RowDefinition />
+                                <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
                             </Grid.RowDefinitions>
                             <TextBlock Text="Gleichzeitige Abfragen" VerticalAlignment="Center" />
                             <TextBox Grid.Column="1" Text="{Binding Parallelism, UpdateSourceTrigger=PropertyChanged}" />
@@ -122,6 +122,12 @@
                             <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ConnectionTimeoutSeconds, UpdateSourceTrigger=PropertyChanged}" />
                             <TextBlock Grid.Row="2" Text="Zeitlimit je System (Minuten)" VerticalAlignment="Center" />
                             <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding CollectorTimeoutMinutes, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Grid.Row="3" Text="USV-Hinweis: Restlaufzeit unter (Minuten)" VerticalAlignment="Center" />
+                            <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding UpsRuntimeMinutes, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Grid.Row="4" Text="USV-Hinweis: Last ab (%)" VerticalAlignment="Center" />
+                            <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding UpsLoadPercent, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Grid.Row="5" Text="USV-Hinweis: Batteriealter ab (Jahren)" VerticalAlignment="Center" />
+                            <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding UpsBatteryAgeYears, UpdateSourceTrigger=PropertyChanged}" />
                         </Grid>
                     </Expander>
                 </StackPanel>
