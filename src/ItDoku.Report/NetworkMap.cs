@@ -452,7 +452,52 @@ internal static class NetworkMap
                 list.Add(c);
             }
             CollectNicMacs(pve["guests"], vmMacs);
+            return;
         }
+        if (o.Collector == "linux" && d["linux"] is JsonObject lx)
+        {
+            var nics = LinuxInterfaces(lx).ToList();
+            if (Str(lx["host"], "virtualization") is not null)
+            {
+                // Wie bei Windows: Gäste nicht auf die physische Karte, ihre MACs am Host-Port nicht als Endgeräte zählen.
+                foreach (var n in nics) AddMacTo(vmMacs, Str(n, "mac"));
+                return;
+            }
+            var c = new Candidate($"linux:{o.Target}", Str(lx["host"], "fqdn") ?? Str(lx["host"], "hostname") ?? o.HostName ?? o.Target,
+                MapNodeKind.Server, 1)
+            {
+                Detail = Str(lx["os"], "name"),
+                Key = SectionKeys.Output(o),
+            };
+            foreach (var n in nics)
+            {
+                AddMac(c, Str(n, "mac"));
+                foreach (var a in Rows(n, "addresses")) AddIp(c, a.ToString().Split('/')[0]);
+            }
+            AddIp(c, o.Target);
+            AddSerial(c, Str(lx["hardware"], "serial"));
+            list.Add(c);
+        }
+    }
+
+    /// <summary>
+    /// Schnittstellen eines Linux-Systems ohne Container- und VM-Brücken (docker0, br-…, veth…, virbr…): Deren Netze gibt es
+    /// nur innerhalb des Rechners, und ihre MACs stehen an keinem Switch-Port.
+    /// </summary>
+    internal static IEnumerable<JsonNode> LinuxInterfaces(JsonNode? linux) =>
+        Rows(linux, "interfaces").Where(n => Str(n, "name") is { } name
+            && !LinuxInternalPrefixes.Any(p => name.StartsWith(p, StringComparison.Ordinal)));
+
+    private static readonly string[] LinuxInternalPrefixes =
+    [
+        "docker", "br-", "veth", "virbr", "vnet", "cni", "flannel", "cali", "podman", "lxc", "tap", "fwpr", "fwln", "fwbr",
+        // VPN- und Overlay-Netze (Tailscale 100.64/10 wäre sonst ein Subnetz der Karte)
+        "tun", "wg", "tailscale", "zt", "kube-", "cilium", "weave", "vxlan", "ve-",
+    ];
+
+    private static void AddMacTo(HashSet<string> set, string? text)
+    {
+        if (Mac(text) is { } m) set.Add(m);
     }
 
     /// <summary>

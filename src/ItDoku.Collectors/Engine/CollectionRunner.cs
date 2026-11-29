@@ -18,6 +18,8 @@ public sealed class RunOptions
     public NetworkMapSettings Map { get; init; } = new();
     /// <summary>SNMP-Mitschnitt; null = keiner (Standard).</summary>
     public Snmp.SnmpCaptureStore? SnmpCapture { get; init; }
+    /// <summary>Linux: sudo -n für die Lesebefehle des Skripts (siehe <see cref="ProjectDefinition.LinuxSudo"/>).</summary>
+    public bool LinuxSudo { get; init; }
 }
 
 /// <summary>
@@ -222,6 +224,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
                 Ups = options.Ups,
                 Map = options.Map,
                 SnmpCapture = options.SnmpCapture,
+                LinuxSudo = options.LinuxSudo,
             };
             previous = context;
             try
@@ -280,6 +283,11 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
                 output.Errors.Add(ex.Message);
                 carried.Add($"Profil '{credential.Name}' abgelehnt");
                 Report(RunEventLevel.Warning, $"Anmeldung mit '{credential.Name}' abgelehnt – Profil für diesen Lauf gesperrt", target.DisplayName, collector.Name);
+                if (collector.StopAfterRejection)
+                {
+                    carried.Add("Nach einer Ablehnung keine weiteren Profile an diesem System");
+                    break;
+                }
             }
             catch (OperationCanceledException) when (timeout.IsCancellationRequested && !ct.IsCancellationRequested)
             {

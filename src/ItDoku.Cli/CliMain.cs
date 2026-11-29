@@ -59,7 +59,7 @@ internal static class CliMain
     private static readonly Dictionary<string, string[]> AllowedOptions = new(StringComparer.Ordinal)
     {
         ["preflight"] = ["output"],
-        ["run"] = ["customer", "range", "exclude", "target", "user", "purpose", "token", "snmp-user", "snmp-auth", "snmp-priv", "snmp-community", "output", "rvtools", "ups-runtime", "ups-load", "ups-battery-age", "uplink-macs", "mitschnitt"],
+        ["run"] = ["customer", "range", "exclude", "target", "user", "purpose", "token", "snmp-user", "snmp-auth", "snmp-priv", "snmp-community", "output", "rvtools", "ups-runtime", "ups-load", "ups-battery-age", "uplink-macs", "mitschnitt", "ssh-key", "linux-sudo"],
         ["report"] = ["run", "customer"],
     };
 
@@ -95,6 +95,12 @@ internal static class CliMain
                 "hersteller" => SnmpCaptureMode.VendorTree,
                 _ => throw new ArgumentException("--mitschnitt: erlaubt sind gelesen, hersteller"),
             },
+            LinuxSudo = o.Single("linux-sudo") switch
+            {
+                null or "nein" => false,
+                "ja" => true,
+                _ => throw new ArgumentException("--linux-sudo: erlaubt sind ja, nein"),
+            },
         };
         var explicitTargets = o.Many("target");
         var problems = RunPlanning.Validate(project, explicitTargets);
@@ -103,13 +109,22 @@ internal static class CliMain
 
         // Vor der Kennwortabfrage prüfen, damit ein Tippfehler nicht erst nach der Eingabe auffällt.
         var purpose = CredentialPurposes.Parse(o.Single("purpose"))
-                      ?? throw new ArgumentException("--purpose: erlaubt sind alle, windows, bmc, virtualisierung");
+                      ?? throw new ArgumentException("--purpose: erlaubt sind alle, windows, bmc, virtualisierung, linux");
         if (purpose != CredentialPurpose.All && o.Single("user") is null)
             throw new ArgumentException("--purpose gilt für das Profil aus --user");
+        // SSH-Schlüssel gehen nur an Linux: Mit --ssh-key ist der Zweck festgelegt.
+        var keyFile = o.Single("ssh-key") is { } key ? FullPath(key) : null;
+        if (keyFile is not null && (o.Single("user") is null || o.Single("purpose") is not null && purpose != CredentialPurpose.Linux))
+            throw new ArgumentException("--ssh-key gilt für das Profil aus --user und nur für Linux (--purpose linux oder ohne --purpose)");
+        if (keyFile is not null) purpose = CredentialPurpose.Linux;
         // Name im Protokoll nach dem Zweck, damit Ablehnungen an BMCs nicht als „Windows“ erscheinen.
-        var profileName = purpose switch { CredentialPurpose.Bmc => "BMC", CredentialPurpose.Virtualization => "Virtualisierung", _ => "Windows" };
+        var profileName = purpose switch
+        {
+            CredentialPurpose.Bmc => "BMC", CredentialPurpose.Virtualization => "Virtualisierung", CredentialPurpose.Linux => "Linux", _ => "Windows",
+        };
+        var userKind = keyFile is null ? CredentialKind.UserPassword : CredentialKind.SshKey;
         if (o.Single("user") is { } u
-            && CollectorCatalog.ProfileProblem(new CredentialProfile { Name = profileName, Kind = CredentialKind.UserPassword, UserName = u, Purpose = purpose }) is { } problem)
+            && CollectorCatalog.ProfileProblem(new CredentialProfile { Name = profileName, Kind = userKind, UserName = u, Purpose = purpose, KeyFile = keyFile }) is { } problem)
             throw new ArgumentException(problem);
         var tokenIds = o.Many("token");
         foreach (var id in tokenIds)
@@ -142,12 +157,18 @@ internal static class CliMain
             Console.Error.WriteLine("Achtung: --mitschnitt hersteller liest den ganzen Herstellerbaum jedes SNMP-Geräts, auch Objekte, die ITDoku sonst "
                                     + "nicht liest. Gesperrte Bereiche bleiben außen vor, bei unbekannten Herstellern kann es aber Objekte geben, die beim "
                                     + "Lesen etwas auslösen. Nur mit Zustimmung des Kunden; Freitexte im Mitschnitt vor der Weitergabe prüfen.");
+        if (project.LinuxSudo)
+            Console.Error.WriteLine("Hinweis: --linux-sudo ja: Das Linux-Skript ruft einzelne Lesebefehle mit „sudo -n“ auf. Steht das Konto nicht in "
+                                    + "sudoers, meldet sudo jeden Versuch im Auth-Log und per Mail an root; nur nach Absprache mit dem Kunden.");
 
         var profiles = new List<CredentialProfile>();
         if (o.Single("user") is { } user)
         {
-            Console.Write($"Kennwort für {user}: ");
-            profiles.Add(new CredentialProfile { Name = profileName, Kind = CredentialKind.UserPassword, UserName = user, Secret = ReadSecret(), Purpose = purpose });
+            Console.Write(keyFile is null ? $"Kennwort für {user}: " : $"Passphrase des Schlüssels für {user} (leer, wenn keine): ");
+            profiles.Add(new CredentialProfile
+            {
+                Name = profileName, Kind = userKind, UserName = user, Secret = ReadSecret(), Purpose = purpose, KeyFile = keyFile,
+            });
         }
         foreach (var id in tokenIds)
         {
@@ -275,7 +296,8 @@ internal static class CliMain
             itdoku-cli preflight [<Ordner> | --output <Ordner>]
                 Vorabprüfung dieses Rechners.
             itdoku-cli run --customer <Name> --range <CIDR> [--range …] [--exclude <IP>] [--target <Host> …]
-                           [--user <Benutzer> [--purpose alle|windows|bmc|virtualisierung]] [--output <Ordner>]
+                           [--user <Benutzer> [--purpose alle|windows|bmc|virtualisierung|linux] [--ssh-key <Datei>]]
+                           [--linux-sudo ja|nein] [--output <Ordner>]
                            [--token <benutzer@realm!name> …] [--rvtools <Datei.xlsx> …]
                            [--snmp-user <Benutzer> … [--snmp-auth sha256|sha384|sha512|sha1|md5]
                             [--snmp-priv aes128|aes192|aes256|des]] [--snmp-community <Bezeichnung> …]
@@ -284,7 +306,11 @@ internal static class CliMain
                 Systeme suchen (oder nur --target abfragen), auslesen und Dokumente erzeugen.
                 Ohne --user wird das angemeldete Konto verwendet (Kerberos). --purpose: wo das Profil
                 versucht wird (Standard alle; bmc = nur Management-Boards, Konto ohne Domäne;
-                virtualisierung (oder vsphere) = nur vCenter und ESXi).
+                virtualisierung (oder vsphere) = nur vCenter und ESXi; linux = nur Linux per SSH, „alle“ geht nie an
+                Linux). --ssh-key: privater Schlüssel für das Profil aus --user, nur Linux; die Passphrase wird abgefragt.
+                Linux wird nur an Systemen gelesen, die die Suche (--range) mit einem Linux-SSH-Banner gefunden hat.
+                --linux-sudo ja: einzelne Lesebefehle mit „sudo -n“ (Firewall-Regeln, LVM, Seriennummer, Crontabs,
+                Container); Standard nein. Ohne Eintrag in sudoers meldet sudo jeden Versuch an root.
                 --token: Proxmox-API-Token (Secret wird abgefragt), geht nur an Proxmox-Server.
                 --snmp-user: SNMPv3-Benutzer (Auth- und Privacy-Passphrase werden abgefragt; Standard
                 sha256/aes128). --snmp-community: SNMPv2c mit einer Bezeichnung (nicht der Community selbst);

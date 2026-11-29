@@ -28,11 +28,17 @@ public enum CredentialPurpose
     Bmc,
     /// <summary>Virtualisierung: vCenter und ESXi; Proxmox-API-Tokens haben fest diesen Zweck.</summary>
     Virtualization,
+    /// <summary>
+    /// Linux per SSH; SSH-Schlüssel haben fest diesen Zweck. Profile für „alle Systeme“ gehen bewusst nicht an SSH: Das
+    /// Windows-Kennwort ginge sonst an jeden Rechner mit offenem Port 22.
+    /// </summary>
+    Linux,
 }
 
 public static class CredentialPurposes
 {
-    public static IReadOnlyList<CredentialPurpose> Values { get; } = [CredentialPurpose.All, CredentialPurpose.Windows, CredentialPurpose.Bmc, CredentialPurpose.Virtualization];
+    public static IReadOnlyList<CredentialPurpose> Values { get; } =
+        [CredentialPurpose.All, CredentialPurpose.Windows, CredentialPurpose.Bmc, CredentialPurpose.Virtualization, CredentialPurpose.Linux];
 
     public static string Label(CredentialPurpose purpose) => purpose switch
     {
@@ -40,17 +46,19 @@ public static class CredentialPurposes
         CredentialPurpose.Bmc => "Nur Management-Boards (BMC)",
         // Proxmox nicht: Dorthin gehen nur API-Tokens, ein eigener Profiltyp.
         CredentialPurpose.Virtualization => "Nur Virtualisierung (vCenter, ESXi)",
-        CredentialPurpose.All => "Alle Systeme",
+        CredentialPurpose.Linux => "Nur Linux (SSH)",
+        CredentialPurpose.All => "Alle Systeme außer Linux",
         _ => throw new ArgumentOutOfRangeException(nameof(purpose), purpose, "Zweck ohne Text"),
     };
 
-    /// <summary>Kurznamen für die Befehlszeile: alle, windows, bmc, virtualisierung.</summary>
+    /// <summary>Kurznamen für die Befehlszeile: alle, windows, bmc, virtualisierung, linux.</summary>
     public static CredentialPurpose? Parse(string? text) => text?.Trim().ToLowerInvariant() switch
     {
         null or "" or "alle" or "all" => CredentialPurpose.All,
         "windows" => CredentialPurpose.Windows,
         "bmc" => CredentialPurpose.Bmc,
         "virtualisierung" or "vsphere" => CredentialPurpose.Virtualization,
+        "linux" or "ssh" => CredentialPurpose.Linux,
         _ => null,
     };
 }

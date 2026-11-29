@@ -1,4 +1,5 @@
 using ItDoku.Collectors.ActiveDirectory;
+using ItDoku.Collectors.Linux;
 using ItDoku.Collectors.Proxmox;
 using ItDoku.Collectors.Redfish;
 using ItDoku.Collectors.Snmp;
@@ -13,7 +14,7 @@ namespace ItDoku.Collectors.Engine;
 /// <summary>Alle verfügbaren Collectors und die Zuordnung zu Zielen und Zugangsprofilen.</summary>
 public static class CollectorCatalog
 {
-    public static IReadOnlyList<ICollector> All { get; } = [new WindowsCollector(), new AdCollector(), new VeeamCollector(), new RedfishCollector(), new VcenterCollector(), new EsxiCollector(), new ProxmoxCollector(), new SnmpCollector()];
+    public static IReadOnlyList<ICollector> All { get; } = [new WindowsCollector(), new AdCollector(), new VeeamCollector(), new RedfishCollector(), new VcenterCollector(), new EsxiCollector(), new ProxmoxCollector(), new SnmpCollector(), new LinuxCollector()];
 
     /// <summary>
     /// Ob ein Profil an diesen Collector (und dieses Ziel) darf: passende Art, passender Zweck, vom Collector angenommen
@@ -44,6 +45,16 @@ public static class CollectorCatalog
     {
         if (profile.Kind is CredentialKind.SnmpV3 or CredentialKind.SnmpCommunity)
             return SnmpProfiles.Problem(profile) ?? (IsUsable(profile) ? null : UnusableProfileText(profile.Purpose));
+        if (profile.Kind == CredentialKind.SshKey)
+        {
+            if (profile.Purpose != CredentialPurpose.Linux) return "SSH-Schlüssel gehen nur an Linux (Zweck „Nur Linux“).";
+            if (string.IsNullOrWhiteSpace(profile.UserName)) return "Benutzer für den SSH-Schlüssel fehlt.";
+            // Wie bei RVTools: Schon das Prüfen einer Datei im Netz wäre eine Anmeldung ohne Zielbereich-Prüfung.
+            if (profile.KeyFile is not null && RunPlanning.IsNetworkPath(profile.KeyFile))
+                return "SSH-Schlüsseldatei liegt im Netzwerk (Freigabe oder Netzlaufwerk). Bitte zuerst lokal oder auf den Stick kopieren.";
+            if (profile.KeyFile is null || !File.Exists(profile.KeyFile)) return $"SSH-Schlüsseldatei nicht gefunden: {profile.KeyFile}";
+            return null;
+        }
         if (profile.Kind == CredentialKind.ApiToken)
             return ProxmoxTokens.IdProblem(profile.UserName) ?? (IsUsable(profile) ? null : UnusableProfileText(profile.Purpose));
         var user = profile.UserName?.Trim() ?? "";

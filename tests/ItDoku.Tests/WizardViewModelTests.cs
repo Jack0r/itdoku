@@ -933,4 +933,59 @@ public sealed class WizardViewModelTests
         engine.LastRun!.Progress.Report(new RunEvent(DateTimeOffset.Now, RunEventLevel.Step, "neu"));
         Assert.Single(vm.Events); // Gegenprobe: der neue Lauf meldet
     }
+
+    [Fact]
+    public void Ssh_key_profile_is_linux_only_and_needs_user_and_file()
+    {
+        var key = Path.Combine(Path.GetTempPath(), "itdoku-test-" + Guid.NewGuid().ToString("N"));
+        File.WriteAllText(key, "zzzqa kein echter Schlüssel");
+        try
+        {
+            var (vm, _, _) = Create();
+            vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.SshKey);
+            Assert.True(vm.NewIsSshKey);
+            Assert.Equal(("Linux-Benutzer", "Passphrase (leer, wenn keine)"), (vm.NewUserLabel, vm.NewSecretLabel));
+
+            // Gegenproben: ohne Benutzer, ohne Datei.
+            vm.NewKeyFile = key;
+            Assert.False(vm.AddCredential(Secret("")));
+            Assert.Equal("Linux-Benutzer fehlt.", vm.Error);
+            vm.NewUserName = "zzzqa-doku";
+            vm.NewKeyFile = key + ".fehlt";
+            Assert.False(vm.AddCredential(Secret("")));
+            Assert.Contains("nicht gefunden", vm.Error, StringComparison.Ordinal);
+
+            // Pfad mit Anführungszeichen (aus dem Explorer kopiert), leere Passphrase.
+            vm.NewKeyFile = $"\"{key}\"";
+            Assert.True(vm.AddCredential(Secret("")));
+            var profile = Assert.Single(vm.Credentials).Profile;
+            Assert.Equal((CredentialKind.SshKey, CredentialPurpose.Linux, key, "zzzqa-doku"), (profile.Kind, profile.Purpose, profile.KeyFile, profile.UserName));
+            Assert.Equal("", vm.NewKeyFile);
+        }
+        finally
+        {
+            File.Delete(key);
+        }
+    }
+
+    [Fact]
+    public async Task Linux_sudo_reaches_the_project_and_is_off_again_for_a_new_run()
+    {
+        var (vm, engine, _) = Create();
+        Assert.False(vm.LinuxSudo); // Standard aus, wie bisher (kein sudo)
+        Assert.False(new ProjectDefinition().LinuxSudo);
+        vm.UseDiscovery = false;
+        vm.ManualTargetsText = "10.0.0.5";
+        vm.LinuxSudo = true;
+        await GoToTargets(vm);
+        Assert.True(engine.LastRun!.Project.LinuxSudo);
+        await vm.NextCommand.ExecuteAsync(null);
+
+        vm.NewRunCommand.Execute(null);
+
+        Assert.False(vm.LinuxSudo);
+        // Gegenprobe: ohne Häkchen kommt kein sudo ins Projekt.
+        await GoToTargets(vm);
+        Assert.False(engine.LastRun!.Project.LinuxSudo);
+    }
 }

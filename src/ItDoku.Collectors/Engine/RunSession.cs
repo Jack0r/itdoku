@@ -5,6 +5,7 @@ using ItDoku.Core;
 using ItDoku.Core.Model;
 using ItDoku.Core.Scope;
 using ItDoku.Transports;
+using ItDoku.Transports.Ssh;
 
 namespace ItDoku.Collectors.Engine;
 
@@ -37,6 +38,9 @@ public sealed class RunSession : IDisposable
                 Timeout = TimeSpan.FromSeconds(project.ConnectionTimeoutSeconds),
                 // Nur mit ausdrücklich gewähltem Mitschnitt; die Transport-Schicht prüft das selbst.
                 AllowSnmpVendorWalk = project.SnmpCapture == SnmpCaptureMode.VendorTree,
+                // Je Kunde neben den Laufordnern: Ein späterer Lauf erkennt einen geänderten Schlüssel. Nicht je Ausgabeordner,
+                // sonst träfen gleiche private Adressen verschiedener Kunden aufeinander.
+                SshHostKeys = new SshHostKeyStore(Path.Combine(Path.GetDirectoryName(Store.Directory)!, SshHostKeyStore.FileName)),
             };
             Store.WriteJson("project.json", project);
             Store.WriteJson("run.json", new RunInfo(project.Customer, Started));
@@ -75,6 +79,7 @@ public sealed class RunSession : IDisposable
             Ups = Project.Ups,
             Map = Project.Map,
             SnmpCapture = capture,
+            LinuxSudo = Project.LinuxSudo,
         });
         try
         {

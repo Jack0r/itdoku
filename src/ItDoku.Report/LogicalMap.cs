@@ -182,7 +182,7 @@ internal static partial class LogicalMap
         }
     }
 
-    /// <returns>Ob die Ausgabe ein System mit Adressen ist (Windows, Proxmox, ESXi, BMC).</returns>
+    /// <returns>Ob die Ausgabe ein System mit Adressen ist (Windows, Linux, Proxmox, ESXi, BMC).</returns>
     private static bool Collect(CollectorOutput o, List<Address> list)
     {
         var d = o.Data;
@@ -222,6 +222,23 @@ internal static partial class LogicalMap
                         {
                             Gateways = Parse(Str(i, "gateway")) is { } gw ? [gw] : [],
                         });
+            return true;
+        }
+        if (o.Collector == "linux" && d["linux"] is JsonObject lx)
+        {
+            var label = Str(lx["host"], "fqdn") ?? Str(lx["host"], "hostname") ?? o.HostName ?? o.Target;
+            var defaults = Rows(lx, "routes").Where(r => Str(r, "destination") == "default").ToList();
+            foreach (var n in NetworkMap.LinuxInterfaces(lx))
+            {
+                // Standardroute über diese Schnittstelle, wie bei Windows je Adapter.
+                var gateways = defaults.Where(r => Str(r, "device") == Str(n, "name")).Select(r => Parse(Str(r, "gateway"))).OfType<uint>().ToList();
+                foreach (var a in Rows(n, "addresses"))
+                    if (a.ToString().Split('/') is [var ipText, var length] && Parse(ipText) is { } ip && PrefixFromMask(length) is { } prefix)
+                        list.Add(new Address($"linux:{o.Target}", label, MapNodeKind.Server, SectionKeys.Output(o), ip, prefix, Str(n, "name"))
+                        {
+                            Gateways = gateways,
+                        });
+            }
             return true;
         }
         if (o.Collector == "redfish" && d["redfish"] is JsonObject rf)

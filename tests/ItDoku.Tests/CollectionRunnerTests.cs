@@ -29,11 +29,45 @@ public sealed class CollectionRunnerTests : IDisposable
         public CredentialPurpose Purpose => CredentialPurpose.Windows;
         public IReadOnlySet<CredentialKind> CredentialKinds { get; } = new HashSet<CredentialKind> { CredentialKind.UserPassword };
         public bool AppliesTo(Target target) => true;
+        public bool StopAfterRejection { get; init; }
         public Task CollectAsync(CollectContext context, CancellationToken ct)
         {
             Interlocked.Increment(ref Calls);
             return body(context);
         }
+    }
+
+    [Fact]
+    public async Task After_a_rejection_a_ssh_like_collector_tries_no_further_profile_on_that_system()
+    {
+        // Linux/SSH: Ein Server, der alles ablehnt, soll nicht nacheinander alle Kennwörter bekommen.
+        var (runner, store, _) = Create();
+        using var _s = store;
+        var bad = Profile("ZZZ QA A");
+        var other = Profile("ZZZ QA B");
+        var tried = new List<string>();
+        var stopping = new FakeCollector(ctx =>
+        {
+            lock (tried) tried.Add(ctx.Credential!.Name);
+            throw new AuthenticationFailedException("abgelehnt");
+        }) { StopAfterRejection = true };
+
+        await runner.RunAsync([Job("10.0.0.1", stopping, bad, other)], TestContext.Current.CancellationToken);
+
+        Assert.Equal(["ZZZ QA A"], tried);
+        Assert.False(other.IsDisabled);
+
+        // Gegenprobe: ohne die Eigenschaft wird das nächste Profil versucht.
+        var (runner2, store2, _) = Create();
+        using var _s2 = store2;
+        tried.Clear();
+        var normal = new FakeCollector(ctx =>
+        {
+            lock (tried) tried.Add(ctx.Credential!.Name);
+            throw new AuthenticationFailedException("abgelehnt");
+        });
+        await runner2.RunAsync([Job("10.0.0.1", normal, Profile("ZZZ QA A"), Profile("ZZZ QA B"))], TestContext.Current.CancellationToken);
+        Assert.Equal(["ZZZ QA A", "ZZZ QA B"], tried);
     }
 
     private (CollectionRunner Runner, RunStore Store, List<RunEvent> Events) Create(int parallelism = 1, TimeSpan? timeout = null)

@@ -28,6 +28,12 @@ public sealed class ProjectDefinition
     public NetworkMapSettings Map { get; set; } = new();
     /// <summary>SNMP-Mitschnitt für diesen Lauf (Standard aus); steht so in project.json des Laufs.</summary>
     public SnmpCaptureMode SnmpCapture { get; set; } = SnmpCaptureMode.Off;
+
+    /// <summary>
+    /// Linux: „sudo -n“ für die festen Lesebefehle des Skripts (Firewall-Regeln, LVM, Seriennummer, Crontabs, Container).
+    /// Standard aus: Ohne Eintrag in sudoers meldet sudo jeden Versuch im Auth-Log und per Mail an root.
+    /// </summary>
+    public bool LinuxSudo { get; set; }
     /// <summary>RVTools-Exporte (xlsx), die zusätzlich übernommen werden; ohne Netzwerkzugriff.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public List<string> RvToolsFiles { get; set; } = [];

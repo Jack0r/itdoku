@@ -23,6 +23,12 @@ public sealed class RemoteScript
         Sha256 = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     }
 
+    /// <summary>Text, wie er an eine Unix-Shell geht (Zeilenenden LF, unabhängig vom Auschecken unter Windows).</summary>
+    public string ShellText => Text.Replace("\r\n", "\n", StringComparison.Ordinal);
+
+    /// <summary>SHA256 von <see cref="ShellText"/>: das, was tatsächlich übertragen wird.</summary>
+    public string ShellSha256 => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(ShellText)));
+
     /// <summary>Lädt "Scripts/&lt;name&gt;" aus den eingebetteten Ressourcen der Assembly.</summary>
     public static RemoteScript Load(Assembly assembly, string fileName)
     {

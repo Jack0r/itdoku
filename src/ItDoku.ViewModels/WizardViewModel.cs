@@ -158,6 +158,9 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
 
     public bool ShowVendorTreeWarning => SnmpCapture.Value == SnmpCaptureMode.VendorTree;
 
+    /// <summary>Linux: sudo -n für die Lesebefehle des Skripts; gilt nur für diesen Lauf (Standard aus).</summary>
+    [ObservableProperty] public partial bool LinuxSudo { get; set; }
+
     [RelayCommand]
     private void PickOutputDirectory()
     {
@@ -194,6 +197,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
             Ups = new UpsThresholds { RuntimeMinutes = UpsRuntimeMinutes, LoadPercent = UpsLoadPercent, BatteryAgeYears = UpsBatteryAgeYears },
             Map = new NetworkMapSettings { UplinkMacs = UplinkMacs },
             SnmpCapture = SnmpCapture.Value,
+            LinuxSudo = LinuxSudo,
             RvToolsFiles = [.. RvToolsFiles],
         };
         var manual = RunPlanning.SplitList(ManualTargetsText);
@@ -246,7 +250,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     /// <summary>Art des neuen Profils: Benutzer und Kennwort, Proxmox-API-Token, SNMPv3 oder SNMPv2c-Community.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(NewIsToken), nameof(NewIsPassword), nameof(NewIsSnmpV3), nameof(NewIsCommunity), nameof(NewHasUser),
-        nameof(NewUserLabel), nameof(NewSecretLabel))]
+        nameof(NewUserLabel), nameof(NewSecretLabel), nameof(NewIsSshKey))]
     public partial KindOption NewKind { get; set; } = KindOption.Options[0];
 
     [ObservableProperty] public partial SnmpAuthOption NewSnmpAuth { get; set; } = SnmpAuthOption.Default;
@@ -257,12 +261,17 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     public bool NewIsPassword => NewKind.Value == CredentialKind.UserPassword;
     public bool NewIsSnmpV3 => NewKind.Value == CredentialKind.SnmpV3;
     public bool NewIsCommunity => NewKind.Value == CredentialKind.SnmpCommunity;
+    public bool NewIsSshKey => NewKind.Value == CredentialKind.SshKey;
+
+    /// <summary>SSH-Schlüssel: Pfad zur privaten Schlüsseldatei auf diesem Rechner.</summary>
+    [ObservableProperty] public partial string NewKeyFile { get; set; } = "";
     /// <summary>Eine Community hat keinen Benutzer.</summary>
     public bool NewHasUser => !NewIsCommunity;
     public string NewUserLabel => NewKind.Value switch
     {
         CredentialKind.ApiToken => "Token-ID (benutzer@realm!name)",
         CredentialKind.SnmpV3 => "SNMPv3-Benutzer",
+        CredentialKind.SshKey => "Linux-Benutzer",
         _ => "Benutzer (DOMÄNE\\name)",
     };
     public string NewSecretLabel => NewKind.Value switch
@@ -270,6 +279,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         CredentialKind.ApiToken => "Secret (UUID)",
         CredentialKind.SnmpV3 => "Auth-Passphrase",
         CredentialKind.SnmpCommunity => "Community",
+        CredentialKind.SshKey => "Passphrase (leer, wenn keine)",
         _ => "Kennwort",
     };
 
@@ -286,6 +296,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         var purpose = kind switch
         {
             CredentialKind.ApiToken => CredentialPurpose.Virtualization,
+            CredentialKind.SshKey => CredentialPurpose.Linux,
             CredentialKind.UserPassword => NewPurpose?.Value ?? CredentialPurpose.All,
             _ => CredentialPurpose.All,
         };
@@ -295,6 +306,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         var candidate = new CredentialProfile
         {
             Name = name, Kind = kind, UserName = user.Length == 0 ? null : user, Purpose = purpose,
+            KeyFile = kind == CredentialKind.SshKey ? NewKeyFile.Trim().Trim('"') : null,
             SnmpAuth = kind == CredentialKind.SnmpV3 ? NewSnmpAuth.Value : SnmpAuthProtocol.None,
             SnmpPriv = kind == CredentialKind.SnmpV3 ? NewSnmpPriv.Value : SnmpPrivProtocol.None,
         };
@@ -315,10 +327,11 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         Credentials.Add(new CredentialItem(new CredentialProfile
         {
             Name = name, Kind = kind, UserName = candidate.UserName, Secret = secret, PrivacySecret = privacySecret, Purpose = purpose,
-            SnmpAuth = candidate.SnmpAuth, SnmpPriv = candidate.SnmpPriv,
+            SnmpAuth = candidate.SnmpAuth, SnmpPriv = candidate.SnmpPriv, KeyFile = candidate.KeyFile,
         }));
         NewProfileName = "";
         NewUserName = "";
+        NewKeyFile = "";
         // Zweck bewusst stehen lassen: Wer mehrere BMC-Konten einträgt, soll keines versehentlich auf „Alle“ stehen haben.
         return true;
     }
@@ -343,6 +356,9 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
                     : privacy is null || privacy.Length == 0 ? "Privacy-Passphrase fehlt."
                     : !SnmpProfiles.IsValidPassphrase(password) || !SnmpProfiles.IsValidPassphrase(privacy) ? SnmpProfiles.PassphraseProblem
                     : duplicateName;
+            case CredentialKind.SshKey:
+                // Die Passphrase darf leer sein (Schlüssel ohne Passphrase); Datei und Zweck prüft der Katalog.
+                return user.Length == 0 ? "Linux-Benutzer fehlt." : duplicateName;
             case CredentialKind.SnmpCommunity:
                 return password.Length == 0 ? "Community fehlt."
                     // Der Profilname steht in Protokoll, Rohdaten und Dokument.
@@ -596,6 +612,8 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         Error = null;
         // Der Herstellerbaum liest mehr als sonst: nicht still in den nächsten Lauf übernehmen.
         SnmpCapture = SnmpCaptureOption.Default;
+        // sudo kann beim Kunden Sicherheits-Mails auslösen: ebenfalls nur für den Lauf, für den es gewählt wurde.
+        LinuxSudo = false;
         Step = WizardStep.Project;
     }
 
@@ -659,6 +677,7 @@ public sealed class CredentialItem(CredentialProfile profile)
         CredentialKind.ApiToken => "Proxmox (API-Token)",
         CredentialKind.SnmpV3 => "Netzwerkgeräte (SNMPv3)",
         CredentialKind.SnmpCommunity => "Netzwerkgeräte (SNMPv2c, unverschlüsselt)",
+        CredentialKind.SshKey => "Linux (SSH-Schlüssel)",
         _ => CredentialPurposes.Label(Profile.Purpose),
     };
 }
@@ -672,6 +691,7 @@ public sealed record KindOption(CredentialKind Value, string Label)
         new(CredentialKind.ApiToken, "API-Token (Proxmox)"),
         new(CredentialKind.SnmpV3, "SNMPv3 (Netzwerkgeräte)"),
         new(CredentialKind.SnmpCommunity, "SNMPv2c-Community"),
+        new(CredentialKind.SshKey, "SSH-Schlüssel (Linux)"),
     ];
 
     public override string ToString() => Label;

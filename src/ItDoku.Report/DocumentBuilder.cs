@@ -25,6 +25,7 @@ public static partial class DocumentBuilder
         if (HardwareSection(outputs, windows) is { } hardware) doc.Sections.Add(hardware);
         if (VsphereSection(outputs, windows, date) is { } vsphere) doc.Sections.Add(vsphere);
         if (ProxmoxSection(outputs, windows) is { } proxmox) doc.Sections.Add(proxmox);
+        if (LinuxSection(outputs) is { } linux) doc.Sections.Add(linux);
         if (VeeamSection(outputs) is { } veeam) doc.Sections.Add(veeam);
         if (NetworkMapSection(outputs) is { } map) doc.Sections.Add(map);
         if (SnmpSection(outputs) is { } snmp) doc.Sections.Add(snmp);
@@ -38,11 +39,7 @@ public static partial class DocumentBuilder
     private static string Name(CollectorOutput o) =>
         Str(o.Data["computerSystem"], "DNSHostName") ?? Str(o.Data["computerSystem"], "Name") ?? o.HostName ?? o.Target;
 
-    internal static bool IsVirtual(JsonNode? cs) =>
-        (Str(cs, "Model") ?? "") is var model && (Str(cs, "Manufacturer") ?? "") is var vendor
-        && (model.Contains("Virtual", StringComparison.OrdinalIgnoreCase) || model.Contains("VMware", StringComparison.OrdinalIgnoreCase)
-            || vendor.Contains("QEMU", StringComparison.OrdinalIgnoreCase) || vendor.Contains("Xen", StringComparison.OrdinalIgnoreCase)
-            || model.Contains("KVM", StringComparison.OrdinalIgnoreCase) || model.Contains("Standard PC", StringComparison.OrdinalIgnoreCase));
+    internal static bool IsVirtual(JsonNode? cs) => VirtualHardware.IsVirtual(Str(cs, "Manufacturer"), Str(cs, "Model"));
 
     private static Section WindowsSection(List<CollectorOutput> servers)
     {

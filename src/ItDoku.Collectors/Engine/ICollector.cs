@@ -25,6 +25,12 @@ public interface ICollector
     bool Accepts(CredentialProfile profile) => true;
     /// <summary>Reihenfolge der passenden Profile; Standard: wie vom Techniker eingetragen.</summary>
     IEnumerable<CredentialProfile> Order(IEnumerable<CredentialProfile> profiles) => profiles;
+
+    /// <summary>
+    /// Nach einer Ablehnung an einem System dort kein weiteres Profil versuchen. Für Dienste, die jeder im Netz vortäuschen
+    /// kann (SSH mit Banner): Ein Server, der alles ablehnt, bekäme sonst nacheinander alle Kennwörter.
+    /// </summary>
+    bool StopAfterRejection => false;
     /// <summary>
     /// Ob die Ablehnungen aller Profile an einem Ziel nur heißen, dass der Dienst dort fehlt (SNMP: mit keinem Profil eine
     /// Antwort). Dann gilt der Auftrag als übersprungen, nicht als fehlgeschlagen.
@@ -73,6 +79,8 @@ public sealed class CollectContext
     public NetworkMapSettings Map { get; init; } = new();
     /// <summary>SNMP-Mitschnitt des Laufs; null, wenn keiner gewählt ist.</summary>
     public Snmp.SnmpCaptureStore? SnmpCapture { get; init; }
+    /// <summary>Linux: sudo -n für die Lesebefehle des Skripts, je Lauf gewählt.</summary>
+    public bool LinuxSudo { get; init; }
     private readonly RunShared _shared;
     private readonly SharedWait? _sharedWait;
     private readonly List<string> _claims = [];

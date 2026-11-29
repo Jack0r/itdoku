@@ -33,6 +33,8 @@ public sealed partial class CliOptionsTests
         // Gegenprobe: die Suche findet wirklich die gelesenen Optionen.
         Assert.NotEmpty(used);
         if (command == "run") Assert.Contains("uplink-macs", used);
+        if (command == "run") Assert.Contains("linux-sudo", used);
+        if (command == "run") Assert.Contains("ssh-key", used);
         foreach (var key in used)
             Assert.True(allowed.Contains($"\"{key}\"", StringComparison.Ordinal), $"--{key} wird gelesen, steht aber nicht in den erlaubten Optionen von „{command}“");
     }

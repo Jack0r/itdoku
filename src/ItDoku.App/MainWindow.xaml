@@ -116,7 +116,7 @@
                             </Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
                                 <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
-                                <RowDefinition /><RowDefinition />
+                                <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
                             </Grid.RowDefinitions>
                             <TextBlock Text="Gleichzeitige Abfragen" VerticalAlignment="Center" />
                             <TextBox Grid.Column="1" Text="{Binding Parallelism, UpdateSourceTrigger=PropertyChanged}" />
@@ -140,6 +140,12 @@
                             <TextBlock Grid.Row="8" Grid.ColumnSpan="3" Style="{StaticResource Hint}" Foreground="DarkRed" TextWrapping="Wrap" MaxWidth="560"
                                        HorizontalAlignment="Left" Visibility="{Binding ShowVendorTreeWarning, Converter={StaticResource BoolVisible}}"
                                        Text="Achtung: Der Herstellerbaum liest auch Objekte, die ITDoku sonst nicht liest. Gesperrte Bereiche (Kennwörter, Konfiguration, Befehle) bleiben außen vor, das Gerät liest aber das erste Objekt eines solchen Bereichs, bevor ITDoku es verwirft. Bei unbekannten Herstellern kann es Objekte geben, die beim Lesen etwas auslösen und noch in keiner Sperrliste stehen. Nur mit Zustimmung des Kunden und möglichst an einzelnen Geräten. Mit SNMPv2c geht alles unverschlüsselt über das Netz. Freitexte aus dem Herstellerbaum vor der Weitergabe prüfen." />
+                            <TextBlock Grid.Row="9" Text="Linux: sudo -n für Lesebefehle (nur dieser Lauf)" VerticalAlignment="Center"
+                                       ToolTip="Das Linux-Skript ruft einzelne Lesebefehle mit sudo -n auf (Firewall-Regeln, LVM, Seriennummer, Crontabs, Container). Ohne sudo liest es nur, was das Konto selbst darf." />
+                            <CheckBox Grid.Row="9" Grid.Column="1" VerticalAlignment="Center" IsChecked="{Binding LinuxSudo}" />
+                            <TextBlock Grid.Row="10" Grid.ColumnSpan="3" Style="{StaticResource Hint}" Foreground="DarkRed" TextWrapping="Wrap" MaxWidth="560"
+                                       HorizontalAlignment="Left" Visibility="{Binding LinuxSudo, Converter={StaticResource BoolVisible}}"
+                                       Text="Achtung: Steht das Konto nicht in sudoers, meldet sudo jeden Versuch im Auth-Log und schickt in der Regel eine Sicherheits-Mail an root. Nur nach Absprache mit dem Kunden, am besten mit einem Eintrag in sudoers nur für diese Lesebefehle." />
                         </Grid>
                     </Expander>
                 </StackPanel>
@@ -210,10 +216,17 @@
                         </StackPanel>
                         <TextBlock Grid.Row="2" Grid.Column="2" Grid.ColumnSpan="2" Style="{StaticResource Hint}" VerticalAlignment="Bottom"
                                    Visibility="{Binding NewIsPassword, Converter={StaticResource BoolVisible}}"
-                                   Text="Konten ohne Domäne (z. B. root) auf „Nur Management-Boards“ oder „Nur Virtualisierung“ stellen: An Windows-Servern abgelehnt, wären sie für den ganzen Lauf gesperrt. Ans vCenter gehen nur Konten mit Domäne und Zweck „Nur Virtualisierung“ (z. B. itdoku@vsphere.local)." />
+                                   Text="Linux-Konten auf „Nur Linux (SSH)“ stellen; „Alle Systeme“ geht nie an Linux. Konten ohne Domäne (z. B. root) auf „Nur Management-Boards“ oder „Nur Virtualisierung“ stellen: An Windows-Servern abgelehnt, wären sie für den ganzen Lauf gesperrt. Ans vCenter gehen nur Konten mit Domäne und Zweck „Nur Virtualisierung“ (z. B. itdoku@vsphere.local)." />
                         <TextBlock Grid.Row="2" Grid.ColumnSpan="4" Style="{StaticResource Hint}"
                                    Visibility="{Binding NewIsToken, Converter={StaticResource BoolVisible}}"
                                    Text="Das Token geht nur an Systeme, die sich bei der Suche als Proxmox VE ausgeben (Port 8006). Ein Gerät im Netz kann das vortäuschen, daher ein Token anlegen, das nur lesen darf: Benutzer (z. B. itdoku@pve) mit der Rolle PVEAuditor auf „/“, Token mit Rechtetrennung und dieselbe Rolle am Token." />
+                        <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Margin="0,0,8,0" Visibility="{Binding NewIsSshKey, Converter={StaticResource BoolVisible}}">
+                            <TextBlock Style="{StaticResource Label}" Text="Schlüsseldatei (vollständiger Pfad)" />
+                            <TextBox Text="{Binding NewKeyFile, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                        <TextBlock Grid.Row="3" Grid.ColumnSpan="4" Style="{StaticResource Hint}"
+                                   Visibility="{Binding NewIsSshKey, Converter={StaticResource BoolVisible}}"
+                                   Text="SSH-Profile gehen nur an Systeme, die die Suche mit einem Linux-SSH-Banner gefunden hat. Beim ersten Kontakt wird der Host-Schlüssel gespeichert (je Kunde), ein späterer abweichender Schlüssel bricht ab. Ein Schlüssel ist sicherer als ein Kennwort: Beim ersten Kontakt ist der Server noch nicht bestätigt." />
                         <StackPanel Grid.Row="2" Margin="0,0,8,0" Visibility="{Binding NewIsSnmpV3, Converter={StaticResource BoolVisible}}">
                             <TextBlock Style="{StaticResource Label}" Text="Auth-Verfahren" />
                             <ComboBox ItemsSource="{x:Static vm:SnmpAuthOption.Options}" SelectedItem="{Binding NewSnmpAuth}" DisplayMemberPath="Label" />

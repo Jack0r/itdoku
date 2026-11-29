@@ -18,8 +18,12 @@ public sealed class TransportSettings(ScopePolicy scope, IAuditSink audit)
     /// </summary>
     public bool AllowSnmpVendorWalk { get; init; }
 
+    /// <summary>SSH-Host-Schlüssel (TOFU); ohne Pfad nur für diesen Lauf im Speicher.</summary>
+    public Ssh.SshHostKeyStore SshHostKeys { get; init; } = new(null);
+
     /// <summary>Gleiche Einstellungen mit anderem Zeitlimit (eine Stelle, damit neue Eigenschaften nicht verloren gehen).</summary>
-    public TransportSettings WithTimeout(TimeSpan timeout) => new(Scope, Audit) { Timeout = timeout, AllowSnmpVendorWalk = AllowSnmpVendorWalk };
+    public TransportSettings WithTimeout(TimeSpan timeout) =>
+        new(Scope, Audit) { Timeout = timeout, AllowSnmpVendorWalk = AllowSnmpVendorWalk, SshHostKeys = SshHostKeys };
 }
 
 /// <summary>
