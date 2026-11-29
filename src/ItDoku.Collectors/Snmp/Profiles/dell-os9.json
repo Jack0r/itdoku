@@ -1,0 +1,36 @@
+{
+  // Dell Networking OS9 / Force10 (S-, Z-Serie). Je Stack-Einheit: Modell, Seriennummer, Service-Tag, Version,
+  // Rolle, Zustand, Temperatur. Lüfter, Netzteile und CPU haben einen dreiteiligen Index und keinen Skalar
+  // dahinter, der als Anker taugt: nicht gelesen. Gesperrt: Konfigurationskopie, Syslog.
+  // dellNetStackUnitDescription fehlt absichtlich: Der Name enthält „script“ und fällt unter die Namenssperre.
+  "vendor": "Dell",
+  "family": "Networking OS9",
+  "mib": "DELL-NETWORKING-CHASSIS-MIB",
+  "source": "https://github.com/librenms/librenms/blob/master/mibs/dell/DELL-NETWORKING-CHASSIS-MIB",
+  "class": "network",
+  "match": { "objectIds": [ "1.3.6.1.4.1.6027.1" ] },
+  "tables": [
+    {
+      "title": "Stack-Einheiten",
+      "entry": "1.3.6.1.4.1.6027.3.26.1.3.4.1",
+      "object": "dellNetStackUnitEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 2, "label": "Einheit", "object": "dellNetStackUnitNumber" },
+        { "column": 11, "label": "Seriennummer", "object": "dellNetStackUnitSerialNumber" },
+        { "column": 23, "label": "Service-Tag", "object": "dellNetStackUnitServiceTag" },
+        { "column": 10, "label": "Version", "object": "dellNetStackUnitCodeVersion" },
+        { "column": 4, "label": "Rolle", "object": "dellNetStackUnitMgmtStatus",
+          "states": { "1": "Management", "2": "Standby", "3": "Mitglied", "4": "nicht zugeordnet" } },
+        { "column": 8, "label": "Zustand", "object": "dellNetStackUnitStatus",
+          "states": { "1": "ok", "2": "nicht unterstützt", "3": "Code-Abweichung", "4": "Konfigurationsabweichung", "5": "ausgefallen", "6": "nicht vorhanden" },
+          "problems": [ "2", "3", "4", "5" ] },
+        { "column": 13, "label": "Temperatur", "object": "dellNetStackUnitTemp", "unit": "°C" }
+      ]
+    }
+  ],
+  "denied": [
+    { "oid": "1.3.6.1.4.1.6027.3.5", "object": "f10CopyConfigMib", "reason": "Konfiguration" },
+    { "oid": "1.3.6.1.4.1.6027.3.30", "object": "dellNetSyslogMib", "reason": "Log" }
+  ]
+}

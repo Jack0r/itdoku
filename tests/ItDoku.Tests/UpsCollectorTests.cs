@@ -436,9 +436,14 @@ public sealed class UpsCollectorTests
         Assert.Null(ups["batteryTemperatureC"]);
         Assert.Equal((7L, 3000L), ((long?)ups["runtimeMinutes"], (long?)ups["ratedVa"]));
         Assert.Equal(CollectStatus.Ok, output.Status);
-        // Gegenprobe: Das kombinierte GET scheiterte wirklich, danach kamen Einzelabfragen.
-        Assert.Contains(agent.Requests, r => r.Oids.Count > 1 && r.Oids.Contains($"{Rfc}.2.7.0"));
-        Assert.Contains(agent.Requests, r => r.Oids.Count == 1 && r.Oids[0] == $"{Rfc}.2.3.0");
+        // Gegenprobe: Das kombinierte GET scheiterte wirklich, danach wurde halbiert bis zum unbekannten Objekt allein.
+        var failed = agent.Requests.Where(r => r.Oids.Contains($"{Rfc}.2.7.0")).ToList();
+        var first = failed.MaxBy(r => r.Oids.Count)!;
+        Assert.True(first.Oids.Count > 4, $"{first.Oids.Count}");
+        Assert.Equal(1, failed.Min(r => r.Oids.Count));
+        // Budget: Halbieren statt jedes Objekt einzeln (das wären so viele Anfragen wie Objekte im ersten GET).
+        var after = agent.Requests.Count(r => r.Sequence > first.Sequence && r.Oids.All(first.Oids.Contains));
+        Assert.True(after <= 2 * (int)Math.Ceiling(Math.Log2(first.Oids.Count)), $"{after} Anfragen für {first.Oids.Count} Objekte");
     }
 
     [Fact]

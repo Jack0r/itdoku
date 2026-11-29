@@ -1,0 +1,40 @@
+{
+  // Ubiquiti EdgeSwitch / ältere UniFi-Switches (Broadcom FASTPATH, Kennung 4413). Probe auf das Modell, weil 4413
+  // auch andere FASTPATH-OEMs melden. Lüfter, Netzteile und Einzelsensoren haben einen zusammengesetzten Index
+  // (Einheit, Nummer) und keinen sicheren Anker dahinter (danach folgt die LED-Steuerung): nicht gelesen.
+  // Gesperrt: Konfigurationsgruppe (Benutzer, Kennwörter, Communities), Systemgruppe (Aktionen), Trap-Log, LED-Steuerung.
+  "vendor": "Ubiquiti",
+  "family": "EdgeSwitch",
+  "mib": "EdgeSwitch-SWITCHING-MIB, EdgeSwitch-BOXSERVICES-PRIVATE-MIB",
+  "source": "https://github.com/librenms/librenms/blob/master/mibs/edgeswitch/EdgeSwitch-SWITCHING-MIB",
+  "class": "network",
+  "match": { "objectIds": [ "1.3.6.1.4.1.4413", "1.3.6.1.4.1.41112" ], "probe": "1.3.6.1.4.1.4413.1.1.1.1.1.3.0" },
+  "values": [
+    { "key": "model", "label": "Modell", "oid": "1.3.6.1.4.1.4413.1.1.1.1.1.3.0", "object": "agentInventoryMachineModel" },
+    { "key": "serial", "label": "Seriennummer", "oid": "1.3.6.1.4.1.4413.1.1.1.1.1.4.0", "object": "agentInventorySerialNumber" },
+    { "key": "firmware", "label": "Firmware", "oid": "1.3.6.1.4.1.4413.1.1.1.1.1.13.0", "object": "agentInventorySoftwareVersion" },
+    { "label": "CPU-Last", "oid": "1.3.6.1.4.1.4413.1.1.1.1.4.9.0", "object": "agentSwitchCpuProcessTotalUtilization" },
+    { "label": "Arbeitsspeicher", "oid": "1.3.6.1.4.1.4413.1.1.1.1.4.2.0", "object": "agentSwitchCpuProcessMemAvailable", "format": "kilobytes" },
+    { "label": "Arbeitsspeicher frei", "oid": "1.3.6.1.4.1.4413.1.1.1.1.4.1.0", "object": "agentSwitchCpuProcessMemFree", "format": "kilobytes" }
+  ],
+  "tables": [
+    {
+      "title": "Temperatur je Einheit",
+      "entry": "1.3.6.1.4.1.4413.1.1.43.1.15.1",
+      "object": "boxServicesTempUnitEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 3, "label": "Temperatur", "object": "boxServicesTempUnitTemperature", "unit": "°C" },
+        { "column": 2, "label": "Zustand", "object": "boxServicesTempUnitState",
+          "states": { "0": "niedrig", "1": "normal", "2": "Warnung", "3": "kritisch", "4": "abgeschaltet", "5": "nicht vorhanden", "6": "außer Betrieb" },
+          "problems": [ "0", "2", "3", "4", "6" ] }
+      ]
+    }
+  ],
+  "denied": [
+    { "oid": "1.3.6.1.4.1.4413.1.1.1.1.2", "object": "agentTrapLogGroup", "reason": "Log" },
+    { "oid": "1.3.6.1.4.1.4413.1.1.1.2", "object": "agentConfigGroup", "reason": "Kennwort" },
+    { "oid": "1.3.6.1.4.1.4413.1.1.1.3", "object": "agentSystemGroup", "reason": "Steuerung" },
+    { "oid": "1.3.6.1.4.1.4413.1.1.43.4", "object": "boxsLocatorLedConfigGroup", "reason": "Steuerung" }
+  ]
+}

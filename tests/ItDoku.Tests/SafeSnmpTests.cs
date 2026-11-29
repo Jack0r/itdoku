@@ -700,5 +700,17 @@ public sealed class SafeSnmpTests
             || AuditText(e).Contains("zzzqa-falsche-community", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void A_walk_root_must_not_contain_a_denied_tree()
+    {
+        // Jede heutige Freigabe ist walkbar (keine Sperre unter einer Freigabe).
+        Assert.All(SafeSnmp.AllowedRoots.Concat(SafeSnmp.ProfileRoots), r => Assert.True(SafeSnmp.CanWalk(r, SafeSnmp.AllowedRoots, SafeSnmp.DeniedRoots), r));
+        // Gegenprobe: eine breite Freigabe über einer Sperre wäre als Wurzel erlaubt, als Walk nicht.
+        string[] allowed = ["1.3.6.1.2.1.25"], denied = ["1.3.6.1.2.1.25.4"];
+        Assert.True(SafeSnmp.IsAllowed("1.3.6.1.2.1.25", allowed, denied));
+        Assert.False(SafeSnmp.CanWalk("1.3.6.1.2.1.25", allowed, denied));
+        Assert.True(SafeSnmp.CanWalk("1.3.6.1.2.1.25.2", allowed, denied));
+    }
+
     private static string AuditText(AuditEntry e) => $"{e.Target}|{e.Transport}|{e.Operation}|{e.Outcome}|{e.Detail}";
 }

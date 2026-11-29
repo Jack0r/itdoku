@@ -1,0 +1,64 @@
+{
+  // Synology DSM. Meldet meist die Net-SNMP-Kennung 8072.3.2.10: dann erkannt an systemStatus (Probe).
+  // Gelesen: Systemzustand, Lüfter, Netzteil, Modell, DSM-Version, Platten, RAID. Nicht: Dienste (6574.6),
+  // Netzwerk-USV-Kontakt (6574.4), Speicher-I/O; Net-SNMP extend/UCD (Befehle) sind ohnehin gesperrt.
+  "vendor": "Synology",
+  "mib": "SYNOLOGY-SYSTEM-MIB, SYNOLOGY-DISK-MIB, SYNOLOGY-RAID-MIB",
+  "source": "https://github.com/librenms/librenms/tree/master/mibs/synology",
+  "class": "storage",
+  "match": { "objectIds": [ "1.3.6.1.4.1.6574" ], "probe": "1.3.6.1.4.1.6574.1.1.0", "probeGeneric": true },
+  "values": [
+    { "key": "model", "label": "Modell", "oid": "1.3.6.1.4.1.6574.1.5.1.0", "object": "modelName" },
+    { "key": "serial", "label": "Seriennummer", "oid": "1.3.6.1.4.1.6574.1.5.2.0", "object": "serialNumber" },
+    { "key": "firmware", "label": "DSM", "oid": "1.3.6.1.4.1.6574.1.5.3.0", "object": "version" },
+    { "label": "Systemzustand", "oid": "1.3.6.1.4.1.6574.1.1.0", "object": "systemStatus",
+      "states": { "1": "normal", "2": "Fehler (Volume ausgefallen)" }, "problems": [ "2" ] },
+    { "label": "Temperatur", "oid": "1.3.6.1.4.1.6574.1.2.0", "object": "temperature", "unit": "°C" },
+    { "label": "Netzteil", "oid": "1.3.6.1.4.1.6574.1.3.0", "object": "powerStatus",
+      "states": { "1": "normal", "2": "Fehler" }, "problems": [ "2" ] },
+    { "label": "Systemlüfter", "oid": "1.3.6.1.4.1.6574.1.4.1.0", "object": "systemFanStatus",
+      "states": { "1": "normal", "2": "Fehler" }, "problems": [ "2" ] },
+    { "label": "CPU-Lüfter", "oid": "1.3.6.1.4.1.6574.1.4.2.0", "object": "cpuFanStatus",
+      "states": { "1": "normal", "2": "Fehler" }, "problems": [ "2" ] },
+    { "label": "DSM-Update", "oid": "1.3.6.1.4.1.6574.1.5.4.0", "object": "upgradeAvailable",
+      "states": { "1": "verfügbar", "2": "aktuell", "3": "wird geprüft", "4": "keine Verbindung zum Updateserver", "5": "sonstiges" } }
+  ],
+  "tables": [
+    {
+      "title": "Platten",
+      "entry": "1.3.6.1.4.1.6574.2.1.1",
+      "object": "diskEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 2, "label": "Platte", "object": "diskID" },
+        { "column": 3, "label": "Modell", "object": "diskModel" },
+        { "column": 5, "label": "Zustand", "object": "diskStatus",
+          "states": { "1": "normal", "2": "initialisiert", "3": "nicht initialisiert", "4": "Systempartition defekt", "5": "defekt", "6": "getrennt" },
+          "problems": [ "4", "5" ] },
+        { "column": 13, "label": "Gesundheit", "object": "diskHealthStatus",
+          "states": { "1": "normal", "2": "Warnung", "3": "kritisch", "4": "fällt aus" }, "problems": [ "2", "3", "4" ] },
+        { "column": 6, "label": "Temperatur", "object": "diskTemperature", "unit": "°C" }
+      ]
+    },
+    {
+      "title": "RAID",
+      "entry": "1.3.6.1.4.1.6574.3.1.1",
+      "object": "raidEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 2, "label": "Name", "object": "raidName" },
+        { "column": 3, "label": "Zustand", "object": "raidStatus",
+          "states": { "1": "normal", "2": "wird repariert", "3": "wird migriert", "4": "wird erweitert", "5": "wird gelöscht", "6": "wird erstellt",
+                      "7": "wird synchronisiert", "8": "Paritätsprüfung", "9": "wird zusammengesetzt", "10": "wird abgebrochen", "11": "beeinträchtigt", "12": "ausgefallen" },
+          "problems": [ "11", "12" ] },
+        { "column": 5, "label": "Größe", "object": "raidTotalSize", "format": "bytes" },
+        { "column": 4, "label": "Frei", "object": "raidFreeSize", "format": "bytes" }
+      ]
+    }
+  ],
+  "denied": [
+    { "oid": "1.3.6.1.4.1.6574.4", "object": "SYNOLOGY-UPS-MIB (Teilbaum)", "reason": "USV am NAS; die USV selbst steht im eigenen Kapitel" },
+    { "oid": "1.3.6.1.4.1.6574.6", "object": "SYNOLOGY-SERVICES-MIB (Teilbaum)", "reason": "Dienste mit angemeldeten Benutzern" },
+    { "oid": "1.3.6.1.4.1.6574.201", "object": "Teilbaum 201 (Recherche)", "reason": "nicht nötig, Inhalt nicht dokumentiert" }
+  ]
+}

@@ -16,5 +16,7 @@
   <ItemGroup>
     <!-- Remote-Skripte werden eingebettet und vor der Ausführung per SHA256 geprüft -->
     <EmbeddedResource Include="Scripts\**\*.ps1" />
+    <!-- SNMP-Geräteprofile je Hersteller (nur lesende Objekte; Freigabe zusätzlich in SafeSnmp) -->
+    <EmbeddedResource Include="Snmp\Profiles\*.json" />
   </ItemGroup>
 </Project>

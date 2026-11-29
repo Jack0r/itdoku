@@ -1,0 +1,90 @@
+{
+  // QNAP QTS (NAS-MIB). Kennung 24681 oder Net-SNMP: dann erkannt am Modell des ersten Gehäuses (Probe).
+  // Firmware steht in der ENTITY-MIB. Nicht gelesen: Ereignistexte (24681.1.1), Dienste und Freigaben.
+  // Ältere Firmware ohne den Baum 24681.1.4 bekommt hier nichts (nur Standard-MIBs).
+  // Zustände von RAID und Volumes sind in der MIB nicht aufgezählt: angezeigt, aber ohne Problemhinweis.
+  "vendor": "QNAP",
+  "mib": "NAS-MIB",
+  "source": "https://github.com/librenms/librenms/blob/master/mibs/qnap/NAS-MIB",
+  "class": "storage",
+  "match": { "objectIds": [ "1.3.6.1.4.1.24681" ], "probe": "1.3.6.1.4.1.24681.1.4.1.1.1.1.1.2.1.3.1", "probeGeneric": true },
+  "tables": [
+    {
+      "title": "Gehäuse",
+      "entry": "1.3.6.1.4.1.24681.1.4.1.1.1.1.1.2.1",
+      "object": "enclosureTableEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 6, "label": "Name", "object": "enclosureName" },
+        { "column": 3, "label": "Modell", "object": "enclosureModel" },
+        { "column": 4, "label": "Seriennummer", "object": "enclosureSerialNum" },
+        { "column": 7, "label": "Temperatur", "object": "enclosureSystemTemp", "unit": "°C" }
+      ]
+    },
+    {
+      "title": "Lüfter",
+      "entry": "1.3.6.1.4.1.24681.1.4.1.1.1.1.2.2.1",
+      "object": "systemFan2TableEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 2, "label": "Lüfter", "object": "systemFanID", "name": true },
+        { "column": 4, "label": "Zustand", "object": "systemFanStatus", "states": { "0": "in Ordnung", "-1": "Fehler" }, "problems": [ "-1" ] },
+        { "column": 5, "label": "Drehzahl", "object": "systemFanSpeed", "unit": "U/min" }
+      ]
+    },
+    {
+      "title": "Netzteile",
+      "entry": "1.3.6.1.4.1.24681.1.4.1.1.1.1.3.2.1",
+      "object": "systemPowerTableEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 2, "label": "Netzteil", "object": "systemPowerID", "name": true },
+        { "column": 4, "label": "Zustand", "object": "systemPowerStatus", "states": { "0": "in Ordnung", "-1": "Fehler" }, "problems": [ "-1" ] }
+      ]
+    },
+    {
+      "title": "Platten",
+      "entry": "1.3.6.1.4.1.24681.1.4.1.1.1.1.5.2.1",
+      "object": "diskTableEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 2, "label": "Platte", "object": "diskID", "name": true },
+        { "column": 8, "label": "Modell", "object": "diskModel" },
+        { "column": 4, "label": "Zustand", "object": "diskSummary", "problems": [ "Warning", "Abnormal" ] },
+        { "column": 5, "label": "SMART", "object": "diskSmartInfo",
+          "states": { "0": "gut", "1": "Warnung", "2": "auffällig", "-1": "Fehler" }, "problems": [ "1", "2", "-1" ] },
+        { "column": 6, "label": "Temperatur", "object": "diskTemperture", "unit": "°C" },
+        { "column": 9, "label": "Größe", "object": "diskCapacity", "format": "bytes" }
+      ]
+    },
+    {
+      "title": "RAID",
+      "entry": "1.3.6.1.4.1.24681.1.4.1.1.1.2.1.2.1",
+      "object": "raidGroupTableEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 2, "label": "RAID", "object": "raidID" },
+        { "column": 7, "label": "Level", "object": "raidLevel" },
+        { "column": 5, "label": "Zustand", "object": "raidStatus" },
+        { "column": 3, "label": "Größe", "object": "raidCapacity", "format": "bytes" },
+        { "column": 4, "label": "Frei", "object": "raidFreeSize", "format": "bytes" }
+      ]
+    },
+    {
+      "title": "Volumes",
+      "entry": "1.3.6.1.4.1.24681.1.4.1.1.1.2.3.2.1",
+      "object": "volumeTableEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 8, "label": "Name", "object": "volumeName" },
+        { "column": 5, "label": "Zustand", "object": "volumeStatus" },
+        { "column": 3, "label": "Größe", "object": "volumeCapacity", "format": "bytes" },
+        { "column": 4, "label": "Frei", "object": "volumeFreeSize", "format": "bytes" }
+      ]
+    }
+  ],
+  "denied": [
+    { "oid": "1.3.6.1.4.1.24681.1.1", "object": "systemEventMsg", "reason": "Ereignistexte (Benutzernamen, Adressen)" },
+    { "oid": "1.3.6.1.4.1.55062.1.14", "object": "QTS-MIB (Teilbaum Dienste)", "reason": "Dienste und Freigaben" }
+  ]
+}

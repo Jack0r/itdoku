@@ -1,0 +1,84 @@
+{
+  // HPE/Aruba ProCurve bzw. ArubaOS-Switch (2530, 2930, 3810, 5400 …). Modell aus sysDescr/ENTITY-MIB.
+  // Alle Tabellen haben einen einfachen Index (Sensor, Schacht, Lüfter, Stack-Mitglied) und werden per GET gelesen.
+  // Gesperrt: icfSecurity (Kennwort, Communities), hpConfig (TFTP/SSH-Schalter), Benutzer-Anmeldung, SNMP-Verwaltung.
+  "vendor": "HPE Aruba",
+  "family": "ProCurve / ArubaOS-Switch",
+  "mib": "NETSWITCH-MIB, SEMI-MIB, STATISTICS-MIB, HP-ICF-CHASSIS, POWERSUPPLY-MIB, FAN-MIB, HP-STACK-MIB",
+  "source": "https://github.com/librenms/librenms/blob/master/mibs/hp/HP-ICF-CHASSIS",
+  "class": "network",
+  "match": { "objectIds": [ "1.3.6.1.4.1.11.2.3.7.11", "1.3.6.1.4.1.11.2.3.7.8.5" ] },
+  "values": [
+    { "key": "serial", "label": "Seriennummer", "oid": "1.3.6.1.4.1.11.2.36.1.1.2.9.0", "object": "hpHttpMgSerialNumber" },
+    { "key": "firmware", "label": "Firmware", "oid": "1.3.6.1.4.1.11.2.14.11.5.1.1.3.0", "object": "hpSwitchOsVersion" },
+    { "label": "ROM-Version", "oid": "1.3.6.1.4.1.11.2.14.11.5.1.1.4.0", "object": "hpSwitchRomVersion" },
+    { "label": "CPU-Last", "oid": "1.3.6.1.4.1.11.2.14.11.5.1.9.6.1.0", "object": "hpSwitchCpuStat", "unit": "%" }
+  ],
+  "tables": [
+    {
+      "title": "Sensoren (Lüfter, Netzteil, Temperatur)",
+      "entry": "1.3.6.1.4.1.11.2.14.11.1.2.6.1",
+      "object": "hpicfSensorEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 7, "label": "Sensor", "object": "hpicfSensorDescr" },
+        { "column": 4, "label": "Zustand", "object": "hpicfSensorStatus",
+          "states": { "1": "unbekannt", "2": "fehlerhaft", "3": "Warnung", "4": "gut", "5": "nicht vorhanden" }, "problems": [ "2", "3" ] }
+      ]
+    },
+    {
+      "title": "Netzteile",
+      "entry": "1.3.6.1.4.1.11.2.14.11.5.1.55.1.1.1",
+      "object": "hpicfPsEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 9, "label": "Modell", "object": "hpicfPsModel" },
+        { "column": 2, "label": "Zustand", "object": "hpicfPsState",
+          "states": { "1": "nicht vorhanden", "2": "nicht eingesteckt", "3": "in Betrieb", "4": "ausgefallen", "5": "dauerhaft ausgefallen", "6": "Maximum", "7": "Hilfsversorgung ausgefallen", "8": "ohne Strom", "9": "Hilfsversorgung ohne Strom" },
+          "problems": [ "2", "4", "5", "7", "8", "9" ] },
+        { "column": 4, "label": "Temperatur", "object": "hpicfPsTemp", "unit": "°C" }
+      ]
+    },
+    {
+      "title": "Lüfter",
+      "entry": "1.3.6.1.4.1.11.2.14.11.5.1.54.2.1.1",
+      "object": "hpicfFanEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 4, "label": "Zustand", "object": "hpicfFanState",
+          "states": { "0": "ausgefallen", "1": "entfernt", "2": "aus", "3": "zu langsam", "4": "zu schnell", "5": "ok", "6": "Maximum" },
+          "problems": [ "0", "3", "4" ] }
+      ]
+    },
+    {
+      "title": "Arbeitsspeicher",
+      "entry": "1.3.6.1.4.1.11.2.14.11.5.1.1.2.1.1.1",
+      "object": "hpLocalMemEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 5, "label": "gesamt", "object": "hpLocalMemTotalBytes", "format": "bytes" },
+        { "column": 6, "label": "frei", "object": "hpLocalMemFreeBytes", "format": "bytes" }
+      ]
+    },
+    {
+      "title": "Stack-Mitglieder",
+      "entry": "1.3.6.1.4.1.11.2.14.11.5.1.69.1.3.1",
+      "object": "hpStackMemberEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 10, "label": "Modell", "object": "hpStackMemberProductName" },
+        { "column": 14, "label": "Seriennummer", "object": "hpStackMemberSerialNum" },
+        { "column": 19, "label": "Firmware", "object": "hpStackMemberOsVersion" },
+        { "column": 9, "label": "Zustand", "object": "hpStackMemberState",
+          "states": { "0": "frei", "1": "fehlt", "2": "vorkonfiguriert", "3": "Commander", "4": "Standby", "5": "Mitglied", "6": "heruntergefahren", "7": "startet", "8": "Kommunikationsfehler", "9": "inkompatibles OS", "10": "unbekannt", "11": "Standby startet" },
+          "problems": [ "1", "8", "9" ] }
+      ]
+    }
+  ],
+  "denied": [
+    { "oid": "1.3.6.1.4.1.11.2.14.4", "object": "icfSecurity", "reason": "Kennwort" },
+    { "oid": "1.3.6.1.4.1.11.2.14.11.5.1.7", "object": "hpConfig", "reason": "Steuerung" },
+    { "oid": "1.3.6.1.4.1.11.2.14.11.5.1.19", "object": "hpicfUsrAuthMIB", "reason": "Kennwort" },
+    { "oid": "1.3.6.1.4.1.11.2.14.11.5.1.38", "object": "hpicfSnmpMIB", "reason": "Community" }
+  ]
+}

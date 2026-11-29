@@ -19,16 +19,16 @@ public static partial class DocumentBuilder
 
     private static Section? SnmpSection(IReadOnlyList<CollectorOutput> outputs)
     {
-        // USVs haben ein eigenes Kapitel.
-        var all = outputs.Where(o => o.Collector == "snmp" && !IsUps(o)).ToList();
+        // USVs und Speichersysteme haben eigene Kapitel.
+        var all = outputs.Where(o => o.Collector == "snmp" && !IsUps(o) && !IsStorage(o)).ToList();
         if (all.Count == 0) return null;
         var section = new Section("Netzwerkgeräte (SNMP)");
         var read = all.Where(o => o.Data["snmp"] is JsonObject).OrderBy(SnmpTitle, StringComparer.OrdinalIgnoreCase).ToList();
-        var anyUps = outputs.Any(IsUps);
+        var anyOwnChapter = outputs.Any(o => IsUps(o) || IsStorage(o));
         section.Paragraph(read.Count switch
         {
-            // Wurden nur USVs gelesen, ist „kein Netzwerkgerät“ kein Fehler.
-            0 when anyUps => "Außer den USVs (eigenes Kapitel) wurde kein Gerät über SNMP gelesen.",
+            // Wurden nur USVs oder Speichersysteme gelesen, ist „kein Netzwerkgerät“ kein Fehler.
+            0 when anyOwnChapter => "Außer USVs und Speichersystemen (eigene Kapitel) wurde kein Gerät über SNMP gelesen.",
             0 => "Kein Netzwerkgerät konnte über SNMP gelesen werden.",
             1 => "1 Netzwerkgerät über SNMP gelesen.",
             _ => $"{read.Count} Netzwerkgeräte über SNMP gelesen.",
@@ -84,12 +84,20 @@ public static partial class DocumentBuilder
         var chassis = Rows(snmp, "entities").Where(e => Str(e, "class") == "chassis").ToList();
         var first = chassis.FirstOrDefault();
         var budget = Rows(snmp, "poeBudget").ToList();
+        // Herstellerprofil: Eckdaten aus Herstellerobjekten gehen vor (Profile nennen sie nur, wo die ENTITY-MIB nichts
+        // oder nur Allgemeines liefert).
+        var profile = snmp["profile"];
+        var problems = Rows(profile, "deviceProblems").Select(p => $"Gerät meldet: {p}").ToList();
+        if (problems.Count > 0) s.Note(string.Join(" ", problems.Select(h => h.EndsWith('.') ? h : h + ".")));
         s.KeyValues(
-            ("Hersteller", Str(sys, "vendor")),
-            ("Modell", Str(first, "model") ?? Str(first, "description")),
-            ("Seriennummer", chassis.Count > 1 ? string.Join(", ", chassis.Select(c => Str(c, "serial")).Where(x => x is not null)) is { Length: > 0 } serials ? serials : null
-                : Str(first, "serial")),
-            ("Software", Str(first, "software") ?? Str(first, "firmware")),
+            ("Hersteller", Str(sys, "vendor") ?? Str(profile, "vendor")),
+            ("Modell", Str(profile, "model") ?? Str(first, "model") ?? Str(first, "description")),
+            ("Seriennummer", Str(profile, "serial") ?? (chassis.Count > 1
+                ? string.Join(", ", chassis.Select(c => Str(c, "serial")).Where(x => x is not null)) is { Length: > 0 } serials ? serials : null
+                : Str(first, "serial"))),
+            ("Software", Str(profile, "firmware") ?? Str(first, "software") ?? Str(first, "firmware")),
+            ("Geräteprofil", profile is not null ? Str(profile, "name")
+                : Bool(snmp, "profileMissing") == true ? "Profil fehlt (nur Standard-MIBs gelesen)" : null),
             ("Beschreibung", Str(sys, "description")),
             ("Standort", Str(sys, "location")),
             ("Kontakt", Str(sys, "contact")),
@@ -104,6 +112,17 @@ public static partial class DocumentBuilder
         var byIndex = ports.Where(p => Num(p, "ifIndex") is not null).GroupBy(p => (int)Num(p, "ifIndex")!.Value).ToDictionary(g => g.Key, g => g.First());
         string PortName(JsonNode? node, string key) =>
             Num(node, key) is { } i && byIndex.TryGetValue((int)i, out var p) ? Str(p, "name") ?? i.ToString("0", De) : "";
+
+        AddIfFilled(s, "Herstellerwerte", sub =>
+        {
+            var values = Rows(profile, "values").Select(v => (Str(v, "label") ?? "", Str(v, "value"))).ToArray();
+            if (values.Length > 0) sub.KeyValues(values);
+            foreach (var table in Rows(profile, "tables"))
+                AddIfFilled(sub, Str(table, "title") ?? "Tabelle", t => t.Table(Rows(table, "columns").Select(c => c.ToString()).ToList(),
+                    Rows(table, "rows").Select(r => (IReadOnlyList<string>)Rows(r, "cells").Select(c => c.ToString()).ToList())));
+        });
+
+        AddHostStorage(s, snmp);
 
         AddIfFilled(s, "Module", sub => sub.Table(["Art", "Name", "Modell", "Seriennummer", "Software/Firmware"],
             Rows(snmp, "entities").Select(e => (IReadOnlyList<string>)

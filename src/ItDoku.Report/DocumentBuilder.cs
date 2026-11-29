@@ -28,6 +28,7 @@ public static partial class DocumentBuilder
         if (VeeamSection(outputs) is { } veeam) doc.Sections.Add(veeam);
         if (SnmpSection(outputs) is { } snmp) doc.Sections.Add(snmp);
         if (UpsSection(outputs) is { } ups) doc.Sections.Add(ups);
+        if (StorageSection(outputs) is { } storage) doc.Sections.Add(storage);
 
         doc.Sections.Add(ProtocolSection(outputs));
         return doc;

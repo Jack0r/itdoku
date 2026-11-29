@@ -73,29 +73,28 @@ internal static class UpsReader
     internal static async Task<Dictionary<string, SnmpValue>> GetTolerantAsync(SafeSnmp snmp, IReadOnlyList<string> oids, CancellationToken ct)
     {
         var result = new Dictionary<string, SnmpValue>(StringComparer.Ordinal);
-        try
+        await GetPartAsync(oids).ConfigureAwait(false);
+        return result;
+
+        // v1-Agenten lehnen die ganze Anfrage ab, wenn ein Objekt fehlt: dann in Hälften teilen statt jedes Objekt
+        // einzeln zu fragen (bei 16 Objekten und einem unbekannten höchstens 9 statt 17 Anfragen).
+        async Task GetPartAsync(IReadOnlyList<string> part)
         {
-            Add(await snmp.GetAsync(oids, ct).ConfigureAwait(false));
-        }
-        catch (SnmpErrorException) when (oids.Count > 1)
-        {
-            foreach (var oid in oids)
+            try
             {
-                try
-                {
-                    Add(await snmp.GetAsync([oid], ct).ConfigureAwait(false));
-                }
-                catch (SnmpErrorException)
-                {
-                    // Dieses Objekt kennt das Gerät nicht.
-                }
+                Add(await snmp.GetAsync(part, ct).ConfigureAwait(false));
+            }
+            catch (SnmpErrorException) when (part.Count > 1)
+            {
+                var half = part.Count / 2;
+                await GetPartAsync(part.Take(half).ToArray()).ConfigureAwait(false);
+                await GetPartAsync(part.Skip(half).ToArray()).ConfigureAwait(false);
+            }
+            catch (SnmpErrorException)
+            {
+                // Dieses Objekt kennt das Gerät nicht.
             }
         }
-        catch (SnmpErrorException)
-        {
-            // Einzelnes Objekt unbekannt.
-        }
-        return result;
 
         void Add(IReadOnlyList<SnmpValue> values)
         {

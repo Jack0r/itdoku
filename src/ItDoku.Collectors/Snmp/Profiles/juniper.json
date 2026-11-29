@@ -1,0 +1,81 @@
+{
+  // Juniper Junos. ENTITY-MIB ist bei Junos lückenhaft; Modell und Seriennummer kommen aus jnxBoxAnatomy.
+  // Die Komponenten-Tabellen haben einen vierteiligen Index und werden gewalkt; Anker ist
+  // jnxBoxKernelMemoryUsedPercent (2636.3.1.16), dazwischen liegt nur jnxBoxAnatomy.
+  // Gesperrt: Konfigurationsverwaltung, Syslog, Benutzer/AAA, Lizenz-MIB.
+  "vendor": "Juniper",
+  "mib": "JUNIPER-MIB, JUNIPER-VIRTUALCHASSIS-MIB",
+  "source": "https://github.com/librenms/librenms/blob/master/mibs/juniper/JUNIPER-MIB",
+  "class": "network",
+  "match": { "objectIds": [ "1.3.6.1.4.1.2636.1" ] },
+  "values": [
+    { "key": "model", "label": "Modell", "oid": "1.3.6.1.4.1.2636.3.1.2.0", "object": "jnxBoxDescr" },
+    { "key": "serial", "label": "Seriennummer", "oid": "1.3.6.1.4.1.2636.3.1.3.0", "object": "jnxBoxSerialNo" },
+    { "label": "Hardware-Revision", "oid": "1.3.6.1.4.1.2636.3.1.4.0", "object": "jnxBoxRevision" },
+    { "label": "Kernel-Speicher belegt", "oid": "1.3.6.1.4.1.2636.3.1.16.0", "object": "jnxBoxKernelMemoryUsedPercent", "unit": "%" }
+  ],
+  "tables": [
+    {
+      "title": "Komponenten",
+      "entry": "1.3.6.1.4.1.2636.3.1.8.1",
+      "object": "jnxContentsEntry",
+      "read": "walk",
+      "anchor": "1.3.6.1.4.1.2636.3.1.16.0",
+      "columns": [
+        { "column": 6, "label": "Komponente", "object": "jnxContentsDescr" },
+        { "column": 7, "label": "Seriennummer", "object": "jnxContentsSerialNo" },
+        { "column": 8, "label": "Revision", "object": "jnxContentsRevision" },
+        { "column": 10, "label": "Teilenummer", "object": "jnxContentsPartNo" }
+      ]
+    },
+    {
+      "title": "Betriebszustand",
+      "entry": "1.3.6.1.4.1.2636.3.1.13.1",
+      "object": "jnxOperatingEntry",
+      "read": "walk",
+      "anchor": "1.3.6.1.4.1.2636.3.1.16.0",
+      "columns": [
+        { "column": 5, "label": "Komponente", "object": "jnxOperatingDescr" },
+        { "column": 6, "label": "Zustand", "object": "jnxOperatingState",
+          "states": { "1": "unbekannt", "2": "läuft", "3": "bereit", "4": "Neustart", "5": "volle Drehzahl", "6": "ausgefallen", "7": "Standby" },
+          "problems": [ "5", "6" ] },
+        { "column": 7, "label": "Temperatur", "object": "jnxOperatingTemp", "unit": "°C" },
+        { "column": 8, "label": "CPU-Last", "object": "jnxOperatingCPU", "unit": "%" },
+        { "column": 11, "label": "Speicher belegt", "object": "jnxOperatingBuffer", "unit": "%" },
+        { "column": 15, "label": "Arbeitsspeicher", "object": "jnxOperatingMemory", "unit": "MB" }
+      ]
+    },
+    {
+      "title": "Tauschbare Einheiten (Lüfter, Netzteile)",
+      "entry": "1.3.6.1.4.1.2636.3.1.15.1",
+      "object": "jnxFruEntry",
+      "read": "walk",
+      "anchor": "1.3.6.1.4.1.2636.3.1.16.0",
+      "columns": [
+        { "column": 5, "label": "Einheit", "object": "jnxFruName" },
+        { "column": 6, "label": "Typ", "object": "jnxFruType" },
+        { "column": 8, "label": "Zustand", "object": "jnxFruState",
+          "states": { "1": "unbekannt", "2": "leer", "3": "vorhanden", "4": "bereit", "5": "geht online", "6": "online", "7": "geht offline", "8": "offline", "9": "Diagnose", "10": "Standby" },
+          "problems": [ "8" ] }
+      ]
+    },
+    {
+      "title": "Virtual-Chassis-Mitglieder",
+      "entry": "1.3.6.1.4.1.2636.3.40.1.4.1.1.1",
+      "object": "jnxVirtualChassisMemberEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 8, "label": "Modell", "object": "jnxVirtualChassisMemberModel" },
+        { "column": 2, "label": "Seriennummer", "object": "jnxVirtualChassisMemberSerialnumber" },
+        { "column": 3, "label": "Rolle", "object": "jnxVirtualChassisMemberRole", "states": { "1": "Master", "2": "Backup", "3": "Linecard" } },
+        { "column": 5, "label": "Junos", "object": "jnxVirtualChassisMemberSWVersion" }
+      ]
+    }
+  ],
+  "denied": [
+    { "oid": "1.3.6.1.4.1.2636.3.18", "object": "jnxCfgMgmt", "reason": "Konfiguration" },
+    { "oid": "1.3.6.1.4.1.2636.3.35", "object": "jnxSyslog", "reason": "Log" },
+    { "oid": "1.3.6.1.4.1.2636.3.51.1", "object": "jnxUserAAAMib", "reason": "Benutzer" },
+    { "oid": "1.3.6.1.4.1.2636.3.63.1", "object": "jnxLicenseMIB", "reason": "Schlüssel" }
+  ]
+}

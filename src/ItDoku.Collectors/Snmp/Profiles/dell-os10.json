@@ -1,0 +1,58 @@
+{
+  // Dell EMC SmartFabric OS10. Chassis mit Seriennummer, Service-Tag, Hardware-Revision und Temperatur;
+  // Netzteile und Lüfter mit Betriebszustand. Die OS10-Version steht nicht in der Chassis-MIB (sysDescr/ENTITY-MIB).
+  // In der gelesenen MIB nichts Gefährliches gefunden.
+  "vendor": "Dell",
+  "family": "OS10",
+  "mib": "DELLEMC-OS10-CHASSIS-MIB",
+  "source": "https://github.com/librenms/librenms/blob/master/mibs/dell/DELLEMC-OS10-CHASSIS-MIB",
+  "class": "network",
+  "match": { "objectIds": [ "1.3.6.1.4.1.674.11000.5000.100.2" ] },
+  "tables": [
+    {
+      "title": "Chassis",
+      "entry": "1.3.6.1.4.1.674.11000.5000.100.4.1.1.3.1",
+      "object": "os10ChassisEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 13, "label": "Seriennummer", "object": "os10ChassisProductSN" },
+        { "column": 7, "label": "Service-Tag", "object": "os10ChassisServiceTag" },
+        { "column": 6, "label": "Hardware-Revision", "object": "os10ChassisHwRev" },
+        { "column": 11, "label": "Temperatur", "object": "os10ChassisTemp", "unit": "°C" }
+      ]
+    },
+    {
+      "title": "Netzteile",
+      "entry": "1.3.6.1.4.1.674.11000.5000.100.4.1.2.1.1",
+      "object": "os10PowerSupplyEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 4, "label": "Zustand", "object": "os10PowerSupplyOperStatus",
+          "states": { "1": "in Betrieb", "2": "ausgefallen", "3": "Test", "4": "unbekannt", "5": "ruhend", "6": "nicht vorhanden", "7": "untere Schicht aus", "8": "gestört" },
+          "problems": [ "2", "8" ] }
+      ]
+    },
+    {
+      "title": "Lüftereinschübe",
+      "entry": "1.3.6.1.4.1.674.11000.5000.100.4.1.2.2.1",
+      "object": "os10FanTrayEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 4, "label": "Zustand", "object": "os10FanTrayOperStatus",
+          "states": { "1": "in Betrieb", "2": "ausgefallen", "3": "Test", "4": "unbekannt", "5": "ruhend", "6": "nicht vorhanden", "7": "untere Schicht aus", "8": "gestört" },
+          "problems": [ "2", "8" ] }
+      ]
+    },
+    {
+      "title": "Lüfter",
+      "entry": "1.3.6.1.4.1.674.11000.5000.100.4.1.2.3.1",
+      "object": "os10FanEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 7, "label": "Zustand", "object": "os10FanOperStatus",
+          "states": { "1": "in Betrieb", "2": "ausgefallen", "3": "Test", "4": "unbekannt", "5": "ruhend", "6": "nicht vorhanden", "7": "untere Schicht aus", "8": "gestört" },
+          "problems": [ "2", "8" ] }
+      ]
+    }
+  ]
+}

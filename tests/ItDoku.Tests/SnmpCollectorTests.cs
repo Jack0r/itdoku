@@ -167,6 +167,34 @@ public sealed class SnmpCollectorTests
         return a;
     }
 
+    [Fact]
+    public async Task Poe_main_table_is_walked_in_single_steps()
+    {
+        // pethMainPse hat meist eine Zeile und dahinter kaum noch etwas in mib-2: Ein Überhang von 19 Objekten reichte
+        // bis in den Herstellerbaum. Köder in Net-SNMP extTable (führt Befehle aus) kurz hinter der Tabelle.
+        const string extCommand = "1.3.6.1.4.1.2021.8.1.101.1";
+        var a = MinimalAgent().SetOid(SysObjectId, "1.3.6.1.4.1.99999.1");
+        a.SetInteger($"{PoePort}.6.1.1", 3).SetInteger($"{PoePort}.10.1.1", 3);
+        // Die Porttabelle hat genug Spalten hinter .10, damit deren Überhang in ihr bleibt (sonst träfe er den Köder).
+        foreach (var col in new[] { 11, 12, 13, 14 })
+            foreach (var port in Enumerable.Range(1, 6))
+                a.SetInteger($"{PoePort}.{col}.1.{port}", 1);
+        a.SetGauge32($"{PoeMain}.2.1", 370).SetGauge32($"{PoeMain}.4.1", 15).SetInteger($"{PoeMain}.5.1", 80);
+        // Harmloses Objekt davor: Der CDP-Walk einer leeren Tabelle holt genau ein Objekt hinter 9.9.23, das soll nicht der Köder sein.
+        a.SetText("1.3.6.1.4.1.1000.1.0", "zzzqa-fuell").SetText(extCommand, DecoyText);
+        await using (a)
+        {
+            var (snmp, _) = await Read(a);
+
+            var budget = snmp["poeBudget"]![0]!;
+            Assert.Equal((370, 15), ((int?)budget["powerW"], (int?)budget["consumptionW"]));
+            // Der Walk ging wirklich über die Tabelle hinaus (Spalte 5 als Überhang) …
+            Assert.Contains($"{PoeMain}.5.1", a.Served);
+            // … aber nicht weiter.
+            Assert.DoesNotContain(extCommand, a.Served);
+        }
+    }
+
     internal static (CollectContext Ctx, CollectorOutput Output) Context(CredentialProfile profile, RunShared? shared = null, MemoryAuditSink? audit = null,
         string address = "127.0.0.1")
     {

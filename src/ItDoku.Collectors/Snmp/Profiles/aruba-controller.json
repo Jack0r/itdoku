@@ -1,0 +1,70 @@
+{
+  // HPE Aruba WLAN-Controller / Mobility Controller (ArubaOS, switchProducts 14823.1.1; Instant-APs und ClearPass nicht).
+  // wlsxSwitchLicenseSerialNumber ist trotz des Namens die Geräte-Seriennummer (LibreNMS), kein Schlüssel.
+  // Gesperrt: beide Lizenztabellen (Lizenzschlüssel), Benutzer- und Stationstabellen, Branch-Key, User- und Auth-MIB.
+  "vendor": "HPE Aruba",
+  "family": "ArubaOS Controller",
+  "mib": "WLSX-SWITCH-MIB, WLSX-SYSTEMEXT-MIB",
+  "source": "https://github.com/librenms/librenms/blob/master/mibs/arubaos/WLSX-SYSTEMEXT-MIB",
+  "class": "network",
+  "match": { "objectIds": [ "1.3.6.1.4.1.14823.1.1" ] },
+  "values": [
+    { "key": "model", "label": "Modell", "oid": "1.3.6.1.4.1.14823.2.2.1.2.1.3.0", "object": "wlsxSysExtModelName" },
+    { "key": "serial", "label": "Seriennummer", "oid": "1.3.6.1.4.1.14823.2.2.1.1.1.12.0", "object": "wlsxSwitchLicenseSerialNumber" },
+    { "key": "firmware", "label": "ArubaOS", "oid": "1.3.6.1.4.1.14823.2.2.1.2.1.28.0", "object": "wlsxSysExtSwVersion" },
+    { "label": "Hardware-Version", "oid": "1.3.6.1.4.1.14823.2.2.1.2.1.27.0", "object": "wlsxSysExtHwVersion" },
+    { "label": "Seriennummer (Systemdaten)", "oid": "1.3.6.1.4.1.14823.2.2.1.2.1.29.0", "object": "wlsxSysExtSerialNumber" },
+    { "label": "Rolle", "oid": "1.3.6.1.4.1.14823.2.2.1.1.1.4.0", "object": "wlsxSwitchRole",
+      "states": { "1": "Master", "2": "Local", "3": "Standby-Master", "4": "Branch", "5": "Managed Device" } },
+    { "label": "Temperatur", "oid": "1.3.6.1.4.1.14823.2.2.1.2.1.10.0", "object": "wlsxSysExtInternalTemparature" }
+  ],
+  "tables": [
+    {
+      "title": "Prozessoren",
+      "entry": "1.3.6.1.4.1.14823.2.2.1.2.1.13.1",
+      "object": "wlsxSysExtProcessorEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 2, "label": "Prozessor", "object": "sysExtProcessorDescr" },
+        { "column": 3, "label": "Last", "object": "sysExtProcessorLoad", "unit": "%" }
+      ]
+    },
+    {
+      "title": "Arbeitsspeicher",
+      "entry": "1.3.6.1.4.1.14823.2.2.1.1.1.11.1",
+      "object": "wlsxSysXMemoryEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 2, "label": "gesamt", "object": "sysXMemorySize", "format": "kilobytes" },
+        { "column": 3, "label": "belegt", "object": "sysXMemoryUsed", "format": "kilobytes" },
+        { "column": 4, "label": "frei", "object": "sysXMemoryFree", "format": "kilobytes" }
+      ]
+    },
+    {
+      "title": "Lüfter",
+      "entry": "1.3.6.1.4.1.14823.2.2.1.2.1.17.1",
+      "object": "wlsxSysExtFanEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 2, "label": "Zustand", "object": "sysExtFanStatus", "states": { "1": "aktiv", "2": "inaktiv" }, "problems": [ "2" ] }
+      ]
+    },
+    {
+      "title": "Netzteile",
+      "entry": "1.3.6.1.4.1.14823.2.2.1.2.1.18.1",
+      "object": "wlsxSysExtPowerSupplyEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 2, "label": "Zustand", "object": "sysExtPowerSupplyStatus", "states": { "1": "aktiv", "2": "inaktiv" }, "problems": [ "2" ] }
+      ]
+    }
+  ],
+  "denied": [
+    { "oid": "1.3.6.1.4.1.14823.2.2.1.1.1.8", "object": "wlsxSwitchLicenseTable", "reason": "Schlüssel" },
+    { "oid": "1.3.6.1.4.1.14823.2.2.1.1.2", "object": "wlsxUserInfoGroup", "reason": "Benutzer" },
+    { "oid": "1.3.6.1.4.1.14823.2.2.1.1.5.4.1.1", "object": "iapBranchKey", "reason": "Schlüssel" },
+    { "oid": "1.3.6.1.4.1.14823.2.2.1.2.1.20", "object": "wlsxSysExtSwitchLicenseTable", "reason": "Schlüssel" },
+    { "oid": "1.3.6.1.4.1.14823.2.2.1.4", "object": "wlsxUserMIB", "reason": "Benutzer" },
+    { "oid": "1.3.6.1.4.1.14823.2.2.1.8", "object": "wlsxAuthMIB", "reason": "Benutzer" }
+  ]
+}

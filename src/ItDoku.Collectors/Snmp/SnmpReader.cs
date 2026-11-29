@@ -184,9 +184,30 @@ internal static class SnmpReader
         await Part("IP-Adressen lesen", () => ReadAddressesAsync(ctx, snmp, raw, ct)).ConfigureAwait(false);
         await Part("ARP-Tabelle lesen", () => ReadArpAsync(ctx, snmp, raw, ct)).ConfigureAwait(false);
         await Part("Routen lesen", () => ReadRoutesAsync(ctx, snmp, raw, ct)).ConfigureAwait(false);
+        raw["ports"] = new JsonArray(ports.Values.Select(p => (JsonNode)p).ToArray());
+
+        // Zuletzt: Herstellerprofil (braucht die ENTITY- und Port-Indizes von oben). Ohne Profil bleibt es bei den
+        // Standard-MIBs; das Dokument nennt das.
+        await Part("Geräteprofil lesen", async () =>
+        {
+            var objectId = raw["system"]?["objectId"]?.GetValue<string>();
+            if (await ProfileReader.SelectAsync(snmp, objectId, ct).ConfigureAwait(false) is { } profile)
+            {
+                // Klasse gleich nach der Auswahl: Verstummt das Gerät beim Lesen, steht das NAS trotzdem im
+                // Speicherkapitel (mit dem, was gelesen ist, und den Hinweisen zur Abfrage).
+                if (profile.Class == "storage") raw["class"] = "storage";
+                await ProfileReader.ReadAsync(ctx, snmp, profile, raw, ct).ConfigureAwait(false);
+                if (profile.Class == "storage") await HostStorageReader.ReadAsync(snmp, raw, ctx.Output.Warnings, ct).ConfigureAwait(false);
+            }
+            else
+                raw["profileMissing"] = true;
+        }).ConfigureAwait(false);
+        // Nur Zwischenwert fürs Profil; auch wenn das Gerät vorher verstummt ist, nicht in die Rohdaten.
+        raw.Remove("entityIndexes");
+        // Hat das Profil nichts geliefert, ist es kein bestätigtes Speichersystem.
+        if (raw["profile"] is null && (string?)raw["class"] == "storage") raw.Remove("class");
 
         if (silent) Warn(ctx, "Gerät antwortet nicht mehr: übrige Teile nicht gelesen");
-        raw["ports"] = new JsonArray(ports.Values.Select(p => (JsonNode)p).ToArray());
     }
 
     // ---------- ENTITY-MIB ----------
@@ -195,6 +216,9 @@ internal static class SnmpReader
     {
         [3] = "chassis", [6] = "powerSupply", [7] = "fan", [9] = "module", [11] = "stack",
     };
+
+    /// <summary>entPhysicalClass, deren Indizes Herstellerprofile im Modus entity abfragen (3 chassis … 12 cpu).</summary>
+    private static readonly int[] ProfileEntityClasses = [3, 6, 7, 8, 9, 11, 12];
 
     private static async Task ReadEntitiesAsync(CollectContext ctx, SafeSnmp snmp, JsonObject raw, CancellationToken ct)
     {
@@ -205,6 +229,15 @@ internal static class SnmpReader
             .Where(e => e.Class is { } c && EntityClasses.ContainsKey(c))
             .ToList();
         if (wanted.Count > MaxEntities) Warn(ctx, $"Mehr als {MaxEntities} Module: nur die ersten {MaxEntities} übernommen");
+        // Indizes von Chassis, Netzteilen, Lüftern, Sensoren, Modulen, Stacks und CPUs: Herstellerprofile lesen ihre
+        // Sensor- und Netzteiltabellen per GET an genau diesen Indizes statt per Walk im Herstellerbaum. Ports und
+        // Steckplätze nicht (bei großen Stacks Hunderte, ohne Werte in den Profiltabellen). Nur Zwischenwert: nach dem
+        // Profil wieder entfernt.
+        raw["entityIndexes"] = new JsonArray(classes
+            .Where(kv => Int(kv.Value) is { } c && ProfileEntityClasses.Contains(c)
+                         && int.TryParse(kv.Key, NumberStyles.None, CultureInfo.InvariantCulture, out _))
+            .Select(kv => (JsonNode)new JsonObject { ["index"] = int.Parse(kv.Key, CultureInfo.InvariantCulture), ["class"] = Int(kv.Value) })
+            .ToArray());
         var list = new JsonArray();
         foreach (var (index, cls) in wanted.Take(MaxEntities))
         {
@@ -512,8 +545,10 @@ internal static class SnmpReader
         }
         raw["poePorts"] = list;
 
-        var power = await ColumnAsync(ctx, snmp, PoeMain + ".2", 64, "PoE", ct).ConfigureAwait(false);
-        var used = await ColumnAsync(ctx, snmp, PoeMain + ".4", 64, "PoE", ct).ConfigureAwait(false);
+        // In Einzelschritten: Dahinter liegt kaum noch etwas in mib-2, ein Überhang von 19 Objekten reichte bis in den
+        // Herstellerbaum (Net-SNMP 2021 …). So ist es genau ein Objekt, meist die nächste Spalte derselben Tabelle.
+        var power = await ColumnAsync(ctx, snmp, PoeMain + ".2", 64, "PoE", ct, singleSteps: true).ConfigureAwait(false);
+        var used = await ColumnAsync(ctx, snmp, PoeMain + ".4", 64, "PoE", ct, singleSteps: true).ConfigureAwait(false);
         raw["poeBudget"] = new JsonArray(power.Select(kv => (JsonNode)new JsonObject
         {
             ["group"] = int.TryParse(kv.Key, NumberStyles.None, CultureInfo.InvariantCulture, out var g) ? g : null,
@@ -596,9 +631,9 @@ internal static class SnmpReader
 
     /// <summary>Liest eine Tabellenspalte; Schlüssel ist der Index hinter der Spalten-OID. Gekürzt mit Hinweis.</summary>
     private static async Task<Dictionary<string, SnmpValue>> ColumnAsync(CollectContext ctx, SafeSnmp snmp, string column, int max, string what,
-        CancellationToken ct)
+        CancellationToken ct, bool singleSteps = false)
     {
-        var walk = await snmp.WalkAsync(column, ct, max).ConfigureAwait(false);
+        var walk = await snmp.WalkAsync(column, ct, max, singleSteps).ConfigureAwait(false);
         if (walk.Truncated) Warn(ctx, $"{what}: mehr als {max} Einträge, gekürzt");
         var result = new Dictionary<string, SnmpValue>(StringComparer.Ordinal);
         foreach (var v in walk.Values)

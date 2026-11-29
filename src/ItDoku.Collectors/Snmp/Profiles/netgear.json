@@ -1,0 +1,79 @@
+{
+  // Netgear Managed Switches (FASTPATH, Baum 4526.10). Probe auf das Modell, weil Smart-Switches und andere
+  // Netgear-Geräte unter 4526 diesen Baum nicht haben. Lüfter, Netzteile und Einzelsensoren haben den Index
+  // (Einheit, Nummer) und werden gewalkt; Anker ist boxServicesFanControlMode (…43.1.21), dazwischen liegen nur
+  // Optik- und LED-Tabellen. Wo der Anker fehlt (ältere Firmware), bleibt nur die Temperatur je Einheit.
+  // Gesperrt: Konfigurationsgruppe (Benutzer, Kennwörter, Communities, RADIUS-Schlüssel), Systemgruppe (Aktionen), Trap-Log.
+  "vendor": "Netgear",
+  "mib": "NETGEAR-SWITCHING-MIB, NETGEAR-BOXSERVICES-PRIVATE-MIB",
+  "source": "https://github.com/librenms/librenms/blob/master/mibs/netgear/NETGEAR-BOXSERVICES-PRIVATE-MIB",
+  "class": "network",
+  "match": { "objectIds": [ "1.3.6.1.4.1.4526" ], "probe": "1.3.6.1.4.1.4526.10.1.1.1.3.0" },
+  "values": [
+    { "key": "model", "label": "Modell", "oid": "1.3.6.1.4.1.4526.10.1.1.1.3.0", "object": "agentInventoryMachineModel" },
+    { "key": "serial", "label": "Seriennummer", "oid": "1.3.6.1.4.1.4526.10.1.1.1.4.0", "object": "agentInventorySerialNumber" },
+    { "key": "firmware", "label": "Firmware", "oid": "1.3.6.1.4.1.4526.10.1.1.1.13.0", "object": "agentInventorySoftwareVersion" },
+    { "label": "CPU-Last", "oid": "1.3.6.1.4.1.4526.10.1.1.4.9.0", "object": "agentSwitchCpuProcessTotalUtilization" },
+    { "label": "Arbeitsspeicher", "oid": "1.3.6.1.4.1.4526.10.1.1.4.2.0", "object": "agentSwitchCpuProcessMemAvailable", "format": "kilobytes" },
+    { "label": "Arbeitsspeicher frei", "oid": "1.3.6.1.4.1.4526.10.1.1.4.1.0", "object": "agentSwitchCpuProcessMemFree", "format": "kilobytes" },
+    { "label": "Lüftermodus", "oid": "1.3.6.1.4.1.4526.10.43.1.21.0", "object": "boxServicesFanControlMode",
+      "states": { "1": "automatisch", "2": "kühl", "3": "aus", "4": "leise" } }
+  ],
+  "tables": [
+    {
+      "title": "Temperatur je Einheit",
+      "entry": "1.3.6.1.4.1.4526.10.43.1.15.1",
+      "object": "boxServicesTempUnitEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 3, "label": "Temperatur", "object": "boxServicesTempUnitTemperature", "unit": "°C" },
+        { "column": 2, "label": "Zustand", "object": "boxServicesTempUnitState",
+          "states": { "0": "niedrig", "1": "normal", "2": "Warnung", "3": "kritisch", "4": "abgeschaltet", "5": "nicht vorhanden", "6": "außer Betrieb" },
+          "problems": [ "0", "2", "3", "4", "6" ] }
+      ]
+    },
+    {
+      "title": "Temperatursensoren",
+      "entry": "1.3.6.1.4.1.4526.10.43.1.8.1",
+      "object": "boxServicesTempSensorsEntry",
+      "read": "walk",
+      "anchor": "1.3.6.1.4.1.4526.10.43.1.21.0",
+      "columns": [
+        { "column": 5, "label": "Temperatur", "object": "boxServicesTempSensorTemperature", "unit": "°C" },
+        { "column": 4, "label": "Zustand", "object": "boxServicesTempSensorState",
+          "states": { "0": "niedrig", "1": "normal", "2": "Warnung", "3": "kritisch", "4": "abgeschaltet", "5": "nicht vorhanden", "6": "außer Betrieb" },
+          "problems": [ "0", "2", "3", "4", "6" ] }
+      ]
+    },
+    {
+      "title": "Lüfter",
+      "entry": "1.3.6.1.4.1.4526.10.43.1.6.1",
+      "object": "boxServicesFansEntry",
+      "read": "walk",
+      "anchor": "1.3.6.1.4.1.4526.10.43.1.21.0",
+      "columns": [
+        { "column": 3, "label": "Zustand", "object": "boxServicesFanItemState",
+          "states": { "1": "nicht vorhanden", "2": "in Betrieb", "3": "ausgefallen", "4": "startet", "5": "ohne Strom", "6": "nicht versorgt", "7": "inkompatibel" },
+          "problems": [ "3", "5", "6", "7" ] },
+        { "column": 4, "label": "Drehzahl", "object": "boxServicesFanSpeed" }
+      ]
+    },
+    {
+      "title": "Netzteile",
+      "entry": "1.3.6.1.4.1.4526.10.43.1.7.1",
+      "object": "boxServicesPowSuppliesEntry",
+      "read": "walk",
+      "anchor": "1.3.6.1.4.1.4526.10.43.1.21.0",
+      "columns": [
+        { "column": 3, "label": "Zustand", "object": "boxServicesPowSupplyItemState",
+          "states": { "1": "nicht vorhanden", "2": "in Betrieb", "3": "ausgefallen", "4": "startet", "5": "ohne Strom", "6": "nicht versorgt", "7": "inkompatibel" },
+          "problems": [ "3", "5", "6", "7" ] }
+      ]
+    }
+  ],
+  "denied": [
+    { "oid": "1.3.6.1.4.1.4526.10.1.1.2", "object": "agentTrapLogGroup", "reason": "Log" },
+    { "oid": "1.3.6.1.4.1.4526.10.1.2", "object": "agentConfigGroup", "reason": "Kennwort" },
+    { "oid": "1.3.6.1.4.1.4526.10.1.3", "object": "agentSystemGroup", "reason": "Steuerung" }
+  ]
+}

@@ -1,0 +1,92 @@
+{
+  // Huawei VRP (Switches, Router). Sensoren, CPU und Speicher hängen am entPhysicalIndex (Name aus ENTITY-MIB).
+  // Lüfter- und Netzteiltabelle haben den Index (Steckplatz, Nummer) und werden gewalkt: Anker für die Lüfter ist
+  // hwEntityManufacturerOUI (…31.1.1.11.3), für die Netzteile hwLedConfigStatus (…31.1.1.26.1).
+  // Gesperrt: Stack-Upgrade (FTP-Benutzer und -Kennwort), HUAWEI-DEVICE-MIB (Communities, CLI-Kennwörter),
+  // Konfiguration, Flash, Syslog, AAA, SNMP-Erweiterung, Monitor-Ausgänge, Kabeltest und Diagnose-Up-/Download.
+  "vendor": "Huawei",
+  "family": "VRP",
+  "mib": "HUAWEI-ENTITY-EXTENT-MIB, HUAWEI-DEVICE-EXT-MIB, HUAWEI-STACK-MIB",
+  "source": "https://github.com/librenms/librenms/blob/master/mibs/huawei/HUAWEI-ENTITY-EXTENT-MIB",
+  "class": "network",
+  "match": { "objectIds": [ "1.3.6.1.4.1.2011.2" ] },
+  "values": [
+    { "key": "model", "label": "Modell", "oid": "1.3.6.1.4.1.2011.5.25.188.1.4.0", "object": "hwProductName" },
+    { "key": "serial", "label": "Seriennummer (ESN)", "oid": "1.3.6.1.4.1.2011.5.25.188.1.1.0", "object": "hwDeviceEsn" },
+    { "key": "firmware", "label": "Version", "oid": "1.3.6.1.4.1.2011.5.25.188.1.5.0", "object": "hwProductVersion" },
+    { "label": "Hersteller-OUI", "oid": "1.3.6.1.4.1.2011.5.25.31.1.1.11.3.0", "object": "hwEntityManufacturerOUI" },
+    { "label": "LED-Konfiguration", "oid": "1.3.6.1.4.1.2011.5.25.31.1.1.26.1.0", "object": "hwLedConfigStatus" }
+  ],
+  "tables": [
+    {
+      "title": "Baugruppen",
+      "entry": "1.3.6.1.4.1.2011.5.25.31.1.1.1.1",
+      "object": "hwEntityStateEntry",
+      "read": "entity",
+      "columns": [
+        { "column": 43, "label": "Baugruppe", "object": "hwEntityBoardName" },
+        { "column": 2, "label": "Betriebszustand", "object": "hwEntityOperStatus",
+          "states": { "1": "nicht unterstützt", "2": "deaktiviert", "3": "aktiv", "4": "offline", "11": "up", "12": "down", "13": "verbunden", "15": "Protokoll up", "16": "Link up", "17": "Link down", "18": "vorhanden", "19": "fehlt" },
+          "problems": [ "4", "12", "19" ] },
+        { "column": 11, "label": "Temperatur", "object": "hwEntityTemperature", "unit": "°C" },
+        { "column": 12, "label": "Temperaturgrenze", "object": "hwEntityTemperatureThreshold", "unit": "°C" },
+        { "column": 5, "label": "CPU-Last", "object": "hwEntityCpuUsage", "unit": "%" },
+        { "column": 7, "label": "Speicherauslastung", "object": "hwEntityMemUsage", "unit": "%" },
+        { "column": 19, "label": "Arbeitsspeicher", "object": "hwEntityMemSizeMega", "unit": "MB" }
+      ]
+    },
+    {
+      "title": "Lüfter",
+      "entry": "1.3.6.1.4.1.2011.5.25.31.1.1.10.1",
+      "object": "hwFanStatusEntry",
+      "read": "walk",
+      "anchor": "1.3.6.1.4.1.2011.5.25.31.1.1.11.3.0",
+      "columns": [
+        { "column": 1, "label": "Steckplatz", "object": "hwEntityFanSlot" },
+        { "column": 2, "label": "Nummer", "object": "hwEntityFanSn" },
+        { "column": 5, "label": "Drehzahl", "object": "hwEntityFanSpeed" },
+        { "column": 6, "label": "Vorhanden", "object": "hwEntityFanPresent", "states": { "1": "ja", "2": "nein" } },
+        { "column": 7, "label": "Zustand", "object": "hwEntityFanState", "states": { "1": "normal", "2": "gestört" }, "problems": [ "2" ] }
+      ]
+    },
+    {
+      "title": "Netzteile",
+      "entry": "1.3.6.1.4.1.2011.5.25.31.1.1.18.1",
+      "object": "hwPwrStatusEntry",
+      "read": "walk",
+      "anchor": "1.3.6.1.4.1.2011.5.25.31.1.1.26.1.0",
+      "columns": [
+        { "column": 1, "label": "Steckplatz", "object": "hwEntityPwrSlot" },
+        { "column": 2, "label": "Nummer", "object": "hwEntityPwrSn" },
+        { "column": 9, "label": "Beschreibung", "object": "hwEntityPwrDesc" },
+        { "column": 5, "label": "Vorhanden", "object": "hwEntityPwrPresent", "states": { "1": "ja", "2": "nein" } },
+        { "column": 6, "label": "Zustand", "object": "hwEntityPwrState",
+          "states": { "1": "versorgt", "2": "versorgt nicht", "3": "Ruhezustand", "4": "unbekannt" }, "problems": [ "2" ] }
+      ]
+    },
+    {
+      "title": "Stack-Mitglieder",
+      "entry": "1.3.6.1.4.1.2011.5.25.183.1.20.1",
+      "object": "hwStackMemberInfoEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 5, "label": "Gerätetyp", "object": "hwMemberStackDeviceType" },
+        { "column": 3, "label": "Rolle", "object": "hwMemberStackRole", "states": { "1": "Master", "2": "Standby", "3": "Slave" } }
+      ]
+    }
+  ],
+  "denied": [
+    { "oid": "1.3.6.1.4.1.2011.5.2", "object": "hwAaa", "reason": "Kennwort" },
+    { "oid": "1.3.6.1.4.1.2011.5.25.31.1.1.3.1.19", "object": "hwEntityOpticalUserEeprom", "reason": "Steuerung" },
+    { "oid": "1.3.6.1.4.1.2011.5.25.31.1.1.5", "object": "hwMonitorOutputTable", "reason": "Schlüssel" },
+    { "oid": "1.3.6.1.4.1.2011.5.25.31.1.1.7", "object": "hwVirtualCableTestTable", "reason": "Steuerung" },
+    { "oid": "1.3.6.1.4.1.2011.5.25.31.1.1.29", "object": "hwUploadDiagnosticsTable", "reason": "Steuerung" },
+    { "oid": "1.3.6.1.4.1.2011.5.25.31.1.1.30", "object": "hwDownloadDiagnosticsTable", "reason": "Steuerung" },
+    { "oid": "1.3.6.1.4.1.2011.5.25.164", "object": "hwSnmpExtMIB", "reason": "Community" },
+    { "oid": "1.3.6.1.4.1.2011.5.25.183.1.30", "object": "hwStackUpgradeTable", "reason": "Kennwort" },
+    { "oid": "1.3.6.1.4.1.2011.6.3", "object": "hwDev", "reason": "Community" },
+    { "oid": "1.3.6.1.4.1.2011.6.9", "object": "hwFlash", "reason": "Steuerung" },
+    { "oid": "1.3.6.1.4.1.2011.6.10", "object": "hwConfig", "reason": "Konfiguration" },
+    { "oid": "1.3.6.1.4.1.2011.6.35", "object": "hwSyslog (HUAWEI-SYSLOG-MIB)", "reason": "Log" }
+  ]
+}

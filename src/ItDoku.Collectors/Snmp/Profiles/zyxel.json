@@ -1,0 +1,64 @@
+{
+  // Zyxel Switches (GS/XGS/XS), Firewalls (USG/ZyWALL/USG FLEX, ZLD) und Access Points mit Kennung 890.1.15 bzw. 890.1.6.
+  // Modell, Seriennummer und Firmware aus ZYXEL-ES-COMMON; Firewalls liefern CPU/RAM zusätzlich über ZLD.
+  // Sensor-Zustände sind Text. Gesperrt: Neustart, Konfiguration sichern/zurücksetzen, Benutzer, IPsec-VPN,
+  // Hardware-Monitor-Einstellungen. Ältere ZyNOS-Switches (890.1.5) haben modellspezifische MIBs: nicht abgedeckt.
+  // Die Namensspalten (…Description) fehlen absichtlich: Der Name enthält „script“ und fällt unter die Namenssperre.
+  "vendor": "Zyxel",
+  "mib": "ZYXEL-ES-COMMON, ZYXEL-HW-MONITOR-MIB, ZYXEL-ZYWALL-ZLD-COMMON-MIB",
+  "source": "https://github.com/librenms/librenms/blob/master/mibs/zyxel/ZYXEL-ES-COMMON",
+  "class": "network",
+  "match": { "objectIds": [ "1.3.6.1.4.1.890.1.15", "1.3.6.1.4.1.890.1.6" ] },
+  "values": [
+    { "key": "model", "label": "Modell", "oid": "1.3.6.1.4.1.890.1.15.3.1.11.0", "object": "sysProductModel" },
+    { "key": "serial", "label": "Seriennummer", "oid": "1.3.6.1.4.1.890.1.15.3.1.12.0", "object": "sysProductSerialNumber" },
+    { "key": "firmware", "label": "Firmware", "oid": "1.3.6.1.4.1.890.1.15.3.1.6.0", "object": "sysSwVersionString" },
+    { "label": "Hardware-Version", "oid": "1.3.6.1.4.1.890.1.15.3.1.15.0", "object": "sysHwVersionString" },
+    { "label": "CPU-Last", "oid": "1.3.6.1.4.1.890.1.15.3.2.4.0", "object": "sysMgmtCPUUsage", "unit": "%" },
+    { "label": "Speicherauslastung", "oid": "1.3.6.1.4.1.890.1.15.3.2.5.0", "object": "sysMgmtMemUsage", "unit": "%" },
+    { "label": "Flash-Auslastung", "oid": "1.3.6.1.4.1.890.1.15.3.2.6.0", "object": "sysMgmtFlashUsage", "unit": "%" },
+    { "label": "CPU-Last (ZLD)", "oid": "1.3.6.1.4.1.890.1.6.22.1.1.0", "object": "sysCPUUsage", "unit": "%" },
+    { "label": "Speicherauslastung (ZLD)", "oid": "1.3.6.1.4.1.890.1.6.22.1.2.0", "object": "sysRAMUsage", "unit": "%" }
+  ],
+  "tables": [
+    {
+      "title": "Lüfter",
+      "entry": "1.3.6.1.4.1.890.1.15.3.26.1.1.1",
+      "object": "zyxelHwMonitorFanRpmEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 3, "label": "Drehzahl", "object": "zyHwMonitorFanRpmCurrentValue", "unit": "U/min" },
+        { "column": 7, "label": "Zustand", "object": "zyHwMonitorFanRpmStatus" }
+      ]
+    },
+    {
+      "title": "Temperatur",
+      "entry": "1.3.6.1.4.1.890.1.15.3.26.1.2.1",
+      "object": "zyxelHwMonitorTemperatureEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 3, "label": "Temperatur", "object": "zyHwMonitorTemperatureCurrentValue", "unit": "°C" },
+        { "column": 6, "label": "Obere Schwelle", "object": "zyHwMonitorTemperatureHighThreshold", "unit": "°C" },
+        { "column": 7, "label": "Zustand", "object": "zyHwMonitorTemperatureStatus" }
+      ]
+    },
+    {
+      "title": "Stromversorgung",
+      "entry": "1.3.6.1.4.1.890.1.15.3.26.1.4.2.1",
+      "object": "zyxelHwMonitorPowerSourceEntry",
+      "read": "sequence",
+      "columns": [
+        { "column": 2, "label": "Typ", "object": "zyHwMonitorPowerSourceType" },
+        { "column": 3, "label": "Zustand", "object": "zyHwMonitorPowerSourceStatus" }
+      ]
+    }
+  ],
+  "denied": [
+    { "oid": "1.3.6.1.4.1.890.1.6.22.2", "object": "zldIpSecVPN", "reason": "VPN" },
+    { "oid": "1.3.6.1.4.1.890.1.15.3.2.1", "object": "sysMgmtReboot", "reason": "Steuerung" },
+    { "oid": "1.3.6.1.4.1.890.1.15.3.2.2", "object": "sysMgmtConfigSave", "reason": "Steuerung" },
+    { "oid": "1.3.6.1.4.1.890.1.15.3.2.3", "object": "sysMgmtRestoreDefaultConfig", "reason": "Steuerung" },
+    { "oid": "1.3.6.1.4.1.890.1.15.3.2.16", "object": "sysMgmtUsers", "reason": "Benutzer" },
+    { "oid": "1.3.6.1.4.1.890.1.15.3.26.4", "object": "zyxelHwMonitorSetup", "reason": "Steuerung" }
+  ]
+}
