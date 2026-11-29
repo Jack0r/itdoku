@@ -167,6 +167,7 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
                         <StackPanel Margin="0,0,8,0">
                             <TextBlock Style="{StaticResource Label}" Text="Art" />
@@ -176,7 +177,7 @@
                             <TextBlock Style="{StaticResource Label}" Text="Profilname (optional)" />
                             <TextBox Text="{Binding NewProfileName, UpdateSourceTrigger=PropertyChanged}" />
                         </StackPanel>
-                        <StackPanel Grid.Row="1" Grid.Column="1" Margin="0,0,8,0">
+                        <StackPanel Grid.Row="1" Grid.Column="1" Margin="0,0,8,0" Visibility="{Binding NewHasUser, Converter={StaticResource BoolVisible}}">
                             <TextBlock Style="{StaticResource Label}" Text="{Binding NewUserLabel}" />
                             <TextBox Text="{Binding NewUserName, UpdateSourceTrigger=PropertyChanged}" />
                         </StackPanel>
@@ -195,6 +196,24 @@
                         <TextBlock Grid.Row="2" Grid.ColumnSpan="4" Style="{StaticResource Hint}"
                                    Visibility="{Binding NewIsToken, Converter={StaticResource BoolVisible}}"
                                    Text="Das Token geht nur an Systeme, die sich bei der Suche als Proxmox VE ausgeben (Port 8006). Ein Gerät im Netz kann das vortäuschen, daher ein Token anlegen, das nur lesen darf: Benutzer (z. B. itdoku@pve) mit der Rolle PVEAuditor auf „/“, Token mit Rechtetrennung und dieselbe Rolle am Token." />
+                        <StackPanel Grid.Row="2" Margin="0,0,8,0" Visibility="{Binding NewIsSnmpV3, Converter={StaticResource BoolVisible}}">
+                            <TextBlock Style="{StaticResource Label}" Text="Auth-Verfahren" />
+                            <ComboBox ItemsSource="{x:Static vm:SnmpAuthOption.Options}" SelectedItem="{Binding NewSnmpAuth}" DisplayMemberPath="Label" />
+                        </StackPanel>
+                        <StackPanel Grid.Row="2" Grid.Column="1" Margin="0,0,8,0" Visibility="{Binding NewIsSnmpV3, Converter={StaticResource BoolVisible}}">
+                            <TextBlock Style="{StaticResource Label}" Text="Privacy-Verfahren" />
+                            <ComboBox ItemsSource="{x:Static vm:SnmpPrivOption.Options}" SelectedItem="{Binding NewSnmpPriv}" DisplayMemberPath="Label" />
+                        </StackPanel>
+                        <StackPanel Grid.Row="2" Grid.Column="2" Margin="0,0,8,0" Visibility="{Binding NewIsSnmpV3, Converter={StaticResource BoolVisible}}">
+                            <TextBlock Style="{StaticResource Label}" Text="Privacy-Passphrase" />
+                            <PasswordBox x:Name="PrivacyInput" KeyDown="OnPasswordKeyDown" />
+                        </StackPanel>
+                        <TextBlock Grid.Row="3" Grid.ColumnSpan="4" Style="{StaticResource Hint}"
+                                   Visibility="{Binding NewIsSnmpV3, Converter={StaticResource BoolVisible}}"
+                                   Text="SNMP-Profile gehen nur an Netzwerkgeräte und Systeme, die die Suche nicht als Windows, Hypervisor oder Management-Board erkannt hat, SNMPv3 vor SNMPv2c. Nur lesend (GET); am Gerät einen v3-Benutzer mit Leserechten (read view) und authPriv anlegen." />
+                        <TextBlock Grid.Row="3" Grid.ColumnSpan="4" Style="{StaticResource Hint}" Foreground="#B45309"
+                                   Visibility="{Binding NewIsCommunity, Converter={StaticResource BoolVisible}}"
+                                   Text="Achtung: SNMPv2c ist unverschlüsselt. Community und gelesene Daten gehen im Klartext durchs Netz, und jedes nicht erkannte System im Bereich bekommt die Community zu sehen. Wo möglich SNMPv3 verwenden; sonst eine reine Lese-Community. Systeme ohne SNMP antworten nicht (kostet Zeit), manche Geräte melden falsche Communities per Trap." />
                     </Grid>
                 </StackPanel>
                 <ListView ItemsSource="{Binding Credentials}" MaxWidth="760" HorizontalAlignment="Left" MinWidth="560">

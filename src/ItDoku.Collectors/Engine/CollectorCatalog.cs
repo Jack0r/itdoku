@@ -1,6 +1,7 @@
 using ItDoku.Collectors.ActiveDirectory;
 using ItDoku.Collectors.Proxmox;
 using ItDoku.Collectors.Redfish;
+using ItDoku.Collectors.Snmp;
 using ItDoku.Collectors.Veeam;
 using ItDoku.Collectors.Vsphere;
 using ItDoku.Collectors.Windows;
@@ -12,7 +13,7 @@ namespace ItDoku.Collectors.Engine;
 /// <summary>Alle verfügbaren Collectors und die Zuordnung zu Zielen und Zugangsprofilen.</summary>
 public static class CollectorCatalog
 {
-    public static IReadOnlyList<ICollector> All { get; } = [new WindowsCollector(), new AdCollector(), new VeeamCollector(), new RedfishCollector(), new VcenterCollector(), new EsxiCollector(), new ProxmoxCollector()];
+    public static IReadOnlyList<ICollector> All { get; } = [new WindowsCollector(), new AdCollector(), new VeeamCollector(), new RedfishCollector(), new VcenterCollector(), new EsxiCollector(), new ProxmoxCollector(), new SnmpCollector()];
 
     /// <summary>
     /// Ob ein Profil an diesen Collector (und dieses Ziel) darf: passende Art, passender Zweck, vom Collector angenommen
@@ -41,6 +42,8 @@ public static class CollectorCatalog
     /// </summary>
     public static string? ProfileProblem(CredentialProfile profile)
     {
+        if (profile.Kind is CredentialKind.SnmpV3 or CredentialKind.SnmpCommunity)
+            return SnmpProfiles.Problem(profile) ?? (IsUsable(profile) ? null : UnusableProfileText(profile.Purpose));
         if (profile.Kind == CredentialKind.ApiToken)
             return ProxmoxTokens.IdProblem(profile.UserName) ?? (IsUsable(profile) ? null : UnusableProfileText(profile.Purpose));
         var user = profile.UserName?.Trim() ?? "";
@@ -71,7 +74,7 @@ public static class CollectorCatalog
         {
             foreach (var c in list.Where(c => c.AppliesTo(target)))
             {
-                IReadOnlyList<CredentialProfile?> creds = profiles.Where(p => Fits(c, p, target)).ToArray();
+                IReadOnlyList<CredentialProfile?> creds = c.Order(profiles.Where(p => Fits(c, p, target))).ToArray();
                 // Windows ohne eigenes Profil: angemeldetes Konto (Kerberos) verwenden.
                 if (creds.Count == 0 && c.CredentialKinds.Contains(CredentialKind.CurrentUser)) creds = [null];
                 if (creds.Count == 0) continue;

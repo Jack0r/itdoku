@@ -225,36 +225,62 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     [ObservableProperty] public partial string NewUserName { get; set; } = "";
     [ObservableProperty] public partial PurposeOption? NewPurpose { get; set; } = PurposeOption.Options[0];
 
-    /// <summary>Art des neuen Profils: Benutzer und Kennwort oder Proxmox-API-Token.</summary>
+    /// <summary>Art des neuen Profils: Benutzer und Kennwort, Proxmox-API-Token, SNMPv3 oder SNMPv2c-Community.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(NewIsToken), nameof(NewIsPassword), nameof(NewUserLabel), nameof(NewSecretLabel))]
+    [NotifyPropertyChangedFor(nameof(NewIsToken), nameof(NewIsPassword), nameof(NewIsSnmpV3), nameof(NewIsCommunity), nameof(NewHasUser),
+        nameof(NewUserLabel), nameof(NewSecretLabel))]
     public partial KindOption NewKind { get; set; } = KindOption.Options[0];
 
+    [ObservableProperty] public partial SnmpAuthOption NewSnmpAuth { get; set; } = SnmpAuthOption.Default;
+    [ObservableProperty] public partial SnmpPrivOption NewSnmpPriv { get; set; } = SnmpPrivOption.Default;
+
     public bool NewIsToken => NewKind.Value == CredentialKind.ApiToken;
-    public bool NewIsPassword => !NewIsToken;
-    public string NewUserLabel => NewIsToken ? "Token-ID (benutzer@realm!name)" : "Benutzer (DOMÄNE\\name)";
-    public string NewSecretLabel => NewIsToken ? "Secret (UUID)" : "Kennwort";
+    /// <summary>Benutzer und Kennwort (nur dann gibt es eine Zweck-Auswahl).</summary>
+    public bool NewIsPassword => NewKind.Value == CredentialKind.UserPassword;
+    public bool NewIsSnmpV3 => NewKind.Value == CredentialKind.SnmpV3;
+    public bool NewIsCommunity => NewKind.Value == CredentialKind.SnmpCommunity;
+    /// <summary>Eine Community hat keinen Benutzer.</summary>
+    public bool NewHasUser => !NewIsCommunity;
+    public string NewUserLabel => NewKind.Value switch
+    {
+        CredentialKind.ApiToken => "Token-ID (benutzer@realm!name)",
+        CredentialKind.SnmpV3 => "SNMPv3-Benutzer",
+        _ => "Benutzer (DOMÄNE\\name)",
+    };
+    public string NewSecretLabel => NewKind.Value switch
+    {
+        CredentialKind.ApiToken => "Secret (UUID)",
+        CredentialKind.SnmpV3 => "Auth-Passphrase",
+        CredentialKind.SnmpCommunity => "Community",
+        _ => "Kennwort",
+    };
 
     /// <summary>
-    /// Fügt ein Profil hinzu. Kennwort bzw. Token-Secret übernimmt die Oberfläche direkt aus der PasswordBox;
-    /// das Profil behält eine eigene, schreibgeschützte Kopie. Die übergebene Kopie gibt der Aufrufer frei.
+    /// Fügt ein Profil hinzu. Kennwort, Token-Secret bzw. Passphrasen übernimmt die Oberfläche direkt aus den
+    /// PasswordBoxen; das Profil behält eigene, schreibgeschützte Kopien. Die übergebenen Kopien gibt der Aufrufer frei.
     /// </summary>
-    public bool AddCredential(SecureString password)
+    /// <param name="privacy">SNMPv3: Privacy-Passphrase; sonst ohne Bedeutung.</param>
+    public bool AddCredential(SecureString password, SecureString? privacy = null)
     {
         Error = null;
-        var token = NewIsToken;
-        var kind = token ? CredentialKind.ApiToken : CredentialKind.UserPassword;
-        // Tokens gibt es nur bei Proxmox: Der Zweck steht damit fest, die Auswahl gilt nicht.
-        var purpose = token ? CredentialPurpose.Virtualization : NewPurpose?.Value ?? CredentialPurpose.All;
+        var kind = NewKind.Value;
+        // Tokens gibt es nur bei Proxmox, SNMP nur an Netzwerkgeräten: Der Zweck steht damit fest, die Auswahl gilt nicht.
+        var purpose = kind switch
+        {
+            CredentialKind.ApiToken => CredentialPurpose.Virtualization,
+            CredentialKind.UserPassword => NewPurpose?.Value ?? CredentialPurpose.All,
+            _ => CredentialPurpose.All,
+        };
         var name = NewProfileName.Trim();
-        var user = NewUserName.Trim();
-        if (name.Length == 0) name = user;
-        string? problem = user.Length == 0 ? token ? $"Token-ID fehlt (z. B. {ProxmoxTokens.Example})." : "Benutzername fehlt (z. B. FIRMA\\admin oder admin@firma.local)."
-            : password.Length == 0 ? token ? "Secret fehlt." : "Kennwort fehlt."
-            : token && !ProxmoxTokens.IsValidSecret(password) ? ProxmoxTokens.SecretProblem
-            : Credentials.Any(c => string.Equals(c.Profile.Name, name, StringComparison.OrdinalIgnoreCase)) ? $"Ein Profil '{name}' gibt es schon."
-            : token && ProxmoxTokens.DuplicateProblem(Credentials.Where(c => c.Profile.Kind == CredentialKind.ApiToken).Select(c => c.Profile.UserName), user) is { } duplicate ? duplicate
-            : CollectorCatalog.ProfileProblem(new CredentialProfile { Name = name, Kind = kind, UserName = user, Purpose = purpose });
+        var user = kind == CredentialKind.SnmpCommunity ? "" : NewUserName.Trim();
+        if (name.Length == 0) name = kind == CredentialKind.SnmpCommunity ? "SNMP-Community" : user;
+        var candidate = new CredentialProfile
+        {
+            Name = name, Kind = kind, UserName = user.Length == 0 ? null : user, Purpose = purpose,
+            SnmpAuth = kind == CredentialKind.SnmpV3 ? NewSnmpAuth.Value : SnmpAuthProtocol.None,
+            SnmpPriv = kind == CredentialKind.SnmpV3 ? NewSnmpPriv.Value : SnmpPrivProtocol.None,
+        };
+        var problem = CredentialProblem(kind, name, user, password, privacy) ?? CollectorCatalog.ProfileProblem(candidate);
         if (problem is not null)
         {
             Error = problem;
@@ -262,11 +288,53 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         }
         var secret = password.Copy();
         secret.MakeReadOnly();
-        Credentials.Add(new CredentialItem(new CredentialProfile { Name = name, Kind = kind, UserName = user, Secret = secret, Purpose = purpose }));
+        SecureString? privacySecret = null;
+        if (kind == CredentialKind.SnmpV3)
+        {
+            privacySecret = privacy!.Copy();
+            privacySecret.MakeReadOnly();
+        }
+        Credentials.Add(new CredentialItem(new CredentialProfile
+        {
+            Name = name, Kind = kind, UserName = candidate.UserName, Secret = secret, PrivacySecret = privacySecret, Purpose = purpose,
+            SnmpAuth = candidate.SnmpAuth, SnmpPriv = candidate.SnmpPriv,
+        }));
         NewProfileName = "";
         NewUserName = "";
         // Zweck bewusst stehen lassen: Wer mehrere BMC-Konten einträgt, soll keines versehentlich auf „Alle“ stehen haben.
         return true;
+    }
+
+    /// <summary>Pflichtfelder und Geheimnisse je Art; Benutzer und Verfahren prüft danach der Katalog.</summary>
+    private string? CredentialProblem(CredentialKind kind, string name, string user, SecureString password, SecureString? privacy)
+    {
+        var duplicateName = Credentials.Any(c => string.Equals(c.Profile.Name, name, StringComparison.OrdinalIgnoreCase))
+            ? $"Ein Profil '{name}' gibt es schon." + (kind == CredentialKind.SnmpCommunity ? " Bitte einen Profilnamen angeben." : "")
+            : null;
+        switch (kind)
+        {
+            case CredentialKind.ApiToken:
+                return user.Length == 0 ? $"Token-ID fehlt (z. B. {ProxmoxTokens.Example})."
+                    : password.Length == 0 ? "Secret fehlt."
+                    : !ProxmoxTokens.IsValidSecret(password) ? ProxmoxTokens.SecretProblem
+                    : duplicateName
+                    ?? ProxmoxTokens.DuplicateProblem(Credentials.Where(c => c.Profile.Kind == CredentialKind.ApiToken).Select(c => c.Profile.UserName), user);
+            case CredentialKind.SnmpV3:
+                return user.Length == 0 ? "SNMPv3-Benutzer fehlt."
+                    : password.Length == 0 ? "Auth-Passphrase fehlt."
+                    : privacy is null || privacy.Length == 0 ? "Privacy-Passphrase fehlt."
+                    : !SnmpProfiles.IsValidPassphrase(password) || !SnmpProfiles.IsValidPassphrase(privacy) ? SnmpProfiles.PassphraseProblem
+                    : duplicateName;
+            case CredentialKind.SnmpCommunity:
+                return password.Length == 0 ? "Community fehlt."
+                    // Der Profilname steht in Protokoll, Rohdaten und Dokument.
+                    : CredentialProfile.SecretEquals(password, name) ? "Profilname ist gleich der Community. Bitte einen anderen Namen wählen."
+                    : duplicateName;
+            default:
+                return user.Length == 0 ? "Benutzername fehlt (z. B. FIRMA\\admin oder admin@firma.local)."
+                    : password.Length == 0 ? "Kennwort fehlt."
+                    : duplicateName;
+        }
     }
 
     [RelayCommand]
@@ -274,6 +342,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     {
         if (item is null || !Credentials.Remove(item)) return;
         item.Profile.Secret?.Dispose();
+        item.Profile.PrivacySecret?.Dispose();
     }
 
     // ---------- 4. Ziele ----------
@@ -306,7 +375,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
             var ct = _cts.Token;
             var found = await Task.Run(() => run.DiscoverAsync(ct), ct);
             foreach (var t in found)
-                AddTargetIfNew(t, selected: CollectorCatalog.All.Any(c => c.AppliesTo(t)), fromDiscovery: true);
+                AddTargetIfNew(t, selected: IsRead(t), fromDiscovery: true);
             if (found.Count == 0) Error = "In den Bereichen wurde kein System gefunden.";
         }
         catch (OperationCanceledException)
@@ -350,8 +419,14 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     private void AddTargetIfNew(Target target, bool selected, bool fromDiscovery = false)
     {
         if (Targets.Any(t => string.Equals(t.Target.Address, target.Address, StringComparison.OrdinalIgnoreCase))) return;
-        Targets.Add(new TargetItem(target, fromDiscovery) { Selected = selected });
+        Targets.Add(new TargetItem(target, fromDiscovery, IsRead(target)) { Selected = selected });
     }
+
+    /// <summary>
+    /// Ob mit den eingetragenen Profilen ein Collector das Ziel liest. Nicht nur „irgendein Collector passt“: SNMP passt auf
+    /// jedes nicht erkannte System, ohne SNMP-Profil würde dort aber nichts gelesen.
+    /// </summary>
+    private bool IsRead(Target target) => CollectorCatalog.Plan([target], Credentials.Select(c => c.Profile).ToList()).Count > 0;
 
     // ---------- 5. Lauf ----------
 
@@ -485,7 +560,11 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     private void NewRun()
     {
         CloseRun();
-        foreach (var c in Credentials) c.Profile.Secret?.Dispose();
+        foreach (var c in Credentials)
+        {
+            c.Profile.Secret?.Dispose();
+            c.Profile.PrivacySecret?.Dispose();
+        }
         Credentials.Clear();
         Targets.Clear();
         Events.Clear();
@@ -541,7 +620,11 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         _cts?.Cancel();
         DisposeCts();
         CloseRun();
-        foreach (var c in Credentials) c.Profile.Secret?.Dispose();
+        foreach (var c in Credentials)
+        {
+            c.Profile.Secret?.Dispose();
+            c.Profile.PrivacySecret?.Dispose();
+        }
     }
 }
 
@@ -551,7 +634,13 @@ public sealed class CredentialItem(CredentialProfile profile)
     public CredentialProfile Profile { get; } = profile;
     public string Name => Profile.Name;
     public string UserName => Profile.UserName ?? "";
-    public string Purpose => Profile.Kind == CredentialKind.ApiToken ? "Proxmox (API-Token)" : CredentialPurposes.Label(Profile.Purpose);
+    public string Purpose => Profile.Kind switch
+    {
+        CredentialKind.ApiToken => "Proxmox (API-Token)",
+        CredentialKind.SnmpV3 => "Netzwerkgeräte (SNMPv3)",
+        CredentialKind.SnmpCommunity => "Netzwerkgeräte (SNMPv2c, unverschlüsselt)",
+        _ => CredentialPurposes.Label(Profile.Purpose),
+    };
 }
 
 /// <summary>Eintrag der Auswahl „Art“ im Zugangsdaten-Schritt.</summary>
@@ -561,7 +650,42 @@ public sealed record KindOption(CredentialKind Value, string Label)
     [
         new(CredentialKind.UserPassword, "Benutzer und Kennwort"),
         new(CredentialKind.ApiToken, "API-Token (Proxmox)"),
+        new(CredentialKind.SnmpV3, "SNMPv3 (Netzwerkgeräte)"),
+        new(CredentialKind.SnmpCommunity, "SNMPv2c-Community"),
     ];
+
+    public override string ToString() => Label;
+}
+
+/// <summary>Auth-Verfahren für SNMPv3; Standard SHA-256 (siehe <see cref="SnmpProfiles.DefaultAuth"/>).</summary>
+public sealed record SnmpAuthOption(SnmpAuthProtocol Value, string Label)
+{
+    public static IReadOnlyList<SnmpAuthOption> Options { get; } =
+    [
+        new(SnmpAuthProtocol.Sha256, "SHA-256"),
+        new(SnmpAuthProtocol.Sha384, "SHA-384"),
+        new(SnmpAuthProtocol.Sha512, "SHA-512"),
+        new(SnmpAuthProtocol.Sha1, "SHA-1 (veraltet)"),
+        new(SnmpAuthProtocol.Md5, "MD5 (veraltet)"),
+    ];
+
+    public static SnmpAuthOption Default { get; } = Options.Single(o => o.Value == SnmpProfiles.DefaultAuth);
+
+    public override string ToString() => Label;
+}
+
+/// <summary>Privacy-Verfahren für SNMPv3; Standard AES-128 (siehe <see cref="SnmpProfiles.DefaultPriv"/>).</summary>
+public sealed record SnmpPrivOption(SnmpPrivProtocol Value, string Label)
+{
+    public static IReadOnlyList<SnmpPrivOption> Options { get; } =
+    [
+        new(SnmpPrivProtocol.Aes128, "AES-128"),
+        new(SnmpPrivProtocol.Aes192, "AES-192"),
+        new(SnmpPrivProtocol.Aes256, "AES-256"),
+        new(SnmpPrivProtocol.Des, "DES (veraltet)"),
+    ];
+
+    public static SnmpPrivOption Default { get; } = Options.Single(o => o.Value == SnmpProfiles.DefaultPriv);
 
     public override string ToString() => Label;
 }
@@ -575,7 +699,7 @@ public sealed record PurposeOption(CredentialPurpose Value)
 }
 
 /// <summary>Ein System in der Auswahl.</summary>
-public sealed partial class TargetItem(Target target, bool fromDiscovery) : ObservableObject
+public sealed partial class TargetItem(Target target, bool fromDiscovery, bool supported = true) : ObservableObject
 {
     public Target Target { get; } = target;
     public bool FromDiscovery { get; } = fromDiscovery;
@@ -599,6 +723,6 @@ public sealed partial class TargetItem(Target target, bool fromDiscovery) : Obse
     public string Ports => string.Join(", ", Target.OpenPorts);
     public string Details => Target.Fingerprint("redfish.vendor") is { } v ? $"{v} {Target.Fingerprint("redfish.product")}".Trim()
         : Target.Fingerprint("ssh.banner") ?? "";
-    /// <summary>Wird in dieser Version ausgelesen (sonst nur aufgelistet).</summary>
-    public bool Supported => CollectorCatalog.All.Any(c => c.AppliesTo(Target));
+    /// <summary>Wird mit den eingetragenen Profilen ausgelesen (sonst nur aufgelistet).</summary>
+    public bool Supported { get; } = supported;
 }

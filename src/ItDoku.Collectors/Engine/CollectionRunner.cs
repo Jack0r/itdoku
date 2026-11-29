@@ -151,6 +151,9 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             candidates = [];
         }
 
+        // Meldungen aller Ablehnungen nur an diesem Gerät (die Fehlerliste hält nur die des letzten Versuchs).
+        var rejections = new List<string>();
+        var tried = new List<string>();
         foreach (var credential in candidates)
         {
             if (SkipDisabled(credential, carried)) continue;
@@ -220,16 +223,17 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             }
             catch (AuthenticationFailedException ex) when (credential is not null && profileGate is not null && ex.TargetOnly
                                                            && !IsDomainAccount(credential) && CollectorCatalog.Fits(collector, credential, target)
-                                                           && (credential.Kind == CredentialKind.ApiToken
+                                                           && (!CountsRejectionsAcrossDevices(credential.Kind)
                                                                || profileGate.DeviceRejections.AddOrUpdate(collector.Name, 1, (_, n) => n + 1) < MaxDeviceRejections))
             {
-                // API-Token ohne Zähler über Geräte hinweg: Ein Token gilt nur in seinem Proxmox-Cluster, mehrere fremde
-                // Cluster lehnen ein gültiges Token also zu Recht ab. Ein Token wird nicht gesperrt (kein Kennwort, keine
-                // Kontosperre); jedes Gerät sieht weiter höchstens einen Versuch je Profil.
+                // API-Token und SNMP ohne Zähler über Geräte hinweg (siehe CountsRejectionsAcrossDevices); jedes Gerät sieht
+                // weiter höchstens einen Versuch je Profil.
                 // Gerät mit eigenen Konten (BMC) kennt das Profil nicht: Nur hier gilt es als falsch, das nächste wird
                 // versucht. Jedes Gerät sieht so höchstens einen Fehlversuch je Profil; Domänenkonten kommen nie hierher.
                 output.Status = CollectStatus.Failed;
                 output.Errors.Add(ex.Message);
+                rejections.Add(ex.Message);
+                tried.Add(credential.Name);
                 carried.Add($"Profil '{credential.Name}' an diesem Gerät abgelehnt");
                 if (++rejectedHere >= MaxRejectedProfilesPerDevice)
                 {
@@ -246,6 +250,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
                 credential.Disable(reason);
                 output.Status = CollectStatus.Failed;
                 output.Errors.Add(ex.Message);
+                rejections.Add(ex.Message);
                 carried.Add($"Profil '{credential.Name}' {reason} – für diesen Lauf gesperrt");
                 Report(RunEventLevel.Warning, $"Profil '{credential.Name}' {reason} – für diesen Lauf gesperrt", target.DisplayName, collector.Name);
             }
@@ -315,6 +320,14 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
         {
             // Hinweise des letzten gescheiterten Versuchs (z. B. „keine weiteren Versuche an diesem Gerät“) gehören dazu.
             foreach (var note in carried.Where(n => !output.Warnings.Contains(n))) output.Warnings.Add(note);
+            // Nur wenn auch der letzte Versuch eine solche Ablehnung war (kein anderer Fehler danach).
+            if (output.Errors.All(rejections.Contains) && collector.IsAbsent(rejections))
+            {
+                // „abgelehnt“ stimmte hier nicht: Es hat niemand geantwortet.
+                output.Status = CollectStatus.Skipped;
+                output.Warnings.Clear();
+                output.Warnings.Add($"Keine Antwort (versucht: {string.Join(", ", tried)})");
+            }
         }
 
         output.DurationMs = sw.ElapsedMilliseconds;
@@ -348,12 +361,29 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
     /// </summary>
     internal static bool IsDomainAccount(CredentialProfile credential)
     {
-        // Ein Proxmox-Token „benutzer@realm!name“ enthält ein @, ist aber kein Konto, das an einem DC Fehlversuche zählt.
-        if (credential.Kind == CredentialKind.ApiToken) return false;
+        // Ein Proxmox-Token „benutzer@realm!name“ oder ein SNMPv3-Benutzer mit @ ist kein Konto, das an einem DC Fehlversuche zählt.
+        if (credential.Kind is CredentialKind.ApiToken or CredentialKind.SnmpCommunity or CredentialKind.SnmpV3) return false;
         var user = credential.UserName ?? "";
         if (user.Contains('@', StringComparison.Ordinal)) return true;
         return Prefix(user) is { } prefix && !IsLocalPrefix(prefix);
     }
+
+    /// <summary>
+    /// Ob Ablehnungen an mehreren Geräten in Folge das Profil für den Lauf sperren (Schutz vor Kontosperren bei BMCs und
+    /// ESXi). Nicht bei API-Tokens (gilt nur im eigenen Proxmox-Cluster) und SNMP: Eine Community oder ein v3-Benutzer
+    /// gehört dem Gerät, viele Systeme haben gar kein SNMP (keine Antwort gilt wie eine Ablehnung), und SNMP kennt keine
+    /// Kontosperre.
+    /// </summary>
+    internal static bool CountsRejectionsAcrossDevices(CredentialKind kind) =>
+        kind is not (CredentialKind.ApiToken or CredentialKind.SnmpCommunity or CredentialKind.SnmpV3);
+
+    /// <summary>
+    /// Ob ein noch nicht bestätigtes Profil nur an einem Gerät zur Zeit versucht wird (Schutz vor Kontosperren). Nicht bei
+    /// SNMP: keine Kontosperre, und eine Antwort bestätigt bei v2c nichts; nacheinander kostete jedes stumme System im
+    /// Bereich zwei Zeitlimits, bevor das nächste drankommt.
+    /// </summary>
+    internal static bool TriedOneAtATime(CredentialKind kind) =>
+        kind is not (CredentialKind.SnmpCommunity or CredentialKind.SnmpV3);
 
     /// <summary>„.\Name“ oder „localhost\Name“: ausdrücklich ein lokales Windows-Konto, gehört nicht an ein BMC.</summary>
     internal static bool IsWindowsLocalAccount(CredentialProfile credential) =>
@@ -383,7 +413,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
     {
         if (credential is null) return null;
         var gate = _profileGates.GetOrAdd(credential.Id, _ => new ProfileGate());
-        if (gate.Verified) return null;
+        if (gate.Verified || !TriedOneAtATime(credential.Kind)) return null;
         if (!gate.Lock.Wait(0))
         {
             slots.Release();

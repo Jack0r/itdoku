@@ -84,6 +84,45 @@ public sealed partial class ReportTests : IDisposable
         Assert.Contains("<script>", text, StringComparison.Ordinal); // in Word nur Text, nicht ausführbar
     }
 
+    /// <summary>SNMP-Gerät mit feindlichen Namen (sysName, Portbeschreibung, LLDP-Nachbar kommen ungeprüft vom Gerät).</summary>
+    private static DocumentModel SnmpDocument()
+    {
+        var output = new CollectorOutput { Collector = "snmp", Target = "192.0.2.30", Category = CollectorCategory.Network };
+        output.Data["snmp"] = new JsonObject
+        {
+            ["version"] = "v2c",
+            ["system"] = new JsonObject { ["name"] = "zzzqa-sw" + Hostile, ["description"] = Hostile + ControlChars, ["location"] = "https://198.51.100.7/" },
+            ["ports"] = new JsonArray(new JsonObject
+            {
+                ["ifIndex"] = 1, ["name"] = "Gi1/0/1", ["alias"] = Hostile + ControlChars, ["type"] = 6, ["oper"] = "up", ["speedMbps"] = 1000,
+                ["untaggedVlans"] = new JsonArray(10), ["neighbors"] = new JsonArray(Hostile),
+            }),
+            ["neighbors"] = new JsonArray(new JsonObject { ["protocol"] = "LLDP", ["localPort"] = "Gi1/0/1", ["name"] = Hostile, ["description"] = ControlChars }),
+        };
+        return DocumentBuilder.Build("ZZZ QA Kunde", [output], new DateTimeOffset(2026, 3, 15, 10, 0, 0, TimeSpan.FromHours(1)));
+    }
+
+    [Fact]
+    public void Snmp_chapter_with_hostile_device_names_stays_inert_in_html_and_valid_in_word()
+    {
+        var html = HtmlRenderer.Render(SnmpDocument());
+        Assert.DoesNotContain("<script", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("<img", html, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(ExternalReference().Matches(html));
+        // Gegenprobe: Kapitel und Daten sind da, nur maskiert.
+        Assert.Contains("Netzwerkgeräte (SNMP)", System.Net.WebUtility.HtmlDecode(html), StringComparison.Ordinal); // Umlaute als Entitäten
+        Assert.Contains("zzzqa-sw&lt;script&gt;", html, StringComparison.Ordinal);
+
+        Directory.CreateDirectory(_dir);
+        var path = Path.Combine(_dir, "snmp.docx");
+        WordRenderer.Render(SnmpDocument(), path);
+        using var doc = WordprocessingDocument.Open(path, isEditable: false);
+        var errors = new OpenXmlValidator().Validate(doc, TestContext.Current.CancellationToken).Select(e => $"{e.Path?.XPath}: {e.Description}").ToList();
+        Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors.Take(6)));
+        Assert.Empty(doc.GetAllParts().SelectMany(p => p.ExternalRelationships));
+        Assert.Contains("Gi1/0/1", doc.MainDocumentPart!.Document!.InnerText, StringComparison.Ordinal);
+    }
+
     [GeneratedRegex("""(?i)\b(src|href|action|poster|data)\s*=\s*["']?\s*(https?:|//|file:|ftp:)|url\(\s*["']?\s*(https?:|//)|@import""")]
     private static partial Regex ExternalReference();
 

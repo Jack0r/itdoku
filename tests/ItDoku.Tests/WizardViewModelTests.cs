@@ -306,6 +306,135 @@ public sealed class WizardViewModelTests
         Assert.Throws<ObjectDisposedException>(() => profile.Secret!.Length);
     }
 
+    // ---------- SNMP-Profile ----------
+
+    private const string ZzzqaAuth = "zzzqa-auth-passphrase";
+    private const string ZzzqaPriv = "zzzqa-priv-passphrase";
+
+    [Fact]
+    public void Snmp_v3_profile_is_added_with_user_passphrases_and_protocols()
+    {
+        var (vm, _, _) = Create();
+        vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.SnmpV3);
+        Assert.True(vm.NewIsSnmpV3);
+        Assert.True(vm.NewHasUser);
+        Assert.False(vm.NewIsPassword);
+        Assert.Equal("SNMPv3-Benutzer", vm.NewUserLabel);
+        Assert.Equal("Auth-Passphrase", vm.NewSecretLabel);
+        Assert.Equal(SnmpProfiles.DefaultAuth, vm.NewSnmpAuth.Value);
+        Assert.Equal(SnmpProfiles.DefaultPriv, vm.NewSnmpPriv.Value);
+
+        vm.NewSnmpAuth = SnmpAuthOption.Options.Single(o => o.Value == SnmpAuthProtocol.Sha512);
+        vm.NewSnmpPriv = SnmpPrivOption.Options.Single(o => o.Value == SnmpPrivProtocol.Aes256);
+        // Ein anderer Zweck in der Auswahl gilt für SNMP nicht.
+        vm.NewPurpose = PurposeOption.Options.Single(o => o.Value == CredentialPurpose.Bmc);
+        vm.NewUserName = " zzzqa-doku ";
+        var auth = Secret(ZzzqaAuth);
+        var priv = Secret(ZzzqaPriv);
+        Assert.True(vm.AddCredential(auth, priv));
+        Assert.Null(vm.Error);
+
+        var item = Assert.Single(vm.Credentials);
+        var p = item.Profile;
+        Assert.Equal(("zzzqa-doku", "zzzqa-doku", CredentialKind.SnmpV3, CredentialPurpose.All), (p.Name, p.UserName, p.Kind, p.Purpose));
+        Assert.Equal((SnmpAuthProtocol.Sha512, SnmpPrivProtocol.Aes256), (p.SnmpAuth, p.SnmpPriv));
+        Assert.Equal("Netzwerkgeräte (SNMPv3)", item.Purpose);
+        Assert.True(p.Secret!.IsReadOnly());
+        Assert.True(p.PrivacySecret!.IsReadOnly());
+        // Die PasswordBoxen geben ihre Kopien frei; das Profil behält eigene.
+        auth.Dispose();
+        priv.Dispose();
+        Assert.Equal(ZzzqaAuth, p.RevealSecret());
+        Assert.Equal(ZzzqaPriv, p.RevealPrivacySecret());
+        Assert.Equal("", vm.NewUserName);
+    }
+
+    [Theory]
+    [InlineData("zzzqa-doku", ZzzqaAuth, null, "Privacy-Passphrase fehlt.")]
+    [InlineData("zzzqa-doku", ZzzqaAuth, "", "Privacy-Passphrase fehlt.")]
+    [InlineData("zzzqa-doku", ZzzqaAuth, "zzzqa-7", SnmpProfiles.PassphraseProblem)]
+    [InlineData("zzzqa-doku", "zzzqa-7", ZzzqaPriv, SnmpProfiles.PassphraseProblem)]
+    [InlineData("zzzqa-doku", "", ZzzqaPriv, "Auth-Passphrase fehlt.")]
+    [InlineData("", ZzzqaAuth, ZzzqaPriv, "SNMPv3-Benutzer fehlt.")]
+    [InlineData("zzzqa\tdoku", ZzzqaAuth, ZzzqaPriv, "SNMPv3-Benutzer: 1 bis 32 Zeichen (Buchstaben, Ziffern, Satzzeichen), ohne Leerzeichen am Anfang oder Ende.")]
+    public void Invalid_snmp_v3_profile_is_refused(string user, string auth, string? priv, string error)
+    {
+        var (vm, _, _) = Create();
+        vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.SnmpV3);
+        vm.NewUserName = user;
+
+        Assert.False(vm.AddCredential(Secret(auth), priv is null ? null : Secret(priv)));
+        Assert.Equal(error, vm.Error);
+        Assert.Empty(vm.Credentials);
+
+        // Gegenprobe: gültig im selben Zustand angenommen, der Fehler verschwindet.
+        vm.NewUserName = "zzzqa-doku";
+        Assert.True(vm.AddCredential(Secret(ZzzqaAuth), Secret(ZzzqaPriv)));
+        Assert.Null(vm.Error);
+        Assert.Single(vm.Credentials);
+    }
+
+    [Fact]
+    public void Snmp_v3_accepts_exactly_eight_characters()
+    {
+        var (vm, _, _) = Create();
+        vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.SnmpV3);
+        vm.NewUserName = "zzzqa-doku";
+        Assert.True(vm.AddCredential(Secret("zzzqa-88"), Secret("zzzqa-99")));
+    }
+
+    [Fact]
+    public void Snmp_community_has_no_user_and_a_default_name()
+    {
+        var (vm, _, _) = Create();
+        vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.SnmpCommunity);
+        Assert.True(vm.NewIsCommunity);
+        Assert.False(vm.NewHasUser);
+        Assert.Equal("Community", vm.NewSecretLabel);
+
+        Assert.False(vm.AddCredential(new SecureString()));
+        Assert.Equal("Community fehlt.", vm.Error);
+
+        // Ein stehen gebliebener Benutzername geht nicht ins Profil.
+        vm.NewUserName = "zzzqa-rest";
+        var community = Secret("zzzqa-community");
+        Assert.True(vm.AddCredential(community));
+        var item = Assert.Single(vm.Credentials);
+        Assert.Equal(("SNMP-Community", null, CredentialKind.SnmpCommunity, CredentialPurpose.All), (item.Profile.Name, item.Profile.UserName, item.Profile.Kind, item.Profile.Purpose));
+        Assert.Equal((SnmpAuthProtocol.None, SnmpPrivProtocol.None), (item.Profile.SnmpAuth, item.Profile.SnmpPriv));
+        Assert.Null(item.Profile.PrivacySecret);
+        Assert.Equal("Netzwerkgeräte (SNMPv2c, unverschlüsselt)", item.Purpose);
+        community.Dispose();
+        Assert.Equal("zzzqa-community", item.Profile.RevealSecret());
+
+        // Zweite Community ohne Namen: Doppelname mit Hinweis auf den Profilnamen.
+        Assert.False(vm.AddCredential(Secret("zzzqa-community-2")));
+        Assert.Equal("Ein Profil 'SNMP-Community' gibt es schon. Bitte einen Profilnamen angeben.", vm.Error);
+        Assert.Single(vm.Credentials);
+        // Die Community selbst als Profilname stünde in Protokoll, Rohdaten und Dokument: abgelehnt.
+        vm.NewProfileName = "zzzqa-community-2";
+        Assert.False(vm.AddCredential(Secret("zzzqa-community-2")));
+        Assert.Equal("Profilname ist gleich der Community. Bitte einen anderen Namen wählen.", vm.Error);
+        Assert.Single(vm.Credentials);
+        // Gegenprobe: mit eigenem Namen geht sie.
+        vm.NewProfileName = "ZZZ QA Community 2";
+        Assert.True(vm.AddCredential(Secret("zzzqa-community-2")));
+        Assert.Equal(2, vm.Credentials.Count);
+    }
+
+    [Fact]
+    public void Removing_a_snmp_v3_profile_disposes_both_secrets()
+    {
+        var (vm, _, _) = Create();
+        vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.SnmpV3);
+        vm.NewUserName = "zzzqa-doku";
+        Assert.True(vm.AddCredential(Secret(ZzzqaAuth), Secret(ZzzqaPriv)));
+        var profile = vm.Credentials.Single().Profile;
+        vm.RemoveCredentialCommand.Execute(vm.Credentials.Single());
+        Assert.Throws<ObjectDisposedException>(() => profile.Secret!.Length);
+        Assert.Throws<ObjectDisposedException>(() => profile.PrivacySecret!.Length);
+    }
+
     private static async Task GoToTargets(WizardViewModel vm)
     {
         await vm.NextCommand.ExecuteAsync(null); // → Vorabprüfung

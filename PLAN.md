@@ -26,7 +26,7 @@ Eine portable Windows-Anwendung, die beim Kunden IT-Systeme **nur ausliest**, di
 | Hyper-V / Failover-Cluster | PowerShell-Remoting (`Get-VM`, `Get-VMSwitch`); Failover-Cluster umgesetzt über CIM `root\MSCluster` (Etappe 1c, einmal je Cluster) | CIM-Namespace `root\virtualization\v2` |
 | Veeam B&R | PowerShell-Modul auf dem VBR-Server per Remoting (Kerberos) | Veeam REST API (v12+), nur als Rückfall, da sie das Kennwort an ein ungeprüftes Zertifikat sendet (Entscheidung Etappe 1c) |
 | Linux | **SSH**, festes read-only Collector-Skript | – |
-| Switches/Router/APs | **SNMP v2c/v3** (IF-, ENTITY-, LLDP-, CDP-, BRIDGE-, Q-BRIDGE-, IP-, IP-FORWARD-MIB) | SSH-CLI (`show …`/`display …`), Hersteller-APIs |
+| Switches/Router/APs | **SNMP v2c/v3** (IF-, ENTITY-, LLDP-, CDP-, BRIDGE-, Q-BRIDGE-, IP-, IP-FORWARD-, LAG-, POWER-ETHERNET-MIB); umgesetzt in 3a (eigene Profiltypen, v3 vor v2c, nur an Netzwerkgeräte und nicht erkannte Systeme) | SSH-CLI (`show …`/`display …`), Hersteller-APIs |
 | Firewalls (Sophos, Palo Alto, Fortinet, Cisco, OPNsense/pfSense, WatchGuard, Lancom) | Hersteller-API mit Read-only-Konto (Palo Alto XML/REST, FortiGate REST, Sophos Firewall XML-API, OPNsense API) | SNMP, SSH-CLI |
 | WLAN/Controller (UniFi, Omada, Aruba Instant/Mobility Conductor, Cisco WLC/9800, Ruckus) | Lokale Controller-API bzw. SNMP am Controller | SNMP je AP |
 | VMware | vSphere-Webdienst (SOAP, eng begrenzt: sechs Methoden, gesperrte Eigenschaften; umgesetzt in 2b). REST (`/api`) bewusst nicht: Snapshots, Hardware und Lizenzen gibt es nur über SOAP | **RVTools-Export importieren** (umgesetzt in 2b: Assistent und `--rvtools`, Live-Stand geht vor) |
@@ -146,7 +146,7 @@ Bis zum Zertifikat: Entwicklung unsigniert, Signierschritt im Build schon vorhan
 
 ### Technisch erzwungen (Transport-Schicht, alle Collectors müssen darüber gehen)
 - **SafeHttp:** nur `GET`; Ausnahmen nur für ausdrücklich gelistete Login-/Logout-Endpunkte (vCenter-Session, Veeam-Token, Redfish-Session schließen; Proxmox braucht keine: das API-Token steht im Header). Alles andere wird abgelehnt, bevor eine Anfrage rausgeht.
-- **SafeSnmp:** nur GET/GETNEXT/GETBULK; die Transport-Klasse bietet gar kein SET an.
+- **SafeSnmp:** nur GET/GETBULK; die Transport-Klasse bietet gar kein SET an und liest nur unterhalb einer festen OID-Freigabeliste (Standard-MIBs, CDP; nie `1.3.6.1.6.3`).
 - **SafeSsh (Netzwerkgeräte, Storage-CLI):** Befehle nur aus der Allowlist des Profils (`show …`, `display …`, `get …`); kein Konfigurationsmodus, Zeichen wie `;`, `|`, `>` abgelehnt.
 - **Linux:** ein festes, mitgeliefertes Collector-Skript (per `sh -s`), dessen SHA256 im Paket gepinnt ist; `sudo` nur `sudo -n` für die darin gelisteten Befehle.
 - **SafeCim / SafePsRemoting:** nur Abfragen (`Get-*`, CIM-Queries); kein `Invoke-CimMethod`. Ein Test prüft per PowerShell-AST alle Remote-Skripte auf verändernde Befehle (`Set-`, `New-`, `Remove-`, `Start-`, `Stop-` …).
@@ -225,7 +225,7 @@ Jede Etappe ist für sich nutzbar und baut auf den Transport-Bausteinen der vorh
 | **0 Fundament** | Repository, Projektstruktur, Build/Publish/Signieren (Testzertifikat), Kern (Modell, Runner, Fortschritt, Audit), Transport-Schicht mit Read-only-Erzwingung + Tests, Zielbereich-Sperre, Discovery, WPF-Assistent (Projekt → Vorabprüfung → Zugangsdaten → Discovery → Lauf → Ergebnis), Rohdaten-Ablage, einfaches Dokument (Word + PDF), **Datenblatt v1**. Spikes: PowerShell-SDK-Remoting auf dem Jump-Host, SNMPv3 SHA-2/AES-256, Mindest-Windows | Durchgehender Lauf mit einem ersten Collector (Windows-Basis) |
 | **1 Windows-Familie** (CIM, PS-Remoting, LDAP) | Windows Server vollständig, Rollen, Virenschutz, Active Directory, Hyper-V + Failover-Cluster, Veeam | Kern jeder Windows-Umgebung dokumentiert |
 | **2 REST-Familie** | **2a** Redfish (Dell, HPE, Fujitsu, Lenovo, Supermicro, Cisco, Huawei), Standard plus Dell-Service-Tag, weitere OEM-Felder später (umgesetzt); **2b** vSphere und **RVTools-Import** (beide umgesetzt); **2c** Proxmox VE (umgesetzt) | Hardware und Virtualisierung |
-| **3 SNMP-Familie + Karte** | Generisches Netzwerk über Standard-MIBs, Geräteprofile (erste 15 Hersteller), USV, SNMP-Rückfall für Storage, **Netzwerkkarte** physisch + logisch, draw.io, Mitschnitt-Funktion | Netzwerk und USV, Topologie |
+| **3 SNMP-Familie + Karte** | **3a** generisches Netzwerk über Standard-MIBs mit SNMPv3/v2c-Profilen (umgesetzt); **3b** USV und Geräteprofile (erste 15 Hersteller), SNMP-Rückfall für Storage; **3c** **Netzwerkkarte** physisch + logisch, draw.io, Mitschnitt-Funktion | Netzwerk und USV, Topologie |
 | **4 SSH-Familie** | Linux, Switch-/Router-CLI je Hersteller (Cisco IOS/IOS-XE/NX-OS, Aruba-CX/ProCurve, HPE Comware, Dell OS10, Juniper, Lancom …), Storage-CLIs | Konfigurationen und Details |
 | **5 Hersteller-APIs** | Firewalls (Palo Alto, FortiGate, Sophos, OPNsense/pfSense, WatchGuard), Controller (UniFi, Omada, Aruba, Cisco WLC), Storage-APIs (Synology, QNAP, NetApp, Dell, HPE, Lenovo, Fujitsu) | Tiefe bei Sicherheit, WLAN, Storage |
 | **6 Dokument & Komfort** | Redaktion ausbauen (Befundvorschläge), Firmenvorlage final, Vergleich zweier Läufe („was hat sich geändert“), weitere Hersteller nach Bedarf | Fertiges Kundenprodukt |

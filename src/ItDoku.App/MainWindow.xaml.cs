@@ -30,6 +30,7 @@ public partial class MainWindow : Window
         Closed += (_, _) =>
         {
             PasswordInput.Clear();
+            PrivacyInput.Clear();
             _vm.Dispose();
         };
     }
@@ -41,8 +42,10 @@ public partial class MainWindow : Window
     private void OnAddCredential(object sender, RoutedEventArgs e)
     {
         using var password = PasswordInput.SecurePassword;
-        if (_vm.AddCredential(password))
-            PasswordInput.Clear();
+        using var privacy = PrivacyInput.SecurePassword;
+        if (!_vm.AddCredential(password, privacy)) return;
+        PasswordInput.Clear();
+        PrivacyInput.Clear();
     }
 
     private void OnPasswordKeyDown(object sender, KeyEventArgs e)
@@ -58,7 +61,10 @@ public partial class MainWindow : Window
         // Ebenso beim Wechsel der Art: Ein Kennwort soll nicht als Token-Secret mitgehen und umgekehrt.
         if (e.PropertyName == nameof(WizardViewModel.Step) && _vm.Step != WizardStep.Credentials
             || e.PropertyName == nameof(WizardViewModel.NewKind))
+        {
             PasswordInput.Clear();
+            PrivacyInput.Clear();
+        }
     }
 
     private void OnEventsChanged(object? sender, NotifyCollectionChangedEventArgs e)

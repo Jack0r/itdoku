@@ -1,9 +1,13 @@
 using ItDoku.Collectors.Engine;
+using ItDoku.Collectors.Snmp;
 using ItDoku.Collectors.Windows;
 using ItDoku.Core;
 using ItDoku.Core.Model;
 using ItDoku.Core.Scope;
+using ItDoku.Report;
+using ItDoku.Tests.Support;
 using ItDoku.Transports;
+using Lextm.SharpSnmpLib;
 
 namespace ItDoku.Tests;
 
@@ -378,6 +382,208 @@ public sealed class CollectionRunnerTests : IDisposable
         Assert.True(r.Data["services"]!.AsArray().Count > 20);
         Assert.True(r.Data["software"]!.AsArray().Count > 0);
         Assert.NotNull(r.Data["pendingReboot"]?["pending"]);
+    }
+
+    // ---------- SNMP über den Runner (Test-Agent auf freiem Port, siehe SnmpCollectorTests) ----------
+    // Ein Profil ohne Antwort kostet 2 × SnmpReader.RequestTimeout (3 s, fest): stille Fälle sind deshalb sparsam gewählt.
+
+    private static Section SnmpDoc(IReadOnlyList<CollectorOutput> outputs) =>
+        DocumentBuilder.Build("ZZZ QA Kunde", outputs, DateTimeOffset.Now).Sections.Single(s => s.Title == "Netzwerkgeräte (SNMP)");
+
+    [Fact]
+    public async Task Snmp_without_any_answer_is_skipped_and_no_profile_is_disabled()
+    {
+        var (runner, store, _) = Create();
+        using var _s = store;
+        await using var agent = SnmpCollectorTests.MinimalAgent();
+        agent.Silent = true;
+        var v2 = SnmpCollectorTests.V2();
+        var v3 = SnmpCollectorTests.V3();
+        var jobs = CollectorCatalog.Plan([new Target { Address = "127.0.0.1" }], [v2, v3], [new SnmpCollector { Port = agent.Port }]);
+
+        var result = Assert.Single(await runner.RunAsync(jobs, TestContext.Current.CancellationToken));
+
+        Assert.Equal(CollectStatus.Skipped, result.Status);
+        Assert.False(v2.IsDisabled);
+        Assert.False(v3.IsDisabled);
+        Assert.NotEmpty(result.Errors);
+        Assert.All(result.Errors, e => Assert.Contains(SnmpTexts.NoAnswer, e, StringComparison.Ordinal));
+        // Je Profil zwei Versuche; bei v3 nur die Engine-Erkennung ohne Geheimnis, keine Anmeldung.
+        await agent.WaitForRequestsAsync(4, TestContext.Current.CancellationToken);
+        Assert.Equal(2, agent.Requests.Count(r => r.Version == VersionCode.V3));
+        Assert.All(agent.Requests.Where(r => r.Version == VersionCode.V3), r => Assert.True(r.IsDiscovery));
+        Assert.Equal(2, agent.Requests.Count(r => r.Version == VersionCode.V2));
+        // „abgelehnt“ stimmte nicht: Es hat niemand geantwortet.
+        Assert.Equal(["Keine Antwort (versucht: ZZZ QA SNMP v3, ZZZ QA SNMP v2c)"], result.Warnings);
+
+        // Das Dokument nennt das Ziel im Sammelsatz, nicht als Hinweis zur Abfrage (Vertrag IsAbsent ↔ Bericht).
+        var section = SnmpDoc([result]);
+        Assert.Contains("Ohne SNMP-Antwort (kein SNMP, Port 161 gefiltert oder Zugang falsch): 127.0.0.1.", WindowsDetailsTests.Texts(section));
+        Assert.DoesNotContain(section.Subsections, s => s.Title == "Hinweise zur Abfrage");
+    }
+
+    [Fact]
+    public async Task Snmp_profile_is_tried_at_several_silent_devices_at_once()
+    {
+        // Ohne Kontosperre gibt es keinen Grund, ein unbestätigtes SNMP-Profil nacheinander zu versuchen: Sonst kostete
+        // jedes stumme System im Bereich zwei Zeitlimits, bevor das nächste drankommt.
+        var (runner, store, _) = Create(parallelism: 2);
+        using var _s = store;
+        await using var agent = SnmpCollectorTests.MinimalAgent();
+        agent.Silent = true;
+        var collector = new SnmpCollector { Port = agent.Port, RequestTimeout = TimeSpan.FromSeconds(5) };
+        var jobs = CollectorCatalog.Plan([new Target { Address = "127.0.0.1" }, new Target { Address = "localhost" }], [SnmpCollectorTests.V2()], [collector]);
+        Assert.Equal(2, jobs.Count);
+
+        var run = runner.RunAsync(jobs, TestContext.Current.CancellationToken);
+        // Parallel: Beide Ziele bekommen ihre erste Anfrage sofort. Nacheinander käme die zweite Anfrage erst nach 5 s
+        // (Wiederholung beim ersten Ziel); gewartet wird hier höchstens 3 s.
+        await agent.WaitForRequestsAsync(2, TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(3), TestContext.Current.CancellationToken);
+        var results = await run;
+
+        Assert.All(results, r => Assert.Equal(CollectStatus.Skipped, r.Status));
+    }
+
+    [Fact]
+    public void Only_snmp_profiles_skip_the_one_at_a_time_rule()
+    {
+        // Gegenprobe zur Parallelität: Kennwort- und Token-Profile bleiben bis zur Bestätigung nacheinander.
+        Assert.False(CollectionRunner.TriedOneAtATime(CredentialKind.SnmpCommunity));
+        Assert.False(CollectionRunner.TriedOneAtATime(CredentialKind.SnmpV3));
+        Assert.True(CollectionRunner.TriedOneAtATime(CredentialKind.UserPassword));
+        Assert.True(CollectionRunner.TriedOneAtATime(CredentialKind.ApiToken));
+    }
+
+    [Fact]
+    public async Task Snmp_v3_rejection_shows_snmp_is_there_and_the_job_fails()
+    {
+        // Gegenprobe zum stillen Gerät: Der v3-Benutzer ist unbekannt (Report vom Agenten), die Community falsch (keine Antwort).
+        var (runner, store, _) = Create();
+        using var _s = store;
+        await using var agent = SnmpCollectorTests.MinimalAgent();
+        var v2 = SnmpCollectorTests.V2(community: "zzzqa-falsche-community");
+        var v3 = SnmpCollectorTests.V3(user: "zzzqa-unbekannt");
+        var jobs = CollectorCatalog.Plan([new Target { Address = "127.0.0.1" }], [v2, v3], [new SnmpCollector { Port = agent.Port }]);
+
+        var result = Assert.Single(await runner.RunAsync(jobs, TestContext.Current.CancellationToken));
+
+        Assert.Equal(CollectStatus.Failed, result.Status);
+        Assert.Contains(result.Warnings, w => w.Contains("Profil 'ZZZ QA SNMP v3' an diesem Gerät abgelehnt", StringComparison.Ordinal));
+        Assert.Equal(1, agent.Reports.UnknownUser);
+        Assert.False(v2.IsDisabled);
+        Assert.False(v3.IsDisabled);
+
+        var section = SnmpDoc([result]);
+        Assert.DoesNotContain(WindowsDetailsTests.Texts(section), t => t.StartsWith("Ohne SNMP-Antwort", StringComparison.Ordinal));
+        var hints = Assert.Single(section.Subsections, s => s.Title == "Hinweise zur Abfrage");
+        Assert.Equal("127.0.0.1", Assert.Single(((TableBlock)hints.Blocks.Single()).Rows)[0]);
+    }
+
+    [Fact]
+    public async Task Snmp_v3_is_tried_before_v2c_even_if_entered_later()
+    {
+        var (runner, store, _) = Create();
+        using var _s = store;
+        await using var agent = SnmpCollectorTests.MinimalAgent();
+        var v2 = SnmpCollectorTests.V2();
+        var v3 = SnmpCollectorTests.V3();
+        var jobs = CollectorCatalog.Plan([new Target { Address = "127.0.0.1" }], [v2, v3], [new SnmpCollector { Port = agent.Port }]);
+        Assert.Equal([v3, v2], Assert.Single(jobs).Credentials);
+
+        var result = Assert.Single(await runner.RunAsync(jobs, TestContext.Current.CancellationToken));
+
+        Assert.Equal(CollectStatus.Ok, result.Status);
+        Assert.Equal(v3.Name, result.CredentialProfile);
+        Assert.Equal("v3", result.Data["snmp"]?["version"]?.GetValue<string>());
+        // Keine Community im Klartext, wo v3 geht.
+        Assert.DoesNotContain(agent.Requests, r => r.Version == VersionCode.V2);
+
+        // Gegenprobe: Kann das Gerät kein v3 (Benutzer unbekannt), wird danach v2c verwendet.
+        await using var old = SnmpCollectorTests.MinimalAgent();
+        var v3Unknown = SnmpCollectorTests.V3(user: "zzzqa-unbekannt", name: "ZZZ QA SNMP v3 alt");
+        var fallback = Assert.Single(await runner.RunAsync(
+            CollectorCatalog.Plan([new Target { Address = "127.0.0.1" }], [v2, v3Unknown], [new SnmpCollector { Port = old.Port }]),
+            TestContext.Current.CancellationToken));
+        Assert.Equal(CollectStatus.Ok, fallback.Status);
+        Assert.Equal(v2.Name, fallback.CredentialProfile);
+        Assert.Equal("v2c", fallback.Data["snmp"]?["version"]?.GetValue<string>());
+        Assert.Contains(old.Requests, r => r.Version == VersionCode.V2);
+    }
+
+    [Fact]
+    public async Task Snmp_profile_rejected_at_many_devices_stays_usable()
+    {
+        var (runner, store, _) = Create();
+        using var _s = store;
+        await using var agent = SnmpCollectorTests.MinimalAgent();
+        const string lateUser = "zzzqa-spaet";
+        var v3 = SnmpCollectorTests.V3(user: lateUser);
+        var collector = new SnmpCollector { Port = agent.Port };
+        var count = CollectionRunner.MaxDeviceRejections + 2;
+        // Gleiche Adresse, eigene Aufträge: Der Runner zählt Ablehnungen je Auftrag, nicht je Adresse.
+        var jobs = Enumerable.Range(1, count).Select(_ => Job("127.0.0.1", collector, v3)).ToList();
+
+        var results = await runner.RunAsync(jobs, TestContext.Current.CancellationToken);
+
+        Assert.False(v3.IsDisabled);
+        Assert.Equal(count, agent.Reports.UnknownUser); // jedes Gerät wurde gefragt
+        Assert.All(results, r => Assert.Equal(CollectStatus.Failed, r.Status));
+        // Positivkontrolle: Kennt ein Gerät den Benutzer, liest dasselbe Profil im selben Runner.
+        agent.AddUser(lateUser, SnmpCollectorTests.AuthPass, SnmpCollectorTests.PrivPass);
+        var ok = Assert.Single(await runner.RunAsync([Job("127.0.0.1", collector, v3)], TestContext.Current.CancellationToken));
+        Assert.Equal(CollectStatus.Ok, ok.Status);
+
+        // Gegenprobe: Ein Kennwortprofil an Geräten mit eigenen Konten (BMC) wird nach MaxDeviceRejections gesperrt.
+        var (runner2, store2, _) = Create();
+        using var _s2 = store2;
+        var password = Profile("ZZZ QA BMC");
+        var bmc = new FakeCollector(ctx => throw AuthErrors.RejectedHere(ctx.Target.Address, "HTTP"));
+        await runner2.RunAsync(Enumerable.Range(1, count).Select(i => Job($"10.0.0.{i}", bmc, password)).ToList(), TestContext.Current.CancellationToken);
+        Assert.True(password.IsDisabled);
+        Assert.Equal(CollectionRunner.MaxDeviceRejections, bmc.Calls);
+    }
+
+    [Fact]
+    public void Snmp_and_tokens_do_not_count_rejections_across_devices()
+    {
+        Assert.False(CollectionRunner.CountsRejectionsAcrossDevices(CredentialKind.SnmpV3));
+        Assert.False(CollectionRunner.CountsRejectionsAcrossDevices(CredentialKind.SnmpCommunity));
+        Assert.False(CollectionRunner.CountsRejectionsAcrossDevices(CredentialKind.ApiToken));
+        Assert.True(CollectionRunner.CountsRejectionsAcrossDevices(CredentialKind.UserPassword));
+        // Ein SNMPv3-Benutzer mit @ ist kein Domänenkonto (sonst gälte die Sofortsperre).
+        Assert.False(CollectionRunner.IsDomainAccount(SnmpCollectorTests.V3(user: "zzzqa@netz")));
+        Assert.True(CollectionRunner.IsDomainAccount(new CredentialProfile { Name = "ZZZ QA", Kind = CredentialKind.UserPassword, UserName = "zzzqa@netz" }));
+    }
+
+    [Fact]
+    public async Task Snmp_device_with_two_addresses_is_read_once()
+    {
+        var (runner, store, _) = Create();
+        using var _s = store;
+        await using var agent = SnmpCollectorTests.MinimalAgent();
+        var v2 = SnmpCollectorTests.V2();
+        Target[] targets = [new() { Address = "127.0.0.1" }, new() { Address = "localhost" }];
+        var jobs = CollectorCatalog.Plan(targets, [v2], [new SnmpCollector { Port = agent.Port }]);
+        Assert.Equal(2, jobs.Count);
+
+        var results = await runner.RunAsync(jobs, TestContext.Current.CancellationToken);
+
+        var read = Assert.Single(results, r => r.Status == CollectStatus.Ok);
+        var covered = Assert.Single(results, r => r.Status == CollectStatus.Covered);
+        Assert.NotNull(read.Data["snmp"]);
+        Assert.Empty(covered.Data);
+        var section = SnmpDoc(results);
+        Assert.Single(section.Subsections, s => s.Title == "zzzqa-sw1");
+        Assert.Contains($"Weitere Adressen bereits dokumentierter Geräte (gleiche Bridge-MAC, siehe Protokoll): {covered.Target}.", WindowsDetailsTests.Texts(section));
+        Assert.DoesNotContain(section.Subsections, s => s.Title == "Hinweise zur Abfrage");
+
+        // Gegenprobe: ohne Bridge-MAC zwei Geräte; gleiche Namen werden mit der Adresse unterschieden.
+        var (runner2, store2, _) = Create();
+        using var _s2 = store2;
+        await using var router = SnmpCollectorTests.MinimalAgent(bridgeMac: false);
+        var both = await runner2.RunAsync(CollectorCatalog.Plan(targets, [v2], [new SnmpCollector { Port = router.Port }]), TestContext.Current.CancellationToken);
+        Assert.All(both, r => Assert.Equal(CollectStatus.Ok, r.Status));
+        Assert.Equal(["zzzqa-sw1 (127.0.0.1)", "zzzqa-sw1 (localhost)"], SnmpDoc(both).Subsections.Select(s => s.Title).Order(StringComparer.Ordinal));
     }
 }
 

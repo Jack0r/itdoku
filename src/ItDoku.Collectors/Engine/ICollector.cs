@@ -23,6 +23,13 @@ public interface ICollector
     bool AppliesTo(Target target);
     /// <summary>Ob ein Profil passender Art hier sinnvoll ist (z. B. am DC keine lokalen Konten).</summary>
     bool Accepts(CredentialProfile profile) => true;
+    /// <summary>Reihenfolge der passenden Profile; Standard: wie vom Techniker eingetragen.</summary>
+    IEnumerable<CredentialProfile> Order(IEnumerable<CredentialProfile> profiles) => profiles;
+    /// <summary>
+    /// Ob die Ablehnungen aller Profile an einem Ziel nur heißen, dass der Dienst dort fehlt (SNMP: mit keinem Profil eine
+    /// Antwort). Dann gilt der Auftrag als übersprungen, nicht als fehlgeschlagen.
+    /// </summary>
+    bool IsAbsent(IReadOnlyList<string> rejections) => false;
     /// <summary>Name eines Collectors, dessen Aufträge alle fertig sein müssen, bevor dieser sich anmeldet (z. B. ESXi nach vCenter).</summary>
     string? RunsAfter => null;
     /// <summary>Vor jeder Anmeldung: Grund, dieses Ziel auszulassen (z. B. schon über ein vCenter gelesen); null heißt abfragen.</summary>

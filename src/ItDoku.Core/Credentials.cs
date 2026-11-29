@@ -139,6 +139,9 @@ public sealed class CredentialProfile
 
     public string RevealPrivacySecret() => PrivacySecret is null ? "" : new NetworkCredential("", PrivacySecret).Password;
 
+    /// <summary>Ob ein Geheimnis einem Text gleicht (z. B. eine Community, die als Profilname eingetippt wurde).</summary>
+    public static bool SecretEquals(SecureString secret, string text) => new NetworkCredential("", secret).Password == text;
+
     public static SecureString ToSecure(string value)
     {
         var s = new SecureString();

@@ -106,6 +106,7 @@ public class ArchitectureTests
         var hits = ForbiddenReferences(transports);
         Assert.Contains(hits, h => h.StartsWith("System.Net.Http", StringComparison.Ordinal));
         Assert.Contains(hits, h => h.StartsWith("Renci.SshNet", StringComparison.Ordinal));
+        Assert.Contains(hits, h => h.StartsWith("Lextm.SharpSnmpLib", StringComparison.Ordinal));
         Assert.Contains(hits, h => h == "System.Net.Dns");
         Assert.Contains(hits, h => h.StartsWith("Microsoft.Win32", StringComparison.Ordinal));
         Assert.Contains(hits, h => h.StartsWith("System.DirectoryServices.Protocols", StringComparison.Ordinal));

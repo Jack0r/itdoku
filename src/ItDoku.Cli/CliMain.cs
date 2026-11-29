@@ -59,7 +59,7 @@ internal static class CliMain
     private static readonly Dictionary<string, string[]> AllowedOptions = new(StringComparer.Ordinal)
     {
         ["preflight"] = ["output"],
-        ["run"] = ["customer", "range", "exclude", "target", "user", "purpose", "token", "output", "rvtools"],
+        ["run"] = ["customer", "range", "exclude", "target", "user", "purpose", "token", "snmp-user", "snmp-auth", "snmp-priv", "snmp-community", "output", "rvtools"],
         ["report"] = ["run", "customer"],
     };
 
@@ -104,6 +104,23 @@ internal static class CliMain
         for (var i = 1; i < tokenIds.Count; i++)
             if (ProxmoxTokens.DuplicateProblem(tokenIds.Take(i), tokenIds[i]) is { } duplicate)
                 throw new ArgumentException("--token: " + duplicate);
+        var snmpUsers = o.Many("snmp-user");
+        var snmpCommunities = o.Many("snmp-community");
+        var snmpAuth = SnmpProfiles.DefaultAuth;
+        var snmpPriv = SnmpProfiles.DefaultPriv;
+        if (o.Single("snmp-auth") is { } authName && !SnmpProfiles.AuthNames.TryGetValue(authName, out snmpAuth))
+            throw new ArgumentException("--snmp-auth: erlaubt sind " + string.Join(", ", SnmpProfiles.AuthNames.Keys));
+        if (o.Single("snmp-priv") is { } privName && !SnmpProfiles.PrivNames.TryGetValue(privName, out snmpPriv))
+            throw new ArgumentException("--snmp-priv: erlaubt sind " + string.Join(", ", SnmpProfiles.PrivNames.Keys));
+        if ((o.Single("snmp-auth") ?? o.Single("snmp-priv")) is not null && snmpUsers.Count == 0)
+            throw new ArgumentException("--snmp-auth und --snmp-priv gelten für die Profile aus --snmp-user");
+        foreach (var name in snmpUsers)
+            if (CollectorCatalog.ProfileProblem(SnmpV3Profile(name, snmpAuth, snmpPriv, null, null)) is { } snmpProblem)
+                throw new ArgumentException("--snmp-user: " + snmpProblem);
+        if (snmpUsers.Distinct(StringComparer.Ordinal).Count() < snmpUsers.Count || snmpCommunities.Distinct(StringComparer.OrdinalIgnoreCase).Count() < snmpCommunities.Count)
+            throw new ArgumentException("--snmp-user bzw. --snmp-community doppelt angegeben");
+        if (snmpCommunities.Count > 0)
+            Console.Error.WriteLine("Hinweis: SNMPv2c überträgt Community und gelesene Daten unverschlüsselt; wo möglich --snmp-user (SNMPv3) verwenden.");
         // Proxmox wird nur über die Suche erkannt (Kennung auf Port 8006); feste Ziele werden nicht abgetastet.
         if (tokenIds.Count > 0 && explicitTargets.Count > 0)
             Console.Error.WriteLine("Hinweis: Mit --target wird Proxmox nicht erkannt; für Proxmox die Server über --range angeben.");
@@ -124,6 +141,37 @@ internal static class CliMain
                 throw new ArgumentException("--token: " + ProxmoxTokens.SecretProblem);
             }
             profiles.Add(TokenProfile(id, secret));
+        }
+        foreach (var name in snmpUsers)
+        {
+            Console.Write($"Auth-Passphrase für SNMPv3-Benutzer {name}: ");
+            var auth = ReadSecret();
+            Console.Write($"Privacy-Passphrase für SNMPv3-Benutzer {name}: ");
+            var priv = ReadSecret();
+            if (!SnmpProfiles.IsValidPassphrase(auth) || !SnmpProfiles.IsValidPassphrase(priv))
+            {
+                auth.Dispose();
+                priv.Dispose();
+                throw new ArgumentException("--snmp-user: " + SnmpProfiles.PassphraseProblem);
+            }
+            profiles.Add(SnmpV3Profile(name, snmpAuth, snmpPriv, auth, priv));
+        }
+        foreach (var label in snmpCommunities)
+        {
+            Console.Write($"Community für {label}: ");
+            var community = ReadSecret();
+            if (community.Length == 0)
+            {
+                community.Dispose();
+                throw new ArgumentException("--snmp-community: Community fehlt");
+            }
+            // Die Bezeichnung wird Profilname (Protokoll, Rohdaten, Dokument): nicht die Community selbst.
+            if (CredentialProfile.SecretEquals(community, label))
+            {
+                community.Dispose();
+                throw new ArgumentException("--snmp-community: Bezeichnung ist gleich der Community. Bitte eine Bezeichnung wie „intern“ angeben, nicht die Community selbst.");
+            }
+            profiles.Add(new CredentialProfile { Name = "SNMP " + label, Kind = CredentialKind.SnmpCommunity, Secret = community });
         }
 
         var progress = new ConsoleProgress();
@@ -159,6 +207,13 @@ internal static class CliMain
     private static CredentialProfile TokenProfile(string tokenId, System.Security.SecureString? secret) => new()
     {
         Name = "Proxmox " + tokenId, Kind = CredentialKind.ApiToken, UserName = tokenId, Secret = secret, Purpose = CredentialPurpose.Virtualization,
+    };
+
+    /// <summary>SNMPv3 (authPriv): geht nur an Netzwerkgeräte, der Zweck steht mit der Art fest.</summary>
+    private static CredentialProfile SnmpV3Profile(string user, SnmpAuthProtocol auth, SnmpPrivProtocol priv, System.Security.SecureString? authSecret,
+        System.Security.SecureString? privSecret) => new()
+    {
+        Name = "SNMPv3 " + user, Kind = CredentialKind.SnmpV3, UserName = user, SnmpAuth = auth, SnmpPriv = priv, Secret = authSecret, PrivacySecret = privSecret,
     };
 
     private static string FullPath(string file)
@@ -204,11 +259,17 @@ internal static class CliMain
             itdoku-cli run --customer <Name> --range <CIDR> [--range …] [--exclude <IP>] [--target <Host> …]
                            [--user <Benutzer> [--purpose alle|windows|bmc|virtualisierung]] [--output <Ordner>]
                            [--token <benutzer@realm!name> …] [--rvtools <Datei.xlsx> …]
+                           [--snmp-user <Benutzer> … [--snmp-auth sha256|sha384|sha512|sha1|md5]
+                            [--snmp-priv aes128|aes192|aes256|des]] [--snmp-community <Bezeichnung> …]
                 Systeme suchen (oder nur --target abfragen), auslesen und Dokumente erzeugen.
                 Ohne --user wird das angemeldete Konto verwendet (Kerberos). --purpose: wo das Profil
                 versucht wird (Standard alle; bmc = nur Management-Boards, Konto ohne Domäne;
                 virtualisierung (oder vsphere) = nur vCenter und ESXi).
                 --token: Proxmox-API-Token (Secret wird abgefragt), geht nur an Proxmox-Server.
+                --snmp-user: SNMPv3-Benutzer (Auth- und Privacy-Passphrase werden abgefragt; Standard
+                sha256/aes128). --snmp-community: SNMPv2c mit einer Bezeichnung (nicht der Community selbst);
+                die Community wird abgefragt; unverschlüsselt.
+                SNMP-Profile gehen nur an Netzwerkgeräte und nicht erkannte Systeme, v3 vor v2c.
                 --rvtools: RVTools-Export übernehmen; ohne --range und --target nur der Import.
             itdoku-cli report --run <Laufordner> [--customer <Name>]
                 Dokumente aus vorhandenen Rohdaten neu erzeugen.
