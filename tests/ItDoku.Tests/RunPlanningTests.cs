@@ -96,11 +96,26 @@ public sealed class RunPlanningTests
         Assert.Equal(valid, RunPlanning.Validate(project, []).Count == 0);
     }
 
+    [Theory]
+    [InlineData(5, true)] // Standard
+    [InlineData(2, true)]
+    [InlineData(1000, true)]
+    [InlineData(1, false)]
+    [InlineData(1001, false)]
+    public void Uplink_threshold_is_checked(int macs, bool valid)
+    {
+        var project = Project("10.0.0.0/24");
+        project.Map = new NetworkMapSettings { UplinkMacs = macs };
+        Assert.Equal(valid, RunPlanning.Validate(project, []).Count == 0);
+    }
+
     [Fact]
     public void Ups_threshold_defaults_are_the_agreed_values()
     {
         var ups = new ProjectDefinition().Ups;
         Assert.Equal((10, 80, 4), (ups.RuntimeMinutes, ups.LoadPercent, ups.BatteryAgeYears));
+        // Netzwerkkarte: Uplink ab 5 MAC-Adressen (mit dem Nutzer abgestimmt).
+        Assert.Equal(5, new ProjectDefinition().Map.UplinkMacs);
     }
 
     [Fact]

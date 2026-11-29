@@ -26,6 +26,7 @@ public static partial class DocumentBuilder
         if (VsphereSection(outputs, windows, date) is { } vsphere) doc.Sections.Add(vsphere);
         if (ProxmoxSection(outputs, windows) is { } proxmox) doc.Sections.Add(proxmox);
         if (VeeamSection(outputs) is { } veeam) doc.Sections.Add(veeam);
+        if (NetworkMapSection(outputs) is { } map) doc.Sections.Add(map);
         if (SnmpSection(outputs) is { } snmp) doc.Sections.Add(snmp);
         if (UpsSection(outputs) is { } ups) doc.Sections.Add(ups);
         if (StorageSection(outputs) is { } storage) doc.Sections.Add(storage);
@@ -37,7 +38,7 @@ public static partial class DocumentBuilder
     private static string Name(CollectorOutput o) =>
         Str(o.Data["computerSystem"], "DNSHostName") ?? Str(o.Data["computerSystem"], "Name") ?? o.HostName ?? o.Target;
 
-    private static bool IsVirtual(JsonNode? cs) =>
+    internal static bool IsVirtual(JsonNode? cs) =>
         (Str(cs, "Model") ?? "") is var model && (Str(cs, "Manufacturer") ?? "") is var vendor
         && (model.Contains("Virtual", StringComparison.OrdinalIgnoreCase) || model.Contains("VMware", StringComparison.OrdinalIgnoreCase)
             || vendor.Contains("QEMU", StringComparison.OrdinalIgnoreCase) || vendor.Contains("Xen", StringComparison.OrdinalIgnoreCase)
@@ -75,7 +76,7 @@ public static partial class DocumentBuilder
         var os = d["os"];
         var cs = d["computerSystem"];
         var bios = d["bios"];
-        var s = new Section(Name(o));
+        var s = new Section(Name(o)) { Key = SectionKeys.Output(o) };
 
         s.KeyValues(
             ("Betriebssystem", $"{Str(os, "Caption")} {Str(os, "OSArchitecture")}".Trim()),

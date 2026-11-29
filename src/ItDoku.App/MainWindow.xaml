@@ -114,7 +114,7 @@
                                 <ColumnDefinition Width="100" />
                             </Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
-                                <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                                <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
                             </Grid.RowDefinitions>
                             <TextBlock Text="Gleichzeitige Abfragen" VerticalAlignment="Center" />
                             <TextBox Grid.Column="1" Text="{Binding Parallelism, UpdateSourceTrigger=PropertyChanged}" />
@@ -128,6 +128,9 @@
                             <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding UpsLoadPercent, UpdateSourceTrigger=PropertyChanged}" />
                             <TextBlock Grid.Row="5" Text="USV-Hinweis: Batteriealter ab (Jahren)" VerticalAlignment="Center" />
                             <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding UpsBatteryAgeYears, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Grid.Row="6" Text="Netzwerkkarte: Uplink ab (MAC-Adressen)" VerticalAlignment="Center"
+                                       ToolTip="Ein Port ohne LLDP/CDP-Nachbarn mit so vielen MAC-Adressen gilt als Uplink, z. B. zu einem nicht verwalteten Switch." />
+                            <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding UplinkMacs, UpdateSourceTrigger=PropertyChanged}" />
                         </Grid>
                     </Expander>
                 </StackPanel>

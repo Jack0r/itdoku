@@ -106,7 +106,9 @@ public sealed partial class ReportTests : IDisposable
     public void Snmp_chapter_with_hostile_device_names_stays_inert_in_html_and_valid_in_word()
     {
         var html = HtmlRenderer.Render(SnmpDocument());
-        Assert.DoesNotContain("<script", html, StringComparison.OrdinalIgnoreCase);
+        // Der LLDP-Nachbar ergibt eine Netzwerkkarte mit dem eigenen Skript; außer diesem darf kein Skript entstehen.
+        Assert.Contains("<script>" + HtmlRenderer.MapScript + "</script>", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("<script", html.Replace("<script>" + HtmlRenderer.MapScript + "</script>", "", StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("<img", html, StringComparison.OrdinalIgnoreCase);
         Assert.Empty(ExternalReference().Matches(html));
         // Gegenprobe: Kapitel und Daten sind da, nur maskiert.

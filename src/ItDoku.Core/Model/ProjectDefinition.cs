@@ -24,6 +24,8 @@ public sealed class ProjectDefinition
     public int CollectorTimeoutMinutes { get; set; } = DefaultCollectorTimeoutMinutes;
     /// <summary>Schwellen für USV-Hinweise im Dokument.</summary>
     public UpsThresholds Ups { get; set; } = new();
+    /// <summary>Einstellungen der Netzwerkkarte.</summary>
+    public NetworkMapSettings Map { get; set; } = new();
     /// <summary>RVTools-Exporte (xlsx), die zusätzlich übernommen werden; ohne Netzwerkzugriff.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public List<string> RvToolsFiles { get; set; } = [];

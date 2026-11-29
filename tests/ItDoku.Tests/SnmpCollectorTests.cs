@@ -44,6 +44,7 @@ public sealed class SnmpCollectorTests
     private const string IfX = "1.3.6.1.2.1.31.1.1.1";
     private const string Ent = "1.3.6.1.2.1.47.1.1.1.1";
     private const string BasePort = "1.3.6.1.2.1.17.1.4.1.2";
+    private const string Stp = "1.3.6.1.2.1.17.2";
     private const string VlanStatic = "1.3.6.1.2.1.17.7.1.4.3.1";
     private const string VlanCurrent = "1.3.6.1.2.1.17.7.1.4.2.1";
     private const string Pvid = "1.3.6.1.2.1.17.7.1.4.5.1.1";
@@ -123,6 +124,10 @@ public sealed class SnmpCollectorTests
 
         // BRIDGE-MIB: Bridge-Port → ifIndex
         a.SetInteger($"{BasePort}.1", 1).SetInteger($"{BasePort}.2", 2).SetInteger($"{BasePort}.3", 3);
+        // STP: Root ist der Core (Priorität 4096), Root-Port Bridge-Port 1, Port 2 blockiert, Port 3 weiterleitend
+        a.SetInteger($"{Stp}.2.0", 32768).SetBytes($"{Stp}.5.0", [0x10, 0x00, 0x02, 0x00, 0x5E, 0xBB, 0x00, 0x01])
+            .SetInteger($"{Stp}.6.0", 4).SetInteger($"{Stp}.7.0", 1);
+        a.SetInteger($"{Stp}.15.1.3.1", 5).SetInteger($"{Stp}.15.1.3.2", 2).SetInteger($"{Stp}.15.1.3.3", 5);
 
         // Q-BRIDGE: Byte 0, höchstes Bit = Bridge-Port 1
         a.SetText($"{VlanStatic}.1.10", "zzzqa-daten").SetBytes($"{VlanStatic}.2.10", [0xA0]).SetBytes($"{VlanStatic}.4.10", [0xA0]);
@@ -296,6 +301,50 @@ public sealed class SnmpCollectorTests
         Assert.Equal(3, macs.Count);
         Assert.Contains(macs, m => (string?)m["mac"] == "02:00:00:00:00:03" && (int?)m["fdbId"] == 20 && (int?)m["ifIndex"] == 2);
         Assert.DoesNotContain(macs, m => (string?)m["mac"] == "02:00:00:00:00:04");
+
+        // Spanning Tree: nur der blockierte Port trägt einen Zustand, der Root-Port als ifIndex
+        Assert.Equal("blocking", (string?)p2["stp"]);
+        Assert.Null(p1["stp"]);
+        Assert.Null(p3["stp"]);
+        var stp = data["stp"]!;
+        Assert.Equal(("02:00:5E:BB:00:01", 4096, 32768), ((string?)stp["rootBridge"], (int?)stp["rootPriority"], (int?)stp["priority"]));
+        Assert.Equal((false, 1, 4, 1), ((bool?)stp["isRoot"], (int?)stp["rootPortIfIndex"], (int?)stp["rootCost"], (int?)stp["blockedPorts"]));
+        Assert.Equal(NetworkMapSettings.DefaultUplinkMacs, (int?)data["uplinkMacs"]);
+    }
+
+    [Fact]
+    public async Task Uplink_threshold_of_the_project_is_kept_in_the_raw_data()
+    {
+        await using var agent = MinimalAgent();
+        var (ctx, output) = Context(V2());
+        ctx = new CollectContext(ctx.Target, ctx.Credential, ctx.Transport, output, _ => { }, Ct) { Map = new NetworkMapSettings { UplinkMacs = 9 } };
+        await new SnmpCollector { Port = agent.Port }.CollectAsync(ctx, Ct);
+        Assert.Equal(9, (int?)output.Data["snmp"]!["uplinkMacs"]);
+    }
+
+    [Fact]
+    public async Task Stp_root_and_missing_stp()
+    {
+        // Root-Port 0 heißt: dieses Gerät ist die Root-Bridge.
+        await using (var root = MinimalAgent().SetBytes($"{Stp}.5.0", [0x80, 0x00, .. BridgeMac]).SetInteger($"{Stp}.7.0", 0))
+        {
+            var (data, _) = await Read(root);
+            Assert.True((bool?)data["stp"]!["isRoot"]);
+            Assert.Null(data["stp"]!["rootPortIfIndex"]);
+        }
+        // Global abgeschaltet: eigene Bridge als Root und Root-Port 0, aber alle Ports „disabled“: keine Root-Bridge.
+        await using (var off = MinimalAgent().SetBytes($"{Stp}.5.0", [0x80, 0x00, .. BridgeMac]).SetInteger($"{Stp}.7.0", 0)
+                         .SetInteger($"{Stp}.15.1.3.1", 1).SetInteger($"{Stp}.15.1.3.2", 1))
+        {
+            var (data, _) = await Read(off);
+            Assert.Null(data["stp"]);
+        }
+        // Gegenprobe: ohne dot1dStpDesignatedRoot kein STP-Eintrag.
+        await using (var none = MinimalAgent())
+        {
+            var (data, _) = await Read(none);
+            Assert.Null(data["stp"]);
+        }
     }
 
     [Fact]

@@ -10,11 +10,26 @@ public sealed class DocumentModel
     public required string Customer { get; init; }
     public DateTimeOffset Date { get; init; } = DateTimeOffset.Now;
     public List<Section> Sections { get; } = [];
+
+    /// <summary>Alle Karten im Dokument, in Lesereihenfolge (für die draw.io-Datei).</summary>
+    public IReadOnlyList<MapDrawing> Figures()
+    {
+        var result = new List<MapDrawing>();
+        void Walk(Section s)
+        {
+            result.AddRange(s.Blocks.OfType<FigureBlock>().Select(f => f.Drawing));
+            foreach (var sub in s.Subsections) Walk(sub);
+        }
+        foreach (var s in Sections) Walk(s);
+        return result;
+    }
 }
 
 public sealed class Section(string title)
 {
     public string Title { get; } = title;
+    /// <summary>Kennung eines Geräteabschnitts, auf den die Netzwerkkarte verweist (siehe SectionKeys).</summary>
+    public string? Key { get; set; }
     public List<Block> Blocks { get; } = [];
     public List<Section> Subsections { get; } = [];
 
@@ -44,6 +59,12 @@ public sealed class Section(string title)
         return this;
     }
 
+    public Section Figure(MapDrawing drawing)
+    {
+        Blocks.Add(new FigureBlock(drawing));
+        return this;
+    }
+
     public Section Sub(string title)
     {
         var s = new Section(title);
@@ -55,5 +76,8 @@ public sealed class Section(string title)
 public abstract record Block;
 
 public sealed record ParagraphBlock(string Text, bool IsNote = false) : Block;
+
+/// <summary>Netzwerkkarte; jedes Format zeichnet dieselbe angeordnete Karte.</summary>
+public sealed record FigureBlock(MapDrawing Drawing) : Block;
 
 public sealed record TableBlock(IReadOnlyList<string>? Header, IReadOnlyList<IReadOnlyList<string>> Rows, bool IsKeyValue = false, string? Caption = null) : Block;

@@ -59,7 +59,7 @@ internal static class CliMain
     private static readonly Dictionary<string, string[]> AllowedOptions = new(StringComparer.Ordinal)
     {
         ["preflight"] = ["output"],
-        ["run"] = ["customer", "range", "exclude", "target", "user", "purpose", "token", "snmp-user", "snmp-auth", "snmp-priv", "snmp-community", "output", "rvtools", "ups-runtime", "ups-load", "ups-battery-age"],
+        ["run"] = ["customer", "range", "exclude", "target", "user", "purpose", "token", "snmp-user", "snmp-auth", "snmp-priv", "snmp-community", "output", "rvtools", "ups-runtime", "ups-load", "ups-battery-age", "uplink-macs"],
         ["report"] = ["run", "customer"],
     };
 
@@ -87,6 +87,7 @@ internal static class CliMain
                 LoadPercent = Number(o, "ups-load") ?? UpsThresholds.DefaultLoadPercent,
                 BatteryAgeYears = Number(o, "ups-battery-age") ?? UpsThresholds.DefaultBatteryAgeYears,
             },
+            Map = new NetworkMapSettings { UplinkMacs = Number(o, "uplink-macs") ?? NetworkMapSettings.DefaultUplinkMacs },
         };
         var explicitTargets = o.Many("target");
         var problems = RunPlanning.Validate(project, explicitTargets);
@@ -280,6 +281,8 @@ internal static class CliMain
                 --rvtools: RVTools-Export übernehmen; ohne --range und --target nur der Import.
                 --ups-runtime <Minuten> (Standard {UpsThresholds.DefaultRuntimeMinutes}), --ups-load <Prozent> ({UpsThresholds.DefaultLoadPercent}), --ups-battery-age <Jahre> ({UpsThresholds.DefaultBatteryAgeYears}):
                 ab wann das Dokument bei USVs auf knappe Laufzeit, hohe Last oder alte Batterien hinweist.
+                --uplink-macs <Anzahl> (Standard {NetworkMapSettings.DefaultUplinkMacs}): Netzwerkkarte; ein Port ohne LLDP/CDP-Nachbarn mit so
+                vielen MAC-Adressen gilt als Uplink (bekannte Systeme werden ihm nur zugeordnet, wenn es keinen anderen Port gibt).
             itdoku-cli report --run <Laufordner> [--customer <Name>]
                 Dokumente aus vorhandenen Rohdaten neu erzeugen.
             """);

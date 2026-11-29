@@ -52,7 +52,9 @@ public static partial class DocumentBuilder
         foreach (var o in read)
         {
             var title = SnmpTitle(o);
-            AddSnmpDevice(section.Sub(duplicateTitles.Contains(title) ? $"{title} ({o.Target})" : title), o);
+            var sub = section.Sub(duplicateTitles.Contains(title) ? $"{title} ({o.Target})" : title);
+            sub.Key = SectionKeys.Output(o);
+            AddSnmpDevice(sub, o);
         }
 
         var messages = all.Where(o => o.Status != CollectStatus.Covered && !IsSnmpSilent(o) && o.Errors.Count + o.Warnings.Count > 0).ToList();

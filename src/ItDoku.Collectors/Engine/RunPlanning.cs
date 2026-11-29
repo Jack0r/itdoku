@@ -66,6 +66,7 @@ public static class RunPlanning
         if (project.CollectorTimeoutMinutes is < 1 or > 240)
             errors.Add("Zeitlimit je System: 1 bis 240 Minuten.");
         errors.AddRange(project.Ups.Problems());
+        errors.AddRange(project.Map.Problems());
         return errors;
     }
 

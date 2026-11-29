@@ -3,7 +3,8 @@ using ItDoku.Core.Model;
 
 namespace ItDoku.Report;
 
-public sealed record ReportFiles(string Word, string Html);
+/// <summary>DrawIo: Netzwerkkarte zum Bearbeiten in draw.io; null, wenn das Dokument keine Karte hat.</summary>
+public sealed record ReportFiles(string Word, string Html, string? DrawIo = null);
 
 /// <summary>Erzeugt alle Dokumente eines Laufs aus dessen Rohdaten.</summary>
 public static class ReportWriter
@@ -17,6 +18,12 @@ public static class ReportWriter
         var html = Path.Combine(runDirectory, baseName + ".html");
         WordRenderer.Render(doc, word);
         File.WriteAllText(html, HtmlRenderer.Render(doc), new UTF8Encoding(false));
-        return new ReportFiles(word, html);
+        string? drawIo = null;
+        if (doc.Figures() is { Count: > 0 } figures)
+        {
+            drawIo = Path.Combine(runDirectory, $"Netzwerkkarte_{RunStore.SafeName(customer)}_{date.ToLocalTime():yyyy-MM-dd}.drawio");
+            File.WriteAllText(drawIo, DrawIoWriter.Write(figures), new UTF8Encoding(false));
+        }
+        return new ReportFiles(word, html, drawIo);
     }
 }

@@ -11,7 +11,7 @@ namespace ItDoku.Collectors.Snmp;
 /// <summary>
 /// Liest ein Netzwerkgerät über Standard-MIBs. Ergebnis unter „snmp“: Systemdaten, Module (ENTITY-MIB), Ports (IF-MIB)
 /// mit VLANs (Q-BRIDGE), LAG, PoE, Nachbarn (LLDP, CDP) und Anzahl gelernter MAC-Adressen, dazu IP-Adressen, ARP-,
-/// MAC- und Routentabelle (begrenzt; für die Netzwerkkarte). Jede Tabelle ist ein eigener Schritt: Was ein Gerät nicht
+/// MAC- und Routentabelle (begrenzt; für die Netzwerkkarte) sowie Spanning Tree (Root-Bridge, nicht weiterleitende Ports). Jede Tabelle ist ein eigener Schritt: Was ein Gerät nicht
 /// kennt oder nicht freigibt, fehlt, der Rest bleibt.
 /// </summary>
 internal static class SnmpReader
@@ -49,6 +49,7 @@ internal static class SnmpReader
     private const string IfXTable = "1.3.6.1.2.1.31.1.1.1";
     private const string EntPhysical = "1.3.6.1.2.1.47.1.1.1.1";
     private const string BasePortIfIndex = "1.3.6.1.2.1.17.1.4.1.2";
+    private const string Stp = "1.3.6.1.2.1.17.2";
     private const string VlanStatic = "1.3.6.1.2.1.17.7.1.4.3.1";
     private const string VlanCurrent = "1.3.6.1.2.1.17.7.1.4.2.1";
     private const string Pvid = "1.3.6.1.2.1.17.7.1.4.5.1.1";
@@ -175,6 +176,7 @@ internal static class SnmpReader
         }).ConfigureAwait(false);
         await Part("VLANs lesen", () => ReadVlansAsync(ctx, snmp, raw, ports, bridge, ct)).ConfigureAwait(false);
         await Part("Link-Aggregation lesen", () => ReadLagsAsync(ctx, snmp, ports, ct)).ConfigureAwait(false);
+        await Part("Spanning Tree lesen", () => ReadStpAsync(ctx, snmp, raw, ports, bridge, ct)).ConfigureAwait(false);
         await Part("MAC-Tabelle lesen", () => ReadFdbAsync(ctx, snmp, raw, ports, bridge, ct)).ConfigureAwait(false);
         var neighbors = new JsonArray();
         await Part("LLDP-Nachbarn lesen", () => ReadLldpAsync(ctx, snmp, neighbors, ports, bridge, ct)).ConfigureAwait(false);
@@ -185,6 +187,8 @@ internal static class SnmpReader
         await Part("ARP-Tabelle lesen", () => ReadArpAsync(ctx, snmp, raw, ct)).ConfigureAwait(false);
         await Part("Routen lesen", () => ReadRoutesAsync(ctx, snmp, raw, ct)).ConfigureAwait(false);
         raw["ports"] = new JsonArray(ports.Values.Select(p => (JsonNode)p).ToArray());
+        // Schwelle des Projekts für die Netzwerkkarte (siehe NetworkMapSettings); das Dokument rechnet damit.
+        raw["uplinkMacs"] = ctx.Map.UplinkMacs;
 
         // Zuletzt: Herstellerprofil (braucht die ENTITY- und Port-Indizes von oben). Ohne Profil bleibt es bei den
         // Standard-MIBs; das Dokument nennt das.
@@ -374,6 +378,49 @@ internal static class SnmpReader
             port["lag"] = agg;
             if (ports.TryGetValue(agg, out var lagPort)) ((lagPort["lagMembers"] ??= new JsonArray()).AsArray()).Add(member);
         }
+    }
+
+    // ---------- BRIDGE-MIB: Spanning Tree ----------
+
+    private static readonly string[] StpStates = ["", "disabled", "blocking", "listening", "learning", "forwarding", "broken"];
+
+    private static async Task ReadStpAsync(CollectContext ctx, SafeSnmp snmp, JsonObject raw, SortedDictionary<int, JsonObject> ports,
+        Dictionary<int, int> bridge, CancellationToken ct)
+    {
+        // dot1dStpPriority, dot1dStpDesignatedRoot, dot1dStpRootCost, dot1dStpRootPort. Nur die Instanz der BRIDGE-MIB:
+        // Per-VLAN-Instanzen (Cisco PVST+, über Community-Index) und MSTP-Instanzen liest das nicht.
+        var values = new Dictionary<string, SnmpValue>(StringComparer.Ordinal);
+        foreach (var v in await snmp.GetAsync([$"{Stp}.2.0", $"{Stp}.5.0", $"{Stp}.6.0", $"{Stp}.7.0"], ct).ConfigureAwait(false))
+            if (!v.IsMissing) values.TryAdd(v.Oid, v);
+        // BridgeId: 2 Byte Priorität, 6 Byte MAC. Ohne sie läuft kein STP (oder der Agent kennt es nicht).
+        if (values.GetValueOrDefault($"{Stp}.5.0")?.Raw is not { Length: 8 } root) return;
+        var rootMac = Mac(root[2..]);
+        var rootPort = Int(values.GetValueOrDefault($"{Stp}.7.0"));
+        var states = await ColumnAsync(ctx, snmp, $"{Stp}.15.1.3", MaxPorts, "STP-Ports", ct).ConfigureAwait(false);
+        // Global abgeschaltetes STP: Viele Switches melden trotzdem eine Root-Bridge (sich selbst) und Root-Port 0, aber jeden
+        // Port als „disabled“. Dann ist das Gerät keine Root-Bridge und es gibt nichts zu melden.
+        if (states.Count > 0 && states.Values.All(v => State(StpStates, v) == "disabled")) return;
+        var blocked = 0;
+        foreach (var (idx, v) in states)
+        {
+            // Weiterleitend und abgeschaltet sind der Normalfall; nur das andere ist für die Karte eine Aussage.
+            if (State(StpStates, v) is not ("blocking" or "listening" or "learning" or "broken") || !int.TryParse(idx, NumberStyles.None,
+                    CultureInfo.InvariantCulture, out var bp) || !bridge.TryGetValue(bp, out var ifIndex) || !ports.TryGetValue(ifIndex, out var port))
+                continue;
+            port["stp"] = State(StpStates, v);
+            blocked++;
+        }
+        raw["stp"] = new JsonObject
+        {
+            ["priority"] = Int(values.GetValueOrDefault($"{Stp}.2.0")),
+            ["rootBridge"] = rootMac,
+            ["rootPriority"] = (root[0] << 8) | root[1],
+            ["rootCost"] = Int(values.GetValueOrDefault($"{Stp}.6.0")),
+            // Root-Port 0: Dieses Gerät ist selbst die Root-Bridge.
+            ["isRoot"] = rootPort == 0 || rootMac is not null && rootMac == (string?)raw["system"]?["bridgeMac"],
+            ["rootPortIfIndex"] = rootPort is > 0 && bridge.TryGetValue(rootPort.Value, out var rp) ? rp : null,
+            ["blockedPorts"] = blocked,
+        };
     }
 
     // ---------- BRIDGE-MIB / Q-BRIDGE-MIB: MAC-Tabelle ----------

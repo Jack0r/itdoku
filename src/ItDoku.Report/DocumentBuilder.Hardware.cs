@@ -35,7 +35,11 @@ public static partial class DocumentBuilder
                 ]));
         }
         foreach (var (o, sys) in read)
-            AddHardwareServer(section.Sub(SystemTitle(sys) + (Serial(sys) is { Length: > 0 } sn ? $" ({sn})" : "")), o, sys, windows);
+        {
+            var sub = section.Sub(SystemTitle(sys) + (Serial(sys) is { Length: > 0 } sn ? $" ({sn})" : ""));
+            sub.Key ??= SectionKeys.Output(o);
+            AddHardwareServer(sub, o, sys, windows);
+        }
 
         var messages = all.Where(o => o.Errors.Count + o.Warnings.Count > 0).ToList();
         if (messages.Count > 0)

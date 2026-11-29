@@ -44,6 +44,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         UpsRuntimeMinutes = defaults.Ups.RuntimeMinutes;
         UpsLoadPercent = defaults.Ups.LoadPercent;
         UpsBatteryAgeYears = defaults.Ups.BatteryAgeYears;
+        UplinkMacs = defaults.Map.UplinkMacs;
     }
 
     // ---------- Ablauf ----------
@@ -148,6 +149,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     [ObservableProperty] public partial int UpsRuntimeMinutes { get; set; }
     [ObservableProperty] public partial int UpsLoadPercent { get; set; }
     [ObservableProperty] public partial int UpsBatteryAgeYears { get; set; }
+    [ObservableProperty] public partial int UplinkMacs { get; set; }
 
     [RelayCommand]
     private void PickOutputDirectory()
@@ -183,6 +185,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
             ConnectionTimeoutSeconds = ConnectionTimeoutSeconds,
             CollectorTimeoutMinutes = CollectorTimeoutMinutes,
             Ups = new UpsThresholds { RuntimeMinutes = UpsRuntimeMinutes, LoadPercent = UpsLoadPercent, BatteryAgeYears = UpsBatteryAgeYears },
+            Map = new NetworkMapSettings { UplinkMacs = UplinkMacs },
             RvToolsFiles = [.. RvToolsFiles],
         };
         var manual = RunPlanning.SplitList(ManualTargetsText);

@@ -1,18 +1,20 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace ItDoku.Report;
 
 /// <summary>
 /// Eine einzelne, vollständig eigenständige HTML-Datei (keine externen Ressourcen, kein Skript
-/// aus dem Netz). Zum Ansehen und Durchsuchen für den Techniker.
+/// aus dem Netz). Zum Ansehen und Durchsuchen für den Techniker. Einziges Skript ist das eigene der Netzwerkkarte
+/// (Zoomen, Verschieben, Auswahl); die CSP erlaubt genau dieses über seinen Hash. Ohne Skript bleibt die Karte ein Bild.
 /// </summary>
 public static class HtmlRenderer
 {
     private const string Css = """
-        :root { --fg:#1f2328; --muted:#59636e; --line:#d1d9e0; --head:#f6f8fa; --accent:#0b5cad; }
+        :root { --fg:#1f2328; --muted:#59636e; --line:#d1d9e0; --head:#f6f8fa; --accent:#0b5cad; color-scheme: light; }
         * { box-sizing: border-box; }
-        body { font: 14px/1.5 "Segoe UI", system-ui, sans-serif; color: var(--fg); margin: 0; }
+        body { font: 14px/1.5 "Segoe UI", system-ui, sans-serif; color: var(--fg); background: #fff; margin: 0; }
         header { padding: 24px 32px; border-bottom: 1px solid var(--line); }
         header h1 { margin: 0 0 4px; font-size: 24px; }
         header p { margin: 0; color: var(--muted); }
@@ -32,7 +34,92 @@ public static class HtmlRenderer
         table.kv th { width: 220px; font-weight: 600; }
         caption { text-align: left; color: var(--muted); padding: 4px 0; }
         p.note { color: var(--muted); font-size: 13px; }
-        @media print { nav { display: none; } .layout { display: block; } main { padding: 0; } }
+        .map { border: 1px solid var(--line); margin: 8px 0 16px; }
+        .map-tools { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--line); background: var(--head); font-size: 13px; }
+        .map-tools[hidden], .map-tools [hidden] { display: none; }
+        .map-tools button { font: inherit; padding: 2px 10px; min-height: 2rem; }
+        .map-tools .hint { color: var(--muted); }
+        .map svg { display: block; width: 100%; height: auto; max-height: 75vh; cursor: grab; }
+        .map g.node { cursor: pointer; }
+        .map svg.focus g.node:not(.on), .map svg.focus g.link:not(.on) { opacity: .15; }
+        .map.hide-derived g.link.derived, .map.hide-unread g.unread { display: none; }
+        @media print { nav { display: none; } .layout { display: block; } main { padding: 0; } .map-tools { display: none; } .map svg { max-height: none; } }
+        """;
+
+    /// <summary>
+    /// Netzwerkkarte: Zoomen (Strg+Rad, Knöpfe), Verschieben (Ziehen), Gerät anklicken hebt seine Verbindungen hervor. Mit LF
+    /// statt CRLF: Git checkt .cs-Dateien mit CRLF aus, der Browser rechnet den CSP-Hash aber über den Text mit LF.
+    /// </summary>
+    internal static readonly string MapScript = MapScriptSource.ReplaceLineEndings("\n");
+
+    private const string MapScriptSource = """
+        (function () {
+          document.querySelectorAll('.map').forEach(function (map) {
+            var svg = map.querySelector('svg');
+            var tools = map.querySelector('.map-tools');
+            if (!svg || !tools) return;
+            tools.hidden = false;
+            var b = svg.viewBox.baseVal, full = [b.x, b.y, b.width, b.height];
+            function set(x, y, w, h) { svg.setAttribute('viewBox', [x, y, w, h].join(' ')); }
+            function zoom(f, cx, cy) {
+              var v = svg.viewBox.baseVal;
+              var w = Math.min(full[2] * 2, Math.max(full[2] / 20, v.width * f)), h = w * v.height / v.width;
+              if (cx === undefined) { cx = v.x + v.width / 2; cy = v.y + v.height / 2; }
+              set(cx - (cx - v.x) * w / v.width, cy - (cy - v.y) * h / v.height, w, h);
+            }
+            function point(e) {
+              var r = svg.getBoundingClientRect(), v = svg.viewBox.baseVal;
+              return { x: v.x + (e.clientX - r.left) * v.width / r.width, y: v.y + (e.clientY - r.top) * v.height / r.height };
+            }
+            // Nur mit Strg: sonst bliebe das Scrollen der Seite über der Karte hängen.
+            svg.addEventListener('wheel', function (e) {
+              if (!e.ctrlKey) return;
+              e.preventDefault(); var p = point(e); zoom(e.deltaY < 0 ? 0.8 : 1.25, p.x, p.y);
+            }, { passive: false });
+            var drag = null, moved = false;
+            svg.addEventListener('pointerdown', function (e) { var v = svg.viewBox.baseVal; drag = { x: e.clientX, y: e.clientY, vx: v.x, vy: v.y }; moved = false; });
+            svg.addEventListener('pointermove', function (e) {
+              if (!drag) return;
+              if (!moved && Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 4) { moved = true; svg.setPointerCapture(e.pointerId); }
+              if (!moved) return;
+              var r = svg.getBoundingClientRect(), v = svg.viewBox.baseVal;
+              set(drag.vx - (e.clientX - drag.x) * v.width / r.width, drag.vy - (e.clientY - drag.y) * v.height / r.height, v.width, v.height);
+            });
+            svg.addEventListener('pointerup', function () { drag = null; });
+            tools.querySelectorAll('button[data-zoom]').forEach(function (btn) {
+              btn.addEventListener('click', function () {
+                var z = btn.getAttribute('data-zoom');
+                if (z === 'in') zoom(0.8); else if (z === 'out') zoom(1.25); else set(full[0], full[1], full[2], full[3]);
+              });
+            });
+            tools.querySelectorAll('input[data-hide]').forEach(function (cb) {
+              cb.addEventListener('change', function () { map.classList.toggle('hide-' + cb.getAttribute('data-hide'), !cb.checked); });
+            });
+            var info = tools.querySelector('a.map-info'), selected = null;
+            function clear() {
+              svg.classList.remove('focus');
+              svg.querySelectorAll('.on').forEach(function (x) { x.classList.remove('on'); });
+              info.hidden = true;
+            }
+            svg.addEventListener('click', function (e) {
+              if (moved) return;
+              var g = e.target.closest('g.node');
+              clear();
+              if (!g || g === selected) { selected = null; return; }
+              selected = g;
+              var id = g.getAttribute('data-id'), others = {};
+              svg.classList.add('focus');
+              g.classList.add('on');
+              svg.querySelectorAll('g.link').forEach(function (l) {
+                var a = l.getAttribute('data-a'), bb = l.getAttribute('data-b');
+                if (a === id || bb === id) { l.classList.add('on'); others[a === id ? bb : a] = true; }
+              });
+              svg.querySelectorAll('g.node').forEach(function (n) { if (others[n.getAttribute('data-id')] === true) n.classList.add('on'); });
+              var href = g.getAttribute('data-href');
+              if (href) { info.href = href; info.textContent = 'Zum Abschnitt: ' + g.querySelector('text').textContent; info.hidden = false; }
+            });
+          });
+        })();
         """;
 
     public static string Render(DocumentModel doc)
@@ -41,7 +128,8 @@ public static class HtmlRenderer
         sb.Append("<!DOCTYPE html><html lang=\"de\"><head><meta charset=\"utf-8\">");
         sb.Append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">");
         // Keine Verbindungen nach außen: alles ist eingebettet; CSP verbietet Nachladen.
-        sb.Append("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:\">");
+        var scriptHash = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(MapScript)));
+        sb.Append($"<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'sha256-{scriptHash}'\">");
         sb.Append($"<title>{E(doc.Title)}</title><style>{Css}</style></head><body>");
         sb.Append($"<header><h1>{E(doc.Title)}</h1><p>Stand {doc.Date.ToLocalTime():dd.MM.yyyy HH:mm}</p></header>");
         sb.Append("<div class=\"layout\"><nav><ul>");
@@ -49,8 +137,13 @@ public static class HtmlRenderer
         var ids = new Dictionary<Section, string>();
         foreach (var s in doc.Sections) Toc(sb, s, ids, ref id);
         sb.Append("</ul></nav><main>");
-        foreach (var s in doc.Sections) RenderSection(sb, s, 2, ids);
-        sb.Append("</main></div></body></html>");
+        var anchors = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (section, anchor) in ids.OrderBy(kv => int.Parse(kv.Value[1..], System.Globalization.CultureInfo.InvariantCulture)))
+            if (section.Key is { } key) anchors.TryAdd(key, anchor);
+        foreach (var s in doc.Sections) RenderSection(sb, s, 2, ids, anchors);
+        sb.Append("</main></div>");
+        if (doc.Figures().Count > 0) sb.Append($"<script>{MapScript}</script>");
+        sb.Append("</body></html>");
         return sb.ToString();
     }
 
@@ -75,7 +168,7 @@ public static class HtmlRenderer
         sb.Append("</li>");
     }
 
-    private static void RenderSection(StringBuilder sb, Section s, int level, Dictionary<Section, string> ids)
+    private static void RenderSection(StringBuilder sb, Section s, int level, Dictionary<Section, string> ids, Dictionary<string, string> anchors)
     {
         var h = Math.Min(level, 6);
         sb.Append($"<section><h{h} id=\"{ids.GetValueOrDefault(s)}\">{E(s.Title)}</h{h}>");
@@ -89,9 +182,21 @@ public static class HtmlRenderer
                 case TableBlock t:
                     RenderTable(sb, t);
                     break;
+                case FigureBlock f:
+                    // Werkzeugleiste erst mit Skript sichtbar; ohne bleibt das Bild.
+                    sb.Append("<div class=\"map\"><div class=\"map-tools\" hidden>");
+                    sb.Append("<button type=\"button\" data-zoom=\"in\">+</button><button type=\"button\" data-zoom=\"out\">−</button>");
+                    sb.Append("<button type=\"button\" data-zoom=\"reset\">Ganze Karte</button>");
+                    sb.Append("<label><input type=\"checkbox\" data-hide=\"derived\" checked> abgeleitete Verbindungen</label>");
+                    sb.Append("<label><input type=\"checkbox\" data-hide=\"unread\" checked> nicht gelesene Nachbarn</label>");
+                    sb.Append("<span class=\"hint\">Strg + Mausrad: zoomen, Ziehen: verschieben</span>");
+                    sb.Append("<a class=\"map-info\" hidden></a></div>");
+                    sb.Append(MapSvg.Render(f.Drawing, key => anchors.TryGetValue(key, out var a) ? "#" + a : null));
+                    sb.Append("</div>");
+                    break;
             }
         }
-        foreach (var sub in s.Subsections) RenderSection(sb, sub, level + 1, ids);
+        foreach (var sub in s.Subsections) RenderSection(sb, sub, level + 1, ids, anchors);
         sb.Append("</section>");
     }
 

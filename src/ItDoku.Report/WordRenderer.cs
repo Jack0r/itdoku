@@ -1,6 +1,12 @@
+using System.IO.Compression;
+using System.Text;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
+using A = DocumentFormat.OpenXml.Drawing;
+using DW = DocumentFormat.OpenXml.Drawing.Wordprocessing;
+using PIC = DocumentFormat.OpenXml.Drawing.Pictures;
+using SVG = DocumentFormat.OpenXml.Office2019.Drawing.SVG;
 
 namespace ItDoku.Report;
 
@@ -29,7 +35,8 @@ public static class WordRenderer
         body.Append(TableOfContents());
         // Kein eigener Seitenumbruch: Überschrift 1 beginnt ohnehin auf einer neuen Seite.
 
-        foreach (var s in doc.Sections) RenderSection(body, s, 1);
+        var pictures = 0;
+        foreach (var s in doc.Sections) RenderSection(main, body, s, 1, ref pictures);
 
         body.Append(new SectionProperties(
             new PageSize { Width = 11906, Height = 16838 }, // A4
@@ -38,7 +45,7 @@ public static class WordRenderer
         main.Document.Save();
     }
 
-    private static void RenderSection(Body body, Section s, int level)
+    private static void RenderSection(MainDocumentPart main, Body body, Section s, int level, ref int pictures)
     {
         body.Append(Para(s.Title, $"Heading{Math.Min(level, 3)}"));
         foreach (var b in s.Blocks)
@@ -53,9 +60,93 @@ public static class WordRenderer
                     body.Append(Table(t));
                     body.Append(new Paragraph());
                     break;
+                case FigureBlock f:
+                    body.Append(Picture(main, f.Drawing, ++pictures));
+                    break;
             }
         }
-        foreach (var sub in s.Subsections) RenderSection(body, sub, level + 1);
+        foreach (var sub in s.Subsections) RenderSection(main, body, sub, level + 1, ref pictures);
+    }
+
+    // ---------- Netzwerkkarte als SVG ----------
+
+    private const long EmuPerPixel = 9525; // 96 dpi
+    private const long MaxPictureWidth = (11906 - 2 * 1134) * 635L; // nutzbare A4-Breite in EMU
+    private const long MaxPictureHeight = 22L * 360_000; // 22 cm, damit Überschrift und Bild auf eine Seite passen
+
+    /// <summary>
+    /// SVG mit PNG-Ersatz, wie Word es selbst ablegt (asvg:svgBlip als Erweiterung des Blip): Word 2019/365 zeigt das SVG,
+    /// ältere Versionen das PNG. Das PNG ist eine graue Fläche; ein echtes Rasterbild bräuchte eine Grafikbibliothek.
+    /// </summary>
+    private static Paragraph Picture(MainDocumentPart main, MapDrawing d, int id)
+    {
+        var png = main.AddImagePart(ImagePartType.Png);
+        using (var s = new MemoryStream(PlaceholderPng())) png.FeedData(s);
+        var svg = main.AddImagePart(ImagePartType.Svg);
+        using (var s = new MemoryStream(Encoding.UTF8.GetBytes(MapSvg.Render(d)))) svg.FeedData(s);
+
+        var scale = Math.Min(EmuPerPixel, Math.Min(MaxPictureWidth / d.Width, MaxPictureHeight / d.Height));
+        var cx = (long)(d.Width * scale);
+        var cy = (long)(d.Height * scale);
+        var blip = new A.Blip(new A.BlipExtensionList(
+            new A.BlipExtension(new SVG.SVGBlip { Embed = main.GetIdOfPart(svg) }) { Uri = "{96DAC541-7B7A-43D3-8B79-37D633B846F1}" }))
+        {
+            Embed = main.GetIdOfPart(png),
+        };
+        var picture = new PIC.Picture(
+            new PIC.NonVisualPictureProperties(
+                new PIC.NonVisualDrawingProperties { Id = 0U, Name = $"Netzwerkkarte{id}.svg" },
+                new PIC.NonVisualPictureDrawingProperties()),
+            new PIC.BlipFill(blip, new A.Stretch(new A.FillRectangle())),
+            new PIC.ShapeProperties(
+                new A.Transform2D(new A.Offset { X = 0, Y = 0 }, new A.Extents { Cx = cx, Cy = cy }),
+                new A.PresetGeometry(new A.AdjustValueList()) { Preset = A.ShapeTypeValues.Rectangle }));
+        var inline = new DW.Inline(
+            new DW.Extent { Cx = cx, Cy = cy },
+            new DW.EffectExtent { LeftEdge = 0, TopEdge = 0, RightEdge = 0, BottomEdge = 0 },
+            new DW.DocProperties { Id = (uint)id, Name = Clean(d.Title), Description = Clean(d.Title) },
+            new DW.NonVisualGraphicFrameDrawingProperties(new A.GraphicFrameLocks { NoChangeAspect = true }),
+            new A.Graphic(new A.GraphicData(picture) { Uri = "http://schemas.openxmlformats.org/drawingml/2006/picture" }))
+        {
+            DistanceFromTop = 0U, DistanceFromBottom = 0U, DistanceFromLeft = 0U, DistanceFromRight = 0U,
+        };
+        return new Paragraph(new Run(new Drawing(inline)));
+    }
+
+    /// <summary>PNG 1 × 1 Pixel in Hellgrau (Ersatzbild für Word-Versionen ohne SVG).</summary>
+    internal static byte[] PlaceholderPng()
+    {
+        using var ms = new MemoryStream();
+        ms.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+        // IHDR: Breite 1, Höhe 1, 8 Bit, Farbtyp 2 (RGB)
+        Chunk(ms, "IHDR", [0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]);
+        using var data = new MemoryStream();
+        using (var z = new ZLibStream(data, CompressionLevel.Optimal, leaveOpen: true)) z.Write([0, 0xF3, 0xF4, 0xF6]); // Filter 0, RGB
+        Chunk(ms, "IDAT", data.ToArray());
+        Chunk(ms, "IEND", []);
+        return ms.ToArray();
+    }
+
+    private static void Chunk(Stream s, string type, byte[] data)
+    {
+        var typeBytes = Encoding.ASCII.GetBytes(type);
+        s.Write(BigEndian((uint)data.Length));
+        s.Write(typeBytes);
+        s.Write(data);
+        s.Write(BigEndian(Crc32([.. typeBytes, .. data])));
+    }
+
+    private static byte[] BigEndian(uint v) => [(byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v];
+
+    private static uint Crc32(byte[] bytes)
+    {
+        var crc = 0xFFFFFFFFu;
+        foreach (var b in bytes)
+        {
+            crc ^= b;
+            for (var k = 0; k < 8; k++) crc = (crc & 1) != 0 ? 0xEDB88320u ^ (crc >> 1) : crc >> 1;
+        }
+        return ~crc;
     }
 
     private static Paragraph Para(string text, string? style = null)

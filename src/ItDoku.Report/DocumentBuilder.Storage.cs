@@ -22,6 +22,7 @@ public static partial class DocumentBuilder
         {
             var title = SnmpTitle(o);
             var sub = section.Sub(duplicateTitles.Contains(title) ? $"{title} ({o.Target})" : title);
+            sub.Key = SectionKeys.Output(o);
             AddSnmpDevice(sub, o);
         }
 

@@ -29,7 +29,9 @@ public static partial class DocumentBuilder
         foreach (var o in read)
         {
             var title = SnmpTitle(o);
-            AddUps(section.Sub(duplicateTitles.Contains(title) ? $"{title} ({o.Target})" : title), o);
+            var sub = section.Sub(duplicateTitles.Contains(title) ? $"{title} ({o.Target})" : title);
+            sub.Key = SectionKeys.Output(o);
+            AddUps(sub, o);
         }
         return section;
     }

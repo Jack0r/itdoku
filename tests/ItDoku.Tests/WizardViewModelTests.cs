@@ -637,6 +637,23 @@ public sealed class WizardViewModelTests
         Assert.Equal(defaults.CollectorTimeoutMinutes, vm.CollectorTimeoutMinutes);
         // USV-Schwellen: Standard exakt die abgestimmten Werte.
         Assert.Equal((10, 80, 4), (vm.UpsRuntimeMinutes, vm.UpsLoadPercent, vm.UpsBatteryAgeYears));
+        Assert.Equal(NetworkMapSettings.DefaultUplinkMacs, vm.UplinkMacs);
+    }
+
+    [Fact]
+    public async Task Uplink_threshold_reaches_the_project_and_is_validated()
+    {
+        var (vm, engine, _) = CreateManual();
+        vm.UplinkMacs = 12;
+        await GoToTargets(vm);
+        Assert.Equal(12, engine.LastRun!.Project.Map.UplinkMacs);
+
+        // Gegenprobe: ein unplausibler Wert hält den Assistenten auf der Projektseite.
+        var (bad, _, _) = CreateManual();
+        bad.UplinkMacs = 1;
+        await bad.NextCommand.ExecuteAsync(null);
+        Assert.Equal(WizardStep.Project, bad.Step);
+        Assert.Contains("Uplink", bad.Error);
     }
 
     [Fact]
