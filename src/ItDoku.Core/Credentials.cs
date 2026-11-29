@@ -26,26 +26,30 @@ public enum CredentialPurpose
     Windows,
     /// <summary>Management-Boards (Redfish).</summary>
     Bmc,
+    /// <summary>Virtualisierung: vCenter und ESXi (später auch Proxmox).</summary>
+    Virtualization,
 }
 
 public static class CredentialPurposes
 {
-    public static IReadOnlyList<CredentialPurpose> Values { get; } = [CredentialPurpose.All, CredentialPurpose.Windows, CredentialPurpose.Bmc];
+    public static IReadOnlyList<CredentialPurpose> Values { get; } = [CredentialPurpose.All, CredentialPurpose.Windows, CredentialPurpose.Bmc, CredentialPurpose.Virtualization];
 
     public static string Label(CredentialPurpose purpose) => purpose switch
     {
         CredentialPurpose.Windows => "Nur Windows (Server, AD, Veeam)",
         CredentialPurpose.Bmc => "Nur Management-Boards (BMC)",
+        CredentialPurpose.Virtualization => "Nur Virtualisierung (vCenter, ESXi)",
         CredentialPurpose.All => "Alle Systeme",
         _ => throw new ArgumentOutOfRangeException(nameof(purpose), purpose, "Zweck ohne Text"),
     };
 
-    /// <summary>Kurznamen für die Befehlszeile: alle, windows, bmc.</summary>
+    /// <summary>Kurznamen für die Befehlszeile: alle, windows, bmc, virtualisierung.</summary>
     public static CredentialPurpose? Parse(string? text) => text?.Trim().ToLowerInvariant() switch
     {
         null or "" or "alle" or "all" => CredentialPurpose.All,
         "windows" => CredentialPurpose.Windows,
         "bmc" => CredentialPurpose.Bmc,
+        "virtualisierung" or "vsphere" => CredentialPurpose.Virtualization,
         _ => null,
     };
 }

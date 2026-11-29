@@ -29,7 +29,7 @@ Eine portable Windows-Anwendung, die beim Kunden IT-Systeme **nur ausliest**, di
 | Switches/Router/APs | **SNMP v2c/v3** (IF-, ENTITY-, LLDP-, CDP-, BRIDGE-, Q-BRIDGE-, IP-, IP-FORWARD-MIB) | SSH-CLI (`show …`/`display …`), Hersteller-APIs |
 | Firewalls (Sophos, Palo Alto, Fortinet, Cisco, OPNsense/pfSense, WatchGuard, Lancom) | Hersteller-API mit Read-only-Konto (Palo Alto XML/REST, FortiGate REST, Sophos Firewall XML-API, OPNsense API) | SNMP, SSH-CLI |
 | WLAN/Controller (UniFi, Omada, Aruba Instant/Mobility Conductor, Cisco WLC/9800, Ruckus) | Lokale Controller-API bzw. SNMP am Controller | SNMP je AP |
-| VMware | vSphere REST (`/api`) + gezielte SOAP-Aufrufe (Snapshots, CDP/LLDP-Hinweise) | **RVTools-Export importieren** |
+| VMware | vSphere-Webdienst (SOAP, eng begrenzt: sechs Methoden, gesperrte Eigenschaften; umgesetzt in 2b). REST (`/api`) bewusst nicht: Snapshots, Hardware und Lizenzen gibt es nur über SOAP | **RVTools-Export importieren** |
 | Proxmox VE | REST-API mit API-Token (`PVEAuditor`) | SSH (`pvesh get …`) |
 | Storage (Synology, QNAP, NetApp, Dell ME/Unity/PowerStore, HPE MSA/Alletra/Nimble, Fujitsu ETERNUS, Lenovo DE) | Hersteller-REST-API bzw. SSH-CLI mit `show`-Befehlen | SNMP |
 | USV (APC, Eaton, Riello, CyberPower, Socomec, Vertiv, Legrand) | **SNMP**: RFC 1628 UPS-MIB + APC PowerNet-MIB + Eaton XUPS-MIB | USB-USVs über den angeschlossenen Host (PowerChute/Eaton IPP, NUT `upsc`) |
@@ -99,7 +99,7 @@ Ausgeliefertes Paket: `ITDoku/ITDoku.exe` + Bibliotheken + `profiles/` + `templa
 ### Ablauf in der Oberfläche (Assistent)
 1. **Projekt:** Kunde, Netzbereiche (CIDR/Listen), Ausschlüsse, Ausgabeordner.
 2. **Vorabprüfung:** Windows-Version, Domäne/Benutzer, AppLocker-Status, Schreibrecht im Ausgabeordner, Erreichbarkeit je Netzbereich.
-3. **Zugangsdaten-Profile:** Domänensysteme über das angemeldete Konto (Kerberos); eigene Profile für BMCs, SNMPv3, Linux, Switches, vCenter, Proxmox, Firewalls, Storage, USV. Nur im Arbeitsspeicher; Speichern auf dem Kundenrechner standardmäßig aus. Jedes Profil hat einen Zweck (alle Systeme, nur Windows, nur BMC); jeder Collector nennt seinen Zweck, die Planung (`CollectorCatalog.Fits`) filtert danach. Neue Gerätearten (vSphere, Proxmox, SNMP) bekommen eigene Zwecke.
+3. **Zugangsdaten-Profile:** Domänensysteme über das angemeldete Konto (Kerberos); eigene Profile für BMCs, SNMPv3, Linux, Switches, vCenter, Proxmox, Firewalls, Storage, USV. Nur im Arbeitsspeicher; Speichern auf dem Kundenrechner standardmäßig aus. Jedes Profil hat einen Zweck (alle Systeme, nur Windows, nur BMC, nur Virtualisierung); jeder Collector nennt seinen Zweck, die Planung (`CollectorCatalog.Fits`) filtert danach. Neue Gerätearten (vSphere, Proxmox, SNMP) bekommen eigene Zwecke.
 4. **Discovery:** Port-Check (22/80/161/443/623/5985/5986/8006/9392 …), Fingerprint, DNS-Namen; Ergebnisliste zum Bestätigen, Zuordnen der Zugangsprofile, Abwählen.
 5. **Sammeln:** parallel, mit Fortschritt je Ziel und Schritt, Timeouts, Einzelfehler brechen den Lauf nicht ab; abbrechbar.
 6. **Auswerten:** Normalisieren, Assets korrelieren (Seriennummer, BIOS-UUID, MAC, Hostname: „VM srv-app01 läuft auf esx02, das ist ein Dell R750 mit Service-Tag …, angeschlossen an sw-core Port 1/0/12“).
@@ -169,7 +169,7 @@ Bis zum Zertifikat: Entwicklung unsigniert, Signierschritt im Build schon vorhan
 | System | Konto/Rolle |
 |---|---|
 | iDRAC / iLO / iRMC / XCC | eigener Benutzer „Read Only“ / iLO nur „Login“ |
-| vSphere | Rolle „Read-only“ auf vCenter-Ebene |
+| vSphere | Rolle „Read-only“ auf vCenter-Ebene (eigenes SSO-Konto), dazu „Global.Licenses“ für die Lizenzen; ESXi ohne vCenter: lokaler Benutzer mit „Read-only“ |
 | Proxmox | API-Token mit `PVEAuditor` |
 | Veeam | „Backup Viewer“ + Remoting-Recht auf dem VBR-Server |
 | Netzwerk | SNMPv3 authPriv mit Read-View; SSH-Benutzer mit Read-only-Rolle |
@@ -224,7 +224,7 @@ Jede Etappe ist für sich nutzbar und baut auf den Transport-Bausteinen der vorh
 |---|---|---|
 | **0 Fundament** | Repository, Projektstruktur, Build/Publish/Signieren (Testzertifikat), Kern (Modell, Runner, Fortschritt, Audit), Transport-Schicht mit Read-only-Erzwingung + Tests, Zielbereich-Sperre, Discovery, WPF-Assistent (Projekt → Vorabprüfung → Zugangsdaten → Discovery → Lauf → Ergebnis), Rohdaten-Ablage, einfaches Dokument (Word + PDF), **Datenblatt v1**. Spikes: PowerShell-SDK-Remoting auf dem Jump-Host, SNMPv3 SHA-2/AES-256, Mindest-Windows | Durchgehender Lauf mit einem ersten Collector (Windows-Basis) |
 | **1 Windows-Familie** (CIM, PS-Remoting, LDAP) | Windows Server vollständig, Rollen, Virenschutz, Active Directory, Hyper-V + Failover-Cluster, Veeam | Kern jeder Windows-Umgebung dokumentiert |
-| **2 REST-Familie** | **2a** Redfish (Dell, HPE, Fujitsu, Lenovo, Supermicro, Cisco, Huawei), Standard plus Dell-Service-Tag, weitere OEM-Felder später (umgesetzt); **2b** vSphere und **RVTools-Import**; **2c** Proxmox | Hardware und Virtualisierung |
+| **2 REST-Familie** | **2a** Redfish (Dell, HPE, Fujitsu, Lenovo, Supermicro, Cisco, Huawei), Standard plus Dell-Service-Tag, weitere OEM-Felder später (umgesetzt); **2b** vSphere (umgesetzt) und **RVTools-Import**; **2c** Proxmox | Hardware und Virtualisierung |
 | **3 SNMP-Familie + Karte** | Generisches Netzwerk über Standard-MIBs, Geräteprofile (erste 15 Hersteller), USV, SNMP-Rückfall für Storage, **Netzwerkkarte** physisch + logisch, draw.io, Mitschnitt-Funktion | Netzwerk und USV, Topologie |
 | **4 SSH-Familie** | Linux, Switch-/Router-CLI je Hersteller (Cisco IOS/IOS-XE/NX-OS, Aruba-CX/ProCurve, HPE Comware, Dell OS10, Juniper, Lancom …), Storage-CLIs | Konfigurationen und Details |
 | **5 Hersteller-APIs** | Firewalls (Palo Alto, FortiGate, Sophos, OPNsense/pfSense, WatchGuard), Controller (UniFi, Omada, Aruba, Cisco WLC), Storage-APIs (Synology, QNAP, NetApp, Dell, HPE, Lenovo, Fujitsu) | Tiefe bei Sicherheit, WLAN, Storage |

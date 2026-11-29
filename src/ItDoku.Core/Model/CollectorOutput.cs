@@ -2,7 +2,8 @@ using System.Text.Json.Nodes;
 
 namespace ItDoku.Core.Model;
 
-public enum CollectStatus { Ok, Partial, Failed, Skipped }
+/// <summary>Covered: Ziel ohne eigene Anmeldung, weil ein anderer Auftrag es schon dokumentiert (z. B. ESXi über vCenter).</summary>
+public enum CollectStatus { Ok, Partial, Failed, Skipped, Covered }
 
 public enum CollectorCategory { Hardware, Windows, Directory, Virtualization, Backup, Linux, Network, Storage, Power }
 

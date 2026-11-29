@@ -23,6 +23,7 @@ public static partial class DocumentBuilder
         if (ClusterSection(windows) is { } cluster) doc.Sections.Add(cluster);
         if (ActiveDirectorySection(outputs, date) is { } ad) doc.Sections.Add(ad);
         if (HardwareSection(outputs, windows) is { } hardware) doc.Sections.Add(hardware);
+        if (VsphereSection(outputs, windows, date) is { } vsphere) doc.Sections.Add(vsphere);
         if (VeeamSection(outputs) is { } veeam) doc.Sections.Add(veeam);
 
         doc.Sections.Add(ProtocolSection(outputs));
@@ -168,10 +169,7 @@ public static partial class DocumentBuilder
     private static Section ProtocolSection(IReadOnlyList<CollectorOutput> outputs)
     {
         var s = new Section("Abfrageprotokoll");
-        s.Paragraph($"{outputs.Count} Abfragen: {outputs.Count(o => o.Status == CollectStatus.Ok)} vollständig, " +
-                    $"{outputs.Count(o => o.Status == CollectStatus.Partial)} mit Hinweisen, " +
-                    $"{outputs.Count(o => o.Status == CollectStatus.Failed)} fehlgeschlagen, " +
-                    $"{outputs.Count(o => o.Status == CollectStatus.Skipped)} übersprungen.");
+        s.Paragraph($"{outputs.Count} Abfragen: {CollectSummary.Text(outputs)}");
         s.Table(["System", "Bereich", "Status", "Dauer", "Meldung"],
             outputs.OrderBy(o => o.HostName ?? o.Target, StringComparer.OrdinalIgnoreCase).Select(o => (IReadOnlyList<string>)
             [
@@ -182,13 +180,7 @@ public static partial class DocumentBuilder
         return s;
     }
 
-    private static string StatusText(CollectStatus s) => s switch
-    {
-        CollectStatus.Ok => "vollständig",
-        CollectStatus.Partial => "mit Hinweisen",
-        CollectStatus.Failed => "fehlgeschlagen",
-        _ => "übersprungen",
-    };
+    private static string StatusText(CollectStatus s) => CollectSummary.StatusText(s);
 
     private static string AntivirusShort(JsonNode? av)
     {

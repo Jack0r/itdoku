@@ -20,6 +20,7 @@ public sealed class TestHttpServer : IAsyncDisposable
     private readonly CancellationTokenSource _cts = new();
     private readonly Task _loop;
     private readonly Func<string, string> _respond;
+    private readonly Func<string, string>? _respondToRequest;
     private readonly X509Certificate2? _certificate;
     private int _connections;
 
@@ -30,8 +31,14 @@ public sealed class TestHttpServer : IAsyncDisposable
     public int Port { get; }
     public Uri BaseUri => new($"{(_certificate is null ? "http" : "https")}://127.0.0.1:{Port}/");
 
-    public TestHttpServer(Func<string, string>? respond = null, bool tls = false)
+    /// <summary>Server, dessen Antwort von der ganzen Anfrage (Kopf und Rumpf) abhängt, z. B. für SOAP.</summary>
+    public static TestHttpServer ForRequests(Func<string, string> respond, bool tls = false) => new(null, tls, respond);
+
+    public TestHttpServer(Func<string, string>? respond = null, bool tls = false) : this(respond, tls, null) { }
+
+    private TestHttpServer(Func<string, string>? respond, bool tls, Func<string, string>? respondToRequest)
     {
+        _respondToRequest = respondToRequest;
         _respond = respond ?? (_ => Response(200, "{}"));
         if (tls) _certificate = SelfSigned();
         _listener = new TcpListener(IPAddress.Loopback, 0);
@@ -107,7 +114,7 @@ public sealed class TestHttpServer : IAsyncDisposable
             var requestLine = head.Split("\r\n")[0];
             RequestLines.Enqueue(requestLine);
             Requests.Enqueue(received.ToString());
-            var bytes = Encoding.UTF8.GetBytes(_respond(requestLine));
+            var bytes = Encoding.UTF8.GetBytes(_respondToRequest is null ? _respond(requestLine) : _respondToRequest(received.ToString()));
             await stream.WriteAsync(bytes);
         }
     }

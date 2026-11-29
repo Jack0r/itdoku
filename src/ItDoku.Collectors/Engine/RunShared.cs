@@ -65,6 +65,45 @@ public sealed class RunShared
         }
     }
 
+    private readonly ConcurrentDictionary<string, CountdownTask> _groups = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, string>> _published = new(StringComparer.OrdinalIgnoreCase);
+
+    private sealed class CountdownTask(int count)
+    {
+        private int _open = count;
+        public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void One()
+        {
+            if (Interlocked.Decrement(ref _open) <= 0) Done.TrySetResult();
+        }
+    }
+
+    /// <summary>Vom Runner vor dem Start: So viele Aufträge dieses Collectors gibt es (siehe <see cref="WaitForAsync"/>).</summary>
+    public void Expect(string collector, int count)
+    {
+        var group = _groups.GetOrAdd(collector, _ => new CountdownTask(count));
+        if (count <= 0) group.Done.TrySetResult();
+    }
+
+    /// <summary>Vom Runner am Ende jedes Auftrags, gleich mit welchem Ergebnis.</summary>
+    public void Finished(string collector)
+    {
+        if (_groups.TryGetValue(collector, out var group)) group.One();
+    }
+
+    /// <summary>Wartet, bis alle Aufträge des Collectors fertig sind; sofort fertig, wenn es keine gibt.</summary>
+    public Task WaitForAsync(string collector, CancellationToken ct) =>
+        _groups.TryGetValue(collector, out var group) ? group.Done.Task.WaitAsync(ct) : Task.CompletedTask;
+
+    /// <summary>Hinterlegt einen Wert für andere Aufträge (z. B. die Adressen der Hosts, die ein vCenter verwaltet).</summary>
+    public void Publish(string key, string value, string source) =>
+        _published.GetOrAdd(key, _ => new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase)).TryAdd(value, source);
+
+    /// <summary>Hinterlegte Werte mit ihrer Quelle; leer, wenn keine.</summary>
+    public IReadOnlyDictionary<string, string> Published(string key) =>
+        _published.TryGetValue(key, out var values) ? values : new Dictionary<string, string>();
+
     /// <summary>
     /// Gibt ein erledigtes Ergebnis wieder frei, wenn der Auftrag, der es gelesen hat, seine Daten verwirft
     /// (Wechsel auf das nächste Zugangsprofil). Sonst fehlte es für den ganzen Lauf.

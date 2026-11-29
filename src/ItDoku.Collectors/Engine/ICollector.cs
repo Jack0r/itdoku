@@ -23,6 +23,10 @@ public interface ICollector
     bool AppliesTo(Target target);
     /// <summary>Ob ein Profil passender Art hier sinnvoll ist (z. B. am DC keine lokalen Konten).</summary>
     bool Accepts(CredentialProfile profile) => true;
+    /// <summary>Name eines Collectors, dessen Aufträge alle fertig sein müssen, bevor dieser sich anmeldet (z. B. ESXi nach vCenter).</summary>
+    string? RunsAfter => null;
+    /// <summary>Vor jeder Anmeldung: Grund, dieses Ziel auszulassen (z. B. schon über ein vCenter gelesen); null heißt abfragen.</summary>
+    string? SkipReason(Target target, RunShared shared) => null;
     Task CollectAsync(CollectContext context, CancellationToken ct);
 }
 
@@ -33,15 +37,18 @@ public sealed class CollectContext
 
     private readonly Action? _authenticated;
 
+    private readonly Action? _loginAccepted;
+
     public CollectContext(Target target, CredentialProfile? credential, TransportSettings transport, CollectorOutput output, Action<string> step,
         CancellationToken cancellation = default, Action? authenticated = null, RunShared? shared = null, SharedWait? sharedWait = null,
-        Func<bool>? credentialVerified = null)
+        Func<bool>? credentialVerified = null, Action? loginAccepted = null)
     {
         _credentialVerified = credentialVerified;
         Cancellation = cancellation;
         _shared = shared ?? new RunShared();
         _sharedWait = sharedWait;
         _authenticated = authenticated;
+        _loginAccepted = loginAccepted;
         Target = target;
         Credential = credential;
         Transport = transport;
@@ -71,6 +78,9 @@ public sealed class CollectContext
             return done;
         }, Cancellation, _sharedWait);
 
+    /// <summary>Hinterlegt einen Wert für spätere Aufträge (siehe <see cref="RunShared.Publish"/>).</summary>
+    public void Publish(string key, string value) => _shared.Publish(key, value, Target.DisplayName);
+
     /// <summary>Vom Runner, bevor er die Daten dieses Versuchs verwirft: Das Gelesene muss ein anderer erneut lesen.</summary>
     public void ReleaseShared()
     {
@@ -89,6 +99,12 @@ public sealed class CollectContext
     /// Profil parallel an weiteren Zielen verwendet werden, ohne das Ende dieses Auftrags abzuwarten.
     /// </summary>
     public void MarkAuthenticated() => _authenticated?.Invoke();
+
+    /// <summary>
+    /// Die Anmeldung wurde angenommen, aber über einen ungeprüften Kanal (z. B. selbstsigniertes Zertifikat): Das Profil
+    /// gilt nicht als bestätigt, die nächste Anmeldung mit ihm darf aber schon beginnen (weiter eine nach der anderen).
+    /// </summary>
+    public void MarkLoginAccepted() => _loginAccepted?.Invoke();
 
     private readonly Func<bool>? _credentialVerified;
 

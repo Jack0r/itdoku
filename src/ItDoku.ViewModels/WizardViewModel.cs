@@ -220,9 +220,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         string? problem = user.Length == 0 ? "Benutzername fehlt (z. B. FIRMA\\admin oder admin@firma.local)."
             : password.Length == 0 ? "Kennwort fehlt."
             : Credentials.Any(c => string.Equals(c.Profile.Name, name, StringComparison.OrdinalIgnoreCase)) ? $"Ein Profil '{name}' gibt es schon."
-            : !CollectorCatalog.IsUsable(new CredentialProfile { Name = name, Kind = CredentialKind.UserPassword, UserName = user, Purpose = NewPurpose?.Value ?? CredentialPurpose.All })
-                ? CollectorCatalog.UnusableProfileText
-            : null;
+            : CollectorCatalog.ProfileProblem(new CredentialProfile { Name = name, Kind = CredentialKind.UserPassword, UserName = user, Purpose = NewPurpose?.Value ?? CredentialPurpose.All });
         if (problem is not null)
         {
             Error = problem;
@@ -394,11 +392,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         // Bei Abbruch oder Fehler liefert der Runner keine Ergebnisliste; Zahlen wären dann falsch (0/0/0/0).
         if (outputs is null)
             return (problem ?? "Lauf abgebrochen.") + " Was bis dahin gelesen wurde, steht im Dokument; Einzelheiten in run.log.";
-        var ok = outputs.Count(o => o.Status == CollectStatus.Ok);
-        var partial = outputs.Count(o => o.Status == CollectStatus.Partial);
-        var failed = outputs.Count(o => o.Status == CollectStatus.Failed);
-        var skipped = outputs.Count(o => o.Status == CollectStatus.Skipped);
-        return $"{ok} vollständig, {partial} mit Hinweisen, {failed} fehlgeschlagen, {skipped} übersprungen.";
+        return CollectSummary.Text(outputs);
     }
 
     private void OnEvent(RunEvent e)

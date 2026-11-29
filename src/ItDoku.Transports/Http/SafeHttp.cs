@@ -163,7 +163,7 @@ public sealed class SafeHttp : IDisposable
         return response;
     }
 
-    private static ScopeViolationException? FirstScopeViolation(Exception ex)
+    internal static ScopeViolationException? FirstScopeViolation(Exception ex)
     {
         for (Exception? e = ex; e is not null; e = e.InnerException)
             if (e is ScopeViolationException scope) return scope;

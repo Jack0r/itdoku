@@ -273,6 +273,8 @@ public sealed class RedfishTests
     [InlineData(" BMC ", CredentialPurpose.Bmc)]
     [InlineData("Windows", CredentialPurpose.Windows)]
     [InlineData("bmcs", null)]
+    [InlineData("Virtualisierung", CredentialPurpose.Virtualization)]
+    [InlineData("vsphere", CredentialPurpose.Virtualization)]
     [InlineData("domäne", null)]
     public void Purpose_names_on_the_command_line(string? text, CredentialPurpose? expected) =>
         Assert.Equal(expected, CredentialPurposes.Parse(text));

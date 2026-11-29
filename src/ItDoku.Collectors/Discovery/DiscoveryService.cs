@@ -1,12 +1,15 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
+using System.Xml.Linq;
+using ItDoku.Collectors.Vsphere;
 using ItDoku.Core;
 using ItDoku.Core.Model;
 using ItDoku.Core.Scope;
 using ItDoku.Transports;
 using ItDoku.Transports.Http;
 using ItDoku.Transports.Probe;
+using ItDoku.Transports.Vim;
 
 namespace ItDoku.Collectors.Discovery;
 
@@ -97,6 +100,8 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
         }
         if (open.Contains(443))
             await ProbeRedfishAsync(target, ct).ConfigureAwait(false);
+        if (open.Contains(443) && !target.Fingerprints.ContainsKey("redfish.version"))
+            await ProbeVsphereAsync(target, ct).ConfigureAwait(false);
 
         target.Kind = Classify(target);
         transport.Audit.Record(target.Address, "Discovery", "Ping/Port-Check", "gefunden",
@@ -123,8 +128,31 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
         }
     }
 
+    /// <param name="port">Nur für Tests (Testserver); vSphere antwortet immer auf 443.</param>
+    internal async Task ProbeVsphereAsync(Target target, CancellationToken ct, int port = 443)
+    {
+        // Die Dienstbeschreibung (RetrieveServiceContent) ist ohne Anmeldung abrufbar: vCenter oder ESXi, Version, Build.
+        try
+        {
+            using var vim = new SafeVim(transport.WithTimeout(TimeSpan.FromSeconds(5)), target.Address, port: port);
+            var about = await vim.ConnectAsync(ct).ConfigureAwait(false);
+            string? Value(string name) => about.Element(XName.Get(name, "urn:vim25"))?.Value is { Length: > 0 and <= 200 } v ? v : null;
+            if (Value("apiType") is not ("VirtualCenter" or "HostAgent")) return;
+            target.Fingerprints[VsphereFingerprints.ApiType] = Value("apiType")!;
+            if (Value("version") is { } version) target.Fingerprints[VsphereFingerprints.Version] = version;
+            if (Value("build") is { } build) target.Fingerprints[VsphereFingerprints.Build] = build;
+            if (Value("fullName") is { } product) target.Fingerprints[VsphereFingerprints.Product] = product;
+            if (Value("instanceUuid") is { } uuid) target.Fingerprints[VsphereFingerprints.InstanceUuid] = uuid;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            // Kein vSphere: normal für Webserver, NAS, Firewalls.
+        }
+    }
+
     internal static TargetKind Classify(Target t)
     {
+        if (t.Fingerprints.ContainsKey(VsphereFingerprints.ApiType)) return TargetKind.Hypervisor;
         if (t.Fingerprints.ContainsKey("redfish.version")) return TargetKind.Bmc;
         if (t.OpenPorts.Contains(5985) || t.OpenPorts.Contains(5986) || t.OpenPorts.Contains(135) && t.OpenPorts.Contains(445))
             return TargetKind.Windows;

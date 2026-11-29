@@ -169,7 +169,7 @@
                             <ComboBox ItemsSource="{x:Static vm:PurposeOption.Options}" SelectedItem="{Binding NewPurpose}" DisplayMemberPath="Label" />
                         </StackPanel>
                         <TextBlock Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="2" Style="{StaticResource Hint}" VerticalAlignment="Bottom"
-                                   Text="Konten der Management-Boards (z. B. root, ohne Domäne) auf „Nur Management-Boards“ stellen: An Windows-Servern abgelehnt, wären sie für den ganzen Lauf gesperrt." />
+                                   Text="Konten ohne Domäne (z. B. root) auf „Nur Management-Boards“ oder „Nur Virtualisierung“ stellen: An Windows-Servern abgelehnt, wären sie für den ganzen Lauf gesperrt. Ans vCenter gehen nur Konten mit Domäne und Zweck „Nur Virtualisierung“ (z. B. itdoku@vsphere.local)." />
                     </Grid>
                 </StackPanel>
                 <ListView ItemsSource="{Binding Credentials}" MaxWidth="760" HorizontalAlignment="Left" MinWidth="560">

@@ -88,14 +88,14 @@ internal static class CliMain
 
         // Vor der Kennwortabfrage prüfen, damit ein Tippfehler nicht erst nach der Eingabe auffällt.
         var purpose = CredentialPurposes.Parse(o.Single("purpose"))
-                      ?? throw new ArgumentException("--purpose: erlaubt sind alle, windows, bmc");
+                      ?? throw new ArgumentException("--purpose: erlaubt sind alle, windows, bmc, virtualisierung");
         if (purpose != CredentialPurpose.All && o.Single("user") is null)
             throw new ArgumentException("--purpose gilt für das Profil aus --user");
         // Name im Protokoll nach dem Zweck, damit Ablehnungen an BMCs nicht als „Windows“ erscheinen.
-        var profileName = purpose == CredentialPurpose.Bmc ? "BMC" : "Windows";
+        var profileName = purpose switch { CredentialPurpose.Bmc => "BMC", CredentialPurpose.Virtualization => "Virtualisierung", _ => "Windows" };
         if (o.Single("user") is { } u
-            && !CollectorCatalog.IsUsable(new CredentialProfile { Name = profileName, Kind = CredentialKind.UserPassword, UserName = u, Purpose = purpose }))
-            throw new ArgumentException(CollectorCatalog.UnusableProfileText);
+            && CollectorCatalog.ProfileProblem(new CredentialProfile { Name = profileName, Kind = CredentialKind.UserPassword, UserName = u, Purpose = purpose }) is { } problem)
+            throw new ArgumentException(problem);
 
         var profiles = new List<CredentialProfile>();
         if (o.Single("user") is { } user)
@@ -161,10 +161,11 @@ internal static class CliMain
             itdoku-cli preflight [<Ordner> | --output <Ordner>]
                 Vorabprüfung dieses Rechners.
             itdoku-cli run --customer <Name> --range <CIDR> [--range …] [--exclude <IP>] [--target <Host> …]
-                           [--user <Benutzer> [--purpose alle|windows|bmc]] [--output <Ordner>]
+                           [--user <Benutzer> [--purpose alle|windows|bmc|virtualisierung]] [--output <Ordner>]
                 Systeme suchen (oder nur --target abfragen), auslesen und Dokumente erzeugen.
                 Ohne --user wird das angemeldete Konto verwendet (Kerberos). --purpose: wo das Profil
-                versucht wird (Standard alle; bmc = nur Management-Boards, Konto ohne Domäne).
+                versucht wird (Standard alle; bmc = nur Management-Boards, Konto ohne Domäne;
+                virtualisierung = nur vCenter und ESXi).
             itdoku-cli report --run <Laufordner> [--customer <Name>]
                 Dokumente aus vorhandenen Rohdaten neu erzeugen.
             """);

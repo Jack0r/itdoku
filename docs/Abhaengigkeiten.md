@@ -17,6 +17,7 @@ Testdaten (nur im Testprojekt, nicht im ausgelieferten Paket):
 | Daten | Quelle | Lizenz | Zweck |
 |---|---|---|---|
 | Redfish-Beispielserver `public-localstorage`, `public-rackmount1` (Ausschnitte) | DMTF, github.com/DMTF/Redfish-Publications (`mockups/`) | BSD-3-Clause, Hinweis in `tests/ItDoku.Tests/Fixtures/Redfish/LICENSE.md` und in jeder Datei (`@Redfish.Copyright`) | Antworten eines BMC für die Redfish-Tests |
+| vSphere-Antworten `Fixtures/Vsphere/vcenter` und `/esxi` | einmal aufgenommen vom Simulator vcsim aus govmomi (github.com/vmware/govmomi), Standardinventar als vCenter und als ESXi, dazu eine Notiz und zwei Snapshots mit Präfix „ZZZ QA“; der Simulator selbst liegt nicht im Repository | Apache-2.0 (vcsim); die Antworten beschreiben eine erfundene Umgebung (DC0, DC0_C0_H0 …), Sitzungs-Cookie anonymisiert | Antworten von vCenter und ESXi für die vSphere-Tests (`VsphereTests`, neu aufnehmen mit `Record_fixtures_from_vcsim`) |
 
 Bewusst nicht verwendet:
 - **PDFsharp/MigraDoc ab 6.5.0** (AGPL-3.0). PDF-Erzeugung wird gesondert gelöst.

@@ -1,6 +1,7 @@
 using ItDoku.Collectors.ActiveDirectory;
 using ItDoku.Collectors.Redfish;
 using ItDoku.Collectors.Veeam;
+using ItDoku.Collectors.Vsphere;
 using ItDoku.Collectors.Windows;
 using ItDoku.Core;
 using ItDoku.Core.Model;
@@ -10,7 +11,7 @@ namespace ItDoku.Collectors.Engine;
 /// <summary>Alle verfügbaren Collectors und die Zuordnung zu Zielen und Zugangsprofilen.</summary>
 public static class CollectorCatalog
 {
-    public static IReadOnlyList<ICollector> All { get; } = [new WindowsCollector(), new AdCollector(), new VeeamCollector(), new RedfishCollector()];
+    public static IReadOnlyList<ICollector> All { get; } = [new WindowsCollector(), new AdCollector(), new VeeamCollector(), new RedfishCollector(), new VcenterCollector(), new EsxiCollector()];
 
     /// <summary>
     /// Ob ein Profil an diesen Collector (und dieses Ziel) darf: passende Art, passender Zweck, vom Collector angenommen
@@ -33,9 +34,26 @@ public static class CollectorCatalog
     /// </summary>
     public static bool IsUsable(CredentialProfile profile) => All.Any(c => Fits(c, profile));
 
-    /// <summary>Fehlertext für ein Profil, das <see cref="IsUsable"/> nicht erfüllt.</summary>
-    public const string UnusableProfileText =
-        @"Dieses Profil würde nirgends verwendet: Domänenkonten und lokale Windows-Konten (.\name) gehen nie an Management-Boards.";
+    /// <summary>
+    /// Prüfung beim Anlegen eines Profils (Assistent und Befehlszeile): Fehlertext oder null. Ein vSphere-SSO-Konto
+    /// (Standarddomäne vsphere.local) mit anderem Zweck ginge nur an Windows, würde dort abgelehnt und gesperrt.
+    /// </summary>
+    public static string? ProfileProblem(CredentialProfile profile)
+    {
+        var user = profile.UserName?.Trim() ?? "";
+        if ((user.EndsWith("@vsphere.local", StringComparison.OrdinalIgnoreCase) || user.StartsWith(@"vsphere.local\", StringComparison.OrdinalIgnoreCase))
+            && profile.Purpose != CredentialPurpose.Virtualization)
+            return "vSphere-Konten (…@vsphere.local) bitte mit dem Zweck „Nur Virtualisierung“ anlegen: Nur dann gehen sie ans vCenter, und Windows-Server versuchen sie nicht.";
+        return IsUsable(profile) ? null : UnusableProfileText(profile.Purpose);
+    }
+
+    /// <summary>Fehlertext für ein Profil, das <see cref="IsUsable"/> nicht erfüllt, je nach gewähltem Zweck.</summary>
+    public static string UnusableProfileText(CredentialPurpose purpose) => purpose switch
+    {
+        CredentialPurpose.Bmc => @"Dieses Profil würde nirgends verwendet: Domänenkonten und lokale Windows-Konten (.\name) gehen nie an Management-Boards.",
+        CredentialPurpose.Virtualization => @"Dieses Profil würde nirgends verwendet: Lokale Windows-Konten (.\name) gehen nie an vCenter oder ESXi.",
+        _ => "Dieses Profil würde nirgends verwendet.",
+    };
 
     /// <summary>
     /// Plant die Aufträge: je Ziel jeder passende Collector, mit allen Profilen passender Art

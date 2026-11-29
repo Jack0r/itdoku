@@ -80,6 +80,8 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
         var total = jobs.Count;
         var results = new CollectorOutput[total];
         var shared = new RunShared();
+        foreach (var group in jobs.GroupBy(j => j.Collector.Name, StringComparer.OrdinalIgnoreCase))
+            shared.Expect(group.Key, group.Count());
         using var slots = new SemaphoreSlim(Math.Max(1, options.Parallelism));
         Report(RunEventLevel.Info, $"{total} Abfragen auf {jobs.Select(j => j.Target.Address).Distinct().Count()} Systemen gestartet");
 
@@ -92,6 +94,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             }
             finally
             {
+                shared.Finished(job.Collector.Name);
                 slots.Release();
             }
         });
@@ -99,9 +102,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
 
         var failed = results.Count(r => r.Status == CollectStatus.Failed);
         var skipped = results.Count(r => r.Status == CollectStatus.Skipped);
-        var partial = results.Count(r => r.Status == CollectStatus.Partial);
-        Report(failed + skipped > 0 ? RunEventLevel.Warning : RunEventLevel.Success,
-            $"Fertig: {total - failed - skipped} von {total} Abfragen erfolgreich ({partial} mit Hinweisen, {failed} fehlgeschlagen, {skipped} übersprungen)");
+        Report(failed + skipped > 0 ? RunEventLevel.Warning : RunEventLevel.Success, "Fertig: " + CollectSummary.Text(results));
         return results;
     }
 
@@ -116,7 +117,6 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             HostName = target.HostName,
             Category = collector.Category,
         };
-        var sw = Stopwatch.StartNew();
         var candidates = job.Credentials.Count == 0 ? [null] : job.Credentials;
         // Hinweise, die über Profilwechsel hinweg gelten (übersprungene oder abgelehnte Profile).
         // Warnungen eines verworfenen Versuchs (z. B. "Rückfall auf DCOM") gehören nicht dazu.
@@ -124,6 +124,32 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
         var attempted = false;
         var rejectedHere = 0;
         CollectContext? previous = null;
+
+        // Vor jeder Anmeldung: auf andere Aufträge warten (ohne Parallel-Platz, sonst warteten alle aufeinander)
+        // und fragen, ob das Ziel schon anderweitig gelesen wurde.
+        if (collector.RunsAfter is { } before)
+        {
+            var wait = shared.WaitForAsync(before, ct);
+            if (!wait.IsCompleted)
+                Report(RunEventLevel.Step, $"wartet, bis alle Abfragen „{before}“ fertig sind", target.DisplayName, collector.Name);
+            slots.Release();
+            try
+            {
+                await wait.ConfigureAwait(false);
+            }
+            finally
+            {
+                await slots.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        // Dauer erst ab hier: Die Wartezeit auf andere Aufträge gehört nicht zu dieser Abfrage.
+        var sw = Stopwatch.StartNew();
+        var covered = collector.SkipReason(target, shared);
+        if (covered is not null)
+        {
+            carried.Add(covered);
+            candidates = [];
+        }
 
         foreach (var credential in candidates)
         {
@@ -175,9 +201,16 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
                     timeout.CancelAfter(rest > TimeSpan.Zero ? rest : TimeSpan.Zero);
                 },
                 ct);
+            // Anmeldung angenommen (ungeprüfter Kanal): Sperre frei für die nächste Anmeldung, und die Ablehnungen
+            // „in Folge“ beginnen neu, wie nach einem Erfolg, sonst zählten Ablehnungen über diesen Erfolg hinweg.
+            Action loginAccepted = () =>
+            {
+                profileGate?.DeviceRejections.TryRemove(collector.Name, out _);
+                lease?.Release();
+            };
             var context = new CollectContext(target, credential, transport, output,
                 step => Report(RunEventLevel.Step, step, target.DisplayName, collector.Name),
-                timeout.Token, authenticated, shared, sharedWait, () => profileGate is { Verified: true });
+                timeout.Token, authenticated, shared, sharedWait, () => profileGate is { Verified: true }, loginAccepted);
             previous = context;
             try
             {
@@ -270,7 +303,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
 
         if (!attempted)
         {
-            output.Status = CollectStatus.Skipped;
+            output.Status = covered is null ? CollectStatus.Skipped : CollectStatus.Covered;
             output.Warnings.Clear();
             output.Warnings.AddRange(carried);
         }
@@ -298,6 +331,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             CollectStatus.Ok => (RunEventLevel.Success, $"fertig ({sw.Elapsed.TotalSeconds:0.0} s)"),
             CollectStatus.Partial => (RunEventLevel.Warning, $"fertig mit {output.Warnings.Count} Hinweisen"),
             CollectStatus.Skipped => (RunEventLevel.Warning, "übersprungen: " + string.Join("; ", output.Warnings)),
+            CollectStatus.Covered => (RunEventLevel.Info, string.Join("; ", output.Warnings)),
             _ => (RunEventLevel.Error, "fehlgeschlagen: " + string.Join("; ", output.Errors)),
         };
         Report(level, text, target.DisplayName, collector.Name, done, total);

@@ -190,10 +190,10 @@ public sealed class WizardViewModelTests
         {
             vm.NewUserName = user;
             Assert.False(vm.AddCredential(Secret("x")));
-            Assert.Equal(CollectorCatalog.UnusableProfileText, vm.Error);
+            Assert.Equal(CollectorCatalog.UnusableProfileText(CredentialPurpose.Bmc), vm.Error);
             Assert.Empty(vm.Credentials);
         }
-        Assert.Contains(@"(.\name)", CollectorCatalog.UnusableProfileText, StringComparison.Ordinal);
+        Assert.Contains(@"(.\name)", CollectorCatalog.UnusableProfileText(CredentialPurpose.Bmc), StringComparison.Ordinal);
 
         // Gegenprobe: dasselbe Konto für Windows, und ein BMC-Konto für BMCs.
         vm.NewPurpose = PurposeOption.Options.Single(o => o.Value == CredentialPurpose.Windows);
