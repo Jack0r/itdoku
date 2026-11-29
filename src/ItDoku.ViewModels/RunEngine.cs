@@ -50,4 +50,6 @@ public interface IShell
 {
     void Open(string path);
     string? PickFolder(string initialDirectory);
+    /// <summary>Auswahl von RVTools-Exporten (xlsx); leer bei Abbruch.</summary>
+    IReadOnlyList<string> PickRvToolsFiles();
 }

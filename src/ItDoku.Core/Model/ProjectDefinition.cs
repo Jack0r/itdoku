@@ -22,4 +22,9 @@ public sealed class ProjectDefinition
     public int ConnectionTimeoutSeconds { get; set; } = 30;
     /// <summary>Zeitlimit je Collector und Ziel in Minuten.</summary>
     public int CollectorTimeoutMinutes { get; set; } = DefaultCollectorTimeoutMinutes;
+    /// <summary>RVTools-Exporte (xlsx), die zusätzlich übernommen werden; ohne Netzwerkzugriff.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public List<string> RvToolsFiles { get; set; } = [];
+    /// <summary>Für project.json nur die Dateinamen: Der volle Pfad enthält oft den Benutzernamen auf dem Jump-Host.</summary>
+    public IReadOnlyList<string> RvToolsFileNames => RvToolsFiles.Select(f => Path.GetFileName(f)).ToList();
 }

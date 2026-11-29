@@ -7,6 +7,10 @@
     <ProjectReference Include="..\ItDoku.Transports\ItDoku.Transports.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- RVTools-Import (xlsx lesen); dasselbe Paket wie für die Word-Ausgabe -->
+    <PackageReference Include="DocumentFormat.OpenXml" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="ItDoku.Tests" />
   </ItemGroup>
   <ItemGroup>

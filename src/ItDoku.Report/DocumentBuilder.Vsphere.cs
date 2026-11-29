@@ -4,28 +4,53 @@ using static ItDoku.Report.Fmt;
 
 namespace ItDoku.Report;
 
-/// <summary>Kapitel Virtualisierung, aus vCenter oder direkt gelesenen ESXi-Hosts.</summary>
+/// <summary>Kapitel Virtualisierung, aus vCenter, direkt gelesenen ESXi-Hosts und RVTools-Exporten.</summary>
 public static partial class DocumentBuilder
 {
     private static Section? VsphereSection(IReadOnlyList<CollectorOutput> outputs, IReadOnlyList<CollectorOutput> windows, DateTimeOffset date)
     {
-        var all = outputs.Where(o => o.Collector is "vcenter" or "esxi").ToList();
+        var all = outputs.Where(o => o.Collector is "vcenter" or "esxi" or "rvtools").ToList();
         if (all.Count == 0) return null;
         var section = new Section("Virtualisierung (VMware vSphere)");
         // Gelesen heißt: Das Inventar kam an (die Dienstbeschreibung allein steht schon nach der Anmeldung da).
-        var read = all.Where(o => o.Data["vsphere"]?["hosts"] is not null)
-            .OrderBy(o => o.Collector == "vcenter" ? 0 : 1).ThenBy(o => o.HostName ?? o.Target, StringComparer.OrdinalIgnoreCase)
+        var live = all.Where(o => o.Collector != "rvtools" && o.Data["vsphere"]?["hosts"] is not null).ToList();
+        var exports = all.Where(o => o.Collector == "rvtools" && o.Data["vsphere"]?["hosts"] is not null).ToList();
+        // Live gelesen geht vor dem Export derselben Umgebung (der Export ist älter und kann veraltet sein);
+        // von mehreren Exporten derselben Umgebung (auch unter anderem Namen, z. B. Adresse statt DNS-Name) gilt der neueste.
+        var replaced = new List<(CollectorOutput Export, string Reason)>();
+        var keptExports = new List<CollectorOutput>();
+        foreach (var e in exports.OrderByDescending(e => e.CollectedAt))
+        {
+            if (live.Any(l => SameVsphere(l, e))) replaced.Add((e, "weil dieselbe Umgebung live gelesen wurde"));
+            else if (keptExports.FirstOrDefault(k => SameVsphere(k, e)) is { } newer)
+                replaced.Add((e, $"weil ein neuerer Export derselben Umgebung vorliegt ({SourceFile(newer)})"));
+            else keptExports.Add(e);
+        }
+        var read = live.Concat(keptExports)
+            .OrderBy(o => o.Collector switch { "vcenter" => 0, "esxi" => 1, _ => 2 })
+            .ThenBy(o => o.HostName ?? o.Target, StringComparer.OrdinalIgnoreCase)
             .ToList();
         var vcenters = read.Count(o => o.Collector == "vcenter");
-        var esxi = read.Count - vcenters;
+        var esxi = read.Count(o => o.Collector == "esxi");
+        var imported = read.Count(o => o.Collector == "rvtools");
         if (read.Count == 0)
-            section.Paragraph("Die Virtualisierung konnte an keinem vCenter oder ESXi-Host gelesen werden.");
+        {
+            var tried = new[]
+            {
+                all.Any(o => o.Collector != "rvtools") ? "an keinem vCenter oder ESXi-Host gelesen" : null,
+                all.Any(o => o.Collector == "rvtools") ? "aus keinem RVTools-Export übernommen" : null,
+            }.Where(x => x is not null);
+            section.Paragraph($"Die Virtualisierung konnte {string.Join(" und ", tried)} werden.");
+        }
         else
             section.Paragraph(string.Join(", ", new[]
             {
                 vcenters switch { 0 => null, 1 => "1 vCenter", _ => $"{vcenters} vCenter" },
                 esxi switch { 0 => null, 1 => "1 ESXi-Host direkt", _ => $"{esxi} ESXi-Hosts direkt" },
+                imported switch { 0 => null, 1 => "1 Umgebung aus einem RVTools-Export", _ => $"{imported} Umgebungen aus RVTools-Exporten" },
             }.Where(x => x is not null)) + " gelesen.");
+        foreach (var (e, reason) in replaced)
+            section.Paragraph($"Der RVTools-Export von {e.Target} ({SourceFile(e)}) wurde nicht übernommen, {reason}.");
 
         foreach (var o in read) AddVsphereSource(section.Sub(SourceTitle(o)), o, windows, date);
 
@@ -36,8 +61,38 @@ public static partial class DocumentBuilder
         return section;
     }
 
-    private static string SourceTitle(CollectorOutput o) =>
-        (o.Collector == "vcenter" ? "vCenter " : "ESXi ") + (o.HostName ?? o.Target);
+    private static string SourceTitle(CollectorOutput o) => o.Collector switch
+    {
+        "vcenter" => "vCenter " + (o.HostName ?? o.Target),
+        "esxi" => "ESXi " + (o.HostName ?? o.Target),
+        _ => $"{o.Target} (RVTools-Export vom {DateText(o.CollectedAt)})",
+    };
+
+    private static string SourceFile(CollectorOutput o) => Str(o.Data["vsphere"]?["source"], "file") ?? "RVTools";
+
+    /// <summary>
+    /// Zwei Quellen beschreiben dieselbe Umgebung: gleiche Instanz-UUID des vCenters, sonst gleicher Name
+    /// (RVTools nennt den Server so, wie er beim Export eingegeben wurde: Name oder Adresse).
+    /// </summary>
+    private static bool SameVsphere(CollectorOutput a, CollectorOutput b)
+    {
+        var ua = Str(a.Data["vsphere"]?["about"], "instanceUuid");
+        var ub = Str(b.Data["vsphere"]?["about"], "instanceUuid");
+        if (!string.IsNullOrWhiteSpace(ua) && !string.IsNullOrWhiteSpace(ub)) return string.Equals(ua, ub, StringComparison.OrdinalIgnoreCase);
+        return new[] { a.Target, a.HostName }.Any(x => x is not null && new[] { b.Target, b.HostName }.Any(y => y is not null && SameHostName(x, y)));
+    }
+
+    /// <summary>Gleicher Rechnername; Kurzname nur, wenn eine Seite keinen Domänenteil hat (web01.a.local ≠ web01.b.local).</summary>
+    internal static bool SameHostName(string a, string b)
+    {
+        a = a.Trim().TrimEnd('.');
+        b = b.Trim().TrimEnd('.');
+        if (a.Length == 0 || b.Length == 0) return false;
+        if (string.Equals(a, b, StringComparison.OrdinalIgnoreCase)) return true;
+        // Adressen nur vollständig vergleichen (10.0.0.5 hat keinen „Kurznamen“ 10).
+        if (System.Net.IPAddress.TryParse(a, out _) || System.Net.IPAddress.TryParse(b, out _)) return false;
+        return (!a.Contains('.') || !b.Contains('.')) && string.Equals(a.Split('.')[0], b.Split('.')[0], StringComparison.OrdinalIgnoreCase);
+    }
 
     private static void AddVsphereSource(Section s, CollectorOutput o, IReadOnlyList<CollectorOutput> windows, DateTimeOffset date)
     {
@@ -49,7 +104,10 @@ public static partial class DocumentBuilder
             ("Adresse", o.Target),
             ("Instanz-UUID", Str(about, "instanceUuid")),
             ("Rechenzentren", string.Join(", ", Rows(vs, "datacenters").Select(d => Str(d, "name")).OfType<string>())),
-            ("Abgefragt", DateTimeText(o.CollectedAt)));
+            (o.Collector == "rvtools" ? "Stand des Exports" : "Abgefragt", DateTimeText(o.CollectedAt)),
+            ("Quelle", o.Collector == "rvtools" ? $"RVTools-Export {SourceFile(o)}" + (Str(vs["source"], "rvtoolsVersion") is { } v ? $" (RVTools {v})" : "") : null));
+        if (o.Collector == "rvtools")
+            s.Note("Aus einem RVTools-Export übernommen, nicht live gelesen: Der Stand ist der des Exports.");
         if (Bool(vs, "truncated") == true)
             s.Note("Sehr große Umgebung: Es wurde nur ein Teil der Objekte gelesen (siehe Hinweise zur Abfrage).");
 
@@ -116,7 +174,8 @@ public static partial class DocumentBuilder
                 .Select(x => (IReadOnlyList<string>)
                 [
                     Str(x.Vm, "name") ?? "", Str(x.Snapshot, "name") ?? "", DateTimeText(Date(x.Snapshot, "created")),
-                    Date(x.Snapshot, "created") is { } created ? AgeText(date - created) : "", Str(x.Snapshot, "description") ?? "",
+                    // Alter zum Stand der Quelle (bei einem Export dessen Datum), wie bei Hyper-V-Checkpoints.
+                    Date(x.Snapshot, "created") is { } created ? AgeText(o.CollectedAt - created) : "", Str(x.Snapshot, "description") ?? "",
                 ])));
 
         // Notizen sind Freitext aus vSphere (z. B. Ansprechpartner, Zweck); sie stehen hier, wie sie dort gepflegt sind.
@@ -167,14 +226,10 @@ public static partial class DocumentBuilder
     {
         var guest = Str(vm, "guestHostName")?.Trim();
         var ips = Rows(vm, "ips").Select(i => i.ToString()).Append(Str(vm, "ip")).Where(i => !string.IsNullOrEmpty(i)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        static string Short(string n) => n.Split('.')[0];
         foreach (var w in windows)
         {
             var name = Name(w);
-            if (guest is { Length: > 0 } && (string.Equals(guest, name, StringComparison.OrdinalIgnoreCase)
-                                             || (!guest.Contains('.') || !name.Contains('.'))
-                                             && string.Equals(Short(guest), Short(name), StringComparison.OrdinalIgnoreCase)))
-                return name;
+            if (guest is { Length: > 0 } && SameHostName(guest, name)) return name;
             if (ips.Contains(w.Target)) return name;
         }
         return null;
@@ -192,6 +247,8 @@ public static partial class DocumentBuilder
 
     private static string HostState(JsonNode h) => Str(h, "connectionState") switch
     {
+        // RVTools-Exporte kennen keinen Verbindungszustand, wohl aber den Wartungsmodus.
+        null when Bool(h, "maintenance") == true => "Wartungsmodus",
         "connected" => Bool(h, "maintenance") == true ? "Wartungsmodus" : "verbunden",
         "disconnected" => "getrennt",
         "notResponding" => "reagiert nicht",

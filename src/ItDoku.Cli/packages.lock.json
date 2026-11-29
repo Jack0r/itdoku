@@ -634,6 +634,7 @@
       "itdoku.collectors": {
         "type": "Project",
         "dependencies": {
+          "DocumentFormat.OpenXml": "[3.5.1, )",
           "ItDoku.Core": "[0.1.0, )",
           "ItDoku.Transports": "[0.1.0, )"
         }

@@ -38,7 +38,19 @@ public static class RunPlanning
             }
         }
 
-        if (project.Ranges.Count == 0)
+        foreach (var file in project.RvToolsFiles)
+        {
+            if (!string.Equals(Path.GetExtension(file), ".xlsx", StringComparison.OrdinalIgnoreCase))
+                errors.Add($"RVTools-Export muss eine .xlsx-Datei sein: {Path.GetFileName(file)}");
+            else if (IsNetworkPath(file))
+                errors.Add($"RVTools-Export liegt im Netzwerk (Freigabe oder Netzlaufwerk): {Path.GetFileName(file)}. Bitte zuerst lokal oder auf den Stick kopieren.");
+            else if (!File.Exists(file))
+                errors.Add($"RVTools-Export nicht gefunden: {Path.GetFileName(file)}");
+        }
+
+        // Nur Import: kein Zielbereich und kein System nötig, es gibt dann keine Verbindung.
+        var importOnly = project.RvToolsFiles.Count > 0 && manualTargets.Count == 0;
+        if (project.Ranges.Count == 0 && !importOnly)
         {
             // Ohne Zielbereich ist nur der eigene Rechner erlaubt; alles andere wäre ungeprüft.
             if (manualTargets.Count == 0 || manualTargets.Any(t => !IsAllowedWithoutRange(t)))
@@ -66,6 +78,24 @@ public static class RunPlanning
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Select(e => new Target { Address = e, Kind = TargetKind.Windows })
             .ToArray();
+
+    /// <summary>
+    /// Freigabe, Gerätepfad oder verbundenes Netzlaufwerk: Schon das Prüfen der Datei wäre eine Verbindung
+    /// (mit Anmeldung des Bedieners) ohne Zielbereich-Prüfung.
+    /// </summary>
+    public static bool IsNetworkPath(string path)
+    {
+        var p = path.Trim().Replace('/', '\\');
+        if (p.StartsWith(@"\\", StringComparison.Ordinal)) return true;
+        try
+        {
+            return Path.GetPathRoot(Path.GetFullPath(p)) is { Length: > 0 } root && new DriveInfo(root).DriveType == DriveType.Network;
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or System.Security.SecurityException)
+        {
+            return true;
+        }
+    }
 
     /// <summary>Ziel, das auch ohne Zielbereich erlaubt ist: nur der eigene Rechner.</summary>
     public static bool IsAllowedWithoutRange(string target) => ScopedResolver.IsLocalName(target.Trim());

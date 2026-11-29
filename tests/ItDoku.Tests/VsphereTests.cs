@@ -766,7 +766,11 @@ public sealed class VsphereTests : IDisposable
         windows.Data["computerSystem"] = new JsonObject { ["DNSHostName"] = "zzzqa-app01" };
         var created = DateTimeOffset.Parse((string)vm["snapshots"]![0]!["created"]!, System.Globalization.CultureInfo.InvariantCulture);
 
-        var section = VsphereDoc(created.AddDays(10).AddHours(1), output, windows);
+        // Das Snapshot-Alter gilt zum Zeitpunkt des Lesens (nicht des Dokuments): live ist das derselbe Lauf.
+        var json = System.Text.Json.JsonSerializer.SerializeToNode(output, RunStore.Json)!;
+        json["CollectedAt"] = created.AddDays(10).AddHours(1);
+        output = System.Text.Json.JsonSerializer.Deserialize<CollectorOutput>(json, RunStore.Json)!;
+        var section = VsphereDoc(created.AddDays(40), output, windows);
         var texts = WindowsDetailsTests.Texts(section).ToList();
         var source = Assert.Single(section.Subsections, s => s.Title.StartsWith("vCenter ", StringComparison.Ordinal));
 

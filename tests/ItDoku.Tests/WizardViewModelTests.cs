@@ -76,6 +76,8 @@ public sealed class WizardViewModelTests
         public List<string> Opened { get; } = [];
         public void Open(string path) => Opened.Add(path);
         public string? PickFolder(string initialDirectory) => @"X:\Stick";
+        public List<string> PickedFiles { get; } = [];
+        public IReadOnlyList<string> PickRvToolsFiles() => PickedFiles;
     }
 
     private static (WizardViewModel Vm, FakeEngine Engine, FakeShell Shell) Create()
@@ -281,6 +283,45 @@ public sealed class WizardViewModelTests
         await vm.NextCommand.ExecuteAsync(null);
         Assert.Equal(WizardStep.Targets, vm.Step);
         Assert.Null(engine.LastRun!.CollectedTargets);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Rvtools_export_alone_needs_no_range_or_system(bool useDiscovery)
+    {
+        var file = Path.Combine(Path.GetTempPath(), "itdoku-zzzqa-" + Guid.NewGuid().ToString("N") + ".xlsx");
+        File.WriteAllText(file, "");
+        try
+        {
+            var (vm, engine, shell) = Create();
+            vm.RangesText = "";
+            vm.UseDiscovery = useDiscovery;
+            // Gegenprobe: ohne Export und ohne Bereich bleibt der Assistent stehen.
+            await vm.NextCommand.ExecuteAsync(null);
+            Assert.Equal(WizardStep.Project, vm.Step);
+
+            shell.PickedFiles.Add(file);
+            vm.AddRvToolsFilesCommand.Execute(null);
+            vm.AddRvToolsFilesCommand.Execute(null);
+            Assert.Equal([file], vm.RvToolsFiles);
+            await GoToTargets(vm);
+            Assert.Empty(vm.Targets);
+            await vm.NextCommand.ExecuteAsync(null);
+
+            var run = engine.LastRun!;
+            Assert.Equal([file], run.Project.RvToolsFiles);
+            Assert.Empty(run.CollectedTargets!);
+            Assert.Equal(0, run.DiscoverCalls);
+            Assert.Equal(WizardStep.Result, vm.Step);
+
+            vm.RemoveRvToolsFileCommand.Execute(file);
+            Assert.Empty(vm.RvToolsFiles);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
     }
 
     [Fact]

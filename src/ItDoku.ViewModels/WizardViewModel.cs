@@ -86,7 +86,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
                 await PrepareTargetsAsync();
                 break;
             case WizardStep.Targets:
-                if (!Targets.Any(t => t.Selected))
+                if (!Targets.Any(t => t.Selected) && _project!.RvToolsFiles.Count == 0)
                 {
                     Error = "Kein System ausgewählt.";
                     return;
@@ -149,6 +149,22 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         if (_shell.PickFolder(OutputDirectory) is { } folder) OutputDirectory = folder;
     }
 
+    /// <summary>RVTools-Exporte, die zusätzlich übernommen werden (vollständige Pfade).</summary>
+    public ObservableCollection<string> RvToolsFiles { get; } = [];
+
+    [RelayCommand]
+    private void AddRvToolsFiles()
+    {
+        foreach (var file in _shell.PickRvToolsFiles())
+            if (!RvToolsFiles.Contains(file, StringComparer.OrdinalIgnoreCase)) RvToolsFiles.Add(file);
+    }
+
+    [RelayCommand]
+    private void RemoveRvToolsFile(string? file)
+    {
+        if (file is not null) RvToolsFiles.Remove(file);
+    }
+
     private bool TryBuildProject()
     {
         var project = new ProjectDefinition
@@ -160,10 +176,12 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
             Parallelism = Parallelism,
             ConnectionTimeoutSeconds = ConnectionTimeoutSeconds,
             CollectorTimeoutMinutes = CollectorTimeoutMinutes,
+            RvToolsFiles = [.. RvToolsFiles],
         };
         var manual = RunPlanning.SplitList(ManualTargetsText);
         var errors = RunPlanning.Validate(project, manual).ToList();
-        if (!UseDiscovery && manual.Count == 0)
+        // Nur RVTools-Import braucht weder Suche noch Systeme.
+        if (!UseDiscovery && manual.Count == 0 && RvToolsFiles.Count == 0)
             errors.Add("Ohne Suche bitte mindestens ein System eingeben.");
         if (errors.Count > 0)
         {

@@ -59,7 +59,7 @@ internal static class CliMain
     private static readonly Dictionary<string, string[]> AllowedOptions = new(StringComparer.Ordinal)
     {
         ["preflight"] = ["output"],
-        ["run"] = ["customer", "range", "exclude", "target", "user", "purpose", "output"],
+        ["run"] = ["customer", "range", "exclude", "target", "user", "purpose", "output", "rvtools"],
         ["report"] = ["run", "customer"],
     };
 
@@ -80,6 +80,7 @@ internal static class CliMain
             Ranges = o.Many("range"),
             Exclusions = o.Many("exclude"),
             OutputDirectory = o.Single("output") ?? RunPlanning.DefaultOutputDirectory,
+            RvToolsFiles = o.Many("rvtools").Select(FullPath).ToList(),
         };
         var explicitTargets = o.Many("target");
         var problems = RunPlanning.Validate(project, explicitTargets);
@@ -108,8 +109,9 @@ internal static class CliMain
         using var session = new RunSession(project, progress);
         Console.WriteLine($"Laufordner: {session.Store.Directory}");
 
-        IReadOnlyList<Target> targets = explicitTargets.Count > 0
-            ? RunPlanning.ManualTargets(explicitTargets)
+        // Nur RVTools-Import (kein Bereich, kein Ziel): keine Suche, keine Verbindung.
+        IReadOnlyList<Target> targets = explicitTargets.Count > 0 ? RunPlanning.ManualTargets(explicitTargets)
+            : project.Ranges.Count == 0 ? []
             : await session.DiscoverAsync(new DiscoveryOptions(), ct);
 
         var outputs = await session.CollectAsync(targets, profiles, ct);
@@ -130,6 +132,18 @@ internal static class CliMain
         Console.WriteLine($"Word: {files.Word}");
         Console.WriteLine($"HTML: {files.Html}");
         return 0;
+    }
+
+    private static string FullPath(string file)
+    {
+        try
+        {
+            return Path.GetFullPath(file);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            throw new ArgumentException($"--rvtools: ungültiger Pfad „{file}“");
+        }
     }
 
     private static System.Security.SecureString ReadSecret()
@@ -162,10 +176,12 @@ internal static class CliMain
                 Vorabprüfung dieses Rechners.
             itdoku-cli run --customer <Name> --range <CIDR> [--range …] [--exclude <IP>] [--target <Host> …]
                            [--user <Benutzer> [--purpose alle|windows|bmc|virtualisierung]] [--output <Ordner>]
+                           [--rvtools <Datei.xlsx> …]
                 Systeme suchen (oder nur --target abfragen), auslesen und Dokumente erzeugen.
                 Ohne --user wird das angemeldete Konto verwendet (Kerberos). --purpose: wo das Profil
                 versucht wird (Standard alle; bmc = nur Management-Boards, Konto ohne Domäne;
-                virtualisierung = nur vCenter und ESXi).
+                virtualisierung (oder vsphere) = nur vCenter und ESXi).
+                --rvtools: RVTools-Export übernehmen; ohne --range und --target nur der Import.
             itdoku-cli report --run <Laufordner> [--customer <Name>]
                 Dokumente aus vorhandenen Rohdaten neu erzeugen.
             """);

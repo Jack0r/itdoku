@@ -86,6 +86,22 @@
                     <CheckBox Content="Systeme in den Zielbereichen suchen (Ping und Port-Prüfung)" IsChecked="{Binding UseDiscovery}" Margin="0,4,0,6" />
                     <TextBlock Style="{StaticResource Label}" Text="Systeme von Hand (Namen oder Adressen; für Kerberos besser den vollständigen DNS-Namen)" />
                     <TextBox Text="{Binding ManualTargetsText, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" Height="46" VerticalScrollBarVisibility="Auto" />
+                    <TextBlock Style="{StaticResource Label}" Text="RVTools-Exporte (optional; ohne Zielbereich und Systeme nur der Import)" />
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Hinzufügen …" Command="{Binding AddRvToolsFilesCommand}" Margin="6,2,0,8" VerticalAlignment="Top" />
+                        <ItemsControl ItemsSource="{Binding RvToolsFiles}" Margin="0,2,0,8">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Content="Entfernen" Margin="6,0,0,2"
+                                                Command="{Binding DataContext.RemoveRvToolsFileCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                CommandParameter="{Binding}" />
+                                        <TextBlock Text="{Binding}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding}" />
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </DockPanel>
                     <TextBlock Style="{StaticResource Label}" Text="Ausgabeordner (am besten auf einem verschlüsselten USB-Stick)" />
                     <DockPanel>
                         <Button DockPanel.Dock="Right" Content="Wählen …" Command="{Binding PickOutputDirectoryCommand}" Margin="6,2,0,8" />

@@ -1,4 +1,5 @@
 using ItDoku.Collectors.Discovery;
+using ItDoku.Collectors.Vsphere;
 using ItDoku.Core;
 using ItDoku.Core.Model;
 using ItDoku.Core.Scope;
@@ -55,13 +56,86 @@ public sealed class RunSession : IDisposable
     public async Task<IReadOnlyList<CollectorOutput>> CollectAsync(IReadOnlyList<Target> targets, IReadOnlyList<CredentialProfile> profiles, CancellationToken ct)
     {
         Store.WriteJson("targets.json", targets);
+        var imported = ImportRvTools(ct);
         var jobs = CollectorCatalog.Plan(targets, profiles);
+        if (jobs.Count == 0 && imported.Count > 0) return imported;
         var runner = new CollectionRunner(Transport, Store, _progress, new RunOptions
         {
             Parallelism = Project.Parallelism,
             CollectorTimeout = TimeSpan.FromMinutes(Project.CollectorTimeoutMinutes),
         });
-        return await runner.RunAsync(jobs, ct).ConfigureAwait(false);
+        return [.. imported, .. await runner.RunAsync(jobs, ct).ConfigureAwait(false)];
+    }
+
+    /// <summary>
+    /// Übernimmt die RVTools-Exporte in die Rohdaten (damit „report --run“ sie wieder findet). Neben den Quelldateien
+    /// wird nichts geschrieben. Jede Datei wird sofort abgelegt (bei Abbruch bleibt sie erhalten). Gleicher Ablageort
+    /// (gleicher Servername): der neueste Export gilt; dieselbe Umgebung unter anderem Namen bereinigt das Dokument.
+    /// </summary>
+    private List<CollectorOutput> ImportRvTools(CancellationToken ct)
+    {
+        var kept = new Dictionary<string, CollectorOutput>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in Project.RvToolsFiles)
+        {
+            ct.ThrowIfCancellationRequested();
+            var name = Path.GetFileName(file);
+            try
+            {
+                foreach (var o in RvToolsImport.Read(file, ct))
+                {
+                    var folder = RunStore.RawFolderName(o);
+                    if (kept.TryGetValue(folder, out var other) && other.Status != CollectStatus.Failed && other.CollectedAt >= o.CollectedAt)
+                    {
+                        Report(RunEventLevel.Warning, o.Target, $"RVTools-Export {name} nicht übernommen: ein neuerer Export desselben vCenters liegt vor");
+                        continue;
+                    }
+                    if (other is not null)
+                        Report(RunEventLevel.Warning, o.Target, $"RVTools-Export {name} ersetzt einen älteren Export desselben vCenters");
+                    Store.WriteRaw(o);
+                    kept[folder] = o;
+                    Report(o.Warnings.Count > 0 ? RunEventLevel.Warning : RunEventLevel.Success, o.Target,
+                        $"RVTools-Export {name} übernommen ({o.Data["vsphere"]?["vms"]?.AsArray().Count ?? 0} VMs)"
+                        + (o.Warnings.Count > 0 ? ": " + string.Join("; ", o.Warnings) : ""));
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Die Datei ist nicht vertrauenswürdig: Jeder Fehler beim Import ist ein Fehler dieser Datei, nie des Laufs
+                // (der Import läuft vor den Live-Abfragen). Im Text nur der Dateiname, nicht der Pfad mit dem Benutzernamen.
+                var message = ex.Message.Replace(Path.GetFullPath(file), name, StringComparison.OrdinalIgnoreCase)
+                    .Replace(file, name, StringComparison.OrdinalIgnoreCase);
+                var error = ex is InvalidDataException or IOException or UnauthorizedAccessException ? message : $"{name}: unerwarteter Fehler ({message})";
+                // Gleichnamige Dateien aus verschiedenen Ordnern: eigener Eintrag je Datei.
+                var target = name;
+                for (var i = 2; kept.ContainsKey(RunStore.SafeName(target)); i++) target = $"{name} ({i})";
+                var failed = new CollectorOutput
+                {
+                    Collector = RvToolsImport.CollectorName,
+                    Target = target,
+                    Category = CollectorCategory.Virtualization,
+                    Status = CollectStatus.Failed,
+                    Errors = { error },
+                };
+                Report(RunEventLevel.Error, target, "RVTools-Export nicht übernommen: " + error);
+                try
+                {
+                    Store.WriteRaw(failed);
+                }
+                catch (Exception writeError) when (writeError is IOException or UnauthorizedAccessException)
+                {
+                    // Ablage nicht beschreibbar: Die Meldung steht im Protokoll; der Lauf geht weiter.
+                }
+                kept[RunStore.RawFolderName(failed)] = failed;
+            }
+        }
+        return [.. kept.Values];
+    }
+
+    private void Report(RunEventLevel level, string target, string message)
+    {
+        var e = new RunEvent(DateTimeOffset.Now, level, message, target, RvToolsImport.CollectorName);
+        Store.Log(e);
+        _progress.Report(e);
     }
 
     public void Dispose()

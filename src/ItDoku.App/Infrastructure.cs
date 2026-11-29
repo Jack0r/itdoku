@@ -30,6 +30,20 @@ internal sealed class WpfShell(Window owner) : IShell
         if (Directory.Exists(initialDirectory)) dialog.InitialDirectory = initialDirectory;
         return dialog.ShowDialog(owner) == true ? dialog.FolderName : null;
     }
+
+    public IReadOnlyList<string> PickRvToolsFiles()
+    {
+        // Nur lesen; AddToRecent = false wie oben (keine Spuren in den zuletzt benutzten Dateien).
+        var dialog = new OpenFileDialog
+        {
+            Title = "RVTools-Export wählen",
+            Filter = "RVTools-Export (*.xlsx)|*.xlsx",
+            Multiselect = true,
+            AddToRecent = false,
+            CheckFileExists = true,
+        };
+        return dialog.ShowDialog(owner) == true ? dialog.FileNames : [];
+    }
 }
 
 /// <summary>Sichtbar, wenn der aktuelle Schritt dem Parameter entspricht.</summary>

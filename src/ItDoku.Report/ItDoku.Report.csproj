@@ -8,4 +8,7 @@
   <ItemGroup>
     <PackageReference Include="DocumentFormat.OpenXml" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="ItDoku.Tests" />
+  </ItemGroup>
 </Project>
