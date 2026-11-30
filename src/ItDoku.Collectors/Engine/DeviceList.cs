@@ -1,18 +1,20 @@
 using ItDoku.Collectors.Firewall;
 using ItDoku.Collectors.NetCli;
 using ItDoku.Collectors.StorageCli;
+using ItDoku.Collectors.Wlan;
 using ItDoku.Core.Model;
 
 namespace ItDoku.Collectors.Engine;
 
 /// <summary>
 /// Die Liste „Adresse=Plattform“ des Projekts: eine Liste für Netzwerkgeräte, Speichersysteme (SSH-CLI) und Firewalls (API,
-/// optional mit Port: „10.0.0.1=fortigate:8443“); die Plattform entscheidet, welcher Collector das Gerät liest.
+/// optional mit Port: „10.0.0.1=fortigate:8443“) und WLAN-Controller (API, ebenso mit Port); die Plattform entscheidet, welcher
+/// Collector das Gerät liest.
 /// </summary>
 public static class DeviceList
 {
     /// <summary>Alle Plattform-Kurznamen (Hinweise im Assistenten und in der Befehlszeile).</summary>
-    public static IReadOnlyList<string> Ids => [.. NetPlatforms.Ids, .. StoragePlatforms.Ids, .. FirewallPlatforms.Ids];
+    public static IReadOnlyList<string> Ids => [.. NetPlatforms.Ids, .. StoragePlatforms.Ids, .. FirewallPlatforms.Ids, .. WlanPlatforms.Ids];
 
     /// <summary>
     /// Übernimmt die Liste in die Ziele: Eingetragene Adressen gelten als Gerät dieser Plattform; fehlt eine in der Suche, wird
@@ -28,6 +30,11 @@ public static class DeviceList
         var list = targets.ToList();
         foreach (var entry in entries)
         {
+            if (WlanPlatforms.Parse(entry.Platform) is { } wlan)
+            {
+                ApplyWlan(list, entry.Address.Trim(), wlan.Platform, wlan.Port, deselected);
+                continue;
+            }
             var firewall = FirewallPlatforms.Parse(entry.Platform);
             var (fingerprint, id, kind) = NetPlatforms.Find(entry.Platform) is { } net
                 ? (NetPlatforms.ListedFingerprint, net.Id, TargetKind.NetworkDevice)
@@ -53,6 +60,22 @@ public static class DeviceList
         return list;
     }
 
+    /// <summary>
+    /// WLAN-Controller: nur das Merkmal (mit Port) dazu, Art und übrige Einträge des Ziels bleiben. Ein Controller auf einem
+    /// Windows- oder Linux-Server wird so weiter als Server gelesen, und ein Netzwerkgerät mit Controller (Cisco 9800) bleibt
+    /// ein Netzwerkgerät.
+    /// </summary>
+    private static void ApplyWlan(List<Target> list, string address, WlanPlatform platform, int port, IReadOnlyCollection<string>? deselected)
+    {
+        if (deselected?.Any(d => SameAddress(d, address)) == true) return;
+        var index = list.FindIndex(t => SameAddress(t.Address, address));
+        var target = index < 0 ? new Target { Address = address } : Copy(list[index]);
+        target.Fingerprints[WlanPlatforms.ListedFingerprint] = platform.Id;
+        target.Fingerprints[WlanPlatforms.PortFingerprint] = port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (index < 0) list.Add(target);
+        else list[index] = target;
+    }
+
     /// <summary>Gleiche Adresse (Leerraum und Groß-/Kleinschreibung egal), wie überall bei Listen und SNMP-Kennungen.</summary>
     public static bool SameAddress(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
 
@@ -75,8 +98,10 @@ public static class DeviceList
             return $"Eintrag „{address.Trim()}“: Format Adresse=Plattform, z. B. 10.0.0.2=cisco-ios.";
         if (FirewallPlatforms.Find(platform) is not null)
             return FirewallPlatforms.Parse(platform) is null ? $"Eintrag „{address.Trim()}={platform}“: Port muss eine Zahl von 1 bis 65535 sein." : null;
+        if (WlanPlatforms.Find(platform) is not null)
+            return WlanPlatforms.Parse(platform) is null ? $"Eintrag „{address.Trim()}={platform}“: Port muss eine Zahl von 1 bis 65535 sein." : null;
         if (platform.Contains(':', StringComparison.Ordinal))
-            return $"Eintrag „{address.Trim()}={platform}“: Einen Port gibt es nur bei Firewalls (z. B. 10.0.0.1=fortigate:8443).";
+            return $"Eintrag „{address.Trim()}={platform}“: Einen Port gibt es nur bei Firewalls und WLAN-Controllern (z. B. 10.0.0.1=fortigate:8443).";
         if (NetPlatforms.Find(platform) is null && StoragePlatforms.Find(platform) is null)
             return $"Unbekannte Plattform „{platform}“; möglich: {string.Join(", ", Ids)}.";
         return null;

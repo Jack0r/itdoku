@@ -235,8 +235,8 @@ public sealed class WizardViewModelTests
         Assert.Contains("ASCII", vm.Error, StringComparison.Ordinal);
         Assert.Empty(vm.Credentials);
 
-        Assert.Equal("fortigate", vm.NewFirewallPlatform.Id); // Standard: erste Plattform mit Schlüssel
-        Assert.Equal(["fortigate", "panos"], vm.FirewallKeyPlatforms.Select(p => p.Id));
+        Assert.Equal("fortigate", vm.NewKeyPlatform.Id); // Standard: erste Plattform mit Schlüssel
+        Assert.Equal(["fortigate", "panos", "unifi"], vm.KeyPlatforms.Select(p => p.Id));
         Assert.True(vm.AddCredential(Secret("zzzqaKey0123")));
         var profile = vm.Credentials.Single().Profile;
         // Die Plattform steht im Benutzerfeld; der eingegebene Benutzer wird nicht übernommen.
@@ -245,9 +245,14 @@ public sealed class WizardViewModelTests
         // Ein zweiter FortiGate-Schlüssel ohne Namen kollidiert und bittet um einen Namen.
         Assert.False(vm.AddCredential(Secret("zzzqaKey4567")));
         Assert.Contains("Profilnamen", vm.Error, StringComparison.Ordinal);
-        vm.NewFirewallPlatform = vm.FirewallKeyPlatforms.Single(p => p.Id == "panos");
+        vm.NewKeyPlatform = vm.KeyPlatforms.Single(p => p.Id == "panos");
         Assert.True(vm.AddCredential(Secret("zzzqaKey4567")));
         Assert.Equal(("panos", "PAN-OS (API-Schlüssel)"), (vm.Credentials[^1].Profile.UserName, vm.Credentials[^1].Purpose));
+        // UniFi: derselbe Profiltyp, der Zweck folgt aus der Plattform (WLAN-Controller, nicht Firewall).
+        vm.NewKeyPlatform = vm.KeyPlatforms.Single(p => p.Id == "unifi");
+        Assert.True(vm.AddCredential(Secret("zzzqaKey8901")));
+        Assert.Equal((CredentialPurpose.Wlan, "unifi", "UniFi Network (API-Schlüssel)"),
+            (vm.Credentials[^1].Profile.Purpose, vm.Credentials[^1].Profile.UserName, vm.Credentials[^1].Purpose));
 
         // Sophos: Benutzer und Kennwort mit Zweck „Nur Firewalls“; das Kennwort muss druckbares ASCII sein.
         vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.UserPassword);
@@ -256,6 +261,15 @@ public sealed class WizardViewModelTests
         Assert.False(vm.AddCredential(Secret("kennwort€")));
         Assert.True(vm.AddCredential(Secret("kennwort!")));
         Assert.Equal(CredentialPurpose.Firewall, vm.Credentials[^1].Profile.Purpose);
+
+        // UniFi-Lesekonto: Das Kennwort geht maskiert im JSON-Rumpf, Umlaute sind erlaubt; Steuerzeichen nicht.
+        vm.NewProfileName = "ZZZ QA UniFi";
+        vm.NewUserName = "zzzqa-leser";
+        vm.NewPurpose = PurposeOption.Options.Single(o => o.Value == CredentialPurpose.Wlan);
+        Assert.False(vm.AddCredential(Secret("kenn\twort")));
+        Assert.Contains("Steuerzeichen", vm.Error, StringComparison.Ordinal);
+        Assert.True(vm.AddCredential(Secret("kennwört€")));
+        Assert.Equal(CredentialPurpose.Wlan, vm.Credentials[^1].Profile.Purpose);
     }
 
     private const string ZzzqaTokenSecret = "5f0c1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b";

@@ -17,7 +17,7 @@ namespace ItDoku.Collectors.Engine;
 /// <summary>Alle verfügbaren Collectors und die Zuordnung zu Zielen und Zugangsprofilen.</summary>
 public static class CollectorCatalog
 {
-    public static IReadOnlyList<ICollector> All { get; } = [new WindowsCollector(), new AdCollector(), new VeeamCollector(), new RedfishCollector(), new VcenterCollector(), new EsxiCollector(), new ProxmoxCollector(), new SnmpCollector(), new LinuxCollector(), new NetCliCollector(), new StorageCliCollector(), new Firewall.FirewallCollector()];
+    public static IReadOnlyList<ICollector> All { get; } = [new WindowsCollector(), new AdCollector(), new VeeamCollector(), new RedfishCollector(), new VcenterCollector(), new EsxiCollector(), new ProxmoxCollector(), new SnmpCollector(), new LinuxCollector(), new NetCliCollector(), new StorageCliCollector(), new Firewall.FirewallCollector(), new Wlan.WlanCollector()];
 
     /// <summary>
     /// Ob ein Profil an diesen Collector (und dieses Ziel) darf: passende Art, passender Zweck, vom Collector angenommen
@@ -29,8 +29,10 @@ public static class CollectorCatalog
         && collector.Accepts(profile)
         && (target is null || collector.Accepts(profile, target))
         // Ein DC hat keine lokalen Konten: „admin“ oder „.\admin“ träfe dort das gleichnamige Domänenkonto (Fehlversuch,
-        // womöglich Sperre) und sperrte das Profil für die Server, für die es gedacht war. Gilt für jeden Collector am DC.
-        && !(target is not null && IsDomainController(target) && profile.Kind == CredentialKind.UserPassword && !CollectionRunner.IsDomainAccount(profile));
+        // womöglich Sperre) und sperrte das Profil für die Server, für die es gedacht war. Gilt für jeden Collector am DC außer
+        // WLAN-Controllern: Deren Konten verwaltet der Controller selbst (selbst betrieben oft auf dem einzigen Server, also dem DC).
+        && !(target is not null && IsDomainController(target) && profile.Kind == CredentialKind.UserPassword && !CollectionRunner.IsDomainAccount(profile)
+             && collector.Purpose != CredentialPurpose.Wlan);
 
     /// <summary>Kerberos (88) und LDAP (389) offen. Ohne Suche sind die Ports unbekannt; dann greift die Regel nicht.</summary>
     public static bool IsDomainController(Target target) => target.OpenPorts.Contains(88) && target.OpenPorts.Contains(389);
@@ -64,12 +66,20 @@ public static class CollectorCatalog
             if (profile.KeyFile is null || !File.Exists(profile.KeyFile)) return $"SSH-Schlüsseldatei nicht gefunden: {profile.KeyFile}";
             return null;
         }
+        if (profile.Purpose == CredentialPurpose.Wlan)
+        {
+            if (profile.Kind is not (CredentialKind.ApiKey or CredentialKind.UserPassword))
+                return "WLAN-Controller-Profile sind ein API-Schlüssel oder Benutzer und Kennwort.";
+            if (profile.Kind == CredentialKind.ApiKey && Wlan.WlanPlatforms.KeyPlatform(profile) is null)
+                return $"Für welchen WLAN-Controller ist der Schlüssel? Möglich: {string.Join(", ", Wlan.WlanPlatforms.KeyPlatforms.Select(p => p.Id))}.";
+            return Transports.Http.SafeUniFiApi.SecretProblem(profile);
+        }
         if (profile.Kind == CredentialKind.ApiKey || profile.Purpose == CredentialPurpose.Firewall)
         {
             if (profile.Kind is not (CredentialKind.ApiKey or CredentialKind.UserPassword))
                 return "Firewall-Profile sind ein API-Schlüssel (FortiGate, Palo Alto) oder Benutzer und Kennwort (Sophos).";
             if (profile.Purpose != CredentialPurpose.Firewall)
-                return "API-Schlüssel gehen nur an eingetragene Firewalls (Zweck „Nur Firewalls (API)“).";
+                return "API-Schlüssel gehen nur an eingetragene Firewalls oder WLAN-Controller (Zweck „Nur Firewalls (API)“ bzw. „Nur WLAN-Controller (API)“).";
             if (profile.Kind == CredentialKind.ApiKey && Firewall.FirewallPlatforms.KeyPlatform(profile) is null)
                 return $"Für welche Firewall ist der Schlüssel? Möglich: {string.Join(", ", Firewall.FirewallPlatforms.KeyPlatforms.Select(p => p.Id))}.";
             if (profile.Kind == CredentialKind.UserPassword && (string.IsNullOrWhiteSpace(profile.UserName) || profile.UserName.Any(char.IsControl)))

@@ -30,6 +30,16 @@ public sealed class HttpWritePolicy
     /// <summary>Gesetzt, wenn diese Richtlinie für eine Firewall-API gilt.</summary>
     internal FirewallApiKind? Firewall { get; private init; }
 
+    /// <summary>
+    /// WLAN-Controller-API: nur Anfragen von der Freigabeliste (<see cref="WlanApiPolicy"/>), samt Parametern und beim Anmelden
+    /// dem Inhalt. Anmelden und Abmelden stehen dort, nicht in den Ausnahmen dieser Klasse: Eine Ablehnung gilt so nur für das
+    /// Gerät (eigene Konten des Controllers), nie für den Lauf.
+    /// </summary>
+    internal static HttpWritePolicy ForWlan(WlanApiKind kind) => new() { Wlan = kind };
+
+    /// <summary>Gesetzt, wenn diese Richtlinie für eine WLAN-Controller-API gilt.</summary>
+    internal WlanApiKind? Wlan { get; private init; }
+
     /// <summary>POST auf einen Sitzungs-Endpunkt; die zurückgegebene Location darf später per DELETE geschlossen werden.</summary>
     public HttpWritePolicy AllowSessionLogin(string pathPattern)
     {
@@ -67,6 +77,12 @@ public sealed class HttpWritePolicy
         {
             var ok = FirewallApiPolicy.MethodAllowed(kind, method);
             reason = ok ? "Firewall-API (Freigabeliste)" : $"{method} ist an der Firewall-API {kind} nicht erlaubt";
+            return ok;
+        }
+        if (Wlan is { } wlan)
+        {
+            var ok = WlanApiPolicy.MethodAllowed(wlan, method);
+            reason = ok ? "WLAN-Controller-API (Freigabeliste)" : $"{method} ist an der WLAN-Controller-API {wlan} nicht erlaubt";
             return ok;
         }
         if (method == HttpMethod.Get || method == HttpMethod.Head)

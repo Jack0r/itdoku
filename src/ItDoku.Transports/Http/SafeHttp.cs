@@ -47,9 +47,9 @@ public sealed class SafeHttp : IDisposable
         bool deviceAccounts = false)
     {
         AuthErrors.EnsureUsable(basicAuth);
-        // Firewall-Schlüssel gehen nur über SafeFirewallApi (Freigabeliste je Hersteller), nie als Basic-Anmeldung.
+        // API-Schlüssel gehen nur über SafeFirewallApi bzw. SafeUniFiApi (Freigabeliste je Hersteller), nie als Basic-Anmeldung.
         if (basicAuth?.Kind == CredentialKind.ApiKey)
-            throw new ArgumentException("API-Schlüssel nur über SafeFirewallApi", nameof(basicAuth));
+            throw new ArgumentException("API-Schlüssel nur über SafeFirewallApi bzw. SafeUniFiApi", nameof(basicAuth));
         if (basicAuth is not null && !settings.TlsCertificates.Enforced)
             throw new ReadOnlyViolationException("Zugangsdaten nur mit geprüftem TLS-Zertifikat (nicht mit den Einstellungen der Gerätesuche)");
         _policy = writePolicy ?? HttpWritePolicy.ReadOnly;
@@ -136,6 +136,22 @@ public sealed class SafeHttp : IDisposable
     }
 
     internal const string PanKeyHeader = "X-PAN-KEY";
+
+    /// <summary>UniFi-Integration-API: Schlüssel im Header (Name nach verbreiteten Clients, nicht aus einer Herstellerquelle bestätigt).</summary>
+    internal const string UniFiKeyHeader = "X-API-KEY";
+
+    private static readonly HashSet<string> WlanHeaders = new(StringComparer.OrdinalIgnoreCase) { UniFiKeyHeader, "Cookie", "X-CSRF-Token" };
+
+    /// <summary>
+    /// Header der WLAN-Controller (Schlüssel, Sitzungs-Cookie, CSRF-Token), nur über <see cref="SafeUniFiApi"/>. Add prüft den
+    /// Wert (keine Zeilenumbrüche); alle drei gelten im Wächter als Zugangsdaten (nur HTTPS, nie bei der Gerätesuche).
+    /// </summary>
+    internal void SetWlanHeader(string name, string value)
+    {
+        if (!WlanHeaders.Contains(name)) throw new ReadOnlyViolationException($"Header '{name}' ist nicht freigegeben");
+        _client.DefaultRequestHeaders.Remove(name);
+        _client.DefaultRequestHeaders.Add(name, value);
+    }
 
     /// <summary>
     /// Sendet eine Anfrage. 401 sperrt das Profil und führt zu <see cref="AuthenticationFailedException"/>; bei Geräte-Konten
@@ -334,7 +350,8 @@ public sealed class SafeHttp : IDisposable
 internal sealed class ReadOnlyGuardHandler(HttpWritePolicy policy, IAuditSink audit, bool certificatesChecked = true) : DelegatingHandler
 {
     private static readonly string[] OverrideHeaders = ["X-HTTP-Method-Override", "X-HTTP-Method", "X-Method-Override"];
-    internal static readonly string[] CredentialHeaders = ["Authorization", "X-Auth-Token", "vmware-api-session-id", SafeHttp.PanKeyHeader];
+    internal static readonly string[] CredentialHeaders =
+        ["Authorization", "X-Auth-Token", "vmware-api-session-id", SafeHttp.PanKeyHeader, SafeHttp.UniFiKeyHeader, "Cookie", "X-CSRF-Token"];
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
@@ -355,12 +372,14 @@ internal sealed class ReadOnlyGuardHandler(HttpWritePolicy policy, IAuditSink au
         // Einen Rumpf gibt es nur bei Anmelde-POSTs (Benutzername und Kennwort): nie unverschlüsselt.
         else if (request.Content is not null && uri.Scheme != Uri.UriSchemeHttps)
             reason = "Anfragen mit Inhalt (Zugangsdaten) werden nur über HTTPS gesendet";
-        else if (!certificatesChecked && (request.Content is not null || request.Headers.NonValidated.Contains("Cookie")
-                                          || CredentialHeaders.Any(h => request.Headers.NonValidated.Contains(h))))
+        else if (!certificatesChecked && (request.Content is not null || CredentialHeaders.Any(h => request.Headers.NonValidated.Contains(h))))
             reason = "Zugangsdaten nur mit geprüftem TLS-Zertifikat (nicht mit den Einstellungen der Gerätesuche)";
         // Firewall-APIs: Pfad, Parameter und Inhalt gegen die Freigabeliste (die Methode allein sagt dort nichts).
         else if (policy.Firewall is { } firewall)
             reason = await FirewallApiPolicy.CheckAsync(firewall, request, ct).ConfigureAwait(false);
+        // WLAN-Controller ebenso: Pfad, Parameter und beim Anmelden der Inhalt gegen die Freigabeliste.
+        else if (policy.Wlan is { } wlan)
+            reason = await WlanApiPolicy.CheckAsync(wlan, request, ct).ConfigureAwait(false);
         if (reason is not null)
         {
             audit.Record(uri.Host, "HTTP", operation, "blockiert", reason);

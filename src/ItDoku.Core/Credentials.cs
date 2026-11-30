@@ -13,8 +13,9 @@ public enum CredentialKind
     SshKey,
     ApiToken,
     /// <summary>
-    /// Einzelner API-Schlüssel einer Firewall (FortiGate-Token, PAN-OS-Schlüssel) ohne Benutzer. Geht nur an eingetragene
-    /// Firewalls (Zweck <see cref="CredentialPurpose.Firewall"/>), im Header über HTTPS.
+    /// Einzelner API-Schlüssel ohne Benutzer (FortiGate-Token, PAN-OS-Schlüssel, UniFi-Integration-Schlüssel). Geht nur an
+    /// eingetragene Geräte genau einer Plattform (Zweck <see cref="CredentialPurpose.Firewall"/> bzw.
+    /// <see cref="CredentialPurpose.Wlan"/>), im Header über HTTPS.
     /// </summary>
     ApiKey,
 }
@@ -50,12 +51,17 @@ public enum CredentialPurpose
     /// nicht hierher: Ein Windows-Kennwort hat an der Firewall nichts zu suchen.
     /// </summary>
     Firewall,
+    /// <summary>
+    /// WLAN-Controller über ihre API (UniFi, später weitere), nur an eingetragene Controller; wie Firewalls nie mit Profilen
+    /// für „alle Systeme“. Bewusst am Ende: Gespeicherte Profile tragen den Zahlenwert.
+    /// </summary>
+    Wlan,
 }
 
 public static class CredentialPurposes
 {
     public static IReadOnlyList<CredentialPurpose> Values { get; } =
-        [CredentialPurpose.All, CredentialPurpose.Windows, CredentialPurpose.Bmc, CredentialPurpose.Virtualization, CredentialPurpose.Linux, CredentialPurpose.Network, CredentialPurpose.Storage, CredentialPurpose.Firewall];
+        [CredentialPurpose.All, CredentialPurpose.Windows, CredentialPurpose.Bmc, CredentialPurpose.Virtualization, CredentialPurpose.Linux, CredentialPurpose.Network, CredentialPurpose.Storage, CredentialPurpose.Firewall, CredentialPurpose.Wlan];
 
     public static string Label(CredentialPurpose purpose) => purpose switch
     {
@@ -67,11 +73,12 @@ public static class CredentialPurposes
         CredentialPurpose.Network => "Nur Netzwerkgeräte (SSH)",
         CredentialPurpose.Storage => "Nur Speichersysteme (SSH)",
         CredentialPurpose.Firewall => "Nur Firewalls (API)",
-        CredentialPurpose.All => "Alle Systeme außer SSH und Firewalls",
+        CredentialPurpose.Wlan => "Nur WLAN-Controller (API)",
+        CredentialPurpose.All => "Alle Systeme außer SSH, Firewalls und WLAN-Controller",
         _ => throw new ArgumentOutOfRangeException(nameof(purpose), purpose, "Zweck ohne Text"),
     };
 
-    /// <summary>Kurznamen für die Befehlszeile: alle, windows, bmc, virtualisierung, linux, netzwerk, speicher, firewall.</summary>
+    /// <summary>Kurznamen für die Befehlszeile: alle, windows, bmc, virtualisierung, linux, netzwerk, speicher, firewall, wlan.</summary>
     public static CredentialPurpose? Parse(string? text) => text?.Trim().ToLowerInvariant() switch
     {
         null or "" or "alle" or "all" => CredentialPurpose.All,
@@ -82,6 +89,7 @@ public static class CredentialPurposes
         "netzwerk" or "network" => CredentialPurpose.Network,
         "speicher" or "storage" => CredentialPurpose.Storage,
         "firewall" => CredentialPurpose.Firewall,
+        "wlan" => CredentialPurpose.Wlan,
         _ => null,
     };
 }
@@ -211,6 +219,12 @@ public sealed class AuthenticationFailedException(string message, Exception? inn
     public bool AccessDenied { get; } = accessDenied;
     public bool TargetOnly { get; } = targetOnly;
 }
+
+/// <summary>
+/// Das Profil passt an diesem Ziel nicht, ohne dass es abgelehnt wurde (z. B. API-Schlüssel an einem Controller ohne diese API,
+/// Konto mit Zwei-Faktor-Anmeldung). Kein Anmeldefehler: Der Runner versucht dort das nächste Profil, ohne Zähler und ohne Sperre.
+/// </summary>
+public sealed class ProfileNotSuitableException(string message) : Exception(message);
 
 /// <summary>Eine verändernde Aktion wurde blockiert (Read-only-Erzwingung).</summary>
 public sealed class ReadOnlyViolationException(string message) : Exception(message);

@@ -61,7 +61,7 @@ internal static class CliMain
     private static readonly Dictionary<string, string[]> AllowedOptions = new(StringComparer.Ordinal)
     {
         ["preflight"] = ["output"],
-        ["run"] = ["customer", "range", "exclude", "target", "user", "purpose", "storage-device", "token", "snmp-user", "snmp-auth", "snmp-priv", "snmp-community", "output", "rvtools", "ups-runtime", "ups-load", "ups-battery-age", "uplink-macs", "mitschnitt", "ssh-key", "linux-sudo", "network-device", "enable", "firewall-device", "firewall-key"],
+        ["run"] = ["customer", "range", "exclude", "target", "user", "purpose", "storage-device", "token", "snmp-user", "snmp-auth", "snmp-priv", "snmp-community", "output", "rvtools", "ups-runtime", "ups-load", "ups-battery-age", "uplink-macs", "mitschnitt", "ssh-key", "linux-sudo", "network-device", "enable", "firewall-device", "firewall-key", "wlan-device", "wlan-key"],
         ["report"] = ["run", "customer"],
         ["forget"] = ["customer", "output", "target"],
     };
@@ -106,7 +106,7 @@ internal static class CliMain
     }
 
     /// <summary>
-    /// Einträge aus --network-device, --storage-device bzw. --firewall-device; eine Plattform einer anderen Art ist ein
+    /// Einträge aus --network-device, --storage-device, --firewall-device bzw. --wlan-device; eine Plattform einer anderen Art ist ein
     /// Tippfehler (unbekannte Plattformen meldet die Prüfung der Geräteliste).
     /// </summary>
     private static List<NetworkDeviceEntry> DeviceOption(Options o, string option)
@@ -115,6 +115,7 @@ internal static class CliMain
         foreach (var e in entries)
         {
             var (belongs, what) = ItDoku.Collectors.Firewall.FirewallPlatforms.Find(e.Platform) is not null ? ("firewall-device", "eine Firewall")
+                : ItDoku.Collectors.Wlan.WlanPlatforms.Find(e.Platform) is not null ? ("wlan-device", "ein WLAN-Controller")
                 : ItDoku.Collectors.StorageCli.StoragePlatforms.Find(e.Platform) is not null ? ("storage-device", "ein Speichersystem")
                 : ItDoku.Collectors.NetCli.NetPlatforms.Find(e.Platform) is not null ? ("network-device", "ein Netzwerkgerät")
                 : (option, "");
@@ -154,7 +155,7 @@ internal static class CliMain
                 _ => throw new ArgumentException("--linux-sudo: erlaubt sind ja, nein"),
             },
             // Eine Liste für Netzwerkgeräte, Speichersysteme und Firewalls: die Plattform entscheidet; die Option muss zu ihr passen.
-            NetworkDevices = [.. DeviceOption(o, "network-device"), .. DeviceOption(o, "storage-device"), .. DeviceOption(o, "firewall-device")],
+            NetworkDevices = [.. DeviceOption(o, "network-device"), .. DeviceOption(o, "storage-device"), .. DeviceOption(o, "firewall-device"), .. DeviceOption(o, "wlan-device")],
         };
         var explicitTargets = o.Many("target");
         var problems = RunPlanning.Validate(project, explicitTargets);
@@ -163,7 +164,7 @@ internal static class CliMain
 
         // Vor der Kennwortabfrage prüfen, damit ein Tippfehler nicht erst nach der Eingabe auffällt.
         var purpose = CredentialPurposes.Parse(o.Single("purpose"))
-                      ?? throw new ArgumentException("--purpose: erlaubt sind alle, windows, bmc, virtualisierung, linux, netzwerk, speicher, firewall");
+                      ?? throw new ArgumentException("--purpose: erlaubt sind alle, windows, bmc, virtualisierung, linux, netzwerk, speicher, firewall, wlan");
         if (purpose != CredentialPurpose.All && o.Single("user") is null)
             throw new ArgumentException("--purpose gilt für das Profil aus --user");
         // SSH-Schlüssel gehen nur an Linux, Netzwerkgeräte oder Speichersysteme; ohne --purpose an Linux (bisheriges Verhalten).
@@ -184,19 +185,24 @@ internal static class CliMain
         var profileName = purpose switch
         {
             CredentialPurpose.Bmc => "BMC", CredentialPurpose.Virtualization => "Virtualisierung", CredentialPurpose.Linux => "Linux",
-            CredentialPurpose.Network => "Netzwerk", CredentialPurpose.Storage => "Speicher", CredentialPurpose.Firewall => "Firewall", _ => "Windows",
+            CredentialPurpose.Network => "Netzwerk", CredentialPurpose.Storage => "Speicher", CredentialPurpose.Firewall => "Firewall", CredentialPurpose.Wlan => "WLAN-Controller", _ => "Windows",
         };
         var userKind = keyFile is null ? CredentialKind.UserPassword : CredentialKind.SshKey;
         if (o.Single("user") is { } u
             && CollectorCatalog.ProfileProblem(new CredentialProfile { Name = profileName, Kind = userKind, UserName = u, Purpose = purpose, KeyFile = keyFile }) is { } problem)
             throw new ArgumentException(problem);
-        // API-Schlüssel je Plattform (fortigate, panos), der Schlüssel wird abgefragt; geht nur an eingetragene Firewalls dieser Plattform.
-        var firewallKeys = o.Many("firewall-key").Select(k => k.Trim().ToLowerInvariant()).ToList();
-        foreach (var platform in firewallKeys)
-            if (CollectorCatalog.ProfileProblem(FirewallKeyProfile(platform, null)) is { } keyKindProblem)
-                throw new ArgumentException("--firewall-key: " + keyKindProblem);
-        if (firewallKeys.Distinct(StringComparer.Ordinal).Count() < firewallKeys.Count)
-            throw new ArgumentException("--firewall-key: je Plattform ein Schlüssel");
+        // API-Schlüssel je Plattform (fortigate, panos bzw. unifi), der Schlüssel wird abgefragt; geht nur an eingetragene Geräte dieser Plattform.
+        var apiKeys = new List<(string Option, string Platform, CredentialPurpose Purpose)>();
+        foreach (var (option, keyPurpose) in new[] { ("firewall-key", CredentialPurpose.Firewall), ("wlan-key", CredentialPurpose.Wlan) })
+        {
+            var platforms = o.Many(option).Select(k => k.Trim().ToLowerInvariant()).ToList();
+            foreach (var platform in platforms)
+                if (CollectorCatalog.ProfileProblem(KeyProfile(platform, keyPurpose, null)) is { } keyKindProblem)
+                    throw new ArgumentException($"--{option}: {keyKindProblem}");
+            if (platforms.Distinct(StringComparer.Ordinal).Count() < platforms.Count)
+                throw new ArgumentException($"--{option}: je Plattform ein Schlüssel");
+            apiKeys.AddRange(platforms.Select(p => (option, p, keyPurpose)));
+        }
         var tokenIds = o.Many("token");
         foreach (var id in tokenIds)
             if (CollectorCatalog.ProfileProblem(TokenProfile(id, null)) is { } tokenProblem)
@@ -221,12 +227,10 @@ internal static class CliMain
             throw new ArgumentException("--snmp-user bzw. --snmp-community doppelt angegeben");
         if (snmpCommunities.Count > 0)
             Console.Error.WriteLine("Hinweis: SNMPv2c überträgt Community und gelesene Daten unverschlüsselt; wo möglich --snmp-user (SNMPv3) verwenden.");
-        // Eine eingetragene Firewall ohne passendes Profil fehlte sonst still im Dokument.
-        foreach (var entry in project.NetworkDevices)
-            if (ItDoku.Collectors.Firewall.FirewallPlatforms.Parse(entry.Platform) is { } fw
-                && !(fw.Platform.CredentialKind == CredentialKind.ApiKey ? firewallKeys.Contains(fw.Platform.Id) : o.Single("user") is not null && purpose == CredentialPurpose.Firewall))
-                Console.Error.WriteLine($"Hinweis: {entry.Address} ({fw.Platform.Name}) wird ohne passendes Profil nicht gelesen ("
-                                        + (fw.Platform.CredentialKind == CredentialKind.ApiKey ? $"--firewall-key {fw.Platform.Id}" : "--user mit --purpose firewall") + ").");
+        // Eine eingetragene Firewall bzw. ein Controller ohne passendes Profil fehlte sonst still im Dokument.
+        foreach (var hint in RunPlanning.ListingsWithoutProfile(project.NetworkDevices, apiKeys.Select(k => k.Platform).ToList(),
+                     o.Single("user") is null ? null : purpose))
+            Console.Error.WriteLine("Hinweis: " + hint);
         // Proxmox wird nur über die Suche erkannt (Kennung auf Port 8006); feste Ziele werden nicht abgetastet.
         if (tokenIds.Count > 0 && explicitTargets.Count > 0)
             Console.Error.WriteLine("Hinweis: Mit --target wird Proxmox nicht erkannt; für Proxmox die Server über --range angeben.");
@@ -253,22 +257,22 @@ internal static class CliMain
             {
                 Name = profileName, Kind = userKind, UserName = user, Secret = userSecret, Purpose = purpose, KeyFile = keyFile, EnableSecret = enableSecret,
             };
-            if (purpose == CredentialPurpose.Firewall && CollectorCatalog.ProfileProblem(userProfile) is { } secretProblem)
+            if (purpose is CredentialPurpose.Firewall or CredentialPurpose.Wlan && CollectorCatalog.ProfileProblem(userProfile) is { } secretProblem)
             {
                 userSecret.Dispose();
                 throw new ArgumentException("--user: " + secretProblem);
             }
             profiles.Add(userProfile);
         }
-        foreach (var label in firewallKeys)
+        foreach (var (option, label, keyPurpose) in apiKeys)
         {
             Console.Write($"API-Schlüssel für {label}: ");
             var apiKey = ReadSecret();
-            var keyProfile = FirewallKeyProfile(label, apiKey);
+            var keyProfile = KeyProfile(label, keyPurpose, apiKey);
             if (CollectorCatalog.ProfileProblem(keyProfile) is { } keyProblem)
             {
                 apiKey.Dispose();
-                throw new ArgumentException("--firewall-key: " + keyProblem);
+                throw new ArgumentException($"--{option}: {keyProblem}");
             }
             profiles.Add(keyProfile);
         }
@@ -350,11 +354,14 @@ internal static class CliMain
         Name = "Proxmox " + tokenId, Kind = CredentialKind.ApiToken, UserName = tokenId, Secret = secret, Purpose = CredentialPurpose.Virtualization,
     };
 
-    /// <summary>API-Schlüssel einer Firewall-Plattform (Plattform-ID im Benutzerfeld): geht nur an eingetragene Geräte dieser Plattform.</summary>
-    private static CredentialProfile FirewallKeyProfile(string platform, System.Security.SecureString? secret) => new()
-    {
-        Name = "Firewall " + platform, Kind = CredentialKind.ApiKey, UserName = platform, Secret = secret, Purpose = CredentialPurpose.Firewall,
-    };
+    /// <summary>
+    /// API-Schlüssel einer Plattform (Plattform-ID im Benutzerfeld): geht nur an eingetragene Geräte dieser Plattform. Eine unbekannte
+    /// oder zur Option unpassende Plattform ergibt ein Profil, das <see cref="CollectorCatalog.ProfileProblem"/> mit Text ablehnt.
+    /// </summary>
+    private static CredentialProfile KeyProfile(string platform, CredentialPurpose purpose, System.Security.SecureString? secret) =>
+        ApiKeyPlatforms.Find(platform) is { } known && known.Purpose == purpose
+            ? ApiKeyPlatforms.Profile(known, secret)
+            : new CredentialProfile { Name = platform, Kind = CredentialKind.ApiKey, UserName = platform, Secret = secret, Purpose = purpose };
 
     /// <summary>SNMPv3 (authPriv): geht nur an Netzwerkgeräte, der Zweck steht mit der Art fest.</summary>
     private static CredentialProfile SnmpV3Profile(string user, SnmpAuthProtocol auth, SnmpPrivProtocol priv, System.Security.SecureString? authSecret,
@@ -404,11 +411,12 @@ internal static class CliMain
             itdoku-cli preflight [<Ordner> | --output <Ordner>]
                 Vorabprüfung dieses Rechners.
             itdoku-cli run --customer <Name> --range <CIDR> [--range …] [--exclude <IP>] [--target <Host> …]
-                           [--user <Benutzer> [--purpose alle|windows|bmc|virtualisierung|linux|netzwerk|speicher|firewall]
+                           [--user <Benutzer> [--purpose alle|windows|bmc|virtualisierung|linux|netzwerk|speicher|firewall|wlan]
                             [--ssh-key <Datei>] [--enable ja|nein]]
                            [--linux-sudo ja|nein] [--network-device <Adresse=Plattform> …]
                            [--storage-device <Adresse=Plattform> …] [--firewall-device <Adresse=Plattform[:Port]> …]
-                           [--firewall-key fortigate|panos …] [--output <Ordner>]
+                           [--firewall-key fortigate|panos …] [--wlan-device <Adresse=Plattform[:Port]> …]
+                           [--wlan-key unifi …] [--output <Ordner>]
                            [--token <benutzer@realm!name> …] [--rvtools <Datei.xlsx> …]
                            [--snmp-user <Benutzer> … [--snmp-auth sha256|sha384|sha512|sha1|md5]
                             [--snmp-priv aes128|aes192|aes256|des]] [--snmp-community <Bezeichnung> …]
@@ -431,6 +439,11 @@ internal static class CliMain
                 ({string.Join(", ", ItDoku.Collectors.Firewall.FirewallPlatforms.All.Select(p => $"{p.Id}, Port {p.DefaultPort}"))}). Firewalls werden nur
                 gelesen, wenn sie eingetragen sind. --firewall-key fortigate|panos: API-Schlüssel für diese Plattform (wird
                 abgefragt); Sophos: --user mit --purpose firewall. Firewall-Profile gehen nur an eingetragene Firewalls.
+                --wlan-device <Adresse=Plattform[:Port]>: WLAN-Controller eintragen
+                ({string.Join(", ", ItDoku.Collectors.Wlan.WlanPlatforms.All.Select(p => $"{p.Id}, Port {p.DefaultPort}"))}; selbst betriebener UniFi-Controller meist
+                unifi:8443). Ein Controller auf einem Windows- oder Linux-Server wird dort weiter wie bisher gelesen.
+                --wlan-key unifi: API-Schlüssel (UniFi Network ab 10 für SSIDs und Netze; wird abgefragt); ältere Controller:
+                --user (lokales Lesekonto ohne Zwei-Faktor) mit --purpose wlan. Geht nur an eingetragene Controller.
                 --linux-sudo ja: einzelne Lesebefehle mit „sudo -n“ (Firewall-Regeln, LVM, Seriennummer, Crontabs,
                 Container); Standard nein. Ohne Eintrag in sudoers meldet sudo jeden Versuch an root.
                 --token: Proxmox-API-Token (Secret wird abgefragt), geht nur an Proxmox-Server.

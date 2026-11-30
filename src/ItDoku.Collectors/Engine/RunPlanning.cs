@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using ItDoku.Core;
 using ItDoku.Core.Model;
 using ItDoku.Core.Scope;
 using ItDoku.Transports;
@@ -70,9 +71,33 @@ public static class RunPlanning
         foreach (var entry in project.NetworkDevices)
             if (DeviceList.EntryProblem(entry.Address, entry.Platform) is { } deviceProblem)
                 errors.Add(deviceProblem);
-        if (project.NetworkDevices.GroupBy(e => e.Address.Trim(), StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice)
-            errors.Add($"Gerät {twice.Key} ist doppelt eingetragen.");
+        // Ein WLAN-Controller-Eintrag ändert die Zielart nicht und darf neben einem anderen Eintrag derselben Adresse stehen
+        // (z. B. Cisco 9800: Netzwerkgerät und Controller); sonst je Adresse ein Eintrag.
+        if (project.NetworkDevices.GroupBy(e => (e.Address.Trim().ToUpperInvariant(), Wlan.WlanPlatforms.Parse(e.Platform) is not null))
+                .FirstOrDefault(g => g.Count() > 1) is { } twice)
+            errors.Add($"Gerät {twice.First().Address.Trim()} ist doppelt eingetragen.");
         return errors;
+    }
+
+    /// <summary>
+    /// Hinweise der Befehlszeile: eingetragene Firewalls und WLAN-Controller, für die kein Profil angegeben ist (sie fehlten sonst still
+    /// im Dokument). keyPlatforms: Plattformen mit API-Schlüssel (--firewall-key, --wlan-key); userPurpose: Zweck von --user, null ohne.
+    /// </summary>
+    public static IEnumerable<string> ListingsWithoutProfile(IEnumerable<NetworkDeviceEntry> entries, IReadOnlyCollection<string> keyPlatforms,
+        CredentialPurpose? userPurpose)
+    {
+        foreach (var entry in entries)
+        {
+            if (Firewall.FirewallPlatforms.Parse(entry.Platform) is { } fw)
+            {
+                var key = fw.Platform.CredentialKind == CredentialKind.ApiKey;
+                if (key ? !keyPlatforms.Contains(fw.Platform.Id) : userPurpose != CredentialPurpose.Firewall)
+                    yield return $"{entry.Address} ({fw.Platform.Name}) wird ohne passendes Profil nicht gelesen ("
+                                 + (key ? $"--firewall-key {fw.Platform.Id}" : "--user mit --purpose firewall") + ").";
+            }
+            else if (Wlan.WlanPlatforms.Parse(entry.Platform) is { } wl && !keyPlatforms.Contains(wl.Platform.Id) && userPurpose != CredentialPurpose.Wlan)
+                yield return $"{entry.Address} ({wl.Platform.Name}) wird ohne passendes Profil nicht gelesen (--wlan-key {wl.Platform.Id} oder --user mit --purpose wlan).";
+        }
     }
 
     /// <summary>

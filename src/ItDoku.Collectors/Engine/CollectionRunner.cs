@@ -315,6 +315,13 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
                 output.Errors.Add(ex.Message);
                 break;
             }
+            catch (ProfileNotSuitableException ex) when (credential is not null)
+            {
+                // Hier unbrauchbar, aber nicht abgelehnt: nächstes Profil, das Profil bleibt überall nutzbar.
+                output.Status = CollectStatus.Failed;
+                output.Errors.Add(ex.Message);
+                carried.Add($"Profil '{credential.Name}' passt hier nicht: {ex.Message}");
+            }
             catch (ReadOnlyViolationException ex)
             {
                 // Programmierfehler in einem Collector: blockiert und deutlich gemeldet.

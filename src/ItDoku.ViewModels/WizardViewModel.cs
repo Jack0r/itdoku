@@ -167,7 +167,8 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
 
     /// <summary>Hinweis mit den Kurznamen der Plattformen.</summary>
     public string NetworkDevicesHint => $"Plattformen: {string.Join(", ", DeviceList.Ids)}. Beispiel: 10.0.0.2=aruba-cx, 10.0.0.50=hpe-msa, "
-                                        + "10.0.0.1=fortigate. Firewalls optional mit Port (10.0.0.1=sophos:4444); Standard 443, Sophos 4444.";
+                                        + "10.0.0.1=fortigate, 10.0.0.5=unifi. Firewalls und WLAN-Controller optional mit Port (10.0.0.1=sophos:4444, "
+                                        + "10.0.0.5=unifi:8443); Standard 443, Sophos 4444.";
 
     [RelayCommand]
     private void PickOutputDirectory()
@@ -355,13 +356,13 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     public bool NewIsSshKey => NewKind.Value == CredentialKind.SshKey;
     public bool NewIsApiKey => NewKind.Value == CredentialKind.ApiKey;
 
-    /// <summary>Firewall-API-Schlüssel: für welche Plattform (ein Schlüssel geht nie an Firewalls eines anderen Herstellers).</summary>
-    public IReadOnlyList<ItDoku.Collectors.Firewall.FirewallPlatform> FirewallKeyPlatforms { get; } = ItDoku.Collectors.Firewall.FirewallPlatforms.KeyPlatforms;
-    [ObservableProperty] public partial ItDoku.Collectors.Firewall.FirewallPlatform NewFirewallPlatform { get; set; } = ItDoku.Collectors.Firewall.FirewallPlatforms.KeyPlatforms[0];
+    /// <summary>API-Schlüssel: für welche Plattform (ein Schlüssel geht nie an Geräte eines anderen Herstellers); der Zweck folgt daraus.</summary>
+    public IReadOnlyList<ApiKeyPlatform> KeyPlatforms { get; } = ApiKeyPlatforms.All;
+    [ObservableProperty] public partial ApiKeyPlatform NewKeyPlatform { get; set; } = ApiKeyPlatforms.All[0];
 
     /// <summary>SSH-Schlüssel: Pfad zur privaten Schlüsseldatei auf diesem Rechner.</summary>
     [ObservableProperty] public partial string NewKeyFile { get; set; } = "";
-    /// <summary>Eine Community und ein Firewall-API-Schlüssel haben keinen Benutzer.</summary>
+    /// <summary>Eine Community und ein API-Schlüssel haben keinen Benutzer.</summary>
     public bool NewHasUser => !NewIsCommunity && NewKind.Value != CredentialKind.ApiKey;
     public string NewUserLabel => NewKind.Value switch
     {
@@ -394,23 +395,23 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         var purpose = kind switch
         {
             CredentialKind.ApiToken => CredentialPurpose.Virtualization,
-            CredentialKind.ApiKey => CredentialPurpose.Firewall,
+            CredentialKind.ApiKey => NewKeyPlatform.Purpose,
             CredentialKind.SshKey => NewSshPurpose.Value,
             CredentialKind.UserPassword => NewPurpose?.Value ?? CredentialPurpose.All,
             _ => CredentialPurpose.All,
         };
         var name = NewProfileName.Trim();
         // Ein API-Schlüssel hat keinen Benutzer; das Feld trägt die Plattform, an die er gehen darf.
-        var user = kind switch { CredentialKind.SnmpCommunity => "", CredentialKind.ApiKey => NewFirewallPlatform.Id, _ => NewUserName.Trim() };
-        if (name.Length == 0) name = kind switch { CredentialKind.SnmpCommunity => "SNMP-Community", CredentialKind.ApiKey => $"{NewFirewallPlatform.Family} (API-Schlüssel)", _ => user };
+        var user = kind switch { CredentialKind.SnmpCommunity => "", CredentialKind.ApiKey => NewKeyPlatform.Id, _ => NewUserName.Trim() };
+        if (name.Length == 0) name = kind switch { CredentialKind.SnmpCommunity => "SNMP-Community", CredentialKind.ApiKey => $"{NewKeyPlatform.Family} (API-Schlüssel)", _ => user };
         var candidate = new CredentialProfile
         {
             Name = name, Kind = kind, UserName = user.Length == 0 ? null : user, Purpose = purpose,
             KeyFile = kind == CredentialKind.SshKey ? NewKeyFile.Trim().Trim('"') : null,
             SnmpAuth = kind == CredentialKind.SnmpV3 ? NewSnmpAuth.Value : SnmpAuthProtocol.None,
             SnmpPriv = kind == CredentialKind.SnmpV3 ? NewSnmpPriv.Value : SnmpPrivProtocol.None,
-            // Firewalls: Schlüssel bzw. Kennwort prüft der Katalog wie beim Verbinden (nur lesend, der Aufrufer gibt es frei).
-            Secret = purpose == CredentialPurpose.Firewall ? password : null,
+            // Firewalls und WLAN-Controller: Schlüssel bzw. Kennwort prüft der Katalog wie beim Verbinden (nur lesend, der Aufrufer gibt es frei).
+            Secret = purpose is CredentialPurpose.Firewall or CredentialPurpose.Wlan ? password : null,
         };
         var problem = CredentialProblem(kind, name, user, password, privacy) ?? CollectorCatalog.ProfileProblem(candidate);
         if (problem is not null)
@@ -785,7 +786,7 @@ public sealed class CredentialItem(CredentialProfile profile)
     public string Purpose => Profile.Kind switch
     {
         CredentialKind.ApiToken => "Proxmox (API-Token)",
-        CredentialKind.ApiKey => $"{ItDoku.Collectors.Firewall.FirewallPlatforms.KeyPlatform(Profile)?.Family ?? "Firewalls"} (API-Schlüssel)",
+        CredentialKind.ApiKey => $"{ApiKeyPlatforms.Of(Profile)?.Family ?? "unbekannte Plattform"} (API-Schlüssel)",
         CredentialKind.SnmpV3 => "Netzwerkgeräte (SNMPv3)",
         CredentialKind.SnmpCommunity => "Netzwerkgeräte (SNMPv2c, unverschlüsselt)",
         CredentialKind.SshKey => Profile.Purpose switch
@@ -808,7 +809,7 @@ public sealed record KindOption(CredentialKind Value, string Label)
         new(CredentialKind.SnmpV3, "SNMPv3 (Netzwerkgeräte)"),
         new(CredentialKind.SnmpCommunity, "SNMPv2c-Community"),
         new(CredentialKind.SshKey, "SSH-Schlüssel (Linux, Netzwerk, Speicher)"),
-        new(CredentialKind.ApiKey, "API-Schlüssel (FortiGate, Palo Alto)"),
+        new(CredentialKind.ApiKey, "API-Schlüssel (FortiGate, Palo Alto, UniFi)"),
     ];
 
     public override string ToString() => Label;
