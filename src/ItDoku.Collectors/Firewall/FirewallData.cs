@@ -149,7 +149,7 @@ public static class FirewallFindings
         var settings = data["settings"] as JsonObject;
         // Nur wenn das Gerät die Liste geliefert hat: fehlt sie (keine Rechte, Abschnitt fehlgeschlagen), kein Hinweis.
         if (settings?["ntp"] is JsonArray { Count: 0 }) findings.Add("Kein NTP-Server konfiguriert.");
-        if (settings?["syslog"] is JsonArray { Count: 0 }) findings.Add("Kein externer Protokollserver (Syslog, FortiAnalyzer o. Ä.) konfiguriert.");
+        if (settings?["syslog"] is JsonArray { Count: 0 }) findings.Add("Kein externer Protokollserver (Syslog, FortiAnalyzer, Panorama o. Ä.) konfiguriert.");
         if (settings?["snmpV2c"]?.GetValue<bool>() == true) findings.Add("SNMPv1/v2c-Community konfiguriert (unverschlüsselt).");
 
         foreach (var i in Items(data["interfaces"]).Where(i => i["wanAccess"] is JsonArray a && a.Count > 0))

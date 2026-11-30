@@ -109,13 +109,11 @@ public sealed class FirewallTests
     {
         var shared = new RunShared();
         var collector = (ICollector)new FirewallCollector();
-        foreach (var platform in new[] { FirewallPlatforms.PanOs, FirewallPlatforms.Sophos })
-        {
-            var target = DeviceList.Apply([], [new NetworkDeviceEntry("192.0.2.3", platform)]).Single();
-            Assert.Contains("noch nicht gelesen", collector.SkipReason(target, shared), StringComparison.Ordinal);
-        }
-        // Positivkontrolle: FortiGate wird gelesen.
-        Assert.Null(collector.SkipReason(DeviceList.Apply([], [new NetworkDeviceEntry("192.0.2.1", FirewallPlatforms.FortiGate)]).Single(), shared));
+        var sophos = DeviceList.Apply([], [new NetworkDeviceEntry("192.0.2.3", FirewallPlatforms.Sophos)]).Single();
+        Assert.Contains("noch nicht gelesen", collector.SkipReason(sophos, shared), StringComparison.Ordinal);
+        // Positivkontrolle: FortiGate und PAN-OS werden gelesen.
+        foreach (var platform in new[] { FirewallPlatforms.FortiGate, FirewallPlatforms.PanOs })
+            Assert.Null(collector.SkipReason(DeviceList.Apply([], [new NetworkDeviceEntry("192.0.2.1", platform)]).Single(), shared));
     }
 
     [Fact]
@@ -169,7 +167,7 @@ public sealed class FirewallTests
         };
         var findings = Findings(known);
         Assert.Contains("Kein NTP-Server konfiguriert.", findings);
-        Assert.Contains("Kein externer Protokollserver (Syslog, FortiAnalyzer o. Ä.) konfiguriert.", findings);
+        Assert.Contains("Kein externer Protokollserver (Syslog, FortiAnalyzer, Panorama o. Ä.) konfiguriert.", findings);
         Assert.Contains(findings, f => f.StartsWith("1 aktive Regel hat keine Treffer", StringComparison.Ordinal));
     }
 

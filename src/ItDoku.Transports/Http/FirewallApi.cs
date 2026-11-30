@@ -238,6 +238,7 @@ public sealed class SafeFirewallApi : IDisposable
     private readonly CredentialProfile _credential;
     private readonly Uri _base;
     private readonly string _host;
+    private bool _panAccepted;
 
     public SafeFirewallApi(TransportSettings settings, FirewallApiKind kind, CredentialProfile credential, string host, int port)
     {
@@ -287,26 +288,43 @@ public sealed class SafeFirewallApi : IDisposable
 
     /// <summary>PAN-OS: laufende Konfiguration eines freigegebenen Zweigs (type=config, action=show); Inhalt von &lt;result&gt;.</summary>
     public Task<XElement> PanConfigAsync(string xpath, CancellationToken ct) =>
-        PanAsync([new("type", "config"), new("action", "show"), new("xpath", xpath)], ct);
+        PanAsync([new("type", "config"), new("action", "show"), new("xpath", xpath)], config: true, ct);
 
     /// <summary>PAN-OS: freigegebener Anzeigebefehl (type=op); Inhalt von &lt;result&gt;.</summary>
-    public Task<XElement> PanOpAsync(string cmd, CancellationToken ct) => PanAsync([new("type", "op"), new("cmd", cmd)], ct);
+    public Task<XElement> PanOpAsync(string cmd, CancellationToken ct) => PanAsync([new("type", "op"), new("cmd", cmd)], config: false, ct);
 
-    private async Task<XElement> PanAsync(KeyValuePair<string, string>[] fields, CancellationToken ct)
+    private async Task<XElement> PanAsync(KeyValuePair<string, string>[] fields, bool config, CancellationToken ct)
     {
         Require(FirewallApiKind.PanOs);
         // POST statt GET: Der Hersteller empfiehlt das, und nichts davon landet in Protokollen von Zwischenstationen.
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(_base, FirewallApiPolicy.PanPath)) { Content = new FormUrlEncodedContent(fields) };
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        var root = TryParse(text);
+        // Nur <response> ist eine Antwort der API; XHTML einer Anmeldeseite wäre auch gültiges XML.
+        var root = TryParse(text) is { Name.LocalName: "response" } parsed ? parsed : null;
         var status = root?.Attribute("status")?.Value;
-        var message = root is null ? null : Shorten(string.Concat(root.Descendants("msg").Select(m => m.Value)) is { Length: > 0 } m ? m : root.Value);
-        // Ungültiger Schlüssel: HTTP 403 mit code="403" („Invalid credentials“).
-        if (response.StatusCode == HttpStatusCode.Forbidden || root?.Attribute("code")?.Value == "403")
-            throw AuthErrors.RejectedHere(_host, "HTTPS (PAN-OS-API)");
+        // Nur der Meldungstext, nie der übrige Inhalt: Eine Fehlerantwort kann Konfiguration samt Geheimnissen enthalten, und die
+        // Meldung landet als Hinweis im Dokument.
+        var message = root is null ? null : Shorten(string.Concat(root.Descendants("msg").Select(m => m.Value)) is { Length: > 0 } m ? m : null);
+        var code = root?.Attribute("code")?.Value;
+        // Ungültiger Schlüssel: HTTP 403 mit code="403" („Invalid credentials“). Nach einer angenommenen Anfrage ist derselbe
+        // Schlüssel nicht plötzlich falsch: dann fehlt der Rolle ein Recht, und nur dieser Abschnitt fällt aus.
+        if (response.StatusCode == HttpStatusCode.Forbidden || code == "403")
+            throw _panAccepted
+                ? new IOException("PAN-OS: keine Leserechte (HTTP 403; Rolle des API-Administrators prüfen)")
+                : AuthErrors.RejectedHere(_host, "HTTPS (PAN-OS-API)");
+        // Code 7 („Object not present“) bzw. „No such node“ (je nach Version ohne Code): Der Konfigurationszweig ist nicht
+        // eingerichtet (z. B. kein GlobalProtect), kein Fehler. Bei Anzeigebefehlen bleibt es ein Fehler.
+        if (config && response.IsSuccessStatusCode && (code == "7" || (status == "error" && message == "No such node")))
+            return new XElement("result");
+        // Z. B. eine HTML- oder XHTML-Seite eines anderen Dienstes auf diesem Port.
+        if (root is null && response.IsSuccessStatusCode)
+            throw new IOException("PAN-OS: keine Antwort der PAN-OS-API (antwortet nicht wie eine PAN-OS-Firewall)");
+        if (code is "15" or "16")
+            throw new IOException($"PAN-OS: keine Leserechte (Code {code}; Rolle des API-Administrators prüfen){(message is null ? "" : ": " + message)}");
         if (!response.IsSuccessStatusCode || root is null || status != "success")
             throw new IOException($"PAN-OS: {(status is null ? $"HTTP {(int)response.StatusCode}" : status)}{(message is null ? "" : ": " + message)}");
+        _panAccepted = true;
         return root.Element("result") ?? new XElement("result");
     }
 

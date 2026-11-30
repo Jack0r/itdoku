@@ -202,10 +202,46 @@ public sealed class FirewallApiTests
         var ex = await Assert.ThrowsAsync<AuthenticationFailedException>(() => api.PanOpAsync(P.PanSystemInfo, Ct));
         Assert.True(ex.TargetOnly);
         // Gegenprobe: ein anderer Fehler des Geräts ist kein Anmeldefehler.
-        await using var other = TestHttpServer.ForRequests(_ => Xml(200, "<response status=\"error\"><msg><line>No such node</line></msg></response>"), tls: true);
+        await using var other = TestHttpServer.ForRequests(_ => Xml(200, "<response status=\"error\"><msg><line>Malformed Request</line></msg></response>"), tls: true);
         using var api2 = new SafeFirewallApi(Settings(), FirewallApiKind.PanOs, key, "127.0.0.1", other.Port);
         var io = await Assert.ThrowsAsync<IOException>(() => api2.PanConfigAsync(P.PanVsys + "/global-protect", Ct));
-        Assert.Contains("No such node", io.Message, StringComparison.Ordinal);
+        Assert.Contains("Malformed Request", io.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Pan_missing_branch_is_empty_only_for_configuration()
+    {
+        foreach (var body in new[]
+                 {
+                     "<response status=\"success\" code=\"7\"><result/></response>",
+                     "<response status=\"error\" code=\"7\"><msg><line>No such node</line></msg></response>",
+                     "<response status=\"error\"><msg><line>No such node</line></msg></response>",
+                 })
+        {
+            await using var server = TestHttpServer.ForRequests(_ => Xml(200, body), tls: true);
+            using var api = new SafeFirewallApi(Settings(), FirewallApiKind.PanOs, Key(), "127.0.0.1", server.Port);
+            Assert.False((await api.PanConfigAsync(P.PanVsys + "/global-protect", Ct)).HasElements);
+            // Gegenprobe: Ein Anzeigebefehl ohne Ergebnis ist ein Fehler, keine leere Antwort.
+            if (body.Contains("error", StringComparison.Ordinal))
+                await Assert.ThrowsAsync<IOException>(() => api.PanOpAsync(P.PanRuleHits, Ct));
+        }
+    }
+
+    [Fact]
+    public async Task Pan_error_messages_carry_only_the_message_text()
+    {
+        // Eine Fehlerantwort mit Inhalt, aber ohne <msg>: Nichts davon darf in die Meldung (sie wird zum Hinweis im Dokument).
+        foreach (var attributes in new[] { "status=\"error\"", "status=\"error\" code=\"16\"" })
+        {
+            await using var server = TestHttpServer.ForRequests(_ => Xml(200, $"<response {attributes}><result><system><authpwd>zzzqaAuthGeheim</authpwd></system></result></response>"), tls: true);
+            using var api = new SafeFirewallApi(Settings(), FirewallApiKind.PanOs, Key(), "127.0.0.1", server.Port);
+            var ex = await Assert.ThrowsAsync<IOException>(() => api.PanConfigAsync(P.PanDevice + "/deviceconfig/system", Ct));
+            Assert.DoesNotContain("zzzqa", ex.Message, StringComparison.Ordinal);
+        }
+        // Positivkontrolle: Der Meldungstext des Geräts erscheint.
+        await using var withMsg = TestHttpServer.ForRequests(_ => Xml(200, "<response status=\"error\" code=\"16\"><msg><line>Unauthorized request</line></msg></response>"), tls: true);
+        using var api2 = new SafeFirewallApi(Settings(), FirewallApiKind.PanOs, Key(), "127.0.0.1", withMsg.Port);
+        Assert.Contains("Unauthorized request", (await Assert.ThrowsAsync<IOException>(() => api2.PanConfigAsync(P.PanDevice + "/deviceconfig/system", Ct))).Message, StringComparison.Ordinal);
     }
 
     // ---------- Sophos über die Leitung ----------

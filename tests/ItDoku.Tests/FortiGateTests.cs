@@ -221,7 +221,7 @@ public sealed class FortiGateTests
 
         Assert.Contains(output.Warnings, w => w.Contains("Administratoren", StringComparison.Ordinal) && w.Contains("Leserechte", StringComparison.Ordinal));
         Assert.Contains(output.Warnings, w => w.Contains("mehreren VDOMs (multi-vdom)", StringComparison.Ordinal));
-        Assert.Contains("Kein externer Protokollserver (Syslog, FortiAnalyzer o. Ä.) konfiguriert.", Strings(d["findings"]));
+        Assert.Contains("Kein externer Protokollserver (Syslog, FortiAnalyzer, Panorama o. Ä.) konfiguriert.", Strings(d["findings"]));
         Assert.Empty(d["admins"]!.AsArray());
         Assert.False(d["hitCounts"]!.GetValue<bool>());
         Assert.Null(Rule(d, 2)["hits"]);
