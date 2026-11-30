@@ -1,5 +1,6 @@
 using ItDoku.Collectors.Engine;
 using ItDoku.Collectors.NetCli;
+using ItDoku.Collectors.StorageCli;
 using ItDoku.Collectors.Proxmox;
 using ItDoku.Collectors.Vsphere;
 using ItDoku.Core;
@@ -33,7 +34,7 @@ public sealed class LinuxCollector : ICollector
 
     public bool AppliesTo(Target target) =>
         IsLinuxBanner(target.Fingerprint("ssh.banner"))
-        && target.Kind is not (TargetKind.Windows or TargetKind.Bmc or TargetKind.NetworkDevice)
+        && target.Kind is not (TargetKind.Windows or TargetKind.Bmc or TargetKind.NetworkDevice or TargetKind.Storage)
         // ESXi hat ebenfalls OpenSSH, aber keine POSIX-Umgebung für das Skript; dafür gibt es den vSphere-Collector.
         && !target.Fingerprints.ContainsKey(VsphereFingerprints.ApiType)
         // Proxmox-Knoten beschreibt der Proxmox-Collector (sonst stünde der Host doppelt im Dokument und auf der Karte).
@@ -49,11 +50,14 @@ public sealed class LinuxCollector : ICollector
     /// <summary>Erst nach SNMP: Erst dann ist bekannt, ob hinter einem OpenSSH-Banner ein Switch steckt (Aruba-CX, Dell OS10).</summary>
     public string? RunsAfter => "snmp";
 
-    /// <summary>Netzwerkgeräte (Liste, SNMP, Banner) bekommen kein Linux-Kennwort; sie liest die SSH-CLI.</summary>
+    /// <summary>Netzwerkgeräte und Speichersysteme (Liste, SNMP, Banner) bekommen kein Linux-Kennwort; sie liest die SSH-CLI.
+    /// Nimble meldet einen OpenSSH-Banner wie ein Linux-Server.</summary>
     public string? SkipReason(Target target, RunShared shared) =>
         NetPlatforms.Detect(target, shared.Published(NetPlatforms.SnmpPublishedKey)) is { } found
             ? $"Netzwerkgerät ({found.Platform.Name}, erkannt über {found.Source}): kein Linux-Zugang; wird nur über die SSH-CLI gelesen (Profil „Nur Netzwerkgeräte“)"
-            : null;
+            : StoragePlatforms.Detect(target, shared.Published(StoragePlatforms.SnmpPublishedKey)) is { } storage
+                ? $"Speichersystem ({storage.Platform.Name}, erkannt über {storage.Source}): kein Linux-Zugang; wird nur über die SSH-CLI gelesen (Profil „Nur Speichersysteme“)"
+                : null;
 
     /// <summary>Nur ausdrücklich für Linux angelegte Profile (siehe Klassenbeschreibung).</summary>
     public bool Accepts(CredentialProfile profile) => profile.Purpose == CredentialPurpose.Linux;

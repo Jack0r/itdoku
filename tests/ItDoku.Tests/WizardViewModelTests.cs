@@ -1006,6 +1006,16 @@ public sealed class WizardViewModelTests
             Assert.True(vm.AddCredential(Secret("")));
             Assert.Equal((CredentialKind.SshKey, CredentialPurpose.Network), (vm.Credentials.Last().Profile.Kind, vm.Credentials.Last().Profile.Purpose));
             Assert.Equal("Netzwerkgeräte (SSH-Schlüssel)", vm.Credentials.Last().Purpose);
+
+            // Speichersysteme: Schlüssel ja, enable nein (nur Cisco IOS kennt es).
+            vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.SshKey);
+            vm.NewSshPurpose = PurposeOption.SshOptions.Single(o => o.Value == CredentialPurpose.Storage);
+            Assert.False(vm.NewShowsEnable);
+            vm.NewUserName = "zzzqa-storagekey";
+            vm.NewKeyFile = key;
+            Assert.True(vm.AddCredential(Secret("")));
+            Assert.Equal((CredentialKind.SshKey, CredentialPurpose.Storage), (vm.Credentials.Last().Profile.Kind, vm.Credentials.Last().Profile.Purpose));
+            Assert.Equal("Speichersysteme (SSH-Schlüssel)", vm.Credentials.Last().Purpose);
         }
         finally
         {

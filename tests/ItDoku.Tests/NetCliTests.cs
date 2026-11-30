@@ -386,7 +386,7 @@ public sealed class NetCliTests
         Assert.Null(((ICollector)linux).SkipReason(server, shared));
         Assert.NotNull(((ICollector)cli).SkipReason(server, shared));
         // Ein eingetragenes Gerät ist für Linux schon bei der Planung keins.
-        var listed = NetPlatforms.ApplyList([SshTarget("192.0.2.22")], [new NetworkDeviceEntry("192.0.2.22", NetPlatforms.ArubaCx)]);
+        var listed = DeviceList.Apply([SshTarget("192.0.2.22")], [new NetworkDeviceEntry("192.0.2.22", NetPlatforms.ArubaCx)]);
         Assert.False(linux.AppliesTo(listed[0]));
         Assert.True(cli.AppliesTo(listed[0]));
     }
@@ -469,7 +469,7 @@ public sealed class NetCliTests
 
         var excluded = SshTarget("192.0.2.30");
         excluded.Excluded = true;
-        var targets = NetPlatforms.ApplyList([SshTarget("192.0.2.21"), excluded, SshTarget("192.0.2.70")], entries);
+        var targets = DeviceList.Apply([SshTarget("192.0.2.21"), excluded, SshTarget("192.0.2.70")], entries);
         Assert.Equal(4, targets.Count); // zzzqa-sw9 ergänzt
         Assert.Equal(TargetKind.NetworkDevice, targets[0].Kind);
         Assert.True(targets[1].Excluded);
@@ -482,7 +482,7 @@ public sealed class NetCliTests
     {
         var entries = RunPlanning.ParseNetworkDevices("192.0.2.21=aruba-cx\n192.0.2.22=dell-os10");
         var original = SshTarget("192.0.2.21");
-        var targets = NetPlatforms.ApplyList([original], entries, deselected: ["192.0.2.22 "]);
+        var targets = DeviceList.Apply([original], entries, deselected: ["192.0.2.22 "]);
 
         // Das Ziel des Assistenten bleibt unverändert; der nächste Lauf ohne Eintrag sieht kein „eingetragen“ mehr.
         Assert.Null(original.Fingerprint(NetPlatforms.ListedFingerprint));
@@ -490,7 +490,7 @@ public sealed class NetCliTests
         Assert.Equal(NetPlatforms.ArubaCx, targets.Single(t => t.Address == "192.0.2.21").Fingerprint(NetPlatforms.ListedFingerprint));
         // Abgewählt: nicht wieder hinzugefügt. Gegenprobe: ohne Abwahl kommt es dazu.
         Assert.DoesNotContain(targets, t => t.Address == "192.0.2.22");
-        Assert.Contains(NetPlatforms.ApplyList([original], entries), t => t.Address == "192.0.2.22");
+        Assert.Contains(DeviceList.Apply([original], entries), t => t.Address == "192.0.2.22");
     }
 
     // ---------- Dokument und Karte ----------

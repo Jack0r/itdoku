@@ -29,6 +29,8 @@ public sealed partial class DeviceShell : IDisposable
     private readonly IReadOnlyList<Regex> _allowed;
     private readonly TimeSpan _timeout;
     private readonly IDisposable? _owner;
+    /// <summary>Prompt-Muster der Plattform (z. B. MSA „#“, ETERNUS „CLI&gt;“); null: Switch-Prompts „name#“, „name&gt;“, „&lt;name&gt;“.</summary>
+    private readonly Regex? _promptPattern;
     private readonly byte[] _buffer = new byte[65536];
     private readonly Decoder _decoder = new UTF8Encoding(false).GetDecoder();
     private readonly StringBuilder _text = new();
@@ -45,8 +47,10 @@ public sealed partial class DeviceShell : IDisposable
     /// <summary>Prompt endet auf „#“: privilegierte Stufe (Cisco, Aruba, Dell); bei Comware ohne Bedeutung.</summary>
     public bool Privileged => Prompt.EndsWith('#');
 
-    internal DeviceShell(Stream stream, IAuditSink audit, string host, IReadOnlyList<Regex> allowed, TimeSpan timeout, IDisposable? owner = null)
+    internal DeviceShell(Stream stream, IAuditSink audit, string host, IReadOnlyList<Regex> allowed, TimeSpan timeout, IDisposable? owner = null,
+        Regex? promptPattern = null)
     {
+        _promptPattern = promptPattern;
         _stream = stream;
         _audit = audit;
         Host = host;
@@ -72,7 +76,7 @@ public sealed partial class DeviceShell : IDisposable
                 await SendRawAsync(" ", ct).ConfigureAwait(false);
                 continue;
             }
-            if (PromptPattern().IsMatch(last.TrimEnd()))
+            if ((_promptPattern ?? PromptPattern()).IsMatch(last.TrimEnd()))
             {
                 if (!await MoreDataWithinAsync(SettleTime, ct).ConfigureAwait(false))
                 {
@@ -197,6 +201,13 @@ public sealed partial class DeviceShell : IDisposable
             }
             if (trimmed == Prompt)
             {
+                // Ein Plattform-Prompt wie „#“ (MSA) kann auch eine Ausgabezeile sein, die genau an einer Blockgrenze endet:
+                // Er zählt erst, wenn das Gerät danach schweigt.
+                if (_promptPattern is not null && await MoreDataWithinAsync(SettleTime, ct).ConfigureAwait(false))
+                {
+                    needRead = false;
+                    continue;
+                }
                 _text.Clear();
                 _audit.Record(Host, "SSH", checkedCommand, "ok");
                 return StripEcho(output.ToString(), checkedCommand);

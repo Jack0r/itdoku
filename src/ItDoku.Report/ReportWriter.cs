@@ -17,6 +17,7 @@ public static class ReportWriter
         var word = Path.Combine(runDirectory, baseName + ".docx");
         var html = Path.Combine(runDirectory, baseName + ".html");
         WriteConfigs(runDirectory, outputs);
+        WriteStorageOutputs(runDirectory, outputs);
         WordRenderer.Render(doc, word);
         File.WriteAllText(html, HtmlRenderer.Render(doc), new UTF8Encoding(false));
         string? drawIo = null;
@@ -34,11 +35,27 @@ public static class ReportWriter
     /// </summary>
     private static void WriteConfigs(string runDirectory, IReadOnlyList<CollectorOutput> outputs)
     {
-        var configs = outputs.Where(o => o.Collector == "netcli" && o.Data["netcli"]?["config"]?["text"] is not null).ToList();
-        if (configs.Count == 0) return;
-        var folder = Path.Combine(runDirectory, DocumentBuilder.ConfigFolder);
+        var configs = outputs.Where(o => o.Collector == "netcli" && o.Data["netcli"]?["config"]?["text"] is not null)
+            .Select(o => (DocumentBuilder.ConfigFileName(o), o.Data["netcli"]!["config"]!["text"]!.GetValue<string>()));
+        WriteTextFiles(Path.Combine(runDirectory, DocumentBuilder.ConfigFolder), configs);
+    }
+
+    /// <summary>Geschwärzte Ausgaben der Speicher-CLIs als Textdateien neben das Dokument (stehen schon geschwärzt in den Rohdaten).</summary>
+    private static void WriteStorageOutputs(string runDirectory, IReadOnlyList<CollectorOutput> outputs)
+    {
+        var systems = outputs.Where(o => o.Collector == "storagecli" && o.Status != CollectStatus.Covered)
+            .Select(o => (DocumentBuilder.StorageOutputFileName(o), DocumentBuilder.StorageOutputText(o)))
+            .Where(x => x.Item2 is not null).Select(x => (x.Item1, x.Item2!));
+        WriteTextFiles(Path.Combine(runDirectory, DocumentBuilder.StorageOutputFolder), systems);
+    }
+
+    /// <summary>Textdateien in einen Ordner; der Ordner entsteht nur, wenn es etwas zu schreiben gibt.</summary>
+    private static void WriteTextFiles(string folder, IEnumerable<(string Name, string Text)> files)
+    {
+        var list = files.ToList();
+        if (list.Count == 0) return;
         Directory.CreateDirectory(folder);
-        foreach (var o in configs)
-            File.WriteAllText(Path.Combine(folder, DocumentBuilder.ConfigFileName(o)), o.Data["netcli"]!["config"]!["text"]!.GetValue<string>(), new UTF8Encoding(false));
+        foreach (var (name, text) in list)
+            File.WriteAllText(Path.Combine(folder, name), text, new UTF8Encoding(false));
     }
 }

@@ -107,6 +107,8 @@ internal static class SnmpReader
         // Für die SSH-CLI: welche Plattform hier antwortet (je Adresse, auch wenn eine andere Adresse das Gerät liest).
         if (NetCli.NetPlatforms.FromSnmp(Text(byOid.GetValueOrDefault(SysObjectId)), Text(byOid.GetValueOrDefault(SysDescr))) is { } platform)
             ctx.Publish(NetCli.NetPlatforms.SnmpPublishedKey, $"{ctx.Target.Address.Trim()}|{platform}");
+        else if (StorageCli.StoragePlatforms.FromSnmp(Text(byOid.GetValueOrDefault(SysObjectId)), Text(byOid.GetValueOrDefault(SysDescr))) is { } storage)
+            ctx.Publish(StorageCli.StoragePlatforms.SnmpPublishedKey, $"{ctx.Target.Address.Trim()}|{storage}");
 
         var raw = new JsonObject();
         var read = await ctx.OnceAsync(key, async () =>

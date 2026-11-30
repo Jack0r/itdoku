@@ -66,6 +66,9 @@ public sealed class SshHostKeyStore
     }
 }
 
+/// <summary>Ergebnis eines Befehls im eigenen Kanal: Ausgabe, Exit-Status (null bei Zeitlimit) und Anfang der Fehlerausgabe.</summary>
+public sealed record SshExecResult(string Output, int? ExitStatus, string Error, bool TimedOut);
+
 /// <summary>
 /// SSH nur lesend:
 /// - Befehle an Geräte nur aus der Freigabeliste des Geräteprofils (<see cref="SshCommandPolicy"/>),
@@ -207,8 +210,12 @@ public sealed partial class SafeSsh : IDisposable
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex PasswordChangeWord();
 
-    /// <summary>Führt einen freigegebenen Befehl aus und liefert die Ausgabe.</summary>
-    public async Task<string> RunAsync(string command, CancellationToken ct)
+    /// <summary>
+    /// Führt einen freigegebenen Befehl in einem eigenen Kanal aus (Nimble). Liefert Ausgabe, Exit-Status und den Anfang der
+    /// Fehlerausgabe: Eine abgelehnte Abfrage kommt dort meist mit leerer Ausgabe und Exit ungleich 0 zurück. Ein Zeitlimit
+    /// bricht nur diesen Befehl ab (Teilausgabe bleibt).
+    /// </summary>
+    public async Task<SshExecResult> RunAsync(string command, CancellationToken ct)
     {
         string checkedCommand;
         try
@@ -222,20 +229,50 @@ public sealed partial class SafeSsh : IDisposable
         }
         using var cmd = _client.CreateCommand(checkedCommand);
         cmd.CommandTimeout = _ctx.Timeout;
-        await cmd.ExecuteAsync(ct).ConfigureAwait(false);
-        _ctx.Audit.Record(Host, "SSH", checkedCommand, $"Exit {cmd.ExitStatus}");
-        return cmd.Result;
+        var execution = cmd.ExecuteAsync(ct);
+        // Wie beim Skript: Ausgabe mit Obergrenze lesen, sonst pufferte SSH.NET alles, was ein Gerät schickt.
+        var output = new MemoryStream();
+        var errors = new MemoryStream();
+        var stdout = CopyLimitedAsync(cmd.OutputStream, output, MaxScriptOutputBytes, ct);
+        var stderr = CopyLimitedAsync(cmd.ExtendedOutputStream, errors, MaxScriptErrorBytes, ct);
+        try
+        {
+            await FirstFailureAsync([execution, stdout, stderr]).ConfigureAwait(false);
+        }
+        catch (InvalidDataException ex)
+        {
+            _ctx.Audit.Record(Host, "SSH", checkedCommand, "abgebrochen", ex.Message);
+            await TryCancelAsync(cmd).ConfigureAwait(false);
+            throw new InvalidOperationException($"{Host}: {ex.Message}; Abfrage abgebrochen.", ex);
+        }
+        catch (SshOperationTimeoutException)
+        {
+            _ctx.Audit.Record(Host, "SSH", checkedCommand, "Zeitlimit");
+            await TryCancelAsync(cmd).ConfigureAwait(false);
+            lock (output) lock (errors) return new SshExecResult(Decode(output), null, ErrorHead(errors), TimedOut: true);
+        }
+        int? exit = cmd.ExitStatus;
+        _ctx.Audit.Record(Host, "SSH", checkedCommand, $"Exit {exit}");
+        return new SshExecResult(Decode(output), exit, ErrorHead(errors), TimedOut: false);
+    }
+
+    /// <summary>Anfang der Fehlerausgabe, für Hinweise; Gerätetext, deshalb kurz.</summary>
+    private static string ErrorHead(MemoryStream errors)
+    {
+        var text = Decode(errors).Trim();
+        return text.Length <= 120 ? text : text[..120] + "…";
     }
 
     /// <summary>
     /// Öffnet eine interaktive Geräte-Shell (Switches, Router) mit derselben Freigabeliste wie <see cref="RunAsync"/>.
     /// Breites Terminal, damit lange Zeilen (Beschreibungen, Konfiguration) nicht umbrechen.
     /// </summary>
-    public async Task<DeviceShell> OpenDeviceShellAsync(CancellationToken ct)
+    /// <param name="promptPattern">Prompt der Plattform, wenn er nicht wie bei Switches aussieht (MSA „#“, ETERNUS „CLI&gt;“).</param>
+    public async Task<DeviceShell> OpenDeviceShellAsync(CancellationToken ct, Regex? promptPattern = null)
     {
         if (_allowed.Count == 0) throw new ReadOnlyViolationException("Geräte-Shell ohne freigegebene Befehle");
         var stream = _client.CreateShellStream("vt100", 511, 200, 0, 0, 65536);
-        var shell = new DeviceShell(stream, _ctx.Audit, Host, _allowed, _ctx.Timeout);
+        var shell = new DeviceShell(stream, _ctx.Audit, Host, _allowed, _ctx.Timeout, promptPattern: promptPattern);
         try
         {
             await shell.StartAsync(ct).ConfigureAwait(false);

@@ -67,7 +67,7 @@ public sealed class RunSession : IDisposable
     public async Task<IReadOnlyList<CollectorOutput>> CollectAsync(IReadOnlyList<Target> targets, IReadOnlyList<CredentialProfile> profiles, CancellationToken ct,
         IReadOnlyCollection<string>? deselected = null)
     {
-        targets = NetCli.NetPlatforms.ApplyList(targets, Project.NetworkDevices, deselected);
+        targets = DeviceList.Apply(targets, Project.NetworkDevices, deselected);
         Store.WriteJson("targets.json", targets);
         var imported = ImportRvTools(ct);
         var jobs = CollectorCatalog.Plan(targets, profiles);

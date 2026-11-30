@@ -2,7 +2,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ItDoku.Collectors.Engine;
 using ItDoku.Collectors.Proxmox;
+using ItDoku.Collectors.NetCli;
 using ItDoku.Collectors.Snmp;
+using ItDoku.Collectors.StorageCli;
 using ItDoku.Collectors.Vsphere;
 using ItDoku.Core;
 using ItDoku.Core.Model;
@@ -526,6 +528,24 @@ public sealed class SnmpCollectorTests
         var (ctx, _) = Context(password);
         await Assert.ThrowsAsync<InvalidOperationException>(() => new SnmpCollector { Port = agent.Port }.CollectAsync(ctx, Ct));
         Assert.Empty(agent.Requests);
+    }
+
+    [Fact]
+    public async Task Storage_platform_from_snmp_is_published_for_the_ssh_cli()
+    {
+        await using var msa = MinimalAgent().SetText(SysDescr, "HPE MSA 2060 SAS").SetOid(SysObjectId, "1.3.6.1.4.1.11.2.51");
+        var shared = new RunShared();
+        var (ctx, _) = Context(V2(), shared);
+        await new SnmpCollector { Port = msa.Port }.CollectAsync(ctx, Ct);
+        Assert.Equal(["127.0.0.1|" + StoragePlatforms.HpeMsa], shared.Published(StoragePlatforms.SnmpPublishedKey).Keys);
+        Assert.Empty(shared.Published(NetPlatforms.SnmpPublishedKey));
+
+        // Gegenprobe: ein Switch wird nicht als Speichersystem veröffentlicht.
+        await using var sw = Switch();
+        var shared2 = new RunShared();
+        var (ctx2, _) = Context(V2(), shared2);
+        await new SnmpCollector { Port = sw.Port }.CollectAsync(ctx2, Ct);
+        Assert.Empty(shared2.Published(StoragePlatforms.SnmpPublishedKey));
     }
 
     [Fact]

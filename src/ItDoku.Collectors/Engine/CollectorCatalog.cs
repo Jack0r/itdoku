@@ -1,6 +1,7 @@
 using ItDoku.Collectors.ActiveDirectory;
 using ItDoku.Collectors.Linux;
 using ItDoku.Collectors.NetCli;
+using ItDoku.Collectors.StorageCli;
 using ItDoku.Collectors.Proxmox;
 using ItDoku.Collectors.Redfish;
 using ItDoku.Collectors.Snmp;
@@ -16,7 +17,7 @@ namespace ItDoku.Collectors.Engine;
 /// <summary>Alle verfügbaren Collectors und die Zuordnung zu Zielen und Zugangsprofilen.</summary>
 public static class CollectorCatalog
 {
-    public static IReadOnlyList<ICollector> All { get; } = [new WindowsCollector(), new AdCollector(), new VeeamCollector(), new RedfishCollector(), new VcenterCollector(), new EsxiCollector(), new ProxmoxCollector(), new SnmpCollector(), new LinuxCollector(), new NetCliCollector()];
+    public static IReadOnlyList<ICollector> All { get; } = [new WindowsCollector(), new AdCollector(), new VeeamCollector(), new RedfishCollector(), new VcenterCollector(), new EsxiCollector(), new ProxmoxCollector(), new SnmpCollector(), new LinuxCollector(), new NetCliCollector(), new StorageCliCollector()];
 
     /// <summary>
     /// Ob ein Profil an diesen Collector (und dieses Ziel) darf: passende Art, passender Zweck, vom Collector angenommen
@@ -53,8 +54,8 @@ public static class CollectorCatalog
             return "Das enable-Kennwort darf nur druckbare ASCII-Zeichen enthalten (keine Umlaute, keine Zeilenumbrüche).";
         if (profile.Kind == CredentialKind.SshKey)
         {
-            if (profile.Purpose is not (CredentialPurpose.Linux or CredentialPurpose.Network))
-                return "SSH-Schlüssel gehen nur an Linux oder Netzwerkgeräte (Zweck „Nur Linux“ bzw. „Nur Netzwerkgeräte“).";
+            if (profile.Purpose is not (CredentialPurpose.Linux or CredentialPurpose.Network or CredentialPurpose.Storage))
+                return "SSH-Schlüssel gehen nur an Linux, Netzwerkgeräte oder Speichersysteme (Zweck „Nur Linux“, „Nur Netzwerkgeräte“ bzw. „Nur Speichersysteme“).";
             if (string.IsNullOrWhiteSpace(profile.UserName)) return "Benutzer für den SSH-Schlüssel fehlt.";
             // Wie bei RVTools: Schon das Prüfen einer Datei im Netz wäre eine Anmeldung ohne Zielbereich-Prüfung.
             if (profile.KeyFile is not null && RunPlanning.IsNetworkPath(profile.KeyFile))

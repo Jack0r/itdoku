@@ -321,7 +321,7 @@ internal static partial class NetCliParser
         foreach (Match m in WordToken().Matches(line)) yield return (m.Index, m.Value);
     }
 
-    private static IEnumerable<string> Lines(string text) => text.Replace("\r", "", StringComparison.Ordinal).Split('\n');
+    internal static IEnumerable<string> Lines(string text) => text.Replace("\r", "", StringComparison.Ordinal).Split('\n');
 
     private static string[] Words(string text) => text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
 
@@ -360,7 +360,7 @@ internal static partial class NetCliParser
             ? Row(("id", n.ToString(CultureInfo.InvariantCulture)), ("name", name), ("status", status))
             : null;
 
-    private static JsonObject Row(params (string Key, string? Value)[] fields)
+    internal static JsonObject Row(params (string Key, string? Value)[] fields)
     {
         var o = new JsonObject();
         foreach (var (k, v) in fields)
@@ -376,7 +376,7 @@ internal static partial class NetCliParser
         if (row is not null && row.Count > 0 && target.Count < MaxRows) target.Add(row);
     }
 
-    private static void Set(JsonObject o, string key, string? value)
+    internal static void Set(JsonObject o, string key, string? value)
     {
         if (o[key] is null && Text(value) is { } t) o[key] = t;
     }

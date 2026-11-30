@@ -60,7 +60,7 @@ internal static class CliMain
     private static readonly Dictionary<string, string[]> AllowedOptions = new(StringComparer.Ordinal)
     {
         ["preflight"] = ["output"],
-        ["run"] = ["customer", "range", "exclude", "target", "user", "purpose", "token", "snmp-user", "snmp-auth", "snmp-priv", "snmp-community", "output", "rvtools", "ups-runtime", "ups-load", "ups-battery-age", "uplink-macs", "mitschnitt", "ssh-key", "linux-sudo", "network-device", "enable"],
+        ["run"] = ["customer", "range", "exclude", "target", "user", "purpose", "storage-device", "token", "snmp-user", "snmp-auth", "snmp-priv", "snmp-community", "output", "rvtools", "ups-runtime", "ups-load", "ups-battery-age", "uplink-macs", "mitschnitt", "ssh-key", "linux-sudo", "network-device", "enable"],
         ["report"] = ["run", "customer"],
     };
 
@@ -71,6 +71,19 @@ internal static class CliMain
         foreach (var r in results)
             Console.WriteLine($"[{Label(r.Status)}] {r.Name}: {r.Message}");
         return results.Any(r => r.Status == CheckStatus.Error) ? 1 : 0;
+    }
+
+    /// <summary>Einträge aus --network-device bzw. --storage-device; eine Plattform der jeweils anderen Art ist ein Tippfehler.</summary>
+    private static List<NetworkDeviceEntry> DeviceOption(Options o, string option, bool storage)
+    {
+        var entries = o.Many(option).SelectMany(e => RunPlanning.ParseNetworkDevices(e)).ToList();
+        foreach (var e in entries)
+        {
+            var other = storage ? ItDoku.Collectors.NetCli.NetPlatforms.Find(e.Platform) is not null : ItDoku.Collectors.StorageCli.StoragePlatforms.Find(e.Platform) is not null;
+            if (other)
+                throw new ArgumentException($"--{option} {e.Address}={e.Platform}: {(storage ? "ein Netzwerkgerät, dafür --network-device" : "ein Speichersystem, dafür --storage-device")}");
+        }
+        return entries;
     }
 
     private static async Task<int> Run(Options o, CancellationToken ct)
@@ -102,7 +115,8 @@ internal static class CliMain
                 "ja" => true,
                 _ => throw new ArgumentException("--linux-sudo: erlaubt sind ja, nein"),
             },
-            NetworkDevices = o.Many("network-device").SelectMany(e => RunPlanning.ParseNetworkDevices(e)).ToList(),
+            // Eine Liste für Netzwerkgeräte und Speichersysteme: die Plattform entscheidet; die Option muss zu ihr passen.
+            NetworkDevices = [.. DeviceOption(o, "network-device", storage: false), .. DeviceOption(o, "storage-device", storage: true)],
         };
         var explicitTargets = o.Many("target");
         var problems = RunPlanning.Validate(project, explicitTargets);
@@ -111,13 +125,14 @@ internal static class CliMain
 
         // Vor der Kennwortabfrage prüfen, damit ein Tippfehler nicht erst nach der Eingabe auffällt.
         var purpose = CredentialPurposes.Parse(o.Single("purpose"))
-                      ?? throw new ArgumentException("--purpose: erlaubt sind alle, windows, bmc, virtualisierung, linux, netzwerk");
+                      ?? throw new ArgumentException("--purpose: erlaubt sind alle, windows, bmc, virtualisierung, linux, netzwerk, speicher");
         if (purpose != CredentialPurpose.All && o.Single("user") is null)
             throw new ArgumentException("--purpose gilt für das Profil aus --user");
-        // SSH-Schlüssel gehen nur an Linux oder Netzwerkgeräte; ohne --purpose an Linux (bisheriges Verhalten).
+        // SSH-Schlüssel gehen nur an Linux, Netzwerkgeräte oder Speichersysteme; ohne --purpose an Linux (bisheriges Verhalten).
         var keyFile = o.Single("ssh-key") is { } key ? FullPath(key) : null;
-        if (keyFile is not null && (o.Single("user") is null || o.Single("purpose") is not null && purpose is not (CredentialPurpose.Linux or CredentialPurpose.Network)))
-            throw new ArgumentException("--ssh-key gilt für das Profil aus --user und nur für Linux oder Netzwerkgeräte (--purpose linux, netzwerk oder ohne --purpose)");
+        if (keyFile is not null && (o.Single("user") is null
+                                    || o.Single("purpose") is not null && purpose is not (CredentialPurpose.Linux or CredentialPurpose.Network or CredentialPurpose.Storage)))
+            throw new ArgumentException("--ssh-key gilt für das Profil aus --user und nur für Linux, Netzwerkgeräte oder Speichersysteme (--purpose linux, netzwerk, speicher oder ohne --purpose)");
         if (keyFile is not null && o.Single("purpose") is null) purpose = CredentialPurpose.Linux;
         var withEnable = o.Single("enable") switch
         {
@@ -131,7 +146,7 @@ internal static class CliMain
         var profileName = purpose switch
         {
             CredentialPurpose.Bmc => "BMC", CredentialPurpose.Virtualization => "Virtualisierung", CredentialPurpose.Linux => "Linux",
-            CredentialPurpose.Network => "Netzwerk", _ => "Windows",
+            CredentialPurpose.Network => "Netzwerk", CredentialPurpose.Storage => "Speicher", _ => "Windows",
         };
         var userKind = keyFile is null ? CredentialKind.UserPassword : CredentialKind.SshKey;
         if (o.Single("user") is { } u
@@ -314,8 +329,10 @@ internal static class CliMain
             itdoku-cli preflight [<Ordner> | --output <Ordner>]
                 Vorabprüfung dieses Rechners.
             itdoku-cli run --customer <Name> --range <CIDR> [--range …] [--exclude <IP>] [--target <Host> …]
-                           [--user <Benutzer> [--purpose alle|windows|bmc|virtualisierung|linux] [--ssh-key <Datei>]]
-                           [--linux-sudo ja|nein] [--output <Ordner>]
+                           [--user <Benutzer> [--purpose alle|windows|bmc|virtualisierung|linux|netzwerk|speicher]
+                            [--ssh-key <Datei>] [--enable ja|nein]]
+                           [--linux-sudo ja|nein] [--network-device <Adresse=Plattform> …]
+                           [--storage-device <Adresse=Plattform> …] [--output <Ordner>]
                            [--token <benutzer@realm!name> …] [--rvtools <Datei.xlsx> …]
                            [--snmp-user <Benutzer> … [--snmp-auth sha256|sha384|sha512|sha1|md5]
                             [--snmp-priv aes128|aes192|aes256|des]] [--snmp-community <Bezeichnung> …]
@@ -324,9 +341,16 @@ internal static class CliMain
                 Systeme suchen (oder nur --target abfragen), auslesen und Dokumente erzeugen.
                 Ohne --user wird das angemeldete Konto verwendet (Kerberos). --purpose: wo das Profil
                 versucht wird (Standard alle; bmc = nur Management-Boards, Konto ohne Domäne;
-                virtualisierung (oder vsphere) = nur vCenter und ESXi; linux = nur Linux per SSH, „alle“ geht nie an
-                Linux). --ssh-key: privater Schlüssel für das Profil aus --user, nur Linux; die Passphrase wird abgefragt.
+                virtualisierung (oder vsphere) = nur vCenter und ESXi; linux = nur Linux per SSH; netzwerk = nur
+                Switches und Router per SSH-CLI; speicher = nur Speichersysteme per SSH-CLI; „alle“ geht nie per SSH
+                hinaus). --ssh-key: privater Schlüssel für das Profil aus --user (linux, netzwerk oder speicher; ohne
+                --purpose linux); die Passphrase wird abgefragt. --enable ja: zusätzlich ein enable-Kennwort für
+                Cisco IOS abfragen (nur mit --purpose netzwerk).
                 Linux wird nur an Systemen gelesen, die die Suche (--range) mit einem Linux-SSH-Banner gefunden hat.
+                --network-device / --storage-device <Adresse=Plattform>: Gerät für die SSH-CLI eintragen (auch ohne
+                Suche). Netzwerk: {string.Join(", ", ItDoku.Collectors.NetCli.NetPlatforms.Ids)};
+                Speicher: {string.Join(", ", ItDoku.Collectors.StorageCli.StoragePlatforms.Ids)}.
+                Ohne Eintrag erkennt ITDoku die Plattform über SNMP oder (Cisco, Comware) den SSH-Banner.
                 --linux-sudo ja: einzelne Lesebefehle mit „sudo -n“ (Firewall-Regeln, LVM, Seriennummer, Crontabs,
                 Container); Standard nein. Ohne Eintrag in sudoers meldet sudo jeden Versuch an root.
                 --token: Proxmox-API-Token (Secret wird abgefragt), geht nur an Proxmox-Server.

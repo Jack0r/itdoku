@@ -46,9 +46,12 @@ public sealed class NetCliCollector : ICollector
     public string? RunsAfter => "snmp";
 
     public string? SkipReason(Target target, RunShared shared) =>
-        NetPlatforms.Detect(target, shared.Published(NetPlatforms.SnmpPublishedKey)) is null
-            ? "kein unterstütztes Netzwerkgerät erkannt (Projektliste, SNMP oder SSH-Banner)"
-            : null;
+        target.Fingerprint(NetPlatforms.ListedFingerprint) is null
+        && StorageCli.StoragePlatforms.Detect(target, shared.Published(StorageCli.StoragePlatforms.SnmpPublishedKey)) is { } storage
+            ? $"Speichersystem ({storage.Platform.Name}): wird über die Speicher-CLI gelesen"
+            : NetPlatforms.Detect(target, shared.Published(NetPlatforms.SnmpPublishedKey)) is null
+                ? "kein unterstütztes Netzwerkgerät erkannt (Projektliste, SNMP oder SSH-Banner)"
+                : null;
 
     public async Task CollectAsync(CollectContext ctx, CancellationToken ct)
     {
@@ -64,7 +67,7 @@ public sealed class NetCliCollector : ICollector
         // Das enable-Kennwort nur an Geräte, die eingetragen sind oder deren Host-Schlüssel aus einem früheren Lauf bekannt
         // ist: Banner und SNMP-Kennung liefert das Gerät selbst, ein nachgeahmter „Cisco“ bekäme es sonst beim ersten Kontakt.
         var enableTrusted = source == NetPlatforms.SourceListed || ssh.HostKeyKnown;
-        await ReadAsync(ctx, platform, source, credential, enableTrusted, ssh.HostKeyFingerprint ?? "", ssh.OpenDeviceShellAsync, ct).ConfigureAwait(false);
+        await ReadAsync(ctx, platform, source, credential, enableTrusted, ssh.HostKeyFingerprint ?? "", c => ssh.OpenDeviceShellAsync(c), ct).ConfigureAwait(false);
     }
 
     /// <summary>Höchstens so viele abgelehnte enable-Versuche je Profil und Lauf (TACACS+/RADIUS zählen Fehlversuche, sperren, alarmieren).</summary>

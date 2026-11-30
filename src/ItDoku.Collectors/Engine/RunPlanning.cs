@@ -68,10 +68,10 @@ public static class RunPlanning
         errors.AddRange(project.Ups.Problems());
         errors.AddRange(project.Map.Problems());
         foreach (var entry in project.NetworkDevices)
-            if (NetCli.NetPlatforms.EntryProblem(entry.Address, entry.Platform) is { } deviceProblem)
+            if (DeviceList.EntryProblem(entry.Address, entry.Platform) is { } deviceProblem)
                 errors.Add(deviceProblem);
         if (project.NetworkDevices.GroupBy(e => e.Address.Trim(), StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice)
-            errors.Add($"Netzwerkgerät {twice.Key} ist doppelt eingetragen.");
+            errors.Add($"Gerät {twice.Key} ist doppelt eingetragen.");
         return errors;
     }
 

@@ -38,12 +38,14 @@ public enum CredentialPurpose
     /// nicht (ein Switch soll das Linux-Kennwort nicht sehen und umgekehrt).
     /// </summary>
     Network,
+    /// <summary>Speichersysteme per SSH-CLI (MSA, PowerVault ME, Nimble, ETERNUS); wie Linux und Netzwerk nur ausdrücklich.</summary>
+    Storage,
 }
 
 public static class CredentialPurposes
 {
     public static IReadOnlyList<CredentialPurpose> Values { get; } =
-        [CredentialPurpose.All, CredentialPurpose.Windows, CredentialPurpose.Bmc, CredentialPurpose.Virtualization, CredentialPurpose.Linux, CredentialPurpose.Network];
+        [CredentialPurpose.All, CredentialPurpose.Windows, CredentialPurpose.Bmc, CredentialPurpose.Virtualization, CredentialPurpose.Linux, CredentialPurpose.Network, CredentialPurpose.Storage];
 
     public static string Label(CredentialPurpose purpose) => purpose switch
     {
@@ -53,11 +55,12 @@ public static class CredentialPurposes
         CredentialPurpose.Virtualization => "Nur Virtualisierung (vCenter, ESXi)",
         CredentialPurpose.Linux => "Nur Linux (SSH)",
         CredentialPurpose.Network => "Nur Netzwerkgeräte (SSH)",
-        CredentialPurpose.All => "Alle Systeme außer SSH (Linux, Netzwerkgeräte)",
+        CredentialPurpose.Storage => "Nur Speichersysteme (SSH)",
+        CredentialPurpose.All => "Alle Systeme außer SSH (Linux, Netzwerk, Speicher)",
         _ => throw new ArgumentOutOfRangeException(nameof(purpose), purpose, "Zweck ohne Text"),
     };
 
-    /// <summary>Kurznamen für die Befehlszeile: alle, windows, bmc, virtualisierung, linux, netzwerk.</summary>
+    /// <summary>Kurznamen für die Befehlszeile: alle, windows, bmc, virtualisierung, linux, netzwerk, speicher.</summary>
     public static CredentialPurpose? Parse(string? text) => text?.Trim().ToLowerInvariant() switch
     {
         null or "" or "alle" or "all" => CredentialPurpose.All,
@@ -66,6 +69,7 @@ public static class CredentialPurposes
         "virtualisierung" or "vsphere" => CredentialPurpose.Virtualization,
         "linux" or "ssh" => CredentialPurpose.Linux,
         "netzwerk" or "network" => CredentialPurpose.Network,
+        "speicher" or "storage" => CredentialPurpose.Storage,
         _ => null,
     };
 }

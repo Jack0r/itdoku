@@ -166,7 +166,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     [ObservableProperty] public partial string NetworkDevicesText { get; set; } = "";
 
     /// <summary>Hinweis mit den Kurznamen der Plattformen.</summary>
-    public string NetworkDevicesHint => $"Plattformen: {string.Join(", ", NetPlatforms.Ids)}. Beispiel: 10.0.0.2=aruba-cx";
+    public string NetworkDevicesHint => $"Plattformen: {string.Join(", ", DeviceList.Ids)}. Beispiel: 10.0.0.2=aruba-cx, 10.0.0.50=hpe-msa";
 
     [RelayCommand]
     private void PickOutputDirectory()
@@ -705,7 +705,12 @@ public sealed class CredentialItem(CredentialProfile profile)
         CredentialKind.ApiToken => "Proxmox (API-Token)",
         CredentialKind.SnmpV3 => "Netzwerkgeräte (SNMPv3)",
         CredentialKind.SnmpCommunity => "Netzwerkgeräte (SNMPv2c, unverschlüsselt)",
-        CredentialKind.SshKey => Profile.Purpose == CredentialPurpose.Network ? "Netzwerkgeräte (SSH-Schlüssel)" : "Linux (SSH-Schlüssel)",
+        CredentialKind.SshKey => Profile.Purpose switch
+        {
+            CredentialPurpose.Network => "Netzwerkgeräte (SSH-Schlüssel)",
+            CredentialPurpose.Storage => "Speichersysteme (SSH-Schlüssel)",
+            _ => "Linux (SSH-Schlüssel)",
+        },
         _ => CredentialPurposes.Label(Profile.Purpose),
     } + (Profile.HasEnableSecret ? ", mit enable-Kennwort" : "");
 }
@@ -719,7 +724,7 @@ public sealed record KindOption(CredentialKind Value, string Label)
         new(CredentialKind.ApiToken, "API-Token (Proxmox)"),
         new(CredentialKind.SnmpV3, "SNMPv3 (Netzwerkgeräte)"),
         new(CredentialKind.SnmpCommunity, "SNMPv2c-Community"),
-        new(CredentialKind.SshKey, "SSH-Schlüssel (Linux, Netzwerkgeräte)"),
+        new(CredentialKind.SshKey, "SSH-Schlüssel (Linux, Netzwerk, Speicher)"),
     ];
 
     public override string ToString() => Label;
@@ -779,7 +784,7 @@ public sealed record PurposeOption(CredentialPurpose Value)
     public static IReadOnlyList<PurposeOption> Options { get; } = CredentialPurposes.Values.Select(p => new PurposeOption(p)).ToArray();
 
     /// <summary>Zwecke für SSH-Schlüssel; Linux zuerst (bisheriges Verhalten).</summary>
-    public static IReadOnlyList<PurposeOption> SshOptions { get; } = [new(CredentialPurpose.Linux), new(CredentialPurpose.Network)];
+    public static IReadOnlyList<PurposeOption> SshOptions { get; } = [new(CredentialPurpose.Linux), new(CredentialPurpose.Network), new(CredentialPurpose.Storage)];
     public string Label => CredentialPurposes.Label(Value);
     public override string ToString() => Label;
 }

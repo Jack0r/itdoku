@@ -46,11 +46,13 @@ public static partial class DocumentBuilder
     /// <summary>Dateiname der geschwärzten Konfiguration (eine Stelle für Dokument und <see cref="ReportWriter"/>).</summary>
     /// <remarks>Der Name wird vorher gekürzt: Sonst schnitte die Längengrenze die Adresse ab, und zwei Geräte mit demselben
     /// langen Namen überschrieben sich.</remarks>
-    public static string ConfigFileName(CollectorOutput o)
+    public static string ConfigFileName(CollectorOutput o) => DeviceFileName(NetCliName(o), o.Target);
+
+    /// <summary>Textdatei je Gerät: „Name_Adresse.txt“, ohne Pfadzeichen (für Konfigurationen und Speicher-Ausgaben).</summary>
+    internal static string DeviceFileName(string name, string target)
     {
-        var name = NetCliName(o);
         if (name.Length > 40) name = name[..40];
-        return RunStore.SafeName($"{name}_{o.Target}".Replace(':', '-')) + ".txt";
+        return RunStore.SafeName($"{name}_{target}".Replace(':', '-')) + ".txt";
     }
 
     private static Section NetCliDeviceSection(CollectorOutput o)
