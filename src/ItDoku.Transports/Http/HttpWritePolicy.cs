@@ -21,6 +21,15 @@ public sealed class HttpWritePolicy
     /// <summary>Nur GET/HEAD.</summary>
     public static HttpWritePolicy ReadOnly => new();
 
+    /// <summary>
+    /// Firewall-API: nur Anfragen von der Freigabeliste der jeweiligen API (<see cref="FirewallApiPolicy"/>), geprüft samt
+    /// Parametern und Inhalt. Kein HEAD, keine Anmelde- oder Abmelde-Ausnahmen.
+    /// </summary>
+    internal static HttpWritePolicy ForFirewall(FirewallApiKind kind) => new() { Firewall = kind };
+
+    /// <summary>Gesetzt, wenn diese Richtlinie für eine Firewall-API gilt.</summary>
+    internal FirewallApiKind? Firewall { get; private init; }
+
     /// <summary>POST auf einen Sitzungs-Endpunkt; die zurückgegebene Location darf später per DELETE geschlossen werden.</summary>
     public HttpWritePolicy AllowSessionLogin(string pathPattern)
     {
@@ -54,6 +63,12 @@ public sealed class HttpWritePolicy
 
     internal bool IsAllowed(HttpMethod method, Uri uri, out string reason)
     {
+        if (Firewall is { } kind)
+        {
+            var ok = FirewallApiPolicy.MethodAllowed(kind, method);
+            reason = ok ? "Firewall-API (Freigabeliste)" : $"{method} ist an der Firewall-API {kind} nicht erlaubt";
+            return ok;
+        }
         if (method == HttpMethod.Get || method == HttpMethod.Head)
         {
             reason = "lesend";

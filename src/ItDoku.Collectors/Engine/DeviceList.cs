@@ -1,3 +1,4 @@
+using ItDoku.Collectors.Firewall;
 using ItDoku.Collectors.NetCli;
 using ItDoku.Collectors.StorageCli;
 using ItDoku.Core.Model;
@@ -5,13 +6,13 @@ using ItDoku.Core.Model;
 namespace ItDoku.Collectors.Engine;
 
 /// <summary>
-/// Die Liste „Adresse=Plattform“ des Projekts für die SSH-CLIs: eine Liste für Netzwerkgeräte und Speichersysteme, die
-/// Plattform entscheidet, welcher Collector das Gerät liest.
+/// Die Liste „Adresse=Plattform“ des Projekts: eine Liste für Netzwerkgeräte, Speichersysteme (SSH-CLI) und Firewalls (API,
+/// optional mit Port: „10.0.0.1=fortigate:8443“); die Plattform entscheidet, welcher Collector das Gerät liest.
 /// </summary>
 public static class DeviceList
 {
     /// <summary>Alle Plattform-Kurznamen (Hinweise im Assistenten und in der Befehlszeile).</summary>
-    public static IReadOnlyList<string> Ids => [.. NetPlatforms.Ids, .. StoragePlatforms.Ids];
+    public static IReadOnlyList<string> Ids => [.. NetPlatforms.Ids, .. StoragePlatforms.Ids, .. FirewallPlatforms.Ids];
 
     /// <summary>
     /// Übernimmt die Liste in die Ziele: Eingetragene Adressen gelten als Gerät dieser Plattform; fehlt eine in der Suche, wird
@@ -27,18 +28,24 @@ public static class DeviceList
         var list = targets.ToList();
         foreach (var entry in entries)
         {
+            var firewall = FirewallPlatforms.Parse(entry.Platform);
             var (fingerprint, id, kind) = NetPlatforms.Find(entry.Platform) is { } net
                 ? (NetPlatforms.ListedFingerprint, net.Id, TargetKind.NetworkDevice)
                 : StoragePlatforms.Find(entry.Platform) is { } storage
                     ? (StoragePlatforms.ListedFingerprint, storage.Id, TargetKind.Storage)
-                    : throw new ArgumentException($"Unbekannte Plattform „{entry.Platform}“ für {entry.Address}");
+                    : firewall is { } f
+                        ? (FirewallPlatforms.ListedFingerprint, f.Platform.Id, TargetKind.NetworkDevice)
+                        : throw new ArgumentException($"Unbekannte Plattform „{entry.Platform}“ für {entry.Address}");
             var address = entry.Address.Trim();
             if (deselected?.Any(d => SameAddress(d, address)) == true) continue;
             var index = list.FindIndex(t => SameAddress(t.Address, address));
             var target = index < 0 ? new Target { Address = address } : Copy(list[index]);
             target.Fingerprints.Remove(NetPlatforms.ListedFingerprint);
             target.Fingerprints.Remove(StoragePlatforms.ListedFingerprint);
+            target.Fingerprints.Remove(FirewallPlatforms.ListedFingerprint);
+            target.Fingerprints.Remove(FirewallPlatforms.PortFingerprint);
             target.Fingerprints[fingerprint] = id;
+            if (firewall is { } listed) target.Fingerprints[FirewallPlatforms.PortFingerprint] = listed.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
             target.Kind = kind;
             if (index < 0) list.Add(target);
             else list[index] = target;
@@ -61,8 +68,15 @@ public static class DeviceList
     {
         if (string.IsNullOrWhiteSpace(address) || address.Trim().Contains(' ', StringComparison.Ordinal))
             return "Adresse des Geräts fehlt oder enthält Leerzeichen.";
+        // Nur IP-Adresse oder Hostname: „10.0.0.1@host“ oder „host/pfad“ ergäben in einer Adresse einen anderen Host.
+        if (Uri.CheckHostName(address.Trim()) == UriHostNameType.Unknown)
+            return $"„{address.Trim()}“ ist keine IP-Adresse und kein Hostname.";
         if (string.IsNullOrWhiteSpace(platform))
             return $"Eintrag „{address.Trim()}“: Format Adresse=Plattform, z. B. 10.0.0.2=cisco-ios.";
+        if (FirewallPlatforms.Find(platform) is not null)
+            return FirewallPlatforms.Parse(platform) is null ? $"Eintrag „{address.Trim()}={platform}“: Port muss eine Zahl von 1 bis 65535 sein." : null;
+        if (platform.Contains(':', StringComparison.Ordinal))
+            return $"Eintrag „{address.Trim()}={platform}“: Einen Port gibt es nur bei Firewalls (z. B. 10.0.0.1=fortigate:8443).";
         if (NetPlatforms.Find(platform) is null && StoragePlatforms.Find(platform) is null)
             return $"Unbekannte Plattform „{platform}“; möglich: {string.Join(", ", Ids)}.";
         return null;

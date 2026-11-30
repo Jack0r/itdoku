@@ -46,7 +46,9 @@ public sealed class NetCliCollector : ICollector
     public string? RunsAfter => "snmp";
 
     public string? SkipReason(Target target, RunShared shared) =>
-        target.Fingerprint(NetPlatforms.ListedFingerprint) is null
+        target.Fingerprint(Firewall.FirewallPlatforms.ListedFingerprint) is not null
+            ? "als Firewall eingetragen (wird über ihre API gelesen)"
+            : target.Fingerprint(NetPlatforms.ListedFingerprint) is null
         && StorageCli.StoragePlatforms.Detect(target, shared.Published(StorageCli.StoragePlatforms.SnmpPublishedKey)) is { } storage
             ? $"Speichersystem ({storage.Platform.Name}): wird über die Speicher-CLI gelesen"
             : NetPlatforms.Detect(target, shared.Published(NetPlatforms.SnmpPublishedKey)) is null

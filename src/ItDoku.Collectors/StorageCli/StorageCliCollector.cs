@@ -56,7 +56,7 @@ public sealed partial class StorageCliCollector : ICollector
     public string? RunsAfter => "snmp";
 
     public string? SkipReason(Target target, RunShared shared) =>
-        target.Fingerprint(NetPlatforms.ListedFingerprint) is not null
+        target.Fingerprint(NetPlatforms.ListedFingerprint) is not null || target.Fingerprint(Firewall.FirewallPlatforms.ListedFingerprint) is not null
             ? "als Netzwerkgerät eingetragen"
             : StoragePlatforms.Detect(target, shared.Published(StoragePlatforms.SnmpPublishedKey)) is null
                 ? "kein unterstütztes Speichersystem erkannt (Projektliste oder SNMP)"

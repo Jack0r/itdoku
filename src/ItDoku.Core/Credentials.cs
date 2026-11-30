@@ -12,6 +12,11 @@ public enum CredentialKind
     SnmpV3,
     SshKey,
     ApiToken,
+    /// <summary>
+    /// Einzelner API-Schlüssel einer Firewall (FortiGate-Token, PAN-OS-Schlüssel) ohne Benutzer. Geht nur an eingetragene
+    /// Firewalls (Zweck <see cref="CredentialPurpose.Firewall"/>), im Header über HTTPS.
+    /// </summary>
+    ApiKey,
 }
 
 /// <summary>
@@ -40,12 +45,17 @@ public enum CredentialPurpose
     Network,
     /// <summary>Speichersysteme per SSH-CLI (MSA, PowerVault ME, Nimble, ETERNUS); wie Linux und Netzwerk nur ausdrücklich.</summary>
     Storage,
+    /// <summary>
+    /// Firewalls über ihre API (FortiGate, Palo Alto, Sophos), nur an eingetragene Geräte. Profile für „alle Systeme“ gehen
+    /// nicht hierher: Ein Windows-Kennwort hat an der Firewall nichts zu suchen.
+    /// </summary>
+    Firewall,
 }
 
 public static class CredentialPurposes
 {
     public static IReadOnlyList<CredentialPurpose> Values { get; } =
-        [CredentialPurpose.All, CredentialPurpose.Windows, CredentialPurpose.Bmc, CredentialPurpose.Virtualization, CredentialPurpose.Linux, CredentialPurpose.Network, CredentialPurpose.Storage];
+        [CredentialPurpose.All, CredentialPurpose.Windows, CredentialPurpose.Bmc, CredentialPurpose.Virtualization, CredentialPurpose.Linux, CredentialPurpose.Network, CredentialPurpose.Storage, CredentialPurpose.Firewall];
 
     public static string Label(CredentialPurpose purpose) => purpose switch
     {
@@ -56,11 +66,12 @@ public static class CredentialPurposes
         CredentialPurpose.Linux => "Nur Linux (SSH)",
         CredentialPurpose.Network => "Nur Netzwerkgeräte (SSH)",
         CredentialPurpose.Storage => "Nur Speichersysteme (SSH)",
-        CredentialPurpose.All => "Alle Systeme außer SSH (Linux, Netzwerk, Speicher)",
+        CredentialPurpose.Firewall => "Nur Firewalls (API)",
+        CredentialPurpose.All => "Alle Systeme außer SSH und Firewalls",
         _ => throw new ArgumentOutOfRangeException(nameof(purpose), purpose, "Zweck ohne Text"),
     };
 
-    /// <summary>Kurznamen für die Befehlszeile: alle, windows, bmc, virtualisierung, linux, netzwerk, speicher.</summary>
+    /// <summary>Kurznamen für die Befehlszeile: alle, windows, bmc, virtualisierung, linux, netzwerk, speicher, firewall.</summary>
     public static CredentialPurpose? Parse(string? text) => text?.Trim().ToLowerInvariant() switch
     {
         null or "" or "alle" or "all" => CredentialPurpose.All,
@@ -70,6 +81,7 @@ public static class CredentialPurposes
         "linux" or "ssh" => CredentialPurpose.Linux,
         "netzwerk" or "network" => CredentialPurpose.Network,
         "speicher" or "storage" => CredentialPurpose.Storage,
+        "firewall" => CredentialPurpose.Firewall,
         _ => null,
     };
 }

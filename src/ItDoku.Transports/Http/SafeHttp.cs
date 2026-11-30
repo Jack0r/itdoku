@@ -46,6 +46,9 @@ public sealed class SafeHttp : IDisposable
         bool deviceAccounts = false)
     {
         AuthErrors.EnsureUsable(basicAuth);
+        // Firewall-Schlüssel gehen nur über SafeFirewallApi (Freigabeliste je Hersteller), nie als Basic-Anmeldung.
+        if (basicAuth?.Kind == CredentialKind.ApiKey)
+            throw new ArgumentException("API-Schlüssel nur über SafeFirewallApi", nameof(basicAuth));
         _policy = writePolicy ?? HttpWritePolicy.ReadOnly;
         _deviceAccounts = deviceAccounts;
         _credential = basicAuth;
@@ -129,6 +132,15 @@ public sealed class SafeHttp : IDisposable
 
     public void SetBearer(string token) =>
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+    /// <summary>PAN-OS-Schlüssel als Header (nie in der Adresse); Add prüft den Wert (keine Zeilenumbrüche).</summary>
+    internal void SetPanKey(string key)
+    {
+        _client.DefaultRequestHeaders.Remove(PanKeyHeader);
+        _client.DefaultRequestHeaders.Add(PanKeyHeader, key);
+    }
+
+    internal const string PanKeyHeader = "X-PAN-KEY";
 
     /// <summary>
     /// Sendet eine Anfrage. 401 sperrt das Profil und führt zu <see cref="AuthenticationFailedException"/>; bei Geräte-Konten
@@ -315,7 +327,7 @@ public sealed class SafeHttp : IDisposable
 internal sealed class ReadOnlyGuardHandler(HttpWritePolicy policy, IAuditSink audit) : DelegatingHandler
 {
     private static readonly string[] OverrideHeaders = ["X-HTTP-Method-Override", "X-HTTP-Method", "X-Method-Override"];
-    internal static readonly string[] CredentialHeaders = ["Authorization", "X-Auth-Token", "vmware-api-session-id"];
+    internal static readonly string[] CredentialHeaders = ["Authorization", "X-Auth-Token", "vmware-api-session-id", SafeHttp.PanKeyHeader];
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
@@ -336,6 +348,9 @@ internal sealed class ReadOnlyGuardHandler(HttpWritePolicy policy, IAuditSink au
         // Einen Rumpf gibt es nur bei Anmelde-POSTs (Benutzername und Kennwort): nie unverschlüsselt.
         else if (request.Content is not null && uri.Scheme != Uri.UriSchemeHttps)
             reason = "Anfragen mit Inhalt (Zugangsdaten) werden nur über HTTPS gesendet";
+        // Firewall-APIs: Pfad, Parameter und Inhalt gegen die Freigabeliste (die Methode allein sagt dort nichts).
+        else if (policy.Firewall is { } firewall)
+            reason = await FirewallApiPolicy.CheckAsync(firewall, request, ct).ConfigureAwait(false);
         if (reason is not null)
         {
             audit.Record(uri.Host, "HTTP", operation, "blockiert", reason);

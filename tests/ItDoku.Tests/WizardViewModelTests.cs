@@ -212,6 +212,45 @@ public sealed class WizardViewModelTests
         Assert.Equal("Nur Management-Boards (BMC)", vm.Credentials[1].Purpose);
     }
 
+    [Fact]
+    public void Firewall_api_keys_have_no_user_and_only_go_to_firewalls()
+    {
+        var (vm, _, _) = Create();
+        vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.ApiKey);
+        Assert.False(vm.NewHasUser);
+        Assert.True(vm.NewIsApiKey);
+        vm.NewUserName = "wird ignoriert";
+        vm.NewPurpose = PurposeOption.Options.Single(o => o.Value == CredentialPurpose.All); // gilt für Schlüssel nicht
+
+        Assert.False(vm.AddCredential(new SecureString()));
+        Assert.Equal("API-Schlüssel fehlt.", vm.Error);
+        Assert.False(vm.AddCredential(Secret("schlüssel-mit-umlaut")));
+        Assert.Contains("ASCII", vm.Error, StringComparison.Ordinal);
+        Assert.Empty(vm.Credentials);
+
+        Assert.Equal("fortigate", vm.NewFirewallPlatform.Id); // Standard: erste Plattform mit Schlüssel
+        Assert.Equal(["fortigate", "panos"], vm.FirewallKeyPlatforms.Select(p => p.Id));
+        Assert.True(vm.AddCredential(Secret("zzzqaKey0123")));
+        var profile = vm.Credentials.Single().Profile;
+        // Die Plattform steht im Benutzerfeld; der eingegebene Benutzer wird nicht übernommen.
+        Assert.Equal((CredentialKind.ApiKey, CredentialPurpose.Firewall, "fortigate", "FortiGate (API-Schlüssel)"), (profile.Kind, profile.Purpose, profile.UserName, profile.Name));
+        Assert.Equal("FortiGate (API-Schlüssel)", vm.Credentials.Single().Purpose);
+        // Ein zweiter FortiGate-Schlüssel ohne Namen kollidiert und bittet um einen Namen.
+        Assert.False(vm.AddCredential(Secret("zzzqaKey4567")));
+        Assert.Contains("Profilnamen", vm.Error, StringComparison.Ordinal);
+        vm.NewFirewallPlatform = vm.FirewallKeyPlatforms.Single(p => p.Id == "panos");
+        Assert.True(vm.AddCredential(Secret("zzzqaKey4567")));
+        Assert.Equal(("panos", "PAN-OS (API-Schlüssel)"), (vm.Credentials[^1].Profile.UserName, vm.Credentials[^1].Purpose));
+
+        // Sophos: Benutzer und Kennwort mit Zweck „Nur Firewalls“; das Kennwort muss druckbares ASCII sein.
+        vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.UserPassword);
+        vm.NewUserName = "zzzqa-api";
+        vm.NewPurpose = PurposeOption.Options.Single(o => o.Value == CredentialPurpose.Firewall);
+        Assert.False(vm.AddCredential(Secret("kennwort€")));
+        Assert.True(vm.AddCredential(Secret("kennwort!")));
+        Assert.Equal(CredentialPurpose.Firewall, vm.Credentials[^1].Profile.Purpose);
+    }
+
     private const string ZzzqaTokenSecret = "5f0c1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b";
 
     [Fact]

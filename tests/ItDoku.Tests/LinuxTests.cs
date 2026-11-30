@@ -424,7 +424,7 @@ public sealed class LinuxTests
     public void Purpose_labels_say_that_all_excludes_linux()
     {
         // Seit Etappe 4b ohne Netzwerkgeräte, seit 4c ohne Speichersysteme (SSH-CLI): bewusst geänderter Text.
-        Assert.Equal("Alle Systeme außer SSH (Linux, Netzwerk, Speicher)", CredentialPurposes.Label(CredentialPurpose.All));
+        Assert.Equal("Alle Systeme außer SSH und Firewalls", CredentialPurposes.Label(CredentialPurpose.All));
         Assert.Equal("Nur Linux (SSH)", CredentialPurposes.Label(CredentialPurpose.Linux));
         Assert.Contains(CredentialPurpose.Linux, CredentialPurposes.Values);
     }

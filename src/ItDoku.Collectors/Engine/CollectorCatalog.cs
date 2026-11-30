@@ -17,7 +17,7 @@ namespace ItDoku.Collectors.Engine;
 /// <summary>Alle verfügbaren Collectors und die Zuordnung zu Zielen und Zugangsprofilen.</summary>
 public static class CollectorCatalog
 {
-    public static IReadOnlyList<ICollector> All { get; } = [new WindowsCollector(), new AdCollector(), new VeeamCollector(), new RedfishCollector(), new VcenterCollector(), new EsxiCollector(), new ProxmoxCollector(), new SnmpCollector(), new LinuxCollector(), new NetCliCollector(), new StorageCliCollector()];
+    public static IReadOnlyList<ICollector> All { get; } = [new WindowsCollector(), new AdCollector(), new VeeamCollector(), new RedfishCollector(), new VcenterCollector(), new EsxiCollector(), new ProxmoxCollector(), new SnmpCollector(), new LinuxCollector(), new NetCliCollector(), new StorageCliCollector(), new Firewall.FirewallCollector()];
 
     /// <summary>
     /// Ob ein Profil an diesen Collector (und dieses Ziel) darf: passende Art, passender Zweck, vom Collector angenommen
@@ -27,6 +27,7 @@ public static class CollectorCatalog
         collector.CredentialKinds.Contains(profile.Kind)
         && (profile.Purpose == CredentialPurpose.All || profile.Purpose == collector.Purpose)
         && collector.Accepts(profile)
+        && (target is null || collector.Accepts(profile, target))
         // Ein DC hat keine lokalen Konten: „admin“ oder „.\admin“ träfe dort das gleichnamige Domänenkonto (Fehlversuch,
         // womöglich Sperre) und sperrte das Profil für die Server, für die es gedacht war. Gilt für jeden Collector am DC.
         && !(target is not null && IsDomainController(target) && profile.Kind == CredentialKind.UserPassword && !CollectionRunner.IsDomainAccount(profile));
@@ -62,6 +63,19 @@ public static class CollectorCatalog
                 return "SSH-Schlüsseldatei liegt im Netzwerk (Freigabe oder Netzlaufwerk). Bitte zuerst lokal oder auf den Stick kopieren.";
             if (profile.KeyFile is null || !File.Exists(profile.KeyFile)) return $"SSH-Schlüsseldatei nicht gefunden: {profile.KeyFile}";
             return null;
+        }
+        if (profile.Kind == CredentialKind.ApiKey || profile.Purpose == CredentialPurpose.Firewall)
+        {
+            if (profile.Kind is not (CredentialKind.ApiKey or CredentialKind.UserPassword))
+                return "Firewall-Profile sind ein API-Schlüssel (FortiGate, Palo Alto) oder Benutzer und Kennwort (Sophos).";
+            if (profile.Purpose != CredentialPurpose.Firewall)
+                return "API-Schlüssel gehen nur an eingetragene Firewalls (Zweck „Nur Firewalls (API)“).";
+            if (profile.Kind == CredentialKind.ApiKey && Firewall.FirewallPlatforms.KeyPlatform(profile) is null)
+                return $"Für welche Firewall ist der Schlüssel? Möglich: {string.Join(", ", Firewall.FirewallPlatforms.KeyPlatforms.Select(p => p.Id))}.";
+            if (profile.Kind == CredentialKind.UserPassword && (string.IsNullOrWhiteSpace(profile.UserName) || profile.UserName.Any(char.IsControl)))
+                return "Benutzer für die Firewall fehlt oder enthält Steuerzeichen.";
+            // Ohne Geheimnis (Befehlszeile vor der Abfrage) nur Art und Zweck; mit Geheimnis dieselbe Prüfung wie beim Verbinden.
+            return profile.Secret is null ? null : Transports.Http.SafeFirewallApi.SecretProblem(profile.RevealSecret());
         }
         if (profile.Kind == CredentialKind.ApiToken)
             return ProxmoxTokens.IdProblem(profile.UserName) ?? (IsUsable(profile) ? null : UnusableProfileText(profile.Purpose));

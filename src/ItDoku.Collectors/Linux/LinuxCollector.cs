@@ -57,7 +57,9 @@ public sealed class LinuxCollector : ICollector
             ? $"Netzwerkgerät ({found.Platform.Name}, erkannt über {found.Source}): kein Linux-Zugang; wird nur über die SSH-CLI gelesen (Profil „Nur Netzwerkgeräte“)"
             : StoragePlatforms.Detect(target, shared.Published(StoragePlatforms.SnmpPublishedKey)) is { } storage
                 ? $"Speichersystem ({storage.Platform.Name}, erkannt über {storage.Source}): kein Linux-Zugang; wird nur über die SSH-CLI gelesen (Profil „Nur Speichersysteme“)"
-                : null;
+                : Firewall.FirewallPlatforms.DetectedBySnmp(target, shared.Published(Firewall.FirewallPlatforms.SnmpPublishedKey))
+                    ? "Firewall (erkannt über SNMP): kein Linux-Zugang; Firewalls werden nur über ihre API gelesen (in die Geräteliste eintragen)"
+                    : null;
 
     /// <summary>Nur ausdrücklich für Linux angelegte Profile (siehe Klassenbeschreibung).</summary>
     public bool Accepts(CredentialProfile profile) => profile.Purpose == CredentialPurpose.Linux;

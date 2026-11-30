@@ -109,6 +109,14 @@ internal static class SnmpReader
             ctx.Publish(NetCli.NetPlatforms.SnmpPublishedKey, $"{ctx.Target.Address.Trim()}|{platform}");
         else if (StorageCli.StoragePlatforms.FromSnmp(Text(byOid.GetValueOrDefault(SysObjectId)), Text(byOid.GetValueOrDefault(SysDescr))) is { } storage)
             ctx.Publish(StorageCli.StoragePlatforms.SnmpPublishedKey, $"{ctx.Target.Address.Trim()}|{storage}");
+        // Firewalls nur als Hinweis: Ihr API-Schlüssel geht nie an ein Gerät, das nur SNMP für eine Firewall hält.
+        if (Firewall.FirewallPlatforms.FromSnmp(Text(byOid.GetValueOrDefault(SysObjectId)), Text(byOid.GetValueOrDefault(SysDescr))) is { } firewall)
+        {
+            // Für Linux: ein erkanntes Firewall-Gerät bekommt kein Linux-Profil (wie Netzwerkgeräte und Speichersysteme).
+            ctx.Publish(Firewall.FirewallPlatforms.SnmpPublishedKey, $"{ctx.Target.Address.Trim()}|{firewall.Id}");
+            if (Firewall.FirewallPlatforms.Listed(ctx.Target) is null && Firewall.FirewallCollector.Reads(firewall))
+                ctx.Output.Warnings.Add(Firewall.FirewallPlatforms.ListHint(firewall, ctx.Target.Address.Trim()));
+        }
 
         var raw = new JsonObject();
         var read = await ctx.OnceAsync(key, async () =>

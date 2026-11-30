@@ -23,6 +23,8 @@ public interface ICollector
     bool AppliesTo(Target target);
     /// <summary>Ob ein Profil passender Art hier sinnvoll ist (z. B. am DC keine lokalen Konten).</summary>
     bool Accepts(CredentialProfile profile) => true;
+    /// <summary>Wie <see cref="Accepts(CredentialProfile)"/>, für ein bestimmtes Ziel (z. B. Profilart je Firewall-Plattform).</summary>
+    bool Accepts(CredentialProfile profile, Target target) => true;
     /// <summary>Reihenfolge der passenden Profile; Standard: wie vom Techniker eingetragen.</summary>
     IEnumerable<CredentialProfile> Order(IEnumerable<CredentialProfile> profiles) => profiles;
 
