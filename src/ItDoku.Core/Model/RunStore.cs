@@ -30,9 +30,12 @@ public sealed class RunStore : IDisposable
         _log = new StreamWriter(Path.Combine(directory, "run.log"), append: true, Encoding.UTF8) { AutoFlush = true };
     }
 
+    /// <summary>Ordner des Kunden mit seinen Laufordnern; dort liegen auch die gespeicherten Host-Schlüssel und Zertifikate.</summary>
+    public static string CustomerDirectory(string outputRoot, string customer) => Path.Combine(outputRoot, SafeName(customer));
+
     public static RunStore Create(string outputRoot, string customer, DateTimeOffset start)
     {
-        var dir = Path.Combine(outputRoot, SafeName(customer), start.ToString("yyyy-MM-dd_HHmmss"));
+        var dir = Path.Combine(CustomerDirectory(outputRoot, customer), start.ToString("yyyy-MM-dd_HHmmss"));
         // Zwei Läufe in derselben Sekunde dürfen sich nicht gegenseitig überschreiben.
         var candidate = dir;
         for (var i = 2; System.IO.Directory.Exists(candidate); i++) candidate = $"{dir}_{i}";

@@ -127,7 +127,7 @@ public sealed class CollectContext
     public void MarkAuthenticated() => _authenticated?.Invoke();
 
     /// <summary>
-    /// Die Anmeldung wurde angenommen, aber über einen ungeprüften Kanal (z. B. selbstsigniertes Zertifikat): Das Profil
+    /// Die Anmeldung wurde angenommen, aber über einen nicht bestätigten Kanal (z. B. selbstsigniertes Zertifikat, beim ersten Kontakt ungeprüft): Das Profil
     /// gilt nicht als bestätigt, die nächste Anmeldung mit ihm darf aber schon beginnen (weiter eine nach der anderen).
     /// </summary>
     public void MarkLoginAccepted() => _loginAccepted?.Invoke();
@@ -169,7 +169,9 @@ public sealed class CollectContext
     {
         // Auch eingepackt: HttpClient meldet einen Zielbereich-Verstoß aus dem Verbindungsaufbau als HttpRequestException.
         for (var e = ex; e is not null; e = e.InnerException)
-            if (e is AuthenticationFailedException or OperationCanceledException or ReadOnlyViolationException or ScopeViolationException)
+            // Ein geändertes TLS-Zertifikat betrifft das ganze Ziel, nicht einen Abschnitt: kein „Teilergebnis“ mit Lücken.
+            if (e is AuthenticationFailedException or OperationCanceledException or ReadOnlyViolationException or ScopeViolationException
+                or IdentityChangedException)
                 return true;
         return false;
     }

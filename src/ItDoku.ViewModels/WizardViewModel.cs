@@ -191,6 +191,73 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         if (file is not null) RvToolsFiles.Remove(file);
     }
 
+    /// <summary>
+    /// Gespeicherte TLS-Zertifikate und SSH-Host-Schlüssel des Kunden (unter „Erweitert“). Vergessen nur nach einem bekannten
+    /// Wechsel (Firmware-Update, neues Zertifikat, HA-Partner): Beim nächsten Kontakt gilt das Gerät wieder als neu.
+    /// </summary>
+    public ObservableCollection<KnownPeerItem> KnownPeerItems { get; } = [];
+
+    [ObservableProperty] public partial string KnownPeersStatus { get; set; } = "";
+
+    // Die Liste gehört zu Kunde und Ausgabeordner, aus denen sie geladen wurde: Ändert sich einer, sonst träfe „Vergessen“
+    // dieselben Adressen beim anderen Kunden.
+    partial void OnCustomerChanged(string value) => ClearKnownPeers();
+
+    partial void OnOutputDirectoryChanged(string value) => ClearKnownPeers();
+
+    private void ClearKnownPeers()
+    {
+        if (KnownPeerItems.Count == 0) return;
+        KnownPeerItems.Clear();
+        KnownPeersStatus = "Kunde oder Ausgabeordner geändert: bitte neu anzeigen.";
+    }
+
+    [RelayCommand]
+    private void LoadKnownPeers() => KnownPeersStatus = ReloadKnownPeers();
+
+    private string ReloadKnownPeers()
+    {
+        KnownPeerItems.Clear();
+        if (string.IsNullOrWhiteSpace(Customer) || string.IsNullOrWhiteSpace(OutputDirectory)) return "Zuerst Kunde und Ausgabeordner angeben.";
+        try
+        {
+            foreach (var peer in KnownPeers.List(OutputDirectory.Trim(), Customer.Trim())) KnownPeerItems.Add(new KnownPeerItem(peer));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or ArgumentException)
+        {
+            return "Nicht lesbar: " + ex.Message;
+        }
+        return KnownPeerItems.Count == 0 ? "Für diesen Kunden ist nichts gespeichert." : $"{KnownPeerItems.Count} gespeichert.";
+    }
+
+    [RelayCommand]
+    private void ForgetKnownPeers()
+    {
+        // Ein laufender Lauf hält seine Einträge im Speicher und schriebe vergessene zurück.
+        if (IsBusy) return;
+        var chosen = KnownPeerItems.Where(p => p.IsSelected).Select(p => p.Peer).ToList();
+        if (chosen.Count == 0)
+        {
+            KnownPeersStatus = "Nichts ausgewählt.";
+            return;
+        }
+        var list = string.Join("\n", chosen.Select(p => $"{p.Kind} {p.Key}"));
+        if (!_shell.Confirm($"Diese Einträge des Kunden „{Customer.Trim()}“ vergessen?\n\n{list}\n\nBeim nächsten Kontakt gelten die Geräte wieder als neu und werden "
+                            + "ungeprüft gespeichert. Nur bei bekanntem Wechsel (Firmware-Update, neues Zertifikat, HA-Partner)."))
+            return;
+        string done;
+        try
+        {
+            done = $"{KnownPeers.Forget(OutputDirectory.Trim(), Customer.Trim(), chosen)} vergessen. ";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or ArgumentException)
+        {
+            KnownPeersStatus = "Nicht gespeichert: " + ex.Message;
+            return;
+        }
+        KnownPeersStatus = done + ReloadKnownPeers();
+    }
+
     private bool TryBuildProject()
     {
         var project = new ProjectDefinition

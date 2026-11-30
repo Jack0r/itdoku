@@ -215,6 +215,13 @@ public sealed class AuthenticationFailedException(string message, Exception? inn
 /// <summary>Eine verändernde Aktion wurde blockiert (Read-only-Erzwingung).</summary>
 public sealed class ReadOnlyViolationException(string message) : Exception(message);
 
+/// <summary>
+/// TLS-Zertifikat oder SSH-Host-Schlüssel eines Ziels weicht vom gespeicherten ab (möglicher Mittelsmann). Die Verbindung brach
+/// vor der Anmeldung ab, Zugangsdaten wurden nicht gesendet. Bewusst keine IOException: Collectors fangen die oft je Abschnitt ab und machen
+/// weiter; diese Ausnahme soll bis zum Runner durchgehen (kein weiteres Profil an diesem Ziel, keine Profilsperre).
+/// </summary>
+public sealed class IdentityChangedException(string message) : Exception(message);
+
 public static class ExceptionExtensions
 {
     /// <summary>Die innerste Ausnahme (eigentliche Ursache hinter HttpRequestException, AggregateException usw.).</summary>

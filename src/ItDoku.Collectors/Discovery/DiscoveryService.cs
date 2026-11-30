@@ -117,7 +117,7 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
         // Das Redfish-Stammverzeichnis ist laut Standard ohne Anmeldung lesbar und nennt Hersteller und Produkt.
         try
         {
-            var settings = transport.WithTimeout(TimeSpan.FromSeconds(5));
+            var settings = transport.ForDiscovery(TimeSpan.FromSeconds(5));
             using var http = new SafeHttp(settings);
             using var doc = await http.GetJsonAsync(new Uri($"https://{target.Address}/redfish/v1/"), ct).ConfigureAwait(false);
             var root = doc.RootElement;
@@ -137,7 +137,7 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
         // Die Dienstbeschreibung (RetrieveServiceContent) ist ohne Anmeldung abrufbar: vCenter oder ESXi, Version, Build.
         try
         {
-            using var vim = new SafeVim(transport.WithTimeout(TimeSpan.FromSeconds(5)), target.Address, port: port);
+            using var vim = new SafeVim(transport.ForDiscovery(TimeSpan.FromSeconds(5)), target.Address, port: port);
             var about = await vim.ConnectAsync(ct).ConfigureAwait(false);
             string? Value(string name) => about.Element(XName.Get(name, "urn:vim25"))?.Value is { Length: > 0 and <= 200 } v ? v : null;
             if (Value("apiType") is not ("VirtualCenter" or "HostAgent")) return;
@@ -162,7 +162,7 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
         // Netz kann beides vorspielen. Deshalb soll das Token nur lesen dürfen (PVEAuditor), siehe Datenblatt.
         try
         {
-            using var http = new SafeHttp(transport.WithTimeout(TimeSpan.FromSeconds(5)));
+            using var http = new SafeHttp(transport.ForDiscovery(TimeSpan.FromSeconds(5)));
             var (_, server, body) = await http.ProbeAsync(new Uri(ProxmoxReader.BaseUri(target.Address, port), "access/domains"), ct).ConfigureAwait(false);
             if (ProxmoxFingerprints.IsProxmoxVe(server) && ProxmoxFingerprints.HasPveRealm(body)) target.Fingerprints[ProxmoxFingerprints.Server] = server!;
         }

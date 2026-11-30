@@ -21,7 +21,10 @@ public sealed class TestHttpServer : IAsyncDisposable
     private readonly Task _loop;
     private readonly Func<string, string> _respond;
     private readonly Func<string, string>? _respondToRequest;
-    private readonly X509Certificate2? _certificate;
+    private X509Certificate2? _certificate;
+    private RSA? _key;
+    /// <summary>Ersetzte Zertifikate und Schlüssel: erst am Ende freigeben, eine laufende Verbindung kann sie noch nutzen.</summary>
+    private readonly List<IDisposable> _retired = [];
     private int _connections;
 
     public ConcurrentQueue<string> RequestLines { get; } = new();
@@ -40,7 +43,7 @@ public sealed class TestHttpServer : IAsyncDisposable
     {
         _respondToRequest = respondToRequest;
         _respond = respond ?? (_ => Response(200, "{}"));
-        if (tls) _certificate = SelfSigned();
+        if (tls) (_key, _certificate) = SelfSigned(null);
         _listener = new TcpListener(IPAddress.Loopback, 0);
         _listener.Start();
         Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
@@ -56,13 +59,28 @@ public sealed class TestHttpServer : IAsyncDisposable
         return sb.ToString();
     }
 
-    private static X509Certificate2 SelfSigned()
+    /// <summary>Aktuelles Zertifikat des Servers (für die Erwartung an den gespeicherten Fingerabdruck).</summary>
+    public X509Certificate2 Certificate => _certificate ?? throw new InvalidOperationException("Server ohne TLS");
+
+    /// <summary>
+    /// Zertifikat wechseln wie nach einem Reset oder Firmware-Update: mit neuem Schlüssel (<paramref name="sameKey"/> false)
+    /// oder neu ausgestellt mit demselben Schlüssel. Gilt ab der nächsten Verbindung.
+    /// </summary>
+    public void ReplaceCertificate(bool sameKey)
     {
-        using var key = RSA.Create(2048);
+        if (_certificate is not null) _retired.Add(_certificate);
+        if (!sameKey && _key is not null) _retired.Add(_key);
+        (_key, _certificate) = SelfSigned(sameKey ? _key : null);
+    }
+
+    private static (RSA Key, X509Certificate2 Certificate) SelfSigned(RSA? existing)
+    {
+        var key = existing ?? RSA.Create(2048);
         var request = new CertificateRequest("CN=127.0.0.1", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        using var cert = request.CreateSelfSigned(DateTimeOffset.Now.AddDays(-1), DateTimeOffset.Now.AddDays(1));
+        // Laufzeit leicht verschieden: Ein neu ausgestelltes Zertifikat mit gleichem Schlüssel ist sicher ein anderes (Fingerabdruck).
+        using var cert = request.CreateSelfSigned(DateTimeOffset.Now.AddDays(-1), DateTimeOffset.Now.AddDays(1).AddSeconds(Random.Shared.Next(1, 1000)));
         // SChannel braucht einen gespeicherten Schlüssel; ein flüchtiger reicht nicht.
-        return X509CertificateLoader.LoadPkcs12(cert.Export(X509ContentType.Pfx), null);
+        return (key, X509CertificateLoader.LoadPkcs12(cert.Export(X509ContentType.Pfx), null));
     }
 
     private async Task AcceptLoop()
@@ -85,7 +103,7 @@ public sealed class TestHttpServer : IAsyncDisposable
             if (_certificate is not null)
             {
                 var ssl = new SslStream(stream, leaveInnerStreamOpen: false);
-                try { await ssl.AuthenticateAsServerAsync(_certificate); }
+                try { await ssl.AuthenticateAsServerAsync(_certificate!); }
                 catch { return; }
                 stream = ssl;
             }
@@ -126,5 +144,7 @@ public sealed class TestHttpServer : IAsyncDisposable
         try { await _loop; } catch { /* beendet */ }
         _cts.Dispose();
         _certificate?.Dispose();
+        _key?.Dispose();
+        foreach (var d in _retired) d.Dispose();
     }
 }

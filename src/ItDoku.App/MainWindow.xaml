@@ -117,6 +117,7 @@
                             <Grid.RowDefinitions>
                                 <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
                                 <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                                <RowDefinition /><RowDefinition /><RowDefinition />
                             </Grid.RowDefinitions>
                             <TextBlock Text="Gleichzeitige Abfragen" VerticalAlignment="Center" />
                             <TextBox Grid.Column="1" Text="{Binding Parallelism, UpdateSourceTrigger=PropertyChanged}" />
@@ -149,6 +150,36 @@
                                      Text="{Binding NetworkDevicesText, UpdateSourceTrigger=PropertyChanged}" />
                             <TextBlock Grid.Row="12" Grid.ColumnSpan="3" Style="{StaticResource Hint}" TextWrapping="Wrap" MaxWidth="560" HorizontalAlignment="Left"
                                        Text="{Binding NetworkDevicesHint, Mode=OneTime}" />
+                            <TextBlock Grid.Row="13" Text="Gespeicherte Zertifikate und SSH-Host-Schlüssel dieses Kunden" VerticalAlignment="Center" Margin="0,8,0,0" TextWrapping="Wrap"
+                                       ToolTip="ITDoku speichert beim ersten Kontakt das TLS-Zertifikat bzw. den SSH-Host-Schlüssel jedes Geräts (je Kunde im Ausgabeordner). Ein späterer Wechsel bricht die Verbindung ab, bevor Zugangsdaten gesendet werden." />
+                            <StackPanel Grid.Row="13" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,8,0,0">
+                                <Button Content="Anzeigen" Command="{Binding LoadKnownPeersCommand}" Margin="0,2,6,2" />
+                                <Button Content="Ausgewählte vergessen …" Command="{Binding ForgetKnownPeersCommand}" Margin="0,2" />
+                            </StackPanel>
+                            <DataGrid Grid.Row="14" Grid.ColumnSpan="3" ItemsSource="{Binding KnownPeerItems}" AutoGenerateColumns="False" CanUserAddRows="False"
+                                      HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#EEEEEE" MaxHeight="180" MaxWidth="560"
+                                      HorizontalAlignment="Left" Margin="0,2" CanUserDeleteRows="False">
+                                <DataGrid.Columns>
+                                    <DataGridTemplateColumn Header="" Width="34">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <CheckBox IsChecked="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" />
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTextColumn Header="Art" Binding="{Binding Peer.Kind, Mode=OneWay}" IsReadOnly="True" Width="130" />
+                                    <DataGridTextColumn Header="Gerät" Binding="{Binding Peer.Key, Mode=OneWay}" IsReadOnly="True" Width="150" />
+                                    <DataGridTextColumn Header="Fingerabdruck" Binding="{Binding Peer.Fingerprint, Mode=OneWay}" IsReadOnly="True" Width="*">
+                                        <DataGridTextColumn.CellStyle>
+                                            <Style TargetType="DataGridCell">
+                                                <Setter Property="ToolTip" Value="{Binding Peer.Fingerprint}" />
+                                            </Style>
+                                        </DataGridTextColumn.CellStyle>
+                                    </DataGridTextColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <TextBlock Grid.Row="15" Grid.ColumnSpan="3" Style="{StaticResource Hint}" TextWrapping="Wrap" MaxWidth="560" HorizontalAlignment="Left"
+                                       Text="{Binding KnownPeersStatus}" />
                             <TextBlock Grid.Row="10" Grid.ColumnSpan="3" Style="{StaticResource Hint}" Foreground="DarkRed" TextWrapping="Wrap" MaxWidth="560"
                                        HorizontalAlignment="Left" Visibility="{Binding LinuxSudo, Converter={StaticResource BoolVisible}}"
                                        Text="Achtung: Steht das Konto nicht in sudoers, meldet sudo jeden Versuch im Auth-Log und schickt in der Regel eine Sicherheits-Mail an root. Nur nach Absprache mit dem Kunden, am besten mit einem Eintrag in sudoers nur für diese Lesebefehle." />

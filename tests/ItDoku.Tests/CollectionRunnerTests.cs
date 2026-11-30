@@ -619,6 +619,38 @@ public sealed class CollectionRunnerTests : IDisposable
         Assert.All(both, r => Assert.Equal(CollectStatus.Ok, r.Status));
         Assert.Equal(["zzzqa-sw1 (127.0.0.1)", "zzzqa-sw1 (localhost)"], SnmpDoc(both).Subsections.Select(s => s.Title).Order(StringComparer.Ordinal));
     }
+
+    [Fact]
+    public async Task Changed_certificate_ends_the_target_without_blocking_the_profile_or_trying_the_next()
+    {
+        var (runner, store, events) = Create();
+        using var _s = store;
+        var first = Profile("ZZZ QA A");
+        var second = Profile("ZZZ QA B");
+        var tried = new List<string>();
+        // Im Abschnitt geworfen, wie aus einem Collector: Darf weder zum Hinweis („Teilergebnis“) werden noch das nächste Profil holen.
+        var collector = new FakeCollector(ctx => ctx.SectionAsync("lesen", () =>
+        {
+            lock (tried) tried.Add(ctx.Credential!.Name);
+            throw new IdentityChangedException("127.0.0.1:443: TLS-Zertifikat hat sich geändert");
+        }));
+
+        var results = await runner.RunAsync([Job("10.0.0.1", collector, first, second)], TestContext.Current.CancellationToken);
+
+        Assert.Equal(["ZZZ QA A"], tried);
+        Assert.Equal(CollectStatus.Failed, results[0].Status);
+        Assert.Contains(results[0].Errors, e => e.Contains("TLS-Zertifikat", StringComparison.Ordinal));
+        Assert.False(first.IsDisabled);
+        Assert.False(second.IsDisabled);
+        Assert.Contains(events, e => e.Level == RunEventLevel.Error && e.Message.Contains("TLS-Zertifikat", StringComparison.Ordinal));
+
+        // Gegenprobe: ein gewöhnlicher Lesefehler im Abschnitt bleibt ein Hinweis mit Teilergebnis.
+        var (runner2, store2, _) = Create();
+        using var _s2 = store2;
+        var partial = new FakeCollector(ctx => ctx.SectionAsync("lesen", () => throw new IOException("Lesefehler")));
+        var results2 = await runner2.RunAsync([Job("10.0.0.1", partial, Profile("ZZZ QA A"))], TestContext.Current.CancellationToken);
+        Assert.Equal(CollectStatus.Partial, results2[0].Status);
+    }
 }
 
 /// <summary>IProgress ohne SynchronizationContext: meldet sofort im aufrufenden Thread.</summary>

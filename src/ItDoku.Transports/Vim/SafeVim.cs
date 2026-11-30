@@ -65,6 +65,7 @@ public sealed class SafeVim : IDisposable
     private VimRef? _sessionManager;
     private bool _loggedIn;
     private long _lastResponseBytes;
+    private readonly TlsCertificateStore _certificates;
 
     /// <param name="deviceAccounts">
     /// Ziel mit eigenen Konten (ESXi direkt): Eine abgelehnte Anmeldung sperrt das Profil nicht für den Lauf, sondern
@@ -73,11 +74,14 @@ public sealed class SafeVim : IDisposable
     public SafeVim(TransportSettings settings, string host, CredentialProfile? credential = null, bool deviceAccounts = false, int port = 443)
     {
         AuthErrors.EnsureUsable(credential);
+        if (credential is not null && !settings.TlsCertificates.Enforced)
+            throw new ReadOnlyViolationException("Zugangsdaten nur mit geprüftem TLS-Zertifikat (nicht mit den Einstellungen der Gerätesuche)");
         _credential = credential;
         _deviceAccounts = deviceAccounts;
         _target = host;
+        _certificates = settings.TlsCertificates;
         _sdk = new UriBuilder(Uri.UriSchemeHttps, host, port, SdkPath).Uri;
-        var guard = new VimGuardHandler(settings.Audit) { InnerHandler = SafeHttp.CreateSocketsHandler(settings) };
+        var guard = new VimGuardHandler(settings.Audit, settings.TlsCertificates.Enforced) { InnerHandler = SafeHttp.CreateSocketsHandler(settings) };
         _client = new HttpClient(guard, disposeHandler: true)
         {
             Timeout = settings.Timeout,
@@ -296,6 +300,10 @@ public sealed class SafeVim : IDisposable
         {
             sent = await _client.SendAsync(request, ct).ConfigureAwait(false);
         }
+        catch (HttpRequestException ex) when (_certificates.Changed(ex, _sdk) is { } changed)
+        {
+            throw changed;
+        }
         catch (HttpRequestException ex) when (SafeHttp.FirstScopeViolation(ex) is { } scope)
         {
             // Wie bei SafeHttp: Der Runner soll den Verstoß gegen den Zielbereich als solchen erkennen.
@@ -369,13 +377,16 @@ public sealed class VimFaultException(string message, string fault) : IOExceptio
 /// Zweite, unabhängige Sperre vor dem Netz: nur POST an /sdk über HTTPS, nur freigegebene Methoden (aus dem Rumpf
 /// gelesen), keine gesperrten Eigenschaften, kein „alle Eigenschaften“. Audit-Eintrag je Aufruf mit Methodenname.
 /// </summary>
-internal sealed class VimGuardHandler(IAuditSink audit) : DelegatingHandler
+/// <param name="certificatesChecked">false nur für die Gerätesuche: dann allein RetrieveServiceContent (ohne Anmeldung, ohne Cookie).</param>
+internal sealed class VimGuardHandler(IAuditSink audit, bool certificatesChecked = true) : DelegatingHandler
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         var uri = request.RequestUri ?? throw new InvalidOperationException("Anfrage ohne Ziel");
         var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         var (method, reason) = Check(request.Method, uri, body);
+        if (reason is null && !certificatesChecked && (method != "RetrieveServiceContent" || request.Headers.Contains("Cookie")))
+            reason = "vSphere: ohne geprüftes TLS-Zertifikat (Gerätesuche) nur RetrieveServiceContent";
         var operation = $"SOAP {method ?? "?"}";
         if (reason is not null)
         {

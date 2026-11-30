@@ -308,6 +308,13 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
                 output.Errors.Add(ex.Message);
                 break;
             }
+            catch (IdentityChangedException ex)
+            {
+                // Kein Anmeldefehler (das Profil bleibt nutzbar) und kein weiteres Profil: Jedes ginge an denselben Gegenüber.
+                output.Status = CollectStatus.Failed;
+                output.Errors.Add(ex.Message);
+                break;
+            }
             catch (ReadOnlyViolationException ex)
             {
                 // Programmierfehler in einem Collector: blockiert und deutlich gemeldet.

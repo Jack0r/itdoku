@@ -36,6 +36,7 @@ public sealed class SafeHttp : IDisposable
     private readonly CredentialProfile? _credential;
     private readonly string _target;
     private readonly bool _deviceAccounts;
+    private readonly TlsCertificateStore _certificates;
 
     /// <param name="basicAuth">Benutzer und Kennwort (Basic) oder ein Proxmox-API-Token (<see cref="CredentialKind.ApiToken"/>).</param>
     /// <param name="deviceAccounts">
@@ -49,11 +50,14 @@ public sealed class SafeHttp : IDisposable
         // Firewall-Schlüssel gehen nur über SafeFirewallApi (Freigabeliste je Hersteller), nie als Basic-Anmeldung.
         if (basicAuth?.Kind == CredentialKind.ApiKey)
             throw new ArgumentException("API-Schlüssel nur über SafeFirewallApi", nameof(basicAuth));
+        if (basicAuth is not null && !settings.TlsCertificates.Enforced)
+            throw new ReadOnlyViolationException("Zugangsdaten nur mit geprüftem TLS-Zertifikat (nicht mit den Einstellungen der Gerätesuche)");
         _policy = writePolicy ?? HttpWritePolicy.ReadOnly;
         _deviceAccounts = deviceAccounts;
         _credential = basicAuth;
         _target = target;
-        var guard = new ReadOnlyGuardHandler(_policy, settings.Audit) { InnerHandler = CreateSocketsHandler(settings) };
+        _certificates = settings.TlsCertificates;
+        var guard = new ReadOnlyGuardHandler(_policy, settings.Audit, settings.TlsCertificates.Enforced) { InnerHandler = CreateSocketsHandler(settings) };
         _client = new HttpClient(guard, disposeHandler: true)
         {
             Timeout = settings.Timeout,
@@ -94,7 +98,7 @@ public sealed class SafeHttp : IDisposable
             var socket = await ScopedResolver.ConnectTcpAsync(context.DnsEndPoint.Host, context.DnsEndPoint.Port, settings.Scope, ct).ConfigureAwait(false);
             // Nachweis im Audit: tatsächlich verbundene Adresse, nicht nur der Name.
             settings.Audit.Record(context.DnsEndPoint.Host, "TCP", $"Verbindung {socket.RemoteEndPoint}", "ok");
-            return new NetworkStream(socket, ownsSocket: true);
+            return new TargetStream(socket, context.DnsEndPoint.Host, context.DnsEndPoint.Port);
         },
         SslOptions = new SslClientAuthenticationOptions
         {
@@ -106,18 +110,9 @@ public sealed class SafeHttp : IDisposable
                 RevocationMode = X509RevocationMode.NoCheck,
             },
             CertificateRevocationCheckMode = X509RevocationMode.NoCheck,
-            // BMCs, Switches und Storage haben fast immer selbstsignierte Zertifikate.
-            // Akzeptiert wird jedes Zertifikat; der Fingerabdruck landet im Audit-Log.
-            RemoteCertificateValidationCallback = (_, cert, _, errors) =>
-            {
-                if (errors != SslPolicyErrors.None && cert is not null)
-                {
-                    var c = cert as X509Certificate2 ?? new X509Certificate2(cert);
-                    settings.Audit.Record(c.Subject, "TLS", "Zertifikat ohne gültige Kette akzeptiert", errors.ToString(),
-                        $"SHA256 {c.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256)}");
-                }
-                return true;
-            },
+            // BMCs, Switches und Storage haben fast immer selbstsignierte Zertifikate: Geprüft wird nach dem ersten
+            // Kontakt (Fingerabdruck je Kunde), ein abweichendes Zertifikat bricht den Handshake ab.
+            RemoteCertificateValidationCallback = TlsCertificateStore.Callback(settings),
         },
     };
 
@@ -160,6 +155,10 @@ public sealed class SafeHttp : IDisposable
         try
         {
             response = await _client.SendAsync(request, ct).ConfigureAwait(false);
+        }
+        catch (HttpRequestException ex) when (request.RequestUri is { } uri && _certificates.Changed(ex, uri) is { } changed)
+        {
+            throw changed;
         }
         catch (HttpRequestException ex) when (FirstScopeViolation(ex) is { } scope)
         {
@@ -245,6 +244,10 @@ public sealed class SafeHttp : IDisposable
         {
             response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         }
+        catch (HttpRequestException ex) when (_certificates.Changed(ex, uri) is { } changed)
+        {
+            throw changed;
+        }
         catch (HttpRequestException ex) when (FirstScopeViolation(ex) is { } scope)
         {
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(scope).Throw();
@@ -324,7 +327,11 @@ public sealed class SafeHttp : IDisposable
     public void Dispose() => _client.Dispose();
 }
 
-internal sealed class ReadOnlyGuardHandler(HttpWritePolicy policy, IAuditSink audit) : DelegatingHandler
+/// <param name="certificatesChecked">
+/// false nur mit den Einstellungen der Gerätesuche (Zertifikat ungeprüft): Dann geht nichts hinaus, was Zugangsdaten tragen
+/// kann (Anmelde-Header, Cookies, ein Rumpf). Technisch erzwungen, nicht nur dadurch, dass die Suche keine Profile kennt.
+/// </param>
+internal sealed class ReadOnlyGuardHandler(HttpWritePolicy policy, IAuditSink audit, bool certificatesChecked = true) : DelegatingHandler
 {
     private static readonly string[] OverrideHeaders = ["X-HTTP-Method-Override", "X-HTTP-Method", "X-Method-Override"];
     internal static readonly string[] CredentialHeaders = ["Authorization", "X-Auth-Token", "vmware-api-session-id", SafeHttp.PanKeyHeader];
@@ -348,6 +355,9 @@ internal sealed class ReadOnlyGuardHandler(HttpWritePolicy policy, IAuditSink au
         // Einen Rumpf gibt es nur bei Anmelde-POSTs (Benutzername und Kennwort): nie unverschlüsselt.
         else if (request.Content is not null && uri.Scheme != Uri.UriSchemeHttps)
             reason = "Anfragen mit Inhalt (Zugangsdaten) werden nur über HTTPS gesendet";
+        else if (!certificatesChecked && (request.Content is not null || request.Headers.NonValidated.Contains("Cookie")
+                                          || CredentialHeaders.Any(h => request.Headers.NonValidated.Contains(h))))
+            reason = "Zugangsdaten nur mit geprüftem TLS-Zertifikat (nicht mit den Einstellungen der Gerätesuche)";
         // Firewall-APIs: Pfad, Parameter und Inhalt gegen die Freigabeliste (die Methode allein sagt dort nichts).
         else if (policy.Firewall is { } firewall)
             reason = await FirewallApiPolicy.CheckAsync(firewall, request, ct).ConfigureAwait(false);

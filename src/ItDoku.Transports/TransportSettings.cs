@@ -21,9 +21,24 @@ public sealed class TransportSettings(ScopePolicy scope, IAuditSink audit)
     /// <summary>SSH-Host-Schlüssel (TOFU); ohne Pfad nur für diesen Lauf im Speicher.</summary>
     public Ssh.SshHostKeyStore SshHostKeys { get; init; } = new(null);
 
+    /// <summary>TLS-Zertifikate (TOFU); ohne Pfad nur für diesen Lauf im Speicher.</summary>
+    public Http.TlsCertificateStore TlsCertificates { get; init; } = new(null);
+
     /// <summary>Gleiche Einstellungen mit anderem Zeitlimit (eine Stelle, damit neue Eigenschaften nicht verloren gehen).</summary>
-    public TransportSettings WithTimeout(TimeSpan timeout) =>
-        new(Scope, Audit) { Timeout = timeout, AllowSnmpVendorWalk = AllowSnmpVendorWalk, SshHostKeys = SshHostKeys };
+    public TransportSettings WithTimeout(TimeSpan timeout) => Copy(timeout, TlsCertificates);
+
+    private TransportSettings Copy(TimeSpan timeout, Http.TlsCertificateStore certificates) =>
+        new(Scope, Audit)
+        {
+            Timeout = timeout, AllowSnmpVendorWalk = AllowSnmpVendorWalk, SshHostKeys = SshHostKeys, TlsCertificates = certificates,
+        };
+
+    /// <summary>
+    /// Für die Gerätesuche: TLS-Zertifikate weder prüfen noch speichern (sie sendet keine Zugangsdaten; eine dort abgelehnte
+    /// Verbindung ließe das Gerät unerkannt, statt die Abweichung beim Auslesen zu melden). Die Wächter in SafeHttp und
+    /// SafeVim lassen damit nichts hinaus, was Zugangsdaten tragen kann; ein Architekturtest hält die Nutzung bei der Suche.
+    /// </summary>
+    public TransportSettings ForDiscovery(TimeSpan timeout) => Copy(timeout, Http.TlsCertificateStore.Unchecked);
 }
 
 /// <summary>

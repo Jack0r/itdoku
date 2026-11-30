@@ -5,6 +5,7 @@ using ItDoku.Core;
 using ItDoku.Core.Model;
 using ItDoku.Core.Scope;
 using ItDoku.Transports;
+using ItDoku.Transports.Http;
 using ItDoku.Transports.Ssh;
 
 namespace ItDoku.Collectors.Engine;
@@ -40,7 +41,8 @@ public sealed class RunSession : IDisposable
                 AllowSnmpVendorWalk = project.SnmpCapture == SnmpCaptureMode.VendorTree,
                 // Je Kunde neben den Laufordnern: Ein späterer Lauf erkennt einen geänderten Schlüssel. Nicht je Ausgabeordner,
                 // sonst träfen gleiche private Adressen verschiedener Kunden aufeinander.
-                SshHostKeys = new SshHostKeyStore(Path.Combine(Path.GetDirectoryName(Store.Directory)!, SshHostKeyStore.FileName)),
+                SshHostKeys = new SshHostKeyStore(SshHostKeyStore.PathIn(RunStore.CustomerDirectory(project.OutputDirectory, project.Customer))),
+                TlsCertificates = new TlsCertificateStore(TlsCertificateStore.PathIn(RunStore.CustomerDirectory(project.OutputDirectory, project.Customer))),
             };
             Store.WriteJson("project.json", project);
             Store.WriteJson("run.json", new RunInfo(project.Customer, Started));

@@ -43,7 +43,7 @@ internal static partial class ProxmoxReader
 
         ctx.Step("Anmelden (API-Token)");
         var version = await api.GetAsync("version").ConfigureAwait(false);
-        // Wie bei vSphere kein MarkAuthenticated: Das Zertifikat ist ungeprüft.
+        // Wie bei vSphere kein MarkAuthenticated: Das Zertifikat ist beim ersten Kontakt ungeprüft.
         ctx.MarkLoginAccepted();
 
         ctx.Step("Cluster-Zustand lesen");

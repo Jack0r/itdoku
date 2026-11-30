@@ -36,6 +36,7 @@ internal static class CliMain
             {
                 "preflight" => Preflight(opts),
                 "run" => await Run(opts, cts.Token),
+                "forget" => Forget(opts),
                 _ => Report(opts),
             };
         }
@@ -62,6 +63,7 @@ internal static class CliMain
         ["preflight"] = ["output"],
         ["run"] = ["customer", "range", "exclude", "target", "user", "purpose", "storage-device", "token", "snmp-user", "snmp-auth", "snmp-priv", "snmp-community", "output", "rvtools", "ups-runtime", "ups-load", "ups-battery-age", "uplink-macs", "mitschnitt", "ssh-key", "linux-sudo", "network-device", "enable", "firewall-device", "firewall-key"],
         ["report"] = ["run", "customer"],
+        ["forget"] = ["customer", "output", "target"],
     };
 
     private static int Preflight(Options o)
@@ -71,6 +73,36 @@ internal static class CliMain
         foreach (var r in results)
             Console.WriteLine($"[{Label(r.Status)}] {r.Name}: {r.Message}");
         return results.Any(r => r.Status == CheckStatus.Error) ? 1 : 0;
+    }
+
+    /// <summary>
+    /// Gespeicherte TLS-Zertifikate und SSH-Host-Schlüssel eines Kunden anzeigen (ohne --target) oder vergessen.
+    /// Ein --target ohne Treffer ist ein Fehler, damit ein Tippfehler nicht still „erledigt“ meldet.
+    /// </summary>
+    private static int Forget(Options o)
+    {
+        var customer = o.Single("customer") ?? throw new ArgumentException("--customer fehlt");
+        var output = o.Single("output") ?? RunPlanning.DefaultOutputDirectory;
+        var peers = KnownPeers.List(output, customer);
+        var targets = o.Many("target");
+        Console.WriteLine($"Kundenordner: {Path.GetFullPath(RunStore.CustomerDirectory(output, customer))}");
+        if (targets.Count == 0)
+        {
+            if (peers.Count == 0) Console.WriteLine("Keine gespeicherten Zertifikate oder Host-Schlüssel.");
+            foreach (var p in peers) Console.WriteLine($"{p.Kind,-18} {p.Key,-28} {p.Fingerprint}");
+            return 0;
+        }
+        var chosen = new List<KnownPeer>();
+        foreach (var target in targets)
+        {
+            var matches = KnownPeers.Matching(peers, target);
+            if (matches.Count == 0) throw new ArgumentException($"--target {target}: kein gespeicherter Eintrag (ohne --target werden alle aufgelistet)");
+            chosen.AddRange(matches);
+        }
+        chosen = [.. chosen.Distinct()];
+        foreach (var p in chosen) Console.WriteLine($"Vergessen: {p.Kind} {p.Key} ({p.Fingerprint})");
+        Console.WriteLine($"{KnownPeers.Forget(output, customer, chosen)} Einträge vergessen; beim nächsten Kontakt gelten diese Geräte wieder als neu.");
+        return 0;
     }
 
     /// <summary>
@@ -417,6 +449,11 @@ internal static class CliMain
                 nur mit Zustimmung des Kunden).
             itdoku-cli report --run <Laufordner> [--customer <Name>]
                 Dokumente aus vorhandenen Rohdaten neu erzeugen.
+            itdoku-cli forget --customer <Name> [--output <Ordner>] [--target <Adresse[:Port]> …]
+                Gespeicherte TLS-Zertifikate und SSH-Host-Schlüssel des Kunden auflisten (ohne --target) oder
+                vergessen. Adresse:Port trifft ein Zertifikat, eine bloße Adresse alle Zertifikate dieser Adresse und
+                ihren SSH-Host-Schlüssel. Nur bei bekanntem Wechsel (Firmware-Update, neues Zertifikat, HA-Partner):
+                beim nächsten Kontakt gilt das Gerät wieder als neu. Nicht während eines Laufs desselben Kunden.
             """);
         return exitCode;
     }

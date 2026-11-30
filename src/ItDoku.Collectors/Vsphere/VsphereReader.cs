@@ -85,7 +85,7 @@ internal static class VsphereReader
             await vim.LogoutAsync(CancellationToken.None).ConfigureAwait(false);
             throw;
         }
-        // Bewusst kein MarkAuthenticated: Das Zertifikat ist ungeprüft, ein fremder Dienst könnte jedes Kennwort „annehmen“.
+        // Bewusst kein MarkAuthenticated: Das Zertifikat ist beim ersten Kontakt ungeprüft, ein fremder Dienst könnte jedes Kennwort „annehmen“.
         // Die Profilsperre wird aber freigegeben, damit nicht alle Hosts mit demselben Profil nacheinander warten.
         ctx.MarkLoginAccepted();
         var raw = new JsonObject { ["about"] = About(about) };

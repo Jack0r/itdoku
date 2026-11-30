@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -8,62 +7,13 @@ using Renci.SshNet.Common;
 
 namespace ItDoku.Transports.Ssh;
 
-/// <summary>
-/// Host-Schlüssel nach "Trust on first use" je Projekt: Der erste Kontakt wird gespeichert,
-/// ein später abweichender Schlüssel führt zum Abbruch (möglicher Mittelsmann).
-/// Liegt im Projektordner, nicht im Benutzerprofil.
-/// </summary>
-public sealed class SshHostKeyStore
+/// <summary>Host-Schlüssel nach "Trust on first use" je Kunde, Eintrag je Host (siehe <see cref="TofuStore"/>).</summary>
+public sealed class SshHostKeyStore(string? path) : TofuStore(path)
 {
     public const string FileName = "ssh-hostkeys.json";
 
-    private readonly string? _path;
-    private readonly ConcurrentDictionary<string, string> _keys;
-    /// <summary>Hosts, deren Schlüssel schon vor diesem Lauf gespeichert war (nur diese gelten als bestätigt).</summary>
-    private readonly HashSet<string> _before;
-    private readonly Lock _lock = new();
-
-    /// <remarks>
-    /// Ein Schlüssel je Host, mit seinem Typ: Bietet der Server später einen anderen Typ an, gilt das als Abweichung
-    /// (sonst könnte ein Mittelsmann mit einem anderen Typ als „neu“ durchgehen). Eine unlesbare Datei bricht ab, statt
-    /// still ohne die gespeicherten Schlüssel weiterzumachen.
-    /// </remarks>
-    public SshHostKeyStore(string? path)
-    {
-        _path = path;
-        _keys = path is not null && File.Exists(path)
-            ? new(JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path)) ?? [])
-            : new();
-        _before = [.. _keys.Keys];
-    }
-
-    /// <summary>
-    /// Ob der Schlüssel dieses Hosts schon vor diesem Lauf bekannt war. Ein im Lauf eben erst gespeicherter (erster Kontakt,
-    /// z. B. beim vorigen Profil) zählt nicht: Er ist nicht bestätigt.
-    /// </summary>
-    public bool KnownBeforeRun(string host) => _before.Contains(host);
-
-    /// <returns>true, wenn der Schlüssel bekannt oder neu ist; false bei Abweichung.</returns>
-    public bool Verify(string host, string fingerprint)
-    {
-        var stored = _keys.GetOrAdd(host, fingerprint);
-        if (stored != fingerprint) return false;
-        Save();
-        return true;
-    }
-
-    private void Save()
-    {
-        if (_path is null) return;
-        lock (_lock)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_path))!);
-            // Erst vollständig schreiben, dann ersetzen: Ein Abbruch mittendrin hinterlässt keine halbe Datei.
-            var temp = _path + ".neu";
-            File.WriteAllText(temp, JsonSerializer.Serialize(_keys, new JsonSerializerOptions { WriteIndented = true }));
-            File.Move(temp, _path, overwrite: true);
-        }
-    }
+    /// <summary>Datei des Kunden (Ordner mit seinen Laufordnern).</summary>
+    public static string PathIn(string customerDirectory) => Path.Combine(customerDirectory, FileName);
 }
 
 /// <summary>Ergebnis eines Befehls im eigenen Kanal: Ausgabe, Exit-Status (null bei Zeitlimit) und Anfang der Fehlerausgabe.</summary>
@@ -142,7 +92,7 @@ public sealed partial class SafeSsh : IDisposable
         {
             client.Dispose();
             ctx.Audit.Record(host, "SSH", "Verbindung", "abgebrochen", $"Host-Schlüssel weicht ab: {mismatch}");
-            throw new InvalidOperationException($"{host}: SSH-Host-Schlüssel hat sich geändert ({mismatch}). Abbruch wegen möglichem Mittelsmann.");
+            throw new IdentityChangedException($"{host}: SSH-Host-Schlüssel hat sich geändert ({mismatch}). Abbruch wegen möglichem Mittelsmann. Ist der Wechsel bekannt (Neuinstallation, Firmware-Update), den gespeicherten Schlüssel unter „Erweitert“ bzw. mit itdoku-cli forget vergessen.");
         }
         catch
         {

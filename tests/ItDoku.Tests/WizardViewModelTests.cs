@@ -81,6 +81,13 @@ public sealed class WizardViewModelTests
         public string? PickFolder(string initialDirectory) => @"X:\Stick";
         public List<string> PickedFiles { get; } = [];
         public IReadOnlyList<string> PickRvToolsFiles() => PickedFiles;
+        public bool ConfirmAnswer { get; set; } = true;
+        public List<string> Confirmations { get; } = [];
+        public bool Confirm(string message)
+        {
+            Confirmations.Add(message);
+            return ConfirmAnswer;
+        }
     }
 
     private static (WizardViewModel Vm, FakeEngine Engine, FakeShell Shell) Create()
@@ -1101,5 +1108,57 @@ public sealed class WizardViewModelTests
         // Gegenprobe: ohne Häkchen kommt kein sudo ins Projekt.
         await GoToTargets(vm);
         Assert.False(engine.LastRun!.Project.LinuxSudo);
+    }
+    [Fact]
+    public void Stored_certificates_can_be_listed_and_forgotten_after_confirmation()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "itdoku-vm-peers-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var (vm, _, shell) = Create();
+            vm.OutputDirectory = root;
+            var dir = RunStore.CustomerDirectory(root, vm.Customer);
+            Directory.CreateDirectory(dir);
+            var file = Path.Combine(dir, ItDoku.Transports.Http.TlsCertificateStore.FileName);
+            File.WriteAllText(file, """{"192.0.2.1:443":"SPKI SHA256:aaa","192.0.2.2:443":"SPKI SHA256:bbb"}""");
+
+            vm.LoadKnownPeersCommand.Execute(null);
+            Assert.Equal(2, vm.KnownPeerItems.Count);
+            vm.KnownPeerItems.Single(p => p.Peer.Key == "192.0.2.1:443").IsSelected = true;
+
+            // Gegenprobe: „Nein“ in der Rückfrage lässt alles stehen.
+            shell.ConfirmAnswer = false;
+            vm.ForgetKnownPeersCommand.Execute(null);
+            Assert.Equal(2, ItDoku.Transports.TofuStore.ReadEntries(file).Count);
+            Assert.Contains("192.0.2.1:443", Assert.Single(shell.Confirmations), StringComparison.Ordinal);
+
+            shell.ConfirmAnswer = true;
+            vm.ForgetKnownPeersCommand.Execute(null);
+            Assert.Equal("192.0.2.2:443", Assert.Single(ItDoku.Transports.TofuStore.ReadEntries(file)).Key);
+            Assert.Equal("192.0.2.2:443", Assert.Single(vm.KnownPeerItems).Peer.Key);
+            Assert.StartsWith("1 vergessen", vm.KnownPeersStatus, StringComparison.Ordinal);
+            Assert.Contains("ZZZ QA Kunde", shell.Confirmations[^1], StringComparison.Ordinal);
+
+            // Anderer Kunde: Die alte Auswahl darf dort nichts vergessen.
+            vm.KnownPeerItems.Single().IsSelected = true;
+            vm.Customer = "ZZZ QA Anderer";
+            Assert.Empty(vm.KnownPeerItems);
+            vm.ForgetKnownPeersCommand.Execute(null);
+            Assert.Equal(2, shell.Confirmations.Count);
+            Assert.Single(ItDoku.Transports.TofuStore.ReadEntries(file));
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Forgetting_without_selection_asks_nothing()
+    {
+        var (vm, _, shell) = Create();
+        vm.ForgetKnownPeersCommand.Execute(null);
+        Assert.Empty(shell.Confirmations);
+        Assert.Equal("Nichts ausgewählt.", vm.KnownPeersStatus);
     }
 }

@@ -44,7 +44,7 @@ internal static class VeeamRest
             ctx.Output.Warnings.Add($"REST-API nicht nutzbar ({ex.Innermost().Message}).");
             return null;
         }
-        // Bewusst kein MarkAuthenticated: Das Zertifikat ist ungeprüft, ein fremder Dienst könnte jedes Kennwort
+        // Bewusst kein MarkAuthenticated: Das Zertifikat ist beim ersten Kontakt ungeprüft, ein fremder Dienst könnte jedes Kennwort
         // „annehmen“. Ein Token hier bestätigt das Profil also nicht für den übrigen Lauf.
         http.SetBearer(token);
 

@@ -11,7 +11,7 @@ namespace ItDoku.Collectors.Veeam;
 /// <summary>
 /// Veeam Backup &amp; Replication. Zuerst das PowerShell-Modul per Remoting auf dem VBR-Server (v11/v12,
 /// Windows PowerShell 5.1, Kerberos: kein Kennwort auf der Leitung). Die REST-API (ab v12, Port 9419) nur als
-/// Rückfall: Sie braucht das Kennwort im Klartext (TLS mit meist selbstsigniertem, also ungeprüftem Zertifikat),
+/// Rückfall: Sie braucht das Kennwort im Klartext (TLS mit meist selbstsigniertem Zertifikat, beim ersten Kontakt ungeprüft),
 /// und ein fremder Dienst auf dem Port bekäme es. Beide Wege liefern dasselbe Datenmodell unter "veeam".
 /// </summary>
 public sealed class VeeamCollector : ICollector

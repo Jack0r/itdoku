@@ -113,7 +113,7 @@ internal static partial class RedfishReader
         // null: Redfish-Gerät ohne Server (z. B. Gehäuse-Management).
         var systems = await s.GetAsync(new Uri(baseUri, Root + "/Systems"), notFoundAsNull: true).ConfigureAwait(false);
         s.LoggedIn = true;
-        // Bewusst kein MarkAuthenticated: Das Zertifikat ist ungeprüft, ein fremder Dienst könnte jedes Kennwort „annehmen“.
+        // Bewusst kein MarkAuthenticated: Das Zertifikat ist beim ersten Kontakt ungeprüft, ein fremder Dienst könnte jedes Kennwort „annehmen“.
 
         // Gleich anhängen: Bei Zeitlimit oder Abbruch bleibt das schon Gelesene erhalten.
         var raw = new JsonObject();

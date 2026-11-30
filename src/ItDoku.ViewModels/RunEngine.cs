@@ -55,4 +55,6 @@ public interface IShell
     string? PickFolder(string initialDirectory);
     /// <summary>Auswahl von RVTools-Exporten (xlsx); leer bei Abbruch.</summary>
     IReadOnlyList<string> PickRvToolsFiles();
+    /// <summary>Rückfrage mit Ja/Nein; true nur bei „Ja“.</summary>
+    bool Confirm(string message);
 }
