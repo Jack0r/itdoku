@@ -74,12 +74,17 @@ public static partial class FirewallApiPolicy
 
     public const string SophosPath = "/webconsole/APIController";
 
-    /// <summary>Entities, die mit &lt;Get&gt; gelesen werden dürfen (ohne Filter, ganze Liste).</summary>
+    /// <summary>
+    /// Entities, die mit &lt;Get&gt; gelesen werden dürfen (ohne Filter, ganze Liste). Administratoren gibt es nur als „User“
+    /// (alle Benutzer, mit Kennwort-Hash); der Leser übernimmt davon nur Anmeldename, Profil, Zustand und Adressbeschränkung der
+    /// Administratoren. Bewusst nicht:
+    /// HAConfigure (Passphrase), BackupRestore und alles, was nur zum Ändern da ist.
+    /// </summary>
     public static IReadOnlySet<string> SophosEntities { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
-        "FirewallRule", "NATRule", "IPHost", "IPHostGroup", "FQDNHost", "Services", "ServiceGroup", "Zone", "Interface", "VLAN",
-        "Alias", "UnicastRoute", "VPNIPSecConnection", "SSLVPNPolicy", "DNS", "SyslogServers", "SNMPCommunity", "Admin",
-        "AdministrationProfile",
+        "AdminSettings", "FirewallRule", "NATRule", "IPHost", "IPHostGroup", "FQDNHost", "Services", "ServiceGroup", "Zone",
+        "Interface", "VLAN", "Alias", "LAG", "UnicastRoute", "VPNIPSecConnection", "SSLVPNPolicy", "DNS", "Time", "SyslogServers",
+        "SNMPCommunity", "User",
     };
 
     /// <summary>Methode passt grundsätzlich zur API (Feinprüfung in <see cref="CheckAsync"/>).</summary>
@@ -148,6 +153,8 @@ public static partial class FirewallApiPolicy
     /// </summary>
     internal static string? CheckSophosXml(string xml)
     {
+        // Keine XML-Deklaration: Ein abweichendes encoding ließe Gerät und Wächter denselben Text verschieden lesen.
+        if (!xml.TrimStart().StartsWith("<Request", StringComparison.Ordinal)) return "Sophos: nur <Request> mit Login und Get";
         XElement root;
         try
         {
@@ -328,8 +335,16 @@ public sealed class SafeFirewallApi : IDisposable
         return root.Element("result") ?? new XElement("result");
     }
 
-    /// <summary>Sophos: eine freigegebene Entity mit &lt;Get&gt; lesen; liefert das &lt;Response&gt;-Element.</summary>
-    public async Task<XElement> SophosGetAsync(string entity, CancellationToken ct)
+    private static readonly HashSet<string> SophosLoginOk = new(StringComparer.OrdinalIgnoreCase) { "Authentication Successful", "Authetication Successful" };
+
+    /// <summary>Ob Sophos die Anmeldung schon einmal bestätigt hat (dann ist ein späterer Fehler kein falsches Kennwort).</summary>
+    public bool SophosLoginAccepted { get; private set; }
+
+    /// <summary>
+    /// Sophos: alle Einträge einer freigegebenen Entity (&lt;Get&gt; ohne Filter), je Eintrag ein Element mit dem Namen der
+    /// Entity; leer, wenn es keine gibt.
+    /// </summary>
+    public async Task<IReadOnlyList<XElement>> SophosGetAsync(string entity, CancellationToken ct)
     {
         Require(FirewallApiKind.Sophos);
         AuthErrors.EnsureUsable(_credential);
@@ -342,17 +357,53 @@ public sealed class SafeFirewallApi : IDisposable
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(_base, FirewallApiPolicy.SophosPath)) { Content = content };
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        var root = TryParse(text);
+        // Nur <Response> ist eine Antwort der API; XHTML einer Anmeldeseite wäre auch gültiges XML.
+        var root = TryParse(text) is { Name.LocalName: "Response" } parsed ? parsed : null;
         if (!response.IsSuccessStatusCode || root is null)
-            throw new IOException($"Sophos: HTTP {(int)response.StatusCode}, keine lesbare Antwort");
-        var login = root.Element("Login")?.Element("status")?.Value;
-        if (login is not null && login.Contains("Fail", StringComparison.OrdinalIgnoreCase))
+            throw new IOException($"Sophos: HTTP {(int)response.StatusCode}, keine Antwort der Sophos-API (antwortet nicht wie eine Sophos Firewall)");
+        // Nur die bekannten Erfolgstexte (die Sophos-Dokumentation schreibt auch „Authetication Successful“) gelten als
+        // angenommen; jeder andere Anmeldestatus ist eine Ablehnung. Ein zu großzügiger Abgleich schickte ein falsches
+        // Kennwort an jeden weiteren Abschnitt und könnte das Konto sperren.
+        var login = root.Element("Login")?.Element("status")?.Value.Trim();
+        if (login is not null && !SophosLoginOk.Contains(login))
             throw AuthErrors.RejectedHere(_host, "HTTPS (Sophos-API)");
-        // Gerät meldet allgemeine Fehler (API aus, IP nicht freigegeben) als <Status code="…">.
-        if (root.Element("Status") is { } s && s.Attribute("code")?.Value is { } code && code != "200")
-            throw new IOException($"Sophos: Status {code}: {Shorten(s.Value)}");
-        return root;
+        // Vor dem Status unter <Response>: Fehlende Rechte nach bestätigter Anmeldung kosten nur den Abschnitt.
+        if (login is not null) SophosLoginAccepted = true;
+        // Allgemeine Fehler (API aus, Adresse nicht freigegeben) stehen als <Status code="…"> direkt unter <Response>.
+        if (root.Element("Status") is { } s && s.Attribute("code")?.Value is { } code && !code.StartsWith('2'))
+            throw new IOException(code switch
+            {
+                "532" => "Sophos: API nicht eingeschaltet (Status 532; Verwaltung > API beim Kunden einschalten)",
+                "534" => "Sophos: Die Adresse dieses Rechners steht nicht in der API-Freigabeliste der Firewall (Status 534)",
+                _ => $"Sophos: Status {code}{(StatusText(s) is { } m ? ": " + m : "")}",
+            });
+        if (login is null)
+            throw new IOException("Sophos: Antwort ohne Anmeldebestätigung (antwortet nicht wie eine Sophos Firewall)");
+
+        var records = new List<XElement>();
+        foreach (var item in root.Elements(entity))
+        {
+            // Ein Eintrag, der nur aus <Status> besteht, ist eine Meldung: „Number of records Zero.“ (ohne Code) heißt leer,
+            // ein Code außerhalb 2xx ist ein Fehler (z. B. fehlende Rechte des Profils).
+            if (item.Elements().ToList() is [{ Name.LocalName: "Status" } status])
+            {
+                var statusCode = status.Attribute("code")?.Value;
+                if (statusCode is null ? StatusText(status)?.Contains("Zero", StringComparison.OrdinalIgnoreCase) == true : statusCode.StartsWith('2'))
+                    continue;
+                throw new IOException($"Sophos: {entity}: Status {statusCode ?? "ohne Code"}{(StatusText(status) is { } m ? ": " + m : "")}");
+            }
+            records.Add(item);
+        }
+        if (records.Count == 0 && !root.Elements(entity).Any())
+            throw new IOException($"Sophos: Antwort enthält keine Angaben zu {entity}");
+        return records;
     }
+
+    /// <summary>
+    /// Nur der Meldungstext eines &lt;Status&gt; (eigene Textknoten), nie weitere Elemente: Fehlerantworten können Konfiguration
+    /// samt Geheimnissen enthalten, und die Meldung landet als Hinweis im Dokument.
+    /// </summary>
+    private static string? StatusText(XElement status) => Shorten(string.Concat(status.Nodes().OfType<XText>().Select(t => t.Value)));
 
     private void Require(FirewallApiKind kind)
     {

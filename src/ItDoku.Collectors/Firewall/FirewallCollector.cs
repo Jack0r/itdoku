@@ -31,8 +31,8 @@ public sealed class FirewallCollector : ICollector
         FirewallPlatforms.Listed(target) is { } listed && listed.Platform.CredentialKind == profile.Kind
         && (profile.Kind != CredentialKind.ApiKey || FirewallPlatforms.KeyPlatform(profile) == listed.Platform);
 
-    /// <summary>Plattformen, deren Leser fertig ist; die übrigen lassen sich schon eintragen, werden aber ausgelassen.</summary>
-    public static bool Reads(FirewallPlatform platform) => platform.Api is FirewallApiKind.FortiGate or FirewallApiKind.PanOs;
+    /// <summary>Plattformen mit Leser; eine Plattform ohne Leser (künftig) ließe sich eintragen, würde aber ausgelassen.</summary>
+    public static bool Reads(FirewallPlatform platform) => platform.Api is FirewallApiKind.FortiGate or FirewallApiKind.PanOs or FirewallApiKind.Sophos;
 
     public string? SkipReason(Target target, RunShared shared) =>
         FirewallPlatforms.Listed(target) is { } listed && !Reads(listed.Platform)
@@ -53,6 +53,9 @@ public sealed class FirewallCollector : ICollector
                 break;
             case FirewallApiKind.PanOs:
                 await PanOsReader.ReadAsync(ctx, api, data, ct).ConfigureAwait(false);
+                break;
+            case FirewallApiKind.Sophos:
+                await SophosReader.ReadAsync(ctx, api, data, ct).ConfigureAwait(false);
                 break;
             default:
                 throw new NotSupportedException($"{platform.Name} wird noch nicht gelesen");

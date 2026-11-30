@@ -60,6 +60,7 @@ public sealed class FirewallApiTests
     [Theory]
     [InlineData(SophosOk)]
     [InlineData("<Request APIVersion=\"2000.1\">\n  <Login><Username>a</Username><Password>b</Password></Login>\n  <Get><IPHost></IPHost></Get>\n</Request>")]
+    [InlineData("<Request><Login><Username>a</Username><Password>b</Password></Login><Get><User/></Get></Request>")]
     public void Sophos_get_on_the_list_passes(string xml) => Assert.Null(P.CheckSophosXml(xml));
 
     [Theory]
@@ -81,6 +82,9 @@ public sealed class FirewallApiTests
     [InlineData("<Request><Login><?pi x?><Username>a</Username><Password>b</Password></Login><Get><FirewallRule/></Get></Request>")]
     [InlineData("<Request><Login><!-- x --><Username>a</Username><Password>b</Password></Login><Get><FirewallRule/></Get></Request>")]
     [InlineData("<!-- nur ein Kommentar -->")]
+    [InlineData("<Request><Login><Username>a</Username><Password>b</Password></Login><Get><HAConfigure/></Get></Request>")] // Passphrase
+    [InlineData("<Request><Login><Username>a</Username><Password>b</Password></Login><Get><Admin/></Get></Request>")] // gibt es nicht
+    [InlineData("<?xml version=\"1.0\" encoding=\"utf-16\"?><Request><Login><Username>a</Username><Password>b</Password></Login><Get><FirewallRule/></Get></Request>")]
     public void Sophos_everything_else_is_rejected(string xml) => Assert.NotNull(P.CheckSophosXml(xml));
 
     // ---------- FortiGate über die Leitung ----------
@@ -253,7 +257,8 @@ public sealed class FirewallApiTests
             "<Response APIVersion=\"2000.1\"><Login><status>Authentication Successful</status></Login><FirewallRule transactionid=\"\"><Name>zzzqa</Name></FirewallRule></Response>"), tls: true);
         using var api = new SafeFirewallApi(Settings(), FirewallApiKind.Sophos, Login(), "127.0.0.1", server.Port);
         var response = await api.SophosGetAsync("FirewallRule", Ct);
-        Assert.Equal("zzzqa", response.Element("FirewallRule")!.Element("Name")!.Value);
+        Assert.Equal("zzzqa", Assert.Single(response).Element("Name")!.Value);
+        Assert.True(api.SophosLoginAccepted);
         var request = Assert.Single(server.Requests);
         Assert.StartsWith("POST /webconsole/APIController HTTP/1.1", request, StringComparison.Ordinal);
         Assert.Contains("name=reqxml", request, StringComparison.Ordinal);
@@ -286,7 +291,87 @@ public sealed class FirewallApiTests
         using var api2 = new SafeFirewallApi(Settings(), FirewallApiKind.Sophos, login, "127.0.0.1", off.Port);
         var io = await Assert.ThrowsAsync<IOException>(() => api2.SophosGetAsync("FirewallRule", Ct));
         Assert.Contains("532", io.Message, StringComparison.Ordinal);
+        Assert.False(api2.SophosLoginAccepted);
     }
+
+    private const string SophosLoginOk = "<Response APIVersion=\"2000.2\"><Login><status>Authetication Successful</status></Login>";
+
+    [Theory]
+    [InlineData("Authentication Unsuccessful")]
+    [InlineData("Login denied")]
+    [InlineData("")]
+    public async Task Sophos_only_known_success_texts_count_as_accepted(string status)
+    {
+        // Jeder andere Anmeldestatus ist eine Ablehnung, auch wenn er „success“ enthält oder „fail“ nicht.
+        await using var server = TestHttpServer.ForRequests(_ => Xml(200, $"<Response><Login><status>{status}</status></Login><FirewallRule><Name>a</Name></FirewallRule></Response>"), tls: true);
+        using var api = new SafeFirewallApi(Settings(), FirewallApiKind.Sophos, Login(), "127.0.0.1", server.Port);
+        await Assert.ThrowsAsync<AuthenticationFailedException>(() => api.SophosGetAsync("FirewallRule", Ct));
+        Assert.False(api.SophosLoginAccepted);
+    }
+
+    [Fact]
+    public async Task Sophos_requests_must_be_one_reqxml_part_without_address_parameters()
+    {
+        const string ok = "<Request><Login><Username>a</Username><Password>b</Password></Login><Get><FirewallRule/></Get></Request>";
+        static HttpRequestMessage Post(string path, HttpContent content) => new(HttpMethod.Post, "https://127.0.0.1:4444" + path) { Content = content };
+        static MultipartFormDataContent Parts(params (string Name, string Xml)[] parts)
+        {
+            var m = new MultipartFormDataContent();
+            foreach (var (name, xml) in parts) m.Add(new StringContent(xml), name);
+            return m;
+        }
+        Assert.NotNull(await P.CheckAsync(FirewallApiKind.Sophos, Post(P.SophosPath, new StringContent(ok)), Ct));
+        Assert.NotNull(await P.CheckAsync(FirewallApiKind.Sophos, Post(P.SophosPath, Parts(("reqxml", ok), ("reqxml", ok))), Ct));
+        Assert.NotNull(await P.CheckAsync(FirewallApiKind.Sophos, Post(P.SophosPath, Parts(("other", ok))), Ct));
+        Assert.NotNull(await P.CheckAsync(FirewallApiKind.Sophos, Post(P.SophosPath + "?SecureStorageMasterKey=x", Parts(("reqxml", ok))), Ct));
+        Assert.NotNull(await P.CheckAsync(FirewallApiKind.Sophos, Post("/webconsole/Controller", Parts(("reqxml", ok))), Ct));
+        // Positivkontrolle: genau ein Feld reqxml an den freigegebenen Pfad.
+        Assert.Null(await P.CheckAsync(FirewallApiKind.Sophos, Post(P.SophosPath, Parts(("reqxml", ok))), Ct));
+    }
+
+    private static async Task<IOException> SophosFails(string body, string entity = "FirewallRule")
+    {
+        await using var server = TestHttpServer.ForRequests(_ => Xml(200, body), tls: true);
+        using var api = new SafeFirewallApi(Settings(), FirewallApiKind.Sophos, Login(), "127.0.0.1", server.Port);
+        return await Assert.ThrowsAsync<IOException>(() => api.SophosGetAsync(entity, Ct));
+    }
+
+    [Theory]
+    [InlineData("<FirewallRule transactionid=\"\"><Status>Number of records Zero.</Status></FirewallRule>")]
+    [InlineData("<FirewallRule transactionid=\"\"><Status>No. of records Zero.</Status></FirewallRule>")]
+    public async Task Sophos_zero_records_is_an_empty_list(string entity)
+    {
+        await using var server = TestHttpServer.ForRequests(_ => Xml(200, SophosLoginOk + entity + "</Response>"), tls: true);
+        using var api = new SafeFirewallApi(Settings(), FirewallApiKind.Sophos, Login(), "127.0.0.1", server.Port);
+        Assert.Empty(await api.SophosGetAsync("FirewallRule", Ct));
+        // Gegenprobe: Einträge neben der Meldung zählen, Einträge anderer Entities nicht.
+        await using var mixed = TestHttpServer.ForRequests(_ => Xml(200, SophosLoginOk + "<IPHost><Name>x</Name></IPHost><FirewallRule><Name>a</Name></FirewallRule>"
+                                                                       + "<FirewallRule><Name>b</Name></FirewallRule></Response>"), tls: true);
+        using var api2 = new SafeFirewallApi(Settings(), FirewallApiKind.Sophos, Login(), "127.0.0.1", mixed.Port);
+        Assert.Equal(["a", "b"], (await api2.SophosGetAsync("FirewallRule", Ct)).Select(r => r.Element("Name")!.Value));
+    }
+
+    [Fact]
+    public async Task Sophos_errors_carry_only_the_message_text()
+    {
+        // Fehler einer Entity (z. B. fehlende Rechte): nur der Meldungstext, nie mitgelieferte Elemente.
+        var io = await SophosFails(SophosLoginOk + "<FirewallRule><Status code=\"599\">Not having privilege<Secret>zzzqa-geheim</Secret></Status></FirewallRule></Response>");
+        Assert.Contains("599", io.Message, StringComparison.Ordinal);
+        Assert.Contains("Not having privilege", io.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("zzzqa-geheim", io.Message, StringComparison.Ordinal);
+        // Allgemeine Fehler unter <Response> ebenso.
+        io = await SophosFails("<Response><Status code=\"541\">Operation failed<Secret>zzzqa-geheim</Secret></Status></Response>");
+        Assert.Contains("Operation failed", io.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("zzzqa-geheim", io.Message, StringComparison.Ordinal);
+        Assert.Contains("API-Freigabeliste", (await SophosFails("<Response><Status code=\"534\">x</Status></Response>")).Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("<html><body>Anmeldung</body></html>", "keine Antwort der Sophos-API")]
+    [InlineData("<Response APIVersion=\"2000.2\"><FirewallRule><Name>a</Name></FirewallRule></Response>", "ohne Anmeldebestätigung")]
+    [InlineData(SophosLoginOk + "<IPHost><Name>a</Name></IPHost></Response>", "keine Angaben zu FirewallRule")]
+    public async Task Sophos_answers_that_are_not_from_the_api_are_errors(string body, string message) =>
+        Assert.Contains(message, (await SophosFails(body)).Message, StringComparison.Ordinal);
 
     // ---------- Profile ----------
 

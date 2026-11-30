@@ -6,6 +6,7 @@ using ItDoku.Collectors.NetCli;
 using ItDoku.Collectors.StorageCli;
 using ItDoku.Core;
 using ItDoku.Core.Model;
+using ItDoku.Transports.Http;
 
 namespace ItDoku.Tests;
 
@@ -102,18 +103,21 @@ public sealed class FirewallTests
         Assert.Equal(["Regeln"], data.Truncated()); // Gegenprobe: NAT mit einem Eintrag nicht
     }
 
-    // ---------- Noch nicht gelesene Plattformen, Linux ----------
+    // ---------- Plattformen mit Leser, Linux ----------
 
     [Fact]
-    public void Platforms_without_reader_are_skipped_without_trying_a_key()
+    public void Every_listed_platform_has_a_reader_and_others_would_be_skipped()
     {
+        // Seit Sophos gelesen wird, hat jede eintragbare Plattform einen Leser: keine wird ausgelassen.
         var shared = new RunShared();
         var collector = (ICollector)new FirewallCollector();
-        var sophos = DeviceList.Apply([], [new NetworkDeviceEntry("192.0.2.3", FirewallPlatforms.Sophos)]).Single();
-        Assert.Contains("noch nicht gelesen", collector.SkipReason(sophos, shared), StringComparison.Ordinal);
-        // Positivkontrolle: FortiGate und PAN-OS werden gelesen.
-        foreach (var platform in new[] { FirewallPlatforms.FortiGate, FirewallPlatforms.PanOs })
-            Assert.Null(collector.SkipReason(DeviceList.Apply([], [new NetworkDeviceEntry("192.0.2.1", platform)]).Single(), shared));
+        foreach (var platform in FirewallPlatforms.All)
+        {
+            Assert.True(FirewallCollector.Reads(platform), platform.Id);
+            Assert.Null(collector.SkipReason(DeviceList.Apply([], [new NetworkDeviceEntry("192.0.2.1", platform.Id)]).Single(), shared));
+        }
+        // Gegenprobe: Eine Plattform ohne Leser (z. B. eine künftige) würde ausgelassen, ohne Zugang zu versuchen.
+        Assert.False(FirewallCollector.Reads(FirewallPlatforms.All[0] with { Api = (FirewallApiKind)99 }));
     }
 
     [Fact]
