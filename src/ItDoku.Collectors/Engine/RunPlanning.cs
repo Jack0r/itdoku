@@ -97,11 +97,12 @@ public static class RunPlanning
             }
             else if (Wlan.WlanPlatforms.Parse(entry.Platform) is { } wl && !keyPlatforms.Contains(wl.Platform.Id))
             {
-                // Benutzer und Kennwort nimmt nicht jeder Controller an (Omada nur Schlüssel bzw. Client-ID:Secret).
+                // Nicht jeder Controller nimmt beides an: Omada nur Schlüssel bzw. Client-ID:Secret, Aruba nur Benutzer und Kennwort.
                 var password = wl.Platform.CredentialKinds.Contains(CredentialKind.UserPassword);
+                var key = wl.Platform.CredentialKinds.Contains(CredentialKind.ApiKey);
                 if (!password || userPurpose != CredentialPurpose.Wlan)
-                    yield return $"{entry.Address} ({wl.Platform.Name}) wird ohne passendes Profil nicht gelesen (--wlan-key {wl.Platform.Id}"
-                                 + (password ? " oder --user mit --purpose wlan" : "") + ").";
+                    yield return $"{entry.Address} ({wl.Platform.Name}) wird ohne passendes Profil nicht gelesen ("
+                                 + string.Join(" oder ", new[] { key ? $"--wlan-key {wl.Platform.Id}" : null, password ? "--user mit --purpose wlan" : null }.OfType<string>()) + ").";
             }
         }
     }

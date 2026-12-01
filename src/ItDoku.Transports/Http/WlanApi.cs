@@ -8,7 +8,7 @@ using ItDoku.Core;
 namespace ItDoku.Transports.Http;
 
 /// <summary>WLAN-Controller-APIs, die ITDoku lesen darf.</summary>
-public enum WlanApiKind { UniFi, Omada }
+public enum WlanApiKind { UniFi, Omada, ArubaOs8, ArubaInstant }
 
 /// <summary>Bauart eines UniFi-Controllers: UniFi OS (Konsole, Pfade unter /proxy/network) oder selbst betriebene Network Application.</summary>
 public enum UniFiFlavor { UniFiOs, Classic }
@@ -76,8 +76,13 @@ public static partial class WlanApiPolicy
     {
         WlanApiKind.UniFi => await CheckUniFiAsync(request, ct).ConfigureAwait(false),
         WlanApiKind.Omada => await CheckOmadaAsync(request, ct).ConfigureAwait(false),
+        WlanApiKind.ArubaOs8 => CheckArubaOs8(request, await BodyAsync(request, ct).ConfigureAwait(false)),
+        WlanApiKind.ArubaInstant => CheckArubaInstant(request, await BodyAsync(request, ct).ConfigureAwait(false)),
         _ => "unbekannte WLAN-Controller-API",
     };
+
+    private static async Task<string?> BodyAsync(HttpRequestMessage request, CancellationToken ct) =>
+        request.Content is null ? null : await request.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
 
     private static async Task<string?> CheckUniFiAsync(HttpRequestMessage request, CancellationToken ct)
     {

@@ -442,12 +442,13 @@ internal static class CliMain
                 --wlan-device <Adresse=Plattform[:Port][@ID]>: WLAN-Controller eintragen
                 ({string.Join(", ", ItDoku.Collectors.Wlan.WlanPlatforms.All.Select(p => $"{p.Id}, Port {p.DefaultPort}"))}; selbst betriebener UniFi-Controller meist
                 unifi:8443, Omada-Hardware-Controller meist omada:443; nennt der Omada-Controller seine Omada-ID nicht ohne
-                Anmeldung, sie anhängen: omada:443@<Omada-ID>). Ein Controller auf einem Windows- oder Linux-Server wird dort
-                weiter wie bisher gelesen.
+                Anmeldung, sie anhängen: omada:443@<Omada-ID>; Aruba Instant mit der IPv4-Adresse des Conductor-AP).
+                Ein Controller auf einem Windows- oder Linux-Server wird dort weiter wie bisher gelesen.
                 --wlan-key unifi: API-Schlüssel (UniFi Network ab 10 für SSIDs und Netze; wird abgefragt); ältere Controller:
                 --user (lokales Lesekonto ohne Zwei-Faktor) mit --purpose wlan. --wlan-key omada: API-Schlüssel mit Recht
                 „View“ (ab Controller 6.4) oder Client-ID:Client-Secret einer Open-API-Anwendung mit Leserolle (wird abgefragt).
-                Geht nur an eingetragene Controller.
+                Aruba (aruba-os8, aruba-instant): --user (lokales Konto mit Rolle read-only) mit --purpose wlan; an Instant
+                nur, wenn die REST-API (allow-rest-api) antwortet. Geht nur an eingetragene Controller.
                 --linux-sudo ja: einzelne Lesebefehle mit „sudo -n“ (Firewall-Regeln, LVM, Seriennummer, Crontabs,
                 Container); Standard nein. Ohne Eintrag in sudoers meldet sudo jeden Versuch an root.
                 --token: Proxmox-API-Token (Secret wird abgefragt), geht nur an Proxmox-Server.

@@ -6,9 +6,9 @@ using ItDoku.Transports.Http;
 namespace ItDoku.Collectors.Wlan;
 
 /// <summary>
-/// WLAN-Controller über ihre API (UniFi, Omada), nur an Controller aus der Projektliste und nur mit Profilen für „Nur
+/// WLAN-Controller über ihre API (UniFi, Omada, Aruba), nur an Controller aus der Projektliste und nur mit Profilen für „Nur
 /// WLAN-Controller (API)“. Gelesen wird nur über die Zugänge der Transport-Schicht (<see cref="SafeUniFiApi"/>,
-/// <see cref="SafeOmadaApi"/>); deren Freigabelisten erlauben außer An- und Abmelden bzw. dem Token nur lesende Anfragen.
+/// <see cref="SafeOmadaApi"/>, <see cref="SafeArubaOs8Api"/>, <see cref="SafeArubaInstantApi"/>); deren Freigabelisten erlauben außer An- und Abmelden bzw. dem Token nur lesende Anfragen.
 /// Clients und Passphrasen liest ITDoku nie.
 /// </summary>
 public sealed class WlanCollector : ICollector
@@ -45,6 +45,14 @@ public sealed class WlanCollector : ICollector
             case WlanApiKind.Omada:
                 using (var api = new SafeOmadaApi(ctx.Transport, credential, ctx.Target.Address, port, WlanPlatforms.ListedControllerId(ctx.Target)))
                     await OmadaReader.ReadAsync(ctx, api, data, ct).ConfigureAwait(false);
+                break;
+            case WlanApiKind.ArubaOs8:
+                using (var api = new SafeArubaOs8Api(ctx.Transport, credential, ctx.Target.Address, port))
+                    await ArubaReader.ReadAos8Async(ctx, api, data, ct).ConfigureAwait(false);
+                break;
+            case WlanApiKind.ArubaInstant:
+                using (var api = new SafeArubaInstantApi(ctx.Transport, credential, ctx.Target.Address, port))
+                    await ArubaReader.ReadInstantAsync(ctx, api, data, ct).ConfigureAwait(false);
                 break;
             default:
                 throw new NotSupportedException($"{platform.Name} wird noch nicht gelesen");

@@ -23,6 +23,8 @@ public static class WlanPlatforms
 {
     public const string UniFi = "unifi";
     public const string Omada = "omada";
+    public const string ArubaOs8 = "aruba-os8";
+    public const string ArubaInstant = "aruba-instant";
 
     /// <summary>Merkmal „als WLAN-Controller eingetragen“ mit der Plattform-ID; der Port steht in <see cref="PortFingerprint"/>.</summary>
     public const string ListedFingerprint = "wlan.listed";
@@ -39,6 +41,10 @@ public static class WlanPlatforms
         // (omada:443). Nur der Schlüssel der Plattform: API-Schlüssel oder „Client-ID:Secret“, nie Benutzer und Kennwort, damit
         // UniFi-Kennwörter und Omada-Secrets nie beim jeweils anderen Hersteller landen.
         new(Omada, "TP-Link", "Omada", WlanApiKind.Omada, 8043, new HashSet<CredentialKind> { CredentialKind.ApiKey }, ControllerIdInListing: true),
+        // Aruba: REST-API an 4343, nur Benutzer und Kennwort. AOS 8 an den Mobility Conductor bzw. Controller, Instant an die
+        // IPv4-Adresse des virtuellen Controllers (Conductor-AP; die API ist dort mit „allow-rest-api“ einzuschalten).
+        new(ArubaOs8, "HPE Aruba", "Mobility Controller (AOS 8)", WlanApiKind.ArubaOs8, 4343, new HashSet<CredentialKind> { CredentialKind.UserPassword }),
+        new(ArubaInstant, "HPE Aruba", "Instant (virtueller Controller)", WlanApiKind.ArubaInstant, 4343, new HashSet<CredentialKind> { CredentialKind.UserPassword }),
     ];
 
     public static IReadOnlyList<string> Ids => [.. All.Select(p => p.Id)];

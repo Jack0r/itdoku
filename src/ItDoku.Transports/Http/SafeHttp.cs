@@ -153,6 +153,13 @@ public sealed class SafeHttp : IDisposable
         _client.DefaultRequestHeaders.Add(name, value);
     }
 
+    /// <summary>Header eines WLAN-Controllers wieder entfernen (z. B. ein CSRF-Token einer abgelaufenen Sitzung).</summary>
+    internal void RemoveWlanHeader(string name)
+    {
+        if (!WlanHeaders.Contains(name)) throw new ReadOnlyViolationException($"Header '{name}' ist nicht freigegeben");
+        _client.DefaultRequestHeaders.Remove(name);
+    }
+
     /// <summary>
     /// Omada Open API: „Authorization: Bearer &lt;API-Schlüssel&gt;“ bzw. „AccessToken=&lt;Token&gt;“, nur über <see cref="SafeOmadaApi"/>
     /// und nur an einer Verbindung mit Omada-Freigabeliste. Die Form „AccessToken=…“ ist kein gültiges Schema für .NET, daher

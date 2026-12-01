@@ -72,7 +72,7 @@ public static class CollectorCatalog
                 return "WLAN-Controller-Profile sind ein API-Schlüssel oder Benutzer und Kennwort.";
             if (profile.Kind == CredentialKind.ApiKey && Wlan.WlanPlatforms.KeyPlatform(profile) is null)
                 return $"Für welchen WLAN-Controller ist der Schlüssel? Möglich: {string.Join(", ", Wlan.WlanPlatforms.KeyPlatforms.Select(p => p.Id))}.";
-            // Ein Schlüssel nach den Regeln seiner Plattform; Benutzer und Kennwort nimmt nur UniFi an.
+            // Ein Schlüssel nach den Regeln seiner Plattform; Benutzer und Kennwort (UniFi, Aruba) nach denselben Regeln.
             return Wlan.WlanPlatforms.KeyPlatform(profile)?.Api == Transports.Http.WlanApiKind.Omada
                 ? Transports.Http.SafeOmadaApi.SecretProblem(profile)
                 : Transports.Http.SafeUniFiApi.SecretProblem(profile);
