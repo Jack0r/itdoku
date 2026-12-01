@@ -23,7 +23,26 @@ public sealed class NetCliTests
         { NetPlatforms.ProCurve, ProCurveConfig },
         { NetPlatforms.Comware, ComwareConfig },
         { NetPlatforms.DellOs10, Os10Config },
+        { "cisco-9800", C9800Config }, // als cisco-ios erkannt, eigene Plattform folgt
     };
+
+    [Fact]
+    public void C9800_redaction_keeps_wlan_structure()
+    {
+        var (text, _) = ConfigRedactor.Redact(C9800Config);
+        // Jeder Lockvogel einzeln (der Sammeltest prüft nur das Präfix).
+        for (var i = 20; i <= 43; i++)
+            Assert.DoesNotContain($"ZZZCANARY{i}", text, StringComparison.Ordinal);
+        foreach (var line in new[]
+                 {
+                     "wlan ZZZQA-Corp 1 ZZZQA-Corp", " security wpa akm psk", " security wpa wpa3", " security wpa akm sae", " no shutdown",
+                     "radius server ZZZQA-ISE", " address ipv4 198.51.100.5 auth-port 1812 acct-port 1813", "ap profile zzzqa-ap", " ssh",
+                     "wireless mobility group member mac-address 0000.5e00.5301 ip 198.51.100.40 group zzzqa",
+                     " mgmtuser username zzzqa-ap password " + ConfigRedactor.Mark,
+                     " security wpa psk " + ConfigRedactor.Mark,
+                 })
+            Assert.Contains(line + "\n", text, StringComparison.Ordinal);
+    }
 
     // ---------- Schwärzung ----------
 

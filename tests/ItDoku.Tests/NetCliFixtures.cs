@@ -154,6 +154,70 @@ internal static class NetCliFixtures
         end
         """;
 
+    /// <summary>
+    /// Catalyst 9800 (IOS-XE, WLAN-Controller): Zeilen mit Geheimnissen nach Konfigurationsbeispielen von Cisco (Bootstrap-,
+    /// WPA3-, MPSK-, iPSK-, 802.1X-AP-, Lokal-EAP-, LDAP-, Lobby- und RADIUS/TACACS-Anleitungen); Static WEP und Typ-9-Secret
+    /// nach IOS-XE-Syntax ergänzt (dort nicht wörtlich belegt). Geheimnisse stehen auch mitten in der Zeile (mgmtuser).
+    /// </summary>
+    public const string C9800Config = """
+        Building configuration...
+        !
+        version 17.12
+        hostname zzzqa-wlc01
+        username zzzqa-admin privilege 15 password 0 ZZZCANARY20
+        username zzzqa-ro privilege 1 secret 9 $9$ZZZCANARY21xyz
+        aaa new-model
+        radius server ZZZQA-ISE
+         address ipv4 198.51.100.5 auth-port 1812 acct-port 1813
+         key 0 ZZZCANARY22
+         automate-tester username dummy ignore-acct-port probe-on
+         key 6 ZZZCANARY23
+        radius server ZZZQA-ISE2
+         address ipv4 198.51.100.6 auth-port 1812 acct-port 1813
+         key ZZZCANARY24
+        tacacs server ZZZQA-TAC
+         address ipv4 198.51.100.7
+         key 0 ZZZCANARY25
+        aaa server radius dynamic-author
+         client 198.51.100.5 server-key ZZZCANARY26
+         client 198.51.100.6 server-key 6 ZZZCANARY27
+        ldap server ZZZQA-AD
+         ipv4 198.51.100.8
+         bind authenticate root-dn zzzqa@example.invalid password 6 ZZZCANARY28
+        user-name zzzqa-1x
+         password 0 ZZZCANARY29
+        aaa attribute list ZZZQA-NMSP
+         attribute type password ZZZCANARY30
+        nmsp cloud-services server token ZZZCANARY31
+        ntp authentication-key 1 hmac-sha2-256 ZZZCANARY32
+        ap profile zzzqa-ap
+         mgmtuser username zzzqa-ap password 0 ZZZCANARY33 secret 0 ZZZCANARY34
+         dot1x username zzzqa-dot1x password 0 ZZZCANARY35
+         ssh
+        ap profile zzzqa-ap8
+         mgmtuser username zzzqa-ap8 password 8 ZZZCANARY36 secret 8 ZZZCANARY37
+        wlan ZZZQA-Corp 1 ZZZQA-Corp
+         security wpa psk set-key ascii 0 ZZZCANARY38
+         security wpa akm psk
+         no shutdown
+        wlan ZZZQA-Sae 2 ZZZQA-Sae
+         no security wpa wpa2
+         security wpa wpa3
+         security wpa akm sae
+         security wpa psk set-key ascii 8 ZZZCANARY39
+         no shutdown
+        wlan ZZZQA-Hex 3 ZZZQA-Hex
+         security wpa psk set-key hex 0 ZZZCANARY40
+        wlan ZZZQA-Mpsk 4 ZZZQA-Mpsk
+         security wpa wpa2 mpsk
+          priority 0 set-key ascii 0 ZZZCANARY41
+          priority 3 set-key hex 0 ZZZCANARY42
+        wlan ZZZQA-Wep 5 ZZZQA-Wep
+         security static-wep-key encryption 104 ascii 0 ZZZCANARY43 1
+        wireless mobility group member mac-address 0000.5e00.5301 ip 198.51.100.40 group zzzqa
+        end
+        """;
+
     // ---------- Aruba-CX ----------
 
     public const string CxVersion = """
