@@ -28,6 +28,7 @@ internal static partial class NetCliParser
         switch (platform.Id)
         {
             case NetPlatforms.CiscoIos:
+            case NetPlatforms.Cisco9800Cli: // ohne „show interfaces status“: keine Ports-Tabelle
                 CiscoSystem(Out("version"), Out("inventory"), system);
                 Table(Out("interfaces"), "Port", interfaces, r => Row(("name", r["Port"]), ("description", r["Name"]), ("status", r["Status"]), ("vlan", r["Vlan"]),
                     ("duplex", r["Duplex"]), ("speed", r["Speed"]), ("type", r["Type"])));

@@ -57,13 +57,16 @@ internal sealed class WlanData
         else SetText(row, "vlan", vlan);
     }
 
-    public JsonObject ToJson(WlanPlatform platform, int port)
+    public JsonObject ToJson(WlanPlatform platform, int port) => ToJson(platform.Id, platform.Vendor, platform.Family, port);
+
+    /// <summary>Auch für Controller, die nicht über ihre API gelesen werden (9800 über die SSH-CLI).</summary>
+    public JsonObject ToJson(string platformId, string vendor, string family, int port)
     {
         var o = new JsonObject
         {
-            ["platform"] = platform.Id,
-            ["vendor"] = platform.Vendor,
-            ["family"] = platform.Family,
+            ["platform"] = platformId,
+            ["vendor"] = vendor,
+            ["family"] = family,
             ["port"] = port,
             ["system"] = System,
             ["sites"] = Sites,

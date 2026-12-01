@@ -7,18 +7,25 @@ namespace ItDoku.Report;
 /// <summary>
 /// Kapitel WLAN-Controller (API): Übersicht und je Controller ein Abschnitt mit Hinweisen, Sites, SSIDs, Netzen, RADIUS-Profilen,
 /// Geräten und Administratoren. Alles aus dem gemeinsamen Modell der Leser; Clients und Passphrasen gibt es dort nicht.
+/// Ein Cisco 9800, der über die SSH-CLI gelesen wurde, steht hier zusätzlich zum Kapitel Netzwerkgeräte; liest auch RESTCONF
+/// denselben Controller, gilt nur diese Quelle (eine Zeile je Controller).
 /// </summary>
 public static partial class DocumentBuilder
 {
     private static Section? WlanSection(IReadOnlyList<CollectorOutput> outputs)
     {
         var all = outputs.Where(o => o.Collector == "wlan" && o.Status != CollectStatus.Covered).ToList();
-        if (all.Count == 0) return null;
-        var read = all.Where(o => o.Data["wlan"] is JsonObject).OrderBy(WlanName, StringComparer.OrdinalIgnoreCase).ToList();
+        var cli = outputs.Where(o => o.Collector == "netcli" && o.Status != CollectStatus.Covered && o.Data["wlan"] is JsonObject).ToList();
+        if (all.Count == 0 && cli.Count == 0) return null;
+        // Eine Quelle je Controller, RESTCONF vor CLI; hat RESTCONF aber keine SSIDs (z. B. ohne NACM-Leserecht) und die CLI schon,
+        // gilt die CLI, damit die Bewertung der SSIDs nicht verloren geht.
+        var api = all.Where(o => o.Data["wlan"] is JsonObject).ToList();
+        api.RemoveAll(a => !Rows(a.Data["wlan"], "ssids").Any() && cli.Any(c => SameController(a, c) && Rows(c.Data["wlan"], "ssids").Any()));
+        var read = api.Concat(cli.Where(c => !api.Any(a => SameController(a, c)))).OrderBy(WlanName, StringComparer.OrdinalIgnoreCase).ToList();
         var section = new Section("WLAN-Controller");
         section.Paragraph(read.Count == 0
             ? "Kein WLAN-Controller konnte über seine API gelesen werden (siehe Hinweise zur Abfrage)."
-            : $"{(read.Count == 1 ? "Ein WLAN-Controller wurde" : $"{read.Count} WLAN-Controller wurden")} über seine API mit festen Leseanfragen gelesen. "
+            : $"{(read.Count == 1 ? "Ein WLAN-Controller wurde" : $"{read.Count} WLAN-Controller wurden")} mit festen Leseanfragen gelesen (API bzw. SSH-CLI). "
               + "Passphrasen, RADIUS-Secrets und verbundene Clients werden nicht gelesen bzw. nicht übernommen.");
         if (read.Count > 0)
             section.Table(["Controller", "Plattform", "Version", "Sites", "SSIDs", "Geräte", "Hinweise"],
@@ -34,11 +41,28 @@ public static partial class DocumentBuilder
                 }));
         foreach (var o in read) section.Subsections.Add(WlanControllerSection(o));
 
-        var messages = all.Where(o => o.Errors.Count + o.Warnings.Count > 0).ToList();
+        // Bei der CLI nur die Hinweise des WLAN-Teils (die übrigen stehen unter Netzwerkgeräte).
+        var messages = all.Select(o => (Output: o, Texts: o.Errors.Concat(o.Warnings).ToList()))
+            .Concat(read.Where(o => o.Collector == "netcli").Select(o => (Output: o,
+                Texts: (o.Data["wlan"]?["warnings"] as JsonArray ?? []).Select(n => n?.GetValue<string>()).OfType<string>().ToList())))
+            .Where(m => m.Texts.Count > 0).ToList();
         if (messages.Count > 0)
             section.Sub("Hinweise zur Abfrage").Table(["Controller", "Hinweis"],
-                messages.Select(o => (IReadOnlyList<string>)[WlanName(o), string.Join("; ", o.Errors.Concat(o.Warnings).Select(Shorten))]));
+                messages.Select(m => (IReadOnlyList<string>)[WlanName(m.Output), string.Join("; ", m.Texts.Select(Shorten))]));
         return section;
+    }
+
+    /// <summary>
+    /// Derselbe Controller: ein 9800 über RESTCONF mit gleicher Adresse oder einer gemeinsamen Seriennummer eines Controller-Gehäuses.
+    /// Andere Plattformen nie, damit kein anderer eingetragener Controller einen 9800 aus dem Kapitel verdrängen kann.
+    /// </summary>
+    private static bool SameController(CollectorOutput a, CollectorOutput b)
+    {
+        if (Str(a.Data["wlan"], "platform") != "cisco-9800") return false;
+        if (string.Equals(a.Target, b.Target, StringComparison.OrdinalIgnoreCase)) return true;
+        static IEnumerable<string> Serials(CollectorOutput o) =>
+            Rows(o.Data["wlan"], "devices").Where(d => Str(d, "type") == "Controller").Select(d => Str(d, "serial")).OfType<string>();
+        return Serials(a).Intersect(Serials(b), StringComparer.OrdinalIgnoreCase).Any();
     }
 
     private static string WlanName(CollectorOutput o) => Str(o.Data["wlan"]?["system"], "hostname") ?? o.HostName ?? o.Target;

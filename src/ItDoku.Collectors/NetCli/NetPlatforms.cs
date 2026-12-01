@@ -3,8 +3,11 @@ using ItDoku.Core.Model;
 
 namespace ItDoku.Collectors.NetCli;
 
-/// <summary>Ein gelesener Abschnitt: Schlüssel in den Rohdaten und der feste Befehl.</summary>
-public sealed record NetRead(string Key, string Command);
+/// <summary>
+/// Ein gelesener Abschnitt: Schlüssel in den Rohdaten und der feste Befehl. <paramref name="Optional"/>: Fehlt der Befehl in
+/// manchen Versionen (z. B. 6 GHz erst ab 17.7), ist seine Ablehnung kein Hinweis wert.
+/// </summary>
+public sealed record NetRead(string Key, string Command, bool Optional = false);
 
 /// <summary>
 /// Eine Geräteplattform für die SSH-CLI: feste Befehle (wörtlich, keine Muster), damit die Freigabeliste genau das enthält,
@@ -28,6 +31,13 @@ public static class NetPlatforms
     public const string ProCurve = "hpe-procurve";
     public const string Comware = "hpe-comware";
     public const string DellOs10 = "dell-os10";
+    public const string Cisco9800Cli = "cisco-9800-cli";
+
+    /// <summary>sysObjectIDs der 9800 nach CISCO-PRODUCTS-MIB (Stand 10/2024): 9800-CL, -40, -80, -L-C, -L-F. Nicht der EWC auf einem AP.</summary>
+    private static readonly HashSet<string> C9800ObjectIds = new(StringComparer.Ordinal)
+    {
+        "1.3.6.1.4.1.9.1.2391", "1.3.6.1.4.1.9.1.2530", "1.3.6.1.4.1.9.1.2669", "1.3.6.1.4.1.9.1.2860", "1.3.6.1.4.1.9.1.2861",
+    };
 
     /// <summary>Merkmal am Ziel für eingetragene Geräte (aus der Projektliste).</summary>
     public const string ListedFingerprint = "netcli.platform";
@@ -82,6 +92,23 @@ public static class NetPlatforms
             new("vlans", "show vlan"),
             new("lldp", "show lldp neighbors detail"),
         ], "show running-configuration", SupportsEnable: false),
+        // WLAN-Controller: die Grunddaten wie bei IOS (ohne Switch-Ports), dazu APs, Funkmodule und WLANs. Keiner dieser Befehle gibt
+        // laut Cisco Schlüssel aus; WLAN-Sicherheit, Policy-Profile, Tags und RADIUS kommen aus der geschwärzten Konfiguration.
+        new(Cisco9800Cli, "Cisco", "Catalyst 9800 (SSH-CLI)", ["terminal length 0", "terminal width 0"],
+        [
+            new("version", "show version"),
+            new("inventory", "show inventory"),
+            new("addresses", "show ip interface brief"),
+            new("vlans", "show vlan brief", Optional: true),
+            new("lldp", "show lldp neighbors detail"),
+            new("cdp", "show cdp neighbors detail"),
+            new("wlans", "show wlan summary"),
+            new("aps", "show ap summary"),
+            new("aptags", "show ap tag summary"),
+            new("radio24", "show ap dot11 24ghz summary"),
+            new("radio5", "show ap dot11 5ghz summary"),
+            new("radio6", "show ap dot11 6ghz summary", Optional: true),
+        ], "show running-config", SupportsEnable: true),
     ];
 
     public static NetPlatform? Find(string? id) =>
@@ -99,6 +126,9 @@ public static class NetPlatforms
         if (objectId is null) return null;
         var oid = objectId.TrimStart('.');
         var descr = description ?? "";
+        // Vor dem allgemeinen Cisco-Zweig: Ein 9800 ist sonst ein „IOS“-Switch.
+        if (C9800ObjectIds.Contains(oid) || oid.StartsWith("1.3.6.1.4.1.9.", StringComparison.Ordinal) && (descr.Contains("C9800 Software", StringComparison.Ordinal) || descr.Contains("C9800-CL Software", StringComparison.Ordinal)))
+            return Cisco9800Cli;
         if (oid.StartsWith("1.3.6.1.4.1.9.", StringComparison.Ordinal)
             && descr.Contains("IOS", StringComparison.Ordinal) && !descr.Contains("NX-OS", StringComparison.OrdinalIgnoreCase))
             return CiscoIos;

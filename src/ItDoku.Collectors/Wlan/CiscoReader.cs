@@ -111,12 +111,7 @@ internal static partial class CiscoReader
                 // status: laut YANG Standard false (Profil „shutdown“).
                 var enabled = Bool(p, "status") ?? false;
                 policies[name] = vlan;
-                var row = new JsonObject();
-                SetText(row, "name", name);
-                SetVlan(row, vlan);
-                SetText(row, "purpose", "Policy-Profil");
-                SetBool(row, "enabled", enabled);
-                Add(data.Networks, row);
+                Add(data.Networks, PolicyRow(name, vlan, enabled));
             }
         }).ConfigureAwait(false);
 
@@ -139,18 +134,7 @@ internal static partial class CiscoReader
             foreach (var w in List(r, "wlan-cfg-entries", "wlan-cfg-entry"))
             {
                 var row = Wlan(w);
-                if (Text(w, "profile-name") is { } profile && wlanPolicies.TryGetValue(profile, out var names))
-                {
-                    SetText(row, "network", string.Join(", ", names));
-                    // Ist eins der Profile unbekannt (nicht lesbar), steht kein VLAN da statt eines womöglich falschen.
-                    var all = names.Select(n => policies.GetValueOrDefault(n)).ToList();
-                    var vlans = all.OfType<string>().Distinct(StringComparer.Ordinal).ToList();
-                    if (!all.Contains(null))
-                    {
-                        if (vlans.Count == 1) SetVlan(row, vlans[0]);
-                        else if (vlans.Count > 1) SetText(row, "vlan", string.Join(", ", vlans));
-                    }
-                }
+                SetNetwork(row, Text(w, "profile-name"), wlanPolicies, policies);
                 Add(data.Ssids, row);
             }
         }).ConfigureAwait(false);
@@ -158,23 +142,11 @@ internal static partial class CiscoReader
         await ctx.SectionAsync("RADIUS-Server lesen", async () =>
         {
             if (await Get(WlanApiPolicy.CiscoRadius, "RADIUS-Server").ConfigureAwait(false) is not { } r) return;
-            var groups = new SortedDictionary<string, (List<string> Auth, List<string> Acct)>(StringComparer.Ordinal);
+            var groups = new RadiusGroups();
             foreach (var s in List(r, "aaa-radius-stats"))
-            {
-                if (Text(s, "radius-server-ip") is not { } ip) continue;
-                var group = Text(s, "group-name") is { Length: > 0 } g0 ? g0 : "RADIUS";
-                if (!groups.TryGetValue(group, out var g)) groups[group] = g = ([], []);
-                if (Number(s, "auth-port") is { } auth and > 0) g.Auth.Add(Server(ip, auth));
-                if (Number(s, "acct-port") is { } acct and > 0) g.Acct.Add(Server(ip, acct));
-            }
-            foreach (var (name, (auth, acct)) in groups)
-            {
-                var row = new JsonObject();
-                SetText(row, "name", name);
-                if (auth.Count > 0) row["servers"] = new JsonArray([.. auth.Distinct(StringComparer.Ordinal).Select(x => (JsonNode)JsonValue.Create(x))]);
-                if (acct.Count > 0) row["accounting"] = new JsonArray([.. acct.Distinct(StringComparer.Ordinal).Select(x => (JsonNode)JsonValue.Create(x))]);
-                Add(data.Radius, row);
-            }
+                if (Text(s, "radius-server-ip") is { } ip)
+                    groups.Add(Text(s, "group-name"), ip, Number(s, "auth-port"), Number(s, "acct-port"));
+            groups.AddTo(data.Radius);
         }).ConfigureAwait(false);
 
         await ctx.SectionAsync("Verwaltungskonten lesen", async () =>
@@ -184,12 +156,7 @@ internal static partial class CiscoReader
             // Nur name und privilege: password und secret werden nie gelesen, auch wenn der Controller sie mitschickt.
             foreach (var u in List(r, "username"))
             {
-                if (Text(u, "name") is not { Length: > 0 } name) continue;
-                var row = new JsonObject();
-                SetText(row, "name", name);
-                var privilege = Number(u, "privilege");
-                SetText(row, "role", privilege is { } p ? $"Privilege {p.ToString(CultureInfo.InvariantCulture)}" : "Privilege 1 (Standard)");
-                Add(admins, row);
+                if (Text(u, "name") is { Length: > 0 } name) Add(admins, AdminRow(name, Number(u, "privilege")));
             }
             // Ein 9800 hat immer mindestens ein lokales Konto; eine leere Antwort heißt eher: NACM verbirgt die Liste.
             if (admins.Count == 0) missing.Add("Verwaltungskonten");
@@ -198,6 +165,70 @@ internal static partial class CiscoReader
 
         if (missing.Count > 0)
             ctx.Output.Warnings.Add($"Cisco: {string.Join(", ", missing)} nicht lesbar (Konto ohne Leserecht über NACM oder in dieser Version nicht vorhanden)");
+    }
+
+    // ---------- Gemeinsam mit der SSH-CLI (CiscoCliReader) ----------
+
+    /// <summary>Policy-Profil als Netz: Name, VLAN (bzw. VLAN-Gruppe), aktiv.</summary>
+    internal static JsonObject PolicyRow(string name, string? vlan, bool enabled)
+    {
+        var row = new JsonObject();
+        SetText(row, "name", name);
+        SetVlan(row, vlan);
+        SetText(row, "purpose", "Policy-Profil");
+        SetBool(row, "enabled", enabled);
+        return row;
+    }
+
+    /// <summary>
+    /// Netz und VLAN eines WLANs über die Policy-Tags: alle zugeordneten Policy-Profile; ist eins davon unbekannt (nicht lesbar),
+    /// steht kein VLAN da statt eines womöglich falschen.
+    /// </summary>
+    internal static void SetNetwork(JsonObject row, string? profile, IReadOnlyDictionary<string, SortedSet<string>> wlanPolicies,
+        IReadOnlyDictionary<string, string> policies)
+    {
+        if (profile is null || !wlanPolicies.TryGetValue(profile, out var names)) return;
+        SetText(row, "network", string.Join(", ", names));
+        var all = names.Select(n => policies.GetValueOrDefault(n)).ToList();
+        var vlans = all.OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+        if (all.Contains(null)) return;
+        if (vlans.Count == 1) SetVlan(row, vlans[0]);
+        else if (vlans.Count > 1) SetText(row, "vlan", string.Join(", ", vlans));
+    }
+
+    /// <summary>Verwaltungskonto: nur Name und Rolle; ohne privilege gilt Stufe 1.</summary>
+    internal static JsonObject AdminRow(string name, long? privilege)
+    {
+        var row = new JsonObject();
+        SetText(row, "name", name);
+        SetText(row, "role", privilege is { } p ? $"Privilege {p.ToString(CultureInfo.InvariantCulture)}" : "Privilege 1 (Standard)");
+        return row;
+    }
+
+    /// <summary>RADIUS-Server je Gruppe („Adresse:Port“ für Anmeldung und Accounting); ohne Gruppe „RADIUS“.</summary>
+    internal sealed class RadiusGroups
+    {
+        private readonly SortedDictionary<string, (List<string> Auth, List<string> Acct)> _groups = new(StringComparer.Ordinal);
+
+        public void Add(string? group, string ip, long? authPort, long? acctPort)
+        {
+            var name = group is { Length: > 0 } ? group : "RADIUS";
+            if (!_groups.TryGetValue(name, out var g)) _groups[name] = g = ([], []);
+            if (authPort is > 0) g.Auth.Add(Server(ip, authPort.Value));
+            if (acctPort is > 0) g.Acct.Add(Server(ip, acctPort.Value));
+        }
+
+        public void AddTo(JsonArray target)
+        {
+            foreach (var (name, (auth, acct)) in _groups)
+            {
+                var row = new JsonObject();
+                SetText(row, "name", name);
+                if (auth.Count > 0) row["servers"] = new JsonArray([.. auth.Distinct(StringComparer.Ordinal).Select(x => (JsonNode)JsonValue.Create(x))]);
+                if (acct.Count > 0) row["accounting"] = new JsonArray([.. acct.Distinct(StringComparer.Ordinal).Select(x => (JsonNode)JsonValue.Create(x))]);
+                WlanData.Add(target, row);
+            }
+        }
     }
 
     // ---------- Abschnitte ----------
@@ -272,12 +303,15 @@ internal static partial class CiscoReader
         if (band is null) return null;
         var cfg = Prop(Prop(radio, "phy-ht-cfg"), "cfg-data");
         // curr-freq ist laut YANG der Kanal, chan-width die Breite ohne belegte Einheit: nur Werte, die eindeutig passen.
-        var channel = Number(cfg, "curr-freq");
-        var width = Number(cfg, "chan-width");
-        var state = Text(radio, "admin-state") == "disabled" ? " aus" : Text(radio, "oper-state") == "radio-down" ? " außer Betrieb" : "";
-        return $"{band}{(channel is > 0 and <= 233 ? $" Kanal {channel.Value.ToString(CultureInfo.InvariantCulture)}" : "")}"
-               + $"{(width is 20 or 40 or 80 or 160 or 320 ? $" ({width.Value.ToString(CultureInfo.InvariantCulture)} MHz)" : "")}{state}";
+        return RadioText(band, Number(cfg, "curr-freq"), Number(cfg, "chan-width"),
+            Text(radio, "admin-state") == "disabled", Text(radio, "oper-state") == "radio-down");
     }
+
+    /// <summary>„5 GHz Kanal 36 (40 MHz)“; Kanal und Breite nur, wenn sie eindeutig passen; „aus“ bzw. „außer Betrieb“.</summary>
+    internal static string RadioText(string band, long? channel, long? width, bool adminDisabled, bool operDown) =>
+        $"{band}{(channel is > 0 and <= 233 ? $" Kanal {channel.Value.ToString(CultureInfo.InvariantCulture)}" : "")}"
+        + $"{(width is 20 or 40 or 80 or 160 or 320 ? $" ({width.Value.ToString(CultureInfo.InvariantCulture)} MHz)" : "")}"
+        + (adminDisabled ? " aus" : operDown ? " außer Betrieb" : "");
 
     /// <summary>
     /// WLAN-Eintrag: nur Name, SSID, Status, Sichtbarkeit und die Schalter der Sicherheit. Fehlt ein Schalter in der Antwort,
@@ -356,7 +390,7 @@ internal static partial class CiscoReader
 
     private static JsonElement? Prop(JsonElement? e, string name) => e is { } x ? WlanJson.Prop(x, name) : null;
 
-    private static string Server(string ip, long port) =>
+    internal static string Server(string ip, long port) =>
         (ip.Contains(':', StringComparison.Ordinal) ? $"[{ip}]" : ip) + ":" + port.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>„… Version 17.12.3, RELEASE SOFTWARE …“ → „17.12.3“.</summary>

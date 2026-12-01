@@ -124,8 +124,8 @@ public sealed class NetCliCollector : ICollector
             {
                 ctx.Step(read.Command);
                 var text = await shell.RunAsync(read.Command, ct).ConfigureAwait(false);
-                if (IsRejected(text)) ctx.Output.Warnings.Add($"„{read.Command}“ nicht ausgeführt (Rechte oder Befehl unbekannt).");
-                else outputs[read.Key] = text;
+                if (!IsRejected(text)) outputs[read.Key] = text;
+                else if (!read.Optional) ctx.Output.Warnings.Add($"„{read.Command}“ nicht ausgeführt (Rechte oder Befehl unbekannt).");
             }
 
             // Mehrere Adressen desselben Geräts nur einmal lesen und dokumentieren.
@@ -159,6 +159,20 @@ public sealed class NetCliCollector : ICollector
                         ["redactions"] = redactions,
                     };
                 ctx.Output.Data["netcli"] = data;
+                // Ein WLAN-Controller zusätzlich im gemeinsamen WLAN-Modell (Kapitel WLAN-Controller).
+                // Ein unerwartetes Format kostet nur den WLAN-Teil, nicht das Gerät im Kapitel Netzwerkgeräte.
+                if (platform.Id == NetPlatforms.Cisco9800Cli)
+                {
+                    try
+                    {
+                        ctx.Output.Data["wlan"] = Wlan.CiscoCliReader.Read(outputs, redacted, data["system"]!.AsObject(), ctx.Output.Warnings);
+                    }
+                    catch (Exception ex) when (ex is FormatException or OverflowException or ArgumentException or InvalidOperationException
+                        or KeyNotFoundException or IndexOutOfRangeException)
+                    {
+                        ctx.Output.Warnings.Add($"WLAN-Teil nicht auswertbar ({ex.GetType().Name}); der Controller steht nur unter Netzwerkgeräte.");
+                    }
+                }
                 ctx.Publish(ReadByKey, key, replace: true);
                 return true;
             }).ConfigureAwait(false);

@@ -23,7 +23,7 @@ public sealed class NetCliTests
         { NetPlatforms.ProCurve, ProCurveConfig },
         { NetPlatforms.Comware, ComwareConfig },
         { NetPlatforms.DellOs10, Os10Config },
-        { "cisco-9800", C9800Config }, // als cisco-ios erkannt, eigene Plattform folgt
+        { "cisco-9800", C9800Config }, // dieselbe Schwärzung für cisco-ios und cisco-9800-cli
     };
 
     [Fact]
