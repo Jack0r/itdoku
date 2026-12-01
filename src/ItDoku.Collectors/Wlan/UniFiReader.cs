@@ -6,6 +6,7 @@ using ItDoku.Core;
 using ItDoku.Core.Model;
 using ItDoku.Transports.Http;
 using static ItDoku.Collectors.Wlan.WlanData;
+using static ItDoku.Collectors.Wlan.WlanJson;
 
 namespace ItDoku.Collectors.Wlan;
 
@@ -478,27 +479,4 @@ internal static class UniFiReader
         };
         return ghz is { } g ? g.ToString("0.#", CultureInfo.GetCultureInfo("de-DE")) + " GHz" : null;
     }
-
-    private static JsonElement? Prop(JsonElement e, string name) =>
-        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined) ? v : null;
-
-    private static string? Clean(string? text) => NetCli.NetCliParser.Text(text);
-
-    private static string? Text(JsonElement e, string name) => Prop(e, name) is { ValueKind: JsonValueKind.String } v ? v.GetString() : null;
-
-    private static string? Text(JsonNode? o, string name) => o?[name] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
-
-    private static bool? Bool(JsonElement e, string name) => Prop(e, name) switch
-    {
-        { ValueKind: JsonValueKind.True } => true,
-        { ValueKind: JsonValueKind.False } => false,
-        _ => null,
-    };
-
-    private static long? Number(JsonElement e, string name) => Prop(e, name) switch
-    {
-        { ValueKind: JsonValueKind.Number } n when n.TryGetInt64(out var l) => l,
-        { ValueKind: JsonValueKind.String } s when long.TryParse(s.GetString(), NumberStyles.None, CultureInfo.InvariantCulture, out var l) => l,
-        _ => null,
-    };
 }

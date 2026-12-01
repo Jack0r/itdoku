@@ -141,4 +141,171 @@ public sealed class WlanApiTests
         Assert.Contains("X-API-KEY: zzzqa", Assert.Single(server.Requests), StringComparison.OrdinalIgnoreCase);
         Assert.Throws<ReadOnlyViolationException>(() => checkedHttp.SetWlanHeader("Authorization", "x"));
     }
+
+    // ---------- Omada ----------
+
+    private const string Oid = "0a1b2c3d4e5f60718293a4b5c6d7e8f9";
+    private const string Osite = "aaaaaaaaaaaaaaaaaaaaaaa1";
+    private const string Owlan = "bbbbbbbbbbbbbbbbbbbbbbb1";
+
+    private static async Task<string?> CheckOmada(HttpMethod method, string pathAndQuery, string? json = null)
+    {
+        using var request = new HttpRequestMessage(method, "https://192.0.2.7:8043" + pathAndQuery)
+        {
+            Content = json is null ? null : new StringContent(json, Encoding.UTF8, "application/json"),
+        };
+        return await WlanApiPolicy.CheckAsync(WlanApiKind.Omada, request, Ct);
+    }
+
+    [Theory]
+    [InlineData("/api/info")]
+    [InlineData("/openapi/v1/" + Oid + "/sites?page=1&pageSize=1000")]
+    [InlineData("/openapi/v1/" + Oid + "/system/setting/controller-status")]
+    [InlineData("/openapi/v1/" + Oid + "/users?page=2&pageSize=1000")]
+    [InlineData("/openapi/v1/" + Oid + "/sites/" + Osite + "/devices?page=1&pageSize=1000")]
+    [InlineData("/openapi/v1/" + Oid + "/sites/" + Osite + "/lan-networks?page=1&pageSize=1000")]
+    [InlineData("/openapi/v2/" + Oid + "/sites/" + Osite + "/lan-networks?page=1&pageSize=1000")]
+    [InlineData("/openapi/v2/" + Oid + "/sites/" + Osite + "/wireless-network/ssids?page=1&pageSize=1000")]
+    [InlineData("/openapi/v1/" + Oid + "/sites/" + Osite + "/wireless-network/wlans")]
+    [InlineData("/openapi/v1/" + Oid + "/sites/" + Osite + "/wireless-network/wlans/" + Owlan + "/ssids?page=1&pageSize=1000")]
+    [InlineData("/openapi/v1/" + Oid + "/sites/" + Osite + "/profiles/radius")]
+    public async Task Omada_reads_on_the_list_pass(string path) => Assert.Null(await CheckOmada(HttpMethod.Get, path));
+
+    [Theory]
+    // Einzelansicht einer SSID: enthält das WLAN-Kennwort (pskSetting.securityKey).
+    [InlineData("/openapi/v1/" + Oid + "/sites/" + Osite + "/wireless-network/ssids/s1")]
+    [InlineData("/openapi/v1/" + Oid + "/sites/" + Osite + "/wireless-network/wlans/" + Owlan + "/ssids/s1")]
+    [InlineData("/openapi/v1/" + Oid + "/sites/" + Osite + "/clients?page=1&pageSize=10")]
+    [InlineData("/openapi/v1/" + Oid + "/sites/" + Osite + "/profiles/radius-server/users?page=1&pageSize=10")]
+    [InlineData("/openapi/v1/" + Oid + "/global/controller/setting/network/radius-server")]
+    [InlineData("/openapi/v1/" + Oid + "/sites/" + Osite + "/hotspot/vouchers?page=1&pageSize=10")]
+    [InlineData("/openapi/v1/" + Oid + "/users/u1")]
+    [InlineData("/openapi/v1/msp/" + Oid + "/sites")]
+    [InlineData("/openapi/v1/" + Oid + "/sites?page=1&pageSize=1001")]
+    [InlineData("/openapi/v1/" + Oid + "/sites?page=0&pageSize=10")]
+    [InlineData("/openapi/v1/" + Oid + "/sites?page=1&page=2")]
+    [InlineData("/openapi/v1/" + Oid + "/sites?searchKey=x")]
+    [InlineData("/openapi/v1/" + Oid + "/sites?sorts.name=asc")]
+    [InlineData("/openapi/v1/zzz.qa/sites")]
+    [InlineData("/openapi/v1/zzz%2Fqa/sites")]
+    [InlineData("/openapi/v3/" + Oid + "/sites/" + Osite + "/lan-networks")]
+    [InlineData("/api/info?x=1")]
+    [InlineData("/api/v2/login")]
+    [InlineData("/openapi/authorize/token?grant_type=client_credentials")]
+    public async Task Omada_everything_else_read_is_rejected(string path) => Assert.NotNull(await CheckOmada(HttpMethod.Get, path));
+
+    [Fact]
+    public async Task Omada_only_the_client_credentials_token_may_be_posted()
+    {
+        const string token = "/openapi/authorize/token?grant_type=client_credentials";
+        var ok = """{"omadacId":"0a1b2c3d4e5f60718293a4b5c6d7e8f9","client_id":"a","client_secret":"b"}""";
+        Assert.Null(await CheckOmada(HttpMethod.Post, token, ok));
+
+        Assert.NotNull(await CheckOmada(HttpMethod.Post, "/openapi/authorize/token?grant_type=refresh_token&refresh_token=x", ok));
+        Assert.NotNull(await CheckOmada(HttpMethod.Post, "/openapi/authorize/token?grant_type=authorization_code&code=x", ok));
+        Assert.NotNull(await CheckOmada(HttpMethod.Post, token + "&x=1", ok));
+        Assert.NotNull(await CheckOmada(HttpMethod.Post, "/openapi/authorize/token", ok));
+        Assert.NotNull(await CheckOmada(HttpMethod.Post, token));
+        Assert.NotNull(await CheckOmada(HttpMethod.Post, token, """{"omadacId":"x","client_id":"a"}"""));
+        Assert.NotNull(await CheckOmada(HttpMethod.Post, token, """{"omadacId":"x","client_id":"a","client_secret":"b","scope":"x"}"""));
+        Assert.NotNull(await CheckOmada(HttpMethod.Post, token, """{"omadacId":1,"client_id":"a","client_secret":"b"}"""));
+        Assert.NotNull(await CheckOmada(HttpMethod.Post, token, "omadacId=x&client_id=a&client_secret=b"));
+        Assert.NotNull(await CheckOmada(HttpMethod.Post, "/openapi/authorize/login?client_id=a&omadac_id=" + Oid, """{"username":"a","password":"b"}"""));
+        Assert.NotNull(await CheckOmada(HttpMethod.Post, "/openapi/v1/" + Oid + "/sites/" + Osite + "/devices/02-00-00-00-00-01/start-online-upgrade", "{}"));
+        Assert.NotNull(await CheckOmada(HttpMethod.Post, "/openapi/v1/" + Oid + "/batch", "{}"));
+        Assert.NotNull(await CheckOmada(HttpMethod.Get, "/api/info", "{}"));
+    }
+
+    [Fact]
+    public async Task Omada_guard_stops_writes_before_they_reach_the_controller()
+    {
+        await using var server = new TestHttpServer(tls: true);
+        var audit = new MemoryAuditSink();
+        var settings = new TransportSettings(ScopePolicy.Parse(["127.0.0.1"]), audit) { Timeout = TimeSpan.FromSeconds(10) };
+        using var http = new SafeHttp(settings, HttpWritePolicy.ForWlan(WlanApiKind.Omada), target: "127.0.0.1", deviceAccounts: true);
+        foreach (var (method, path) in new[]
+                 {
+                     (HttpMethod.Delete, $"openapi/v1/{Oid}/sites/{Osite}/ip-mac-binds/x"),
+                     (HttpMethod.Put, $"openapi/v1/{Oid}/sites/{Osite}/application-control/status"),
+                     (HttpMethod.Patch, $"openapi/v1/{Oid}/sites/{Osite}/wireless-network/ssids/s1"),
+                     (HttpMethod.Post, $"openapi/v1/{Oid}/sites/{Osite}/devices/02-00-00-00-00-01/reboot"),
+                     (HttpMethod.Get, $"openapi/v1/{Oid}/sites/{Osite}/wireless-network/ssids/s1"),
+                 })
+            await Assert.ThrowsAsync<ReadOnlyViolationException>(() => http.SendAsync(new HttpRequestMessage(method, new Uri(server.BaseUri, path)), Ct));
+        Assert.Empty(server.Requests);
+        Assert.Equal(5, audit.Entries.Count(e => e.Outcome == "blockiert"));
+        // Positivkontrolle: eine Leseanfrage der Liste geht hinaus.
+        (await http.SendAsync(new HttpRequestMessage(HttpMethod.Get, new Uri(server.BaseUri, $"openapi/v1/{Oid}/sites?page=1&pageSize=1000")), Ct)).Dispose();
+        Assert.Single(server.Requests);
+    }
+
+    [Fact]
+    public async Task Omada_authorization_header_only_on_the_omada_api_and_never_for_the_discovery()
+    {
+        await using var server = new TestHttpServer(tls: true);
+        var settings = new TransportSettings(ScopePolicy.Parse(["127.0.0.1"]), new MemoryAuditSink()) { Timeout = TimeSpan.FromSeconds(10) };
+        using (var unifi = new SafeHttp(settings, HttpWritePolicy.ForWlan(WlanApiKind.UniFi)))
+            Assert.Throws<ReadOnlyViolationException>(() => unifi.SetWlanAuthorization("Bearer zzzqa"));
+        using (var omada = new SafeHttp(settings, HttpWritePolicy.ForWlan(WlanApiKind.Omada)))
+        {
+            Assert.Throws<ReadOnlyViolationException>(() => omada.SetWlanAuthorization("Bearer zzzqa\r\nX-Evil: 1"));
+            Assert.Throws<ReadOnlyViolationException>(() => omada.SetWlanAuthorization("Basic zzzqa"));
+            Assert.Throws<ReadOnlyViolationException>(() => omada.SetWlanAuthorization("Bearer "));
+        }
+        using (var discovery = new SafeHttp(settings.ForDiscovery(TimeSpan.FromSeconds(5)), HttpWritePolicy.ForWlan(WlanApiKind.Omada)))
+        {
+            discovery.SetWlanAuthorization("AccessToken=AT-zzzqa");
+            await Assert.ThrowsAsync<ReadOnlyViolationException>(() => discovery.GetAsync(new Uri(server.BaseUri, "api/info"), Ct));
+        }
+        Assert.Empty(server.Requests);
+        // Positivkontrolle: mit geprüften Zertifikaten geht der Header hinaus, unverändert.
+        using var checkedHttp = new SafeHttp(settings, HttpWritePolicy.ForWlan(WlanApiKind.Omada));
+        checkedHttp.SetWlanAuthorization("AccessToken=AT-zzzqa");
+        (await checkedHttp.GetAsync(new Uri(server.BaseUri, "api/info"), Ct)).Dispose();
+        Assert.Contains("Authorization: AccessToken=AT-zzzqa", Assert.Single(server.Requests), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("/openapi/v1/" + Oid + "/sites/")]
+    [InlineData("/openapi/v1/" + Oid + "//sites")]
+    [InlineData("/OpenAPI/v1/" + Oid + "/sites")]
+    [InlineData("/openapi/v1/" + Oid + "/Sites")]
+    [InlineData("/openapi/v1/" + Oid + "/sites;x=1")]
+    [InlineData("/openapi/v1/" + Oid + "/sites?page=1&&pageSize=10")]
+    [InlineData("/openapi/v1/" + Oid + "/sites?page=1&pageSize=0")]
+    [InlineData("/openapi/v1/" + Oid + "/sites?page=1&pageSize=")]
+    [InlineData("/openapi/v1/" + Oid + "/sites?page=1%0A&pageSize=10")]
+    public async Task Omada_near_misses_of_the_list_are_rejected(string path) => Assert.NotNull(await CheckOmada(HttpMethod.Get, path));
+
+    [Fact]
+    public async Task Omada_only_get_and_post_and_no_duplicate_token_keys()
+    {
+        const string token = "/openapi/authorize/token?grant_type=client_credentials";
+        var ok = """{"omadacId":"0a1b2c3d4e5f60718293a4b5c6d7e8f9","client_id":"a","client_secret":"b"}""";
+        Assert.NotNull(await CheckOmada(HttpMethod.Put, token, ok));
+        Assert.NotNull(await CheckOmada(HttpMethod.Patch, token, ok));
+        Assert.NotNull(await CheckOmada(HttpMethod.Head, "/openapi/v1/" + Oid + "/sites"));
+        Assert.NotNull(await CheckOmada(HttpMethod.Post, token, """{"omadacId":"x","omadacId":"y","client_id":"a","client_secret":"b"}"""));
+        // Positivkontrolle: dasselbe als POST bzw. GET geht.
+        Assert.Null(await CheckOmada(HttpMethod.Post, token, ok));
+        Assert.Null(await CheckOmada(HttpMethod.Get, "/openapi/v1/" + Oid + "/sites"));
+    }
+
+    [Theory]
+    [InlineData("Bearer zzzqa\n")]
+    [InlineData("AccessToken=zzzqa\n")]
+    [InlineData("AccessToken=zzzqa\r\nX-Evil: 1")]
+    [InlineData("AccessToken=zz qa")]
+    [InlineData("bearer zzzqa")]
+    public void Omada_authorization_header_rejects_line_breaks_and_other_forms(string value)
+    {
+        Assert.False(WlanApiPolicy.IsOmadaAuthorization(value));
+        // Gegenprobe: die beiden erlaubten Formen.
+        Assert.True(WlanApiPolicy.IsOmadaAuthorization("Bearer AK-zzzqa"));
+        Assert.True(WlanApiPolicy.IsOmadaAuthorization("AccessToken=AT-zzzqa"));
+    }
+
+    [Fact]
+    public void Omada_ids_end_without_a_line_break() =>
+        Assert.Equal((true, false, false), (WlanApiPolicy.IsOmadaId("abc0"), WlanApiPolicy.IsOmadaId("abc0\n"), WlanApiPolicy.IsOmadaId("ab.c")));
 }

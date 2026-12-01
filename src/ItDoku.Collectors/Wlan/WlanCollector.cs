@@ -6,9 +6,10 @@ using ItDoku.Transports.Http;
 namespace ItDoku.Collectors.Wlan;
 
 /// <summary>
-/// WLAN-Controller über ihre API (zunächst UniFi), nur an Controller aus der Projektliste und nur mit Profilen für „Nur
-/// WLAN-Controller (API)“. Gelesen wird nur über die Zugänge der Transport-Schicht (<see cref="SafeUniFiApi"/>); deren
-/// Freigabeliste erlaubt außer An- und Abmelden nur lesende Anfragen. Clients und Passphrasen liest ITDoku nie.
+/// WLAN-Controller über ihre API (UniFi, Omada), nur an Controller aus der Projektliste und nur mit Profilen für „Nur
+/// WLAN-Controller (API)“. Gelesen wird nur über die Zugänge der Transport-Schicht (<see cref="SafeUniFiApi"/>,
+/// <see cref="SafeOmadaApi"/>); deren Freigabelisten erlauben außer An- und Abmelden bzw. dem Token nur lesende Anfragen.
+/// Clients und Passphrasen liest ITDoku nie.
 /// </summary>
 public sealed class WlanCollector : ICollector
 {
@@ -40,6 +41,10 @@ public sealed class WlanCollector : ICollector
             case WlanApiKind.UniFi:
                 using (var api = new SafeUniFiApi(ctx.Transport, credential, ctx.Target.Address, port))
                     await UniFiReader.ReadAsync(ctx, api, data, ct).ConfigureAwait(false);
+                break;
+            case WlanApiKind.Omada:
+                using (var api = new SafeOmadaApi(ctx.Transport, credential, ctx.Target.Address, port, WlanPlatforms.ListedControllerId(ctx.Target)))
+                    await OmadaReader.ReadAsync(ctx, api, data, ct).ConfigureAwait(false);
                 break;
             default:
                 throw new NotSupportedException($"{platform.Name} wird noch nicht gelesen");

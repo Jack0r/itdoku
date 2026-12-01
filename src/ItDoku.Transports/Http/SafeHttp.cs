@@ -47,9 +47,9 @@ public sealed class SafeHttp : IDisposable
         bool deviceAccounts = false)
     {
         AuthErrors.EnsureUsable(basicAuth);
-        // API-Schlüssel gehen nur über SafeFirewallApi bzw. SafeUniFiApi (Freigabeliste je Hersteller), nie als Basic-Anmeldung.
+        // API-Schlüssel gehen nur über SafeFirewallApi, SafeUniFiApi bzw. SafeOmadaApi (Freigabeliste je Hersteller), nie als Basic-Anmeldung.
         if (basicAuth?.Kind == CredentialKind.ApiKey)
-            throw new ArgumentException("API-Schlüssel nur über SafeFirewallApi bzw. SafeUniFiApi", nameof(basicAuth));
+            throw new ArgumentException("API-Schlüssel nur über SafeFirewallApi, SafeUniFiApi bzw. SafeOmadaApi", nameof(basicAuth));
         if (basicAuth is not null && !settings.TlsCertificates.Enforced)
             throw new ReadOnlyViolationException("Zugangsdaten nur mit geprüftem TLS-Zertifikat (nicht mit den Einstellungen der Gerätesuche)");
         _policy = writePolicy ?? HttpWritePolicy.ReadOnly;
@@ -151,6 +151,19 @@ public sealed class SafeHttp : IDisposable
         if (!WlanHeaders.Contains(name)) throw new ReadOnlyViolationException($"Header '{name}' ist nicht freigegeben");
         _client.DefaultRequestHeaders.Remove(name);
         _client.DefaultRequestHeaders.Add(name, value);
+    }
+
+    /// <summary>
+    /// Omada Open API: „Authorization: Bearer &lt;API-Schlüssel&gt;“ bzw. „AccessToken=&lt;Token&gt;“, nur über <see cref="SafeOmadaApi"/>
+    /// und nur an einer Verbindung mit Omada-Freigabeliste. Die Form „AccessToken=…“ ist kein gültiges Schema für .NET, daher
+    /// ohne dessen Prüfung, aber nur mit druckbaren ASCII-Zeichen (keine Zeilenumbrüche, kein zweiter Header).
+    /// </summary>
+    internal void SetWlanAuthorization(string value)
+    {
+        if (_policy.Wlan != WlanApiKind.Omada) throw new ReadOnlyViolationException("Authorization-Header nur an der Omada-API");
+        if (!WlanApiPolicy.IsOmadaAuthorization(value)) throw new ReadOnlyViolationException("Authorization-Header mit unzulässigen Zeichen");
+        _client.DefaultRequestHeaders.Remove("Authorization");
+        _client.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", value);
     }
 
     /// <summary>

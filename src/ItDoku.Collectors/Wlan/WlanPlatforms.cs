@@ -6,7 +6,9 @@ using ItDoku.Transports.Http;
 namespace ItDoku.Collectors.Wlan;
 
 /// <summary>Ein WLAN-Controller, den ITDoku über seine API liest.</summary>
-public sealed record WlanPlatform(string Id, string Vendor, string Family, WlanApiKind Api, int DefaultPort, IReadOnlySet<CredentialKind> CredentialKinds)
+/// <param name="ControllerIdInListing">Ob der Eintrag eine Controller-Kennung tragen darf (Omada: „omada@&lt;Omada-ID&gt;“).</param>
+public sealed record WlanPlatform(string Id, string Vendor, string Family, WlanApiKind Api, int DefaultPort, IReadOnlySet<CredentialKind> CredentialKinds,
+    bool ControllerIdInListing = false)
 {
     public string Name => $"{Vendor} {Family}";
 }
@@ -20,16 +22,23 @@ public sealed record WlanPlatform(string Id, string Vendor, string Family, WlanA
 public static class WlanPlatforms
 {
     public const string UniFi = "unifi";
+    public const string Omada = "omada";
 
     /// <summary>Merkmal „als WLAN-Controller eingetragen“ mit der Plattform-ID; der Port steht in <see cref="PortFingerprint"/>.</summary>
     public const string ListedFingerprint = "wlan.listed";
     public const string PortFingerprint = "wlan.port";
+    /// <summary>Eingetragene Controller-Kennung (Omada-ID), falls der Controller sie nicht ohne Anmeldung nennt.</summary>
+    public const string ControllerIdFingerprint = "wlan.controllerId";
 
     public static IReadOnlyList<WlanPlatform> All { get; } =
     [
         // UniFi OS (Cloud Key, Dream Machine, Cloud Gateway) auf 443; ein selbst betriebener Controller meist auf 8443 (unifi:8443).
         new(UniFi, "Ubiquiti", "UniFi Network", WlanApiKind.UniFi, 443,
             new HashSet<CredentialKind> { CredentialKind.ApiKey, CredentialKind.UserPassword }),
+        // Software-Controller auf 8043 (so auch die Beispiele des Herstellers), Hardware-Controller (OC200/OC300) meist 443
+        // (omada:443). Nur der Schlüssel der Plattform: API-Schlüssel oder „Client-ID:Secret“, nie Benutzer und Kennwort, damit
+        // UniFi-Kennwörter und Omada-Secrets nie beim jeweils anderen Hersteller landen.
+        new(Omada, "TP-Link", "Omada", WlanApiKind.Omada, 8043, new HashSet<CredentialKind> { CredentialKind.ApiKey }, ControllerIdInListing: true),
     ];
 
     public static IReadOnlyList<string> Ids => [.. All.Select(p => p.Id)];
@@ -43,20 +52,35 @@ public static class WlanPlatforms
             ? KeyPlatforms.FirstOrDefault(p => string.Equals(p.Id, profile.UserName?.Trim(), StringComparison.OrdinalIgnoreCase))
             : null;
 
-    /// <summary>Plattform zu einem Listeneintrag wie „unifi“ oder „unifi:8443“ (ohne Port-Prüfung, siehe <see cref="Parse"/>).</summary>
+    /// <summary>Plattform zu einem Listeneintrag wie „unifi“, „unifi:8443“ oder „omada@…“ (ohne weitere Prüfung, siehe <see cref="Parse"/>).</summary>
     public static WlanPlatform? Find(string? entry) =>
-        entry is null ? null : All.FirstOrDefault(p => string.Equals(p.Id, entry.Split(':', 2)[0].Trim(), StringComparison.OrdinalIgnoreCase));
+        entry is null ? null : All.FirstOrDefault(p => string.Equals(p.Id, entry.Split(':', '@')[0].Trim(), StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Plattform und Port aus „plattform[:port]“; null, wenn kein Controller oder der Port ungültig ist.</summary>
-    public static (WlanPlatform Platform, int Port)? Parse(string? entry)
+    /// <summary>Plattform und Port aus „plattform[:port][@kennung]“; null, wenn kein Controller oder Port bzw. Kennung ungültig sind.</summary>
+    public static (WlanPlatform Platform, int Port)? Parse(string? entry) => ParseFull(entry) is { } p ? (p.Platform, p.Port) : null;
+
+    /// <summary>Controller-Kennung aus „plattform[:port]@kennung“ (nur Omada), sonst null.</summary>
+    public static string? ControllerId(string? entry) => ParseFull(entry)?.ControllerId;
+
+    private static (WlanPlatform Platform, int Port, string? ControllerId)? ParseFull(string? entry)
     {
         if (Find(entry) is not { } platform) return null;
-        var parts = entry!.Split(':', 2);
-        if (parts.Length == 1) return (platform, platform.DefaultPort);
+        var at = entry!.Split('@', 2);
+        string? id = null;
+        if (at.Length == 2)
+        {
+            id = at[1].Trim();
+            if (!platform.ControllerIdInListing || !WlanApiPolicy.IsOmadaId(id)) return null;
+        }
+        var parts = at[0].Split(':', 2);
+        if (parts.Length == 1) return (platform, platform.DefaultPort, id);
         return int.TryParse(parts[1].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var port) && port is > 0 and <= 65535
-            ? (platform, port)
+            ? (platform, port, id)
             : null;
     }
+
+    /// <summary>Eingetragene Controller-Kennung eines Ziels (Omada-ID) oder null.</summary>
+    public static string? ListedControllerId(Target target) => target.Fingerprint(ControllerIdFingerprint);
 
     /// <summary>Eingetragener Controller eines Ziels mit Port.</summary>
     public static (WlanPlatform Platform, int Port)? Listed(Target target)

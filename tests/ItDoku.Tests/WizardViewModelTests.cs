@@ -236,7 +236,7 @@ public sealed class WizardViewModelTests
         Assert.Empty(vm.Credentials);
 
         Assert.Equal("fortigate", vm.NewKeyPlatform.Id); // Standard: erste Plattform mit Schlüssel
-        Assert.Equal(["fortigate", "panos", "unifi"], vm.KeyPlatforms.Select(p => p.Id));
+        Assert.Equal(["fortigate", "panos", "unifi", "omada"], vm.KeyPlatforms.Select(p => p.Id));
         Assert.True(vm.AddCredential(Secret("zzzqaKey0123")));
         var profile = vm.Credentials.Single().Profile;
         // Die Plattform steht im Benutzerfeld; der eingegebene Benutzer wird nicht übernommen.
@@ -253,6 +253,12 @@ public sealed class WizardViewModelTests
         Assert.True(vm.AddCredential(Secret("zzzqaKey8901")));
         Assert.Equal((CredentialPurpose.Wlan, "unifi", "UniFi Network (API-Schlüssel)"),
             (vm.Credentials[^1].Profile.Purpose, vm.Credentials[^1].Profile.UserName, vm.Credentials[^1].Purpose));
+        // Omada: Client-ID:Secret im selben Profiltyp; eine Client-ID mit Sonderzeichen wird abgelehnt (Gegenprobe).
+        vm.NewKeyPlatform = vm.KeyPlatforms.Single(p => p.Id == "omada");
+        Assert.False(vm.AddCredential(Secret("zzzqa/client:secret")));
+        Assert.Contains("Client-ID", vm.Error, StringComparison.Ordinal);
+        Assert.True(vm.AddCredential(Secret("zzzqaclient:zzzqaSecret")));
+        Assert.Equal((CredentialPurpose.Wlan, "omada"), (vm.Credentials[^1].Profile.Purpose, vm.Credentials[^1].Profile.UserName));
 
         // Sophos: Benutzer und Kennwort mit Zweck „Nur Firewalls“; das Kennwort muss druckbares ASCII sein.
         vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.UserPassword);

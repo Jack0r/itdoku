@@ -8,7 +8,7 @@ using ItDoku.Core;
 namespace ItDoku.Transports.Http;
 
 /// <summary>WLAN-Controller-APIs, die ITDoku lesen darf.</summary>
-public enum WlanApiKind { UniFi }
+public enum WlanApiKind { UniFi, Omada }
 
 /// <summary>Bauart eines UniFi-Controllers: UniFi OS (Konsole, Pfade unter /proxy/network) oder selbst betriebene Network Application.</summary>
 public enum UniFiFlavor { UniFiOs, Classic }
@@ -75,6 +75,7 @@ public static partial class WlanApiPolicy
     internal static async Task<string?> CheckAsync(WlanApiKind kind, HttpRequestMessage request, CancellationToken ct) => kind switch
     {
         WlanApiKind.UniFi => await CheckUniFiAsync(request, ct).ConfigureAwait(false),
+        WlanApiKind.Omada => await CheckOmadaAsync(request, ct).ConfigureAwait(false),
         _ => "unbekannte WLAN-Controller-API",
     };
 
@@ -85,7 +86,7 @@ public static partial class WlanApiPolicy
         if (request.Method == HttpMethod.Get)
         {
             if (request.Content is not null) return "UniFi: GET ohne Inhalt";
-            if (UniFiIntegrationPath().IsMatch(path)) return CheckPaging(uri.Query);
+            if (UniFiIntegrationPath().IsMatch(path)) return CheckPaging("UniFi", uri.Query, ("offset", 0, 999_999), ("limit", 0, UniFiPageLimit));
             if (uri.Query.Length > 0) return $"UniFi: {path} ohne Parameter in der Adresse";
             return UniFiSessionPath().IsMatch(path) || UniFiProbePaths.Contains(path) ? null : $"UniFi: Pfad {path} steht nicht auf der Freigabeliste";
         }
@@ -93,46 +94,60 @@ public static partial class WlanApiPolicy
         if (path is UniFiOsLogout or UniFiClassicLogout)
             return request.Content is null ? null : "UniFi: Abmelden ohne Inhalt";
         if (path is UniFiOsLogin or UniFiClassicLogin)
-            return request.Content is null ? "UniFi: Anmeldung ohne Inhalt" : CheckLoginBody(await request.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
+            return request.Content is null
+                ? "UniFi: Anmeldung ohne Inhalt"
+                : CheckStringObject(await request.Content.ReadAsStringAsync(ct).ConfigureAwait(false), ["password", "username"], "UniFi: Anmeldung nur mit username und password",
+                    "UniFi: Anmeldung ist kein gültiges JSON");
         return $"UniFi: POST {path} ist nicht erlaubt (nur Anmelden und Abmelden)";
     }
 
-    /// <summary>Nur offset und limit, als Zahl, limit höchstens <see cref="UniFiPageLimit"/>; kein filter.</summary>
-    private static string? CheckPaging(string query)
+    /// <summary>
+    /// Seitenparameter: nur die genannten Namen, je höchstens einmal, als Zahl im erlaubten Bereich; keine Suche, kein Filter.
+    /// </summary>
+    private static string? CheckPaging(string vendor, string query, params (string Name, int Min, int Max)[] allowed)
     {
         if (query.Length == 0) return null;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var pair in query.TrimStart('?').Split('&'))
         {
             var parts = pair.Split('=', 2);
-            if (parts.Length != 2 || parts[0] is not ("offset" or "limit") || !seen.Add(parts[0]) || !Digits().IsMatch(parts[1]))
-                return $"UniFi: Parameter „{parts[0]}“ ist nicht erlaubt (nur offset und limit)";
-            if (parts[0] == "limit" && int.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture) > UniFiPageLimit)
-                return $"UniFi: limit höchstens {UniFiPageLimit}";
+            var rule = allowed.FirstOrDefault(a => a.Name == parts[0]);
+            if (parts.Length != 2 || rule.Name is null || !seen.Add(parts[0]) || !Digits().IsMatch(parts[1]))
+                return $"{vendor}: Parameter „{parts[0]}“ ist nicht erlaubt (nur {string.Join(" und ", allowed.Select(a => a.Name))})";
+            var n = int.Parse(parts[1], CultureInfo.InvariantCulture);
+            if (n < rule.Min || n > rule.Max) return $"{vendor}: {rule.Name} von {rule.Min} bis {rule.Max}";
         }
         return null;
     }
 
-    /// <summary>Anmeldung: genau ein JSON-Objekt mit „username“ und „password“ als Text, sonst nichts.</summary>
-    internal static string? CheckLoginBody(string body)
+    /// <summary>Genau ein JSON-Objekt mit genau diesen Schlüsseln, alle als Text, sonst nichts (Anmeldung, Token).</summary>
+    internal static string? CheckStringObject(string body, string[] names, string wrongShape, string noJson)
     {
         try
         {
             using var doc = JsonDocument.Parse(body);
             var props = doc.RootElement.ValueKind == JsonValueKind.Object ? doc.RootElement.EnumerateObject().ToList() : null;
-            return props is { Count: 2 } && props.Select(p => p.Name).Order(StringComparer.Ordinal).SequenceEqual(["password", "username"])
-                                         && props.All(p => p.Value.ValueKind == JsonValueKind.String)
+            return props is not null && props.Select(p => p.Name).Order(StringComparer.Ordinal).SequenceEqual(names.Order(StringComparer.Ordinal))
+                                     && props.All(p => p.Value.ValueKind == JsonValueKind.String)
                 ? null
-                : "UniFi: Anmeldung nur mit username und password";
+                : wrongShape;
         }
         catch (JsonException)
         {
-            return "UniFi: Anmeldung ist kein gültiges JSON";
+            return noJson;
         }
     }
 
-    [GeneratedRegex("^[0-9]{1,6}$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^[0-9]{1,6}\z", RegexOptions.CultureInvariant)]
     private static partial Regex Digits();
+
+    /// <summary>Text des Geräts für Meldungen: ohne Steuer- und Formatzeichen (Terminal-Escapes, Richtungsumkehr), gekürzt.</summary>
+    internal static string DeviceText(string text)
+    {
+        var clean = new string(text.Select(c => char.IsControl(c) || CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.Format ? ' ' : c).ToArray());
+        var t = Regex.Replace(clean.Trim(), @"\s+", " ");
+        return t.Length > 160 ? t[..160] + "…" : t;
+    }
 }
 
 /// <summary>
@@ -329,7 +344,7 @@ public sealed partial class SafeUniFiApi : IDisposable
         if (response.StatusCode == HttpStatusCode.Forbidden || msg == "api.err.Invalid")
             throw AuthErrors.RejectedHere(_host, "HTTPS (UniFi-Anmeldung)");
         if (!response.IsSuccessStatusCode)
-            throw new IOException($"UniFi: Anmeldung HTTP {(int)response.StatusCode}{(msg is null ? "" : ": " + Shorten(msg))}");
+            throw new IOException($"UniFi: Anmeldung HTTP {(int)response.StatusCode}{(msg is null ? "" : ": " + WlanApiPolicy.DeviceText(msg))}");
 
         var cookies = SessionCookies(response, flavor);
         if (cookies.Count == 0) throw new IOException("UniFi: Anmeldung ohne Sitzung (antwortet nicht wie ein UniFi-Controller)");
@@ -381,7 +396,7 @@ public sealed partial class SafeUniFiApi : IDisposable
             var rc = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("meta", out var meta) && meta.ValueKind == JsonValueKind.Object
                      && meta.TryGetProperty("rc", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null;
             if (!response.IsSuccessStatusCode || rc != "ok")
-                throw new IOException($"UniFi: {path}: {(rc is null ? $"HTTP {(int)response.StatusCode}" : Shorten(rc))}{(msg is null ? "" : ": " + Shorten(msg))}");
+                throw new IOException($"UniFi: {path}: {(rc is null ? $"HTTP {(int)response.StatusCode}" : WlanApiPolicy.DeviceText(rc))}{(msg is null ? "" : ": " + WlanApiPolicy.DeviceText(msg))}");
             return root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array
                 ? [.. data.EnumerateArray().Select(e => e.Clone())]
                 : throw new IOException($"UniFi: {path}: Antwort ohne Liste");
@@ -439,17 +454,10 @@ public sealed partial class SafeUniFiApi : IDisposable
         }
     }
 
-    private static string MessageSuffix(string text) => MetaMessage(text) is { } m ? ": " + Shorten(m) : "";
+    private static string MessageSuffix(string text) => MetaMessage(text) is { } m ? ": " + WlanApiPolicy.DeviceText(m) : "";
 
     private static string PathOnly(string path) => path.Split('?', 2)[0];
 
-    /// <summary>Text des Geräts für Meldungen: ohne Steuer- und Formatzeichen (Terminal-Escapes, Richtungsumkehr), gekürzt.</summary>
-    private static string Shorten(string text)
-    {
-        var clean = new string(text.Select(c => char.IsControl(c) || CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.Format ? ' ' : c).ToArray());
-        var t = Regex.Replace(clean.Trim(), @"\s+", " ");
-        return t.Length > 160 ? t[..160] + "…" : t;
-    }
 
     private void RequireKind(CredentialKind kind)
     {

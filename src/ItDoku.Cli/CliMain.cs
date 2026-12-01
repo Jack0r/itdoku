@@ -191,7 +191,7 @@ internal static class CliMain
         if (o.Single("user") is { } u
             && CollectorCatalog.ProfileProblem(new CredentialProfile { Name = profileName, Kind = userKind, UserName = u, Purpose = purpose, KeyFile = keyFile }) is { } problem)
             throw new ArgumentException(problem);
-        // API-Schlüssel je Plattform (fortigate, panos bzw. unifi), der Schlüssel wird abgefragt; geht nur an eingetragene Geräte dieser Plattform.
+        // API-Schlüssel je Plattform (fortigate, panos, unifi bzw. omada), der Schlüssel wird abgefragt; geht nur an eingetragene Geräte dieser Plattform.
         var apiKeys = new List<(string Option, string Platform, CredentialPurpose Purpose)>();
         foreach (var (option, keyPurpose) in new[] { ("firewall-key", CredentialPurpose.Firewall), ("wlan-key", CredentialPurpose.Wlan) })
         {
@@ -415,8 +415,8 @@ internal static class CliMain
                             [--ssh-key <Datei>] [--enable ja|nein]]
                            [--linux-sudo ja|nein] [--network-device <Adresse=Plattform> …]
                            [--storage-device <Adresse=Plattform> …] [--firewall-device <Adresse=Plattform[:Port]> …]
-                           [--firewall-key fortigate|panos …] [--wlan-device <Adresse=Plattform[:Port]> …]
-                           [--wlan-key unifi …] [--output <Ordner>]
+                           [--firewall-key fortigate|panos …] [--wlan-device <Adresse=Plattform[:Port][@ID]> …]
+                           [--wlan-key unifi|omada …] [--output <Ordner>]
                            [--token <benutzer@realm!name> …] [--rvtools <Datei.xlsx> …]
                            [--snmp-user <Benutzer> … [--snmp-auth sha256|sha384|sha512|sha1|md5]
                             [--snmp-priv aes128|aes192|aes256|des]] [--snmp-community <Bezeichnung> …]
@@ -439,11 +439,15 @@ internal static class CliMain
                 ({string.Join(", ", ItDoku.Collectors.Firewall.FirewallPlatforms.All.Select(p => $"{p.Id}, Port {p.DefaultPort}"))}). Firewalls werden nur
                 gelesen, wenn sie eingetragen sind. --firewall-key fortigate|panos: API-Schlüssel für diese Plattform (wird
                 abgefragt); Sophos: --user mit --purpose firewall. Firewall-Profile gehen nur an eingetragene Firewalls.
-                --wlan-device <Adresse=Plattform[:Port]>: WLAN-Controller eintragen
+                --wlan-device <Adresse=Plattform[:Port][@ID]>: WLAN-Controller eintragen
                 ({string.Join(", ", ItDoku.Collectors.Wlan.WlanPlatforms.All.Select(p => $"{p.Id}, Port {p.DefaultPort}"))}; selbst betriebener UniFi-Controller meist
-                unifi:8443). Ein Controller auf einem Windows- oder Linux-Server wird dort weiter wie bisher gelesen.
+                unifi:8443, Omada-Hardware-Controller meist omada:443; nennt der Omada-Controller seine Omada-ID nicht ohne
+                Anmeldung, sie anhängen: omada:443@<Omada-ID>). Ein Controller auf einem Windows- oder Linux-Server wird dort
+                weiter wie bisher gelesen.
                 --wlan-key unifi: API-Schlüssel (UniFi Network ab 10 für SSIDs und Netze; wird abgefragt); ältere Controller:
-                --user (lokales Lesekonto ohne Zwei-Faktor) mit --purpose wlan. Geht nur an eingetragene Controller.
+                --user (lokales Lesekonto ohne Zwei-Faktor) mit --purpose wlan. --wlan-key omada: API-Schlüssel mit Recht
+                „View“ (ab Controller 6.4) oder Client-ID:Client-Secret einer Open-API-Anwendung mit Leserolle (wird abgefragt).
+                Geht nur an eingetragene Controller.
                 --linux-sudo ja: einzelne Lesebefehle mit „sudo -n“ (Firewall-Regeln, LVM, Seriennummer, Crontabs,
                 Container); Standard nein. Ohne Eintrag in sudoers meldet sudo jeden Versuch an root.
                 --token: Proxmox-API-Token (Secret wird abgefragt), geht nur an Proxmox-Server.

@@ -95,8 +95,14 @@ public static class RunPlanning
                     yield return $"{entry.Address} ({fw.Platform.Name}) wird ohne passendes Profil nicht gelesen ("
                                  + (key ? $"--firewall-key {fw.Platform.Id}" : "--user mit --purpose firewall") + ").";
             }
-            else if (Wlan.WlanPlatforms.Parse(entry.Platform) is { } wl && !keyPlatforms.Contains(wl.Platform.Id) && userPurpose != CredentialPurpose.Wlan)
-                yield return $"{entry.Address} ({wl.Platform.Name}) wird ohne passendes Profil nicht gelesen (--wlan-key {wl.Platform.Id} oder --user mit --purpose wlan).";
+            else if (Wlan.WlanPlatforms.Parse(entry.Platform) is { } wl && !keyPlatforms.Contains(wl.Platform.Id))
+            {
+                // Benutzer und Kennwort nimmt nicht jeder Controller an (Omada nur Schlüssel bzw. Client-ID:Secret).
+                var password = wl.Platform.CredentialKinds.Contains(CredentialKind.UserPassword);
+                if (!password || userPurpose != CredentialPurpose.Wlan)
+                    yield return $"{entry.Address} ({wl.Platform.Name}) wird ohne passendes Profil nicht gelesen (--wlan-key {wl.Platform.Id}"
+                                 + (password ? " oder --user mit --purpose wlan" : "") + ").";
+            }
         }
     }
 
@@ -108,8 +114,15 @@ public static class RunPlanning
         SplitList(Regex.Replace(text ?? "", @"[ \t]*=[ \t]*", "=")).Select(e =>
         {
             var at = e.IndexOf('=', StringComparison.Ordinal);
-            return at < 0 ? new NetworkDeviceEntry(e, "") : new NetworkDeviceEntry(e[..at].Trim(), e[(at + 1)..].Trim().ToLowerInvariant());
+            return at < 0 ? new NetworkDeviceEntry(e, "") : new NetworkDeviceEntry(e[..at].Trim(), PlatformText(e[(at + 1)..].Trim()));
         }).ToList();
+
+    /// <summary>Plattform und Port in Kleinbuchstaben; eine Controller-Kennung nach „@“ (Omada-ID) bleibt, wie sie ist.</summary>
+    private static string PlatformText(string platform)
+    {
+        var at = platform.IndexOf('@', StringComparison.Ordinal);
+        return at < 0 ? platform.ToLowerInvariant() : platform[..at].ToLowerInvariant() + platform[at..];
+    }
 
     /// <summary>
     /// Von Hand eingegebene Ziele (Name oder IP). Ohne Discovery wissen wir nur, dass es Windows

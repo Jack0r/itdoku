@@ -32,7 +32,7 @@ public static class DeviceList
         {
             if (WlanPlatforms.Parse(entry.Platform) is { } wlan)
             {
-                ApplyWlan(list, entry.Address.Trim(), wlan.Platform, wlan.Port, deselected);
+                ApplyWlan(list, entry.Address.Trim(), wlan.Platform, wlan.Port, WlanPlatforms.ControllerId(entry.Platform), deselected);
                 continue;
             }
             var firewall = FirewallPlatforms.Parse(entry.Platform);
@@ -65,13 +65,15 @@ public static class DeviceList
     /// Windows- oder Linux-Server wird so weiter als Server gelesen, und ein Netzwerkgerät mit Controller (Cisco 9800) bleibt
     /// ein Netzwerkgerät.
     /// </summary>
-    private static void ApplyWlan(List<Target> list, string address, WlanPlatform platform, int port, IReadOnlyCollection<string>? deselected)
+    private static void ApplyWlan(List<Target> list, string address, WlanPlatform platform, int port, string? controllerId, IReadOnlyCollection<string>? deselected)
     {
         if (deselected?.Any(d => SameAddress(d, address)) == true) return;
         var index = list.FindIndex(t => SameAddress(t.Address, address));
         var target = index < 0 ? new Target { Address = address } : Copy(list[index]);
         target.Fingerprints[WlanPlatforms.ListedFingerprint] = platform.Id;
         target.Fingerprints[WlanPlatforms.PortFingerprint] = port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (controllerId is null) target.Fingerprints.Remove(WlanPlatforms.ControllerIdFingerprint);
+        else target.Fingerprints[WlanPlatforms.ControllerIdFingerprint] = controllerId;
         if (index < 0) list.Add(target);
         else list[index] = target;
     }
@@ -99,7 +101,10 @@ public static class DeviceList
         if (FirewallPlatforms.Find(platform) is not null)
             return FirewallPlatforms.Parse(platform) is null ? $"Eintrag „{address.Trim()}={platform}“: Port muss eine Zahl von 1 bis 65535 sein." : null;
         if (WlanPlatforms.Find(platform) is not null)
-            return WlanPlatforms.Parse(platform) is null ? $"Eintrag „{address.Trim()}={platform}“: Port muss eine Zahl von 1 bis 65535 sein." : null;
+            return WlanPlatforms.Parse(platform) is not null ? null
+                : platform.Contains('@', StringComparison.Ordinal)
+                    ? $"Eintrag „{address.Trim()}={platform}“: Eine Controller-Kennung gibt es nur bei Omada (omada@<Omada-ID>, nur Buchstaben und Ziffern)."
+                    : $"Eintrag „{address.Trim()}={platform}“: Port muss eine Zahl von 1 bis 65535 sein.";
         if (platform.Contains(':', StringComparison.Ordinal))
             return $"Eintrag „{address.Trim()}={platform}“: Einen Port gibt es nur bei Firewalls und WLAN-Controllern (z. B. 10.0.0.1=fortigate:8443).";
         if (NetPlatforms.Find(platform) is null && StoragePlatforms.Find(platform) is null)
