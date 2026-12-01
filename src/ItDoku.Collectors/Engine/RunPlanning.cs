@@ -84,7 +84,7 @@ public static class RunPlanning
     /// im Dokument). keyPlatforms: Plattformen mit API-Schlüssel (--firewall-key, --wlan-key); userPurpose: Zweck von --user, null ohne.
     /// </summary>
     public static IEnumerable<string> ListingsWithoutProfile(IEnumerable<NetworkDeviceEntry> entries, IReadOnlyCollection<string> keyPlatforms,
-        CredentialPurpose? userPurpose)
+        CredentialPurpose? userPurpose, string? userName = null)
     {
         foreach (var entry in entries)
         {
@@ -103,6 +103,9 @@ public static class RunPlanning
                 if (!password || userPurpose != CredentialPurpose.Wlan)
                     yield return $"{entry.Address} ({wl.Platform.Name}) wird ohne passendes Profil nicht gelesen ("
                                  + string.Join(" oder ", new[] { key ? $"--wlan-key {wl.Platform.Id}" : null, password ? "--user mit --purpose wlan" : null }.OfType<string>()) + ").";
+                // Der 9800 bekommt nur Benutzer, die Basic sauber überträgt; sonst fehlte er still.
+                else if (wl.Platform.Api == Transports.Http.WlanApiKind.CiscoRestconf && Transports.Http.SafeCiscoRestconfApi.UserProblem(userName) is { } problem)
+                    yield return $"{entry.Address} ({wl.Platform.Name}) wird mit diesem Profil nicht gelesen: {problem}";
             }
         }
     }

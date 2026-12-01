@@ -229,7 +229,7 @@ internal static class CliMain
             Console.Error.WriteLine("Hinweis: SNMPv2c überträgt Community und gelesene Daten unverschlüsselt; wo möglich --snmp-user (SNMPv3) verwenden.");
         // Eine eingetragene Firewall bzw. ein Controller ohne passendes Profil fehlte sonst still im Dokument.
         foreach (var hint in RunPlanning.ListingsWithoutProfile(project.NetworkDevices, apiKeys.Select(k => k.Platform).ToList(),
-                     o.Single("user") is null ? null : purpose))
+                     o.Single("user") is null ? null : purpose, o.Single("user")))
             Console.Error.WriteLine("Hinweis: " + hint);
         // Proxmox wird nur über die Suche erkannt (Kennung auf Port 8006); feste Ziele werden nicht abgetastet.
         if (tokenIds.Count > 0 && explicitTargets.Count > 0)
@@ -448,7 +448,9 @@ internal static class CliMain
                 --user (lokales Lesekonto ohne Zwei-Faktor) mit --purpose wlan. --wlan-key omada: API-Schlüssel mit Recht
                 „View“ (ab Controller 6.4) oder Client-ID:Client-Secret einer Open-API-Anwendung mit Leserolle (wird abgefragt).
                 Aruba (aruba-os8, aruba-instant): --user (lokales Konto mit Rolle read-only) mit --purpose wlan; an Instant
-                nur, wenn die REST-API (allow-rest-api) antwortet. Geht nur an eingetragene Controller.
+                nur, wenn die REST-API (allow-rest-api) antwortet. Cisco Catalyst 9800 (cisco-9800, RESTCONF): --user
+                (lokales Konto, ab IOS-XE 17.5 Privilege 1 mit NACM-Leseregeln) mit --purpose wlan. Geht nur an
+                eingetragene Controller.
                 --linux-sudo ja: einzelne Lesebefehle mit „sudo -n“ (Firewall-Regeln, LVM, Seriennummer, Crontabs,
                 Container); Standard nein. Ohne Eintrag in sudoers meldet sudo jeden Versuch an root.
                 --token: Proxmox-API-Token (Secret wird abgefragt), geht nur an Proxmox-Server.

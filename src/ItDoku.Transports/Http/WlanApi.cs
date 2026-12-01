@@ -8,7 +8,7 @@ using ItDoku.Core;
 namespace ItDoku.Transports.Http;
 
 /// <summary>WLAN-Controller-APIs, die ITDoku lesen darf.</summary>
-public enum WlanApiKind { UniFi, Omada, ArubaOs8, ArubaInstant }
+public enum WlanApiKind { UniFi, Omada, ArubaOs8, ArubaInstant, CiscoRestconf }
 
 /// <summary>Bauart eines UniFi-Controllers: UniFi OS (Konsole, Pfade unter /proxy/network) oder selbst betriebene Network Application.</summary>
 public enum UniFiFlavor { UniFiOs, Classic }
@@ -69,7 +69,8 @@ public static partial class WlanApiPolicy
     private static partial Regex SiteNamePattern();
 
     /// <summary>Methode passt grundsätzlich zur API (Feinprüfung in <see cref="CheckAsync"/>).</summary>
-    internal static bool MethodAllowed(WlanApiKind kind, HttpMethod method) => method == HttpMethod.Get || method == HttpMethod.Post;
+    internal static bool MethodAllowed(WlanApiKind kind, HttpMethod method) =>
+        method == HttpMethod.Get || (method == HttpMethod.Post && kind != WlanApiKind.CiscoRestconf); // RESTCONF: nur GET, kein Anmelden
 
     /// <summary>Grund für die Ablehnung einer Anfrage oder null, wenn sie auf der Freigabeliste steht.</summary>
     internal static async Task<string?> CheckAsync(WlanApiKind kind, HttpRequestMessage request, CancellationToken ct) => kind switch
@@ -78,6 +79,7 @@ public static partial class WlanApiPolicy
         WlanApiKind.Omada => await CheckOmadaAsync(request, ct).ConfigureAwait(false),
         WlanApiKind.ArubaOs8 => CheckArubaOs8(request, await BodyAsync(request, ct).ConfigureAwait(false)),
         WlanApiKind.ArubaInstant => CheckArubaInstant(request, await BodyAsync(request, ct).ConfigureAwait(false)),
+        WlanApiKind.CiscoRestconf => CheckCisco(request),
         _ => "unbekannte WLAN-Controller-API",
     };
 

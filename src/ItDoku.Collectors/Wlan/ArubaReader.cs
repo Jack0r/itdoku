@@ -292,13 +292,6 @@ internal static partial class ArubaReader
         return (cls, text.Contains("tkip", StringComparison.Ordinal) || text.Contains("mixed", StringComparison.Ordinal) || WpaOne().IsMatch(text));
     }
 
-    private static void SetVlan(JsonObject row, string? vlan)
-    {
-        if (vlan is null) return;
-        if (long.TryParse(vlan, NumberStyles.None, CultureInfo.InvariantCulture, out var n)) SetNumber(row, "vlan", n);
-        else SetText(row, "vlan", vlan);
-    }
-
     private static string? Server(string? host, string? port) =>
         host is null ? null : port is not null && int.TryParse(port, NumberStyles.None, CultureInfo.InvariantCulture, out var p) && p > 0 ? $"{host}:{p.ToString(CultureInfo.InvariantCulture)}" : host;
 

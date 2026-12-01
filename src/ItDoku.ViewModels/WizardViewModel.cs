@@ -167,7 +167,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
 
     /// <summary>Hinweis mit den Kurznamen der Plattformen.</summary>
     public string NetworkDevicesHint => $"Plattformen: {string.Join(", ", DeviceList.Ids)}. Beispiel: 10.0.0.2=aruba-cx, 10.0.0.50=hpe-msa, "
-                                        + "10.0.0.1=fortigate, 10.0.0.5=unifi, 10.0.0.6=omada, 10.0.0.7=aruba-os8. Firewalls und WLAN-Controller optional mit Port (10.0.0.1=sophos:4444, "
+                                        + "10.0.0.1=fortigate, 10.0.0.5=unifi, 10.0.0.6=omada, 10.0.0.7=aruba-os8, 10.0.0.9=cisco-9800. Firewalls und WLAN-Controller optional mit Port (10.0.0.1=sophos:4444, "
                                         + "10.0.0.5=unifi:8443); Standard 443, Sophos 4444, Omada 8043, Aruba 4343. Omada-ID, falls der Controller sie nicht ohne Anmeldung "
                                         + "nennt: 10.0.0.6=omada:443@<Omada-ID>.";
 

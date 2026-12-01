@@ -25,6 +25,7 @@ public static class WlanPlatforms
     public const string Omada = "omada";
     public const string ArubaOs8 = "aruba-os8";
     public const string ArubaInstant = "aruba-instant";
+    public const string Cisco9800 = "cisco-9800";
 
     /// <summary>Merkmal „als WLAN-Controller eingetragen“ mit der Plattform-ID; der Port steht in <see cref="PortFingerprint"/>.</summary>
     public const string ListedFingerprint = "wlan.listed";
@@ -45,6 +46,8 @@ public static class WlanPlatforms
         // IPv4-Adresse des virtuellen Controllers (Conductor-AP; die API ist dort mit „allow-rest-api“ einzuschalten).
         new(ArubaOs8, "HPE Aruba", "Mobility Controller (AOS 8)", WlanApiKind.ArubaOs8, 4343, new HashSet<CredentialKind> { CredentialKind.UserPassword }),
         new(ArubaInstant, "HPE Aruba", "Instant (virtueller Controller)", WlanApiKind.ArubaInstant, 4343, new HashSet<CredentialKind> { CredentialKind.UserPassword }),
+        // Catalyst 9800: RESTCONF an 443 (HTTPS-Server des Controllers), nur Benutzer und Kennwort (Basic bei jeder Anfrage).
+        new(Cisco9800, "Cisco", "Catalyst 9800 (RESTCONF)", WlanApiKind.CiscoRestconf, 443, new HashSet<CredentialKind> { CredentialKind.UserPassword }),
     ];
 
     public static IReadOnlyList<string> Ids => [.. All.Select(p => p.Id)];

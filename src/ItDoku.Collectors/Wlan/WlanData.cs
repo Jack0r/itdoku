@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using ItDoku.Collectors.NetCli;
 
@@ -46,6 +47,14 @@ internal sealed class WlanData
     public static void SetBool(JsonObject o, string key, bool? value)
     {
         if (value is { } v) o[key] = v;
+    }
+
+    /// <summary>VLAN als Zahl, wenn es eine ist, sonst als Text (z. B. ein Name oder eine Liste).</summary>
+    public static void SetVlan(JsonObject row, string? vlan)
+    {
+        if (vlan is null) return;
+        if (long.TryParse(vlan, NumberStyles.None, CultureInfo.InvariantCulture, out var n)) SetNumber(row, "vlan", n);
+        else SetText(row, "vlan", vlan);
     }
 
     public JsonObject ToJson(WlanPlatform platform, int port)

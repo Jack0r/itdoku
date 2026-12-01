@@ -6,9 +6,10 @@ using ItDoku.Transports.Http;
 namespace ItDoku.Collectors.Wlan;
 
 /// <summary>
-/// WLAN-Controller über ihre API (UniFi, Omada, Aruba), nur an Controller aus der Projektliste und nur mit Profilen für „Nur
-/// WLAN-Controller (API)“. Gelesen wird nur über die Zugänge der Transport-Schicht (<see cref="SafeUniFiApi"/>,
-/// <see cref="SafeOmadaApi"/>, <see cref="SafeArubaOs8Api"/>, <see cref="SafeArubaInstantApi"/>); deren Freigabelisten erlauben außer An- und Abmelden bzw. dem Token nur lesende Anfragen.
+/// WLAN-Controller über ihre API (UniFi, Omada, Aruba, Cisco Catalyst 9800), nur an Controller aus der Projektliste und nur mit
+/// Profilen für „Nur WLAN-Controller (API)“. Gelesen wird nur über die Zugänge der Transport-Schicht (<see cref="SafeUniFiApi"/>,
+/// <see cref="SafeOmadaApi"/>, <see cref="SafeArubaOs8Api"/>, <see cref="SafeArubaInstantApi"/>, <see cref="SafeCiscoRestconfApi"/>);
+/// deren Freigabelisten erlauben außer An- und Abmelden bzw. dem Token nur lesende Anfragen.
 /// Clients und Passphrasen liest ITDoku nie.
 /// </summary>
 public sealed class WlanCollector : ICollector
@@ -25,10 +26,14 @@ public sealed class WlanCollector : ICollector
     /// <summary>Nur Profile mit dem Zweck „Nur WLAN-Controller“, kein „alle Systeme“.</summary>
     public bool Accepts(CredentialProfile profile) => profile.Purpose == CredentialPurpose.Wlan;
 
-    /// <summary>Art passend zur Plattform; ein API-Schlüssel nur an Controller genau seiner Plattform.</summary>
+    /// <summary>
+    /// Art passend zur Plattform; ein API-Schlüssel nur an Controller genau seiner Plattform. Ein Benutzer, den Basic nicht
+    /// übertragen kann (z. B. mit Doppelpunkt), geht gar nicht erst an einen 9800: Das wäre ein sicherer Fehlversuch.
+    /// </summary>
     public bool Accepts(CredentialProfile profile, Target target) =>
         WlanPlatforms.Listed(target) is { } listed && listed.Platform.CredentialKinds.Contains(profile.Kind)
-        && (profile.Kind != CredentialKind.ApiKey || WlanPlatforms.KeyPlatform(profile) == listed.Platform);
+        && (profile.Kind != CredentialKind.ApiKey || WlanPlatforms.KeyPlatform(profile) == listed.Platform)
+        && (listed.Platform.Api != WlanApiKind.CiscoRestconf || SafeCiscoRestconfApi.SecretProblem(profile) is null);
 
     public async Task CollectAsync(CollectContext ctx, CancellationToken ct)
     {
@@ -53,6 +58,10 @@ public sealed class WlanCollector : ICollector
             case WlanApiKind.ArubaInstant:
                 using (var api = new SafeArubaInstantApi(ctx.Transport, credential, ctx.Target.Address, port))
                     await ArubaReader.ReadInstantAsync(ctx, api, data, ct).ConfigureAwait(false);
+                break;
+            case WlanApiKind.CiscoRestconf:
+                using (var api = new SafeCiscoRestconfApi(ctx.Transport, credential, ctx.Target.Address, port))
+                    await CiscoReader.ReadAsync(ctx, api, data, ct).ConfigureAwait(false);
                 break;
             default:
                 throw new NotSupportedException($"{platform.Name} wird noch nicht gelesen");

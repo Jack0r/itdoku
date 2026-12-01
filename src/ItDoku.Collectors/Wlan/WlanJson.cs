@@ -16,12 +16,17 @@ internal static class WlanJson
 
     public static string? Text(JsonNode? o, string name) => o?[name] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 
+    /// <summary>Text eines Felds in einem Teil, der fehlen darf (null, wenn der Teil oder das Feld fehlt).</summary>
+    public static string? Text(JsonElement? e, string name) => e is { } x ? Text(x, name) : null;
+
     public static bool? Bool(JsonElement e, string name) => Prop(e, name) switch
     {
         { ValueKind: JsonValueKind.True } => true,
         { ValueKind: JsonValueKind.False } => false,
         _ => null,
     };
+
+    public static long? Number(JsonElement? e, string name) => e is { } x ? Number(x, name) : null;
 
     public static long? Number(JsonElement e, string name) => Prop(e, name) switch
     {
