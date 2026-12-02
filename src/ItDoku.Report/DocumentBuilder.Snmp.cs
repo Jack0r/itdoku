@@ -19,8 +19,11 @@ public static partial class DocumentBuilder
 
     private static Section? SnmpSection(IReadOnlyList<CollectorOutput> outputs)
     {
-        // USVs und Speichersysteme haben eigene Kapitel.
-        var all = outputs.Where(o => o.Collector == "snmp" && !IsUps(o) && !IsStorage(o)).ToList();
+        // USVs und Speichersysteme haben eigene Kapitel; über die API gelesene Speichersysteme (NetApp ohne eigenes SNMP-Profil)
+        // stehen dort mit allen Angaben und nicht noch einmal als Netzwerkgerät.
+        var storageApi = outputs.Where(o => o.Collector == "storageapi" && (o.Data["storageapi"] is JsonObject || o.Status == CollectStatus.Covered))
+            .Select(o => o.Target.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var all = outputs.Where(o => o.Collector == "snmp" && !IsUps(o) && !IsStorage(o) && !storageApi.Contains(o.Target.Trim())).ToList();
         if (all.Count == 0) return null;
         var section = new Section("Netzwerkgeräte (SNMP)");
         var read = all.Where(o => o.Data["snmp"] is JsonObject).OrderBy(SnmpTitle, StringComparer.OrdinalIgnoreCase).ToList();

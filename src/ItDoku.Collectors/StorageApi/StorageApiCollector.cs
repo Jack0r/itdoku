@@ -1,0 +1,51 @@
+using ItDoku.Collectors.Engine;
+using ItDoku.Core;
+using ItDoku.Core.Model;
+using ItDoku.Transports.Http;
+
+namespace ItDoku.Collectors.StorageApi;
+
+/// <summary>
+/// Speichersysteme über ihre API (NetApp ONTAP), nur an Systeme aus der Projektliste und nur mit Profilen für „Nur
+/// Speichersysteme“ (dieselben Konten wie für die SSH-CLI). Gelesen wird nur über <see cref="SafeOntapApi"/>; deren Freigabeliste
+/// erlaubt nur GET auf wörtlich genannte Anfragen.
+/// </summary>
+public sealed class StorageApiCollector : ICollector
+{
+    /// <summary>Wer ein System schon gelesen hat (Dubletten über mehrere Adressen eines Clusters); eigener Name neben der SSH-CLI.</summary>
+    internal const string ReadByKey = "storageapi.read-by";
+
+    public string Name => "storageapi";
+    public string DisplayName => "Speichersystem (API)";
+    public CollectorCategory Category => CollectorCategory.Storage;
+    public CredentialPurpose Purpose => CredentialPurpose.Storage;
+    public IReadOnlySet<CredentialKind> CredentialKinds { get; } = new HashSet<CredentialKind> { CredentialKind.UserPassword };
+
+    /// <summary>Nur eingetragene Systeme: Das Kennwort geht nie an ein Gerät, das sich nur als Speichersystem ausgibt.</summary>
+    public bool AppliesTo(Target target) => StorageApiPlatforms.Listed(target) is not null;
+
+    /// <summary>Nur Profile mit dem Zweck „Nur Speichersysteme“, kein „alle Systeme“.</summary>
+    public bool Accepts(CredentialProfile profile) => profile.Purpose == CredentialPurpose.Storage;
+
+    /// <summary>Ein Benutzer oder Kennwort, das Basic nicht sicher überträgt, geht gar nicht erst hinaus (sicherer Fehlversuch).</summary>
+    public bool Accepts(CredentialProfile profile, Target target) => SafeOntapApi.SecretProblem(profile) is null;
+
+    /// <summary>Speicher-Konten hängen oft an LDAP/AD: nach einer Ablehnung an diesem System kein weiteres Profil.</summary>
+    public bool StopAfterRejection => true;
+
+    public async Task CollectAsync(CollectContext ctx, CancellationToken ct)
+    {
+        var (platform, port) = StorageApiPlatforms.Listed(ctx.Target) ?? throw new InvalidOperationException("Speichersystem nicht eingetragen");
+        var credential = ctx.Credential ?? throw new InvalidOperationException("Speichersysteme brauchen ein Profil mit dem Zweck „Nur Speichersysteme“.");
+        ctx.Step($"HTTPS-Verbindung ({platform.Name}, Port {port})");
+        switch (platform.Api)
+        {
+            case StorageApiKind.Ontap:
+                using (var api = new SafeOntapApi(ctx.Transport, credential, ctx.Target.Address, port))
+                    await OntapReader.ReadAsync(ctx, api, platform, port, ct).ConfigureAwait(false);
+                break;
+            default:
+                throw new NotSupportedException($"{platform.Name} wird noch nicht gelesen");
+        }
+    }
+}

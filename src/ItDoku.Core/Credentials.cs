@@ -44,7 +44,10 @@ public enum CredentialPurpose
     /// nicht (ein Switch soll das Linux-Kennwort nicht sehen und umgekehrt).
     /// </summary>
     Network,
-    /// <summary>Speichersysteme per SSH-CLI (MSA, PowerVault ME, Nimble, ETERNUS); wie Linux und Netzwerk nur ausdrücklich.</summary>
+    /// <summary>
+    /// Speichersysteme per SSH-CLI (MSA, PowerVault ME, Nimble, ETERNUS) und per API (NetApp ONTAP, nur eingetragene Systeme);
+    /// wie Linux und Netzwerk nur ausdrücklich. Ein Zweck für beide Wege: Am System ist es meist dasselbe Konto.
+    /// </summary>
     Storage,
     /// <summary>
     /// Firewalls über ihre API (FortiGate, Palo Alto, Sophos), nur an eingetragene Geräte. Profile für „alle Systeme“ gehen
@@ -71,7 +74,7 @@ public static class CredentialPurposes
         CredentialPurpose.Virtualization => "Nur Virtualisierung (vCenter, ESXi)",
         CredentialPurpose.Linux => "Nur Linux (SSH)",
         CredentialPurpose.Network => "Nur Netzwerkgeräte (SSH)",
-        CredentialPurpose.Storage => "Nur Speichersysteme (SSH)",
+        CredentialPurpose.Storage => "Nur Speichersysteme (SSH, API)",
         CredentialPurpose.Firewall => "Nur Firewalls (API)",
         CredentialPurpose.Wlan => "Nur WLAN-Controller (API)",
         CredentialPurpose.All => "Alle Systeme außer SSH, Firewalls und WLAN-Controller",

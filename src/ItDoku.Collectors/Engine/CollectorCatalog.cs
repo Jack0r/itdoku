@@ -17,7 +17,7 @@ namespace ItDoku.Collectors.Engine;
 /// <summary>Alle verfügbaren Collectors und die Zuordnung zu Zielen und Zugangsprofilen.</summary>
 public static class CollectorCatalog
 {
-    public static IReadOnlyList<ICollector> All { get; } = [new WindowsCollector(), new AdCollector(), new VeeamCollector(), new RedfishCollector(), new VcenterCollector(), new EsxiCollector(), new ProxmoxCollector(), new SnmpCollector(), new LinuxCollector(), new NetCliCollector(), new StorageCliCollector(), new Firewall.FirewallCollector(), new Wlan.WlanCollector()];
+    public static IReadOnlyList<ICollector> All { get; } = [new WindowsCollector(), new AdCollector(), new VeeamCollector(), new RedfishCollector(), new VcenterCollector(), new EsxiCollector(), new ProxmoxCollector(), new SnmpCollector(), new LinuxCollector(), new NetCliCollector(), new StorageCliCollector(), new StorageApi.StorageApiCollector(), new Firewall.FirewallCollector(), new Wlan.WlanCollector()];
 
     /// <summary>
     /// Ob ein Profil an diesen Collector (und dieses Ziel) darf: passende Art, passender Zweck, vom Collector angenommen

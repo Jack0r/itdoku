@@ -1,0 +1,55 @@
+using System.Globalization;
+using ItDoku.Core.Model;
+using ItDoku.Transports.Http;
+
+namespace ItDoku.Collectors.StorageApi;
+
+/// <summary>Ein Speichersystem, das ITDoku über seine API liest.</summary>
+public sealed record StorageApiPlatform(string Id, string Vendor, string Family, StorageApiKind Api, int DefaultPort)
+{
+    public string Name => $"{Vendor} {Family}";
+}
+
+/// <summary>
+/// Speicher-APIs nur über die Geräteliste des Projekts (z. B. „10.0.0.60=netapp-ontap“ oder „10.0.0.60=netapp-ontap:8443“):
+/// Benutzer und Kennwort gehen bei jeder Anfrage mit (Basic) und nie an ein Gerät, das sich nur als Speichersystem ausgibt.
+/// Strenger als die SSH-CLI, die nach SNMP-Erkennung auch an Systeme mit bekanntem Host-Schlüssel geht.
+/// </summary>
+public static class StorageApiPlatforms
+{
+    public const string Ontap = "netapp-ontap";
+
+    /// <summary>Merkmal „als Speichersystem (API) eingetragen“ mit der Plattform-ID; der Port steht in <see cref="PortFingerprint"/>.</summary>
+    public const string ListedFingerprint = "storageapi.listed";
+    public const string PortFingerprint = "storageapi.port";
+
+    public static IReadOnlyList<StorageApiPlatform> All { get; } =
+    [
+        // Auch Lenovo ThinkSystem DM/DG und Fujitsu ETERNUS AX/HX: dasselbe ONTAP, das Modell nennt den Hersteller.
+        new(Ontap, "NetApp", "ONTAP", StorageApiKind.Ontap, 443),
+    ];
+
+    public static IReadOnlyList<string> Ids => [.. All.Select(p => p.Id)];
+
+    /// <summary>Plattform zu einem Listeneintrag wie „netapp-ontap“ oder „netapp-ontap:8443“ (ohne Port-Prüfung, siehe <see cref="Parse"/>).</summary>
+    public static StorageApiPlatform? Find(string? entry) =>
+        entry is null ? null : All.FirstOrDefault(p => string.Equals(p.Id, entry.Split(':', 2)[0].Trim(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Plattform und Port aus „plattform[:port]“; null, wenn keine Speicher-API oder der Port ungültig ist.</summary>
+    public static (StorageApiPlatform Platform, int Port)? Parse(string? entry)
+    {
+        if (Find(entry) is not { } platform) return null;
+        var parts = entry!.Split(':', 2);
+        if (parts.Length == 1) return (platform, platform.DefaultPort);
+        return int.TryParse(parts[1].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var port) && port is > 0 and <= 65535
+            ? (platform, port)
+            : null;
+    }
+
+    /// <summary>Eingetragenes Speichersystem (API) eines Ziels mit Port.</summary>
+    public static (StorageApiPlatform Platform, int Port)? Listed(Target target)
+    {
+        if (target.Fingerprint(ListedFingerprint) is not { } id || All.FirstOrDefault(p => p.Id == id) is not { } platform) return null;
+        return (platform, int.TryParse(target.Fingerprint(PortFingerprint), NumberStyles.None, CultureInfo.InvariantCulture, out var port) ? port : platform.DefaultPort);
+    }
+}

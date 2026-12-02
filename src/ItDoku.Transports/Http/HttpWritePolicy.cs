@@ -40,6 +40,15 @@ public sealed class HttpWritePolicy
     /// <summary>Gesetzt, wenn diese Richtlinie für eine WLAN-Controller-API gilt.</summary>
     internal WlanApiKind? Wlan { get; private init; }
 
+    /// <summary>
+    /// Speicher-API: nur Anfragen von der Freigabeliste (<see cref="StorageApiPolicy"/>), wörtlich samt Parametern. Kein HEAD,
+    /// keine Anmelde- oder Abmelde-Ausnahmen (ONTAP: Basic bei jeder Anfrage).
+    /// </summary>
+    internal static HttpWritePolicy ForStorage(StorageApiKind kind) => new() { Storage = kind };
+
+    /// <summary>Gesetzt, wenn diese Richtlinie für eine Speicher-API gilt.</summary>
+    internal StorageApiKind? Storage { get; private init; }
+
     /// <summary>POST auf einen Sitzungs-Endpunkt; die zurückgegebene Location darf später per DELETE geschlossen werden.</summary>
     public HttpWritePolicy AllowSessionLogin(string pathPattern)
     {
@@ -83,6 +92,12 @@ public sealed class HttpWritePolicy
         {
             var ok = WlanApiPolicy.MethodAllowed(wlan, method);
             reason = ok ? "WLAN-Controller-API (Freigabeliste)" : $"{method} ist an der WLAN-Controller-API {wlan} nicht erlaubt";
+            return ok;
+        }
+        if (Storage is { } storage)
+        {
+            var ok = StorageApiPolicy.MethodAllowed(storage, method);
+            reason = ok ? "Speicher-API (Freigabeliste)" : $"{method} ist an der Speicher-API {storage} nicht erlaubt";
             return ok;
         }
         if (method == HttpMethod.Get || method == HttpMethod.Head)

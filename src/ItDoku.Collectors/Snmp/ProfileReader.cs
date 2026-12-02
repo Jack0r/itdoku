@@ -266,7 +266,7 @@ internal static class ProfileReader
     }
 
     /// <summary>Binärpräfixe mit Einheit KB/MB/GB/TB wie Fmt.Bytes im Bericht (die Rohdaten tragen hier fertige Texte).</summary>
-    private static string Bytes(decimal bytes)
+    internal static string Bytes(decimal bytes)
     {
         string[] units = ["B", "KB", "MB", "GB", "TB", "PB"];
         var i = 0;

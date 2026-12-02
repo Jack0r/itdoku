@@ -6,29 +6,43 @@ using static ItDoku.Report.Fmt;
 namespace ItDoku.Report;
 
 /// <summary>
-/// Kapitel Speichersysteme (SSH-CLI): Übersicht und je System ein Abschnitt mit Kapazitäten, Laufwerken, Volumes und
-/// Zuordnungen. Die geschwärzten Rohausgaben liegen als Datei bei (die Auswertung erfasst nicht jede Firmware).
+/// Kapitel Speichersysteme (SSH-CLI und API): Übersicht und je System ein Abschnitt mit Kapazitäten, Laufwerken, Volumes und
+/// Zuordnungen. Von der CLI liegen die geschwärzten Rohausgaben als Datei bei (die Auswertung erfasst nicht jede Firmware).
+/// Ohne API-Systeme sieht das Kapitel aus wie vor Etappe 5c.
 /// </summary>
 public static partial class DocumentBuilder
 {
     /// <summary>Ordner neben dem Dokument mit den Rohausgaben der Speicher-CLIs.</summary>
     public const string StorageOutputFolder = "Speichersysteme-Ausgaben";
 
+    /// <summary>Modell eines Speichersystems, gleich ob per CLI („storagecli“) oder API („storageapi“) gelesen.</summary>
+    private static JsonNode? StorageModel(CollectorOutput o) => o.Data["storagecli"] ?? o.Data["storageapi"];
+
     private static Section? StorageCliSection(IReadOnlyList<CollectorOutput> outputs)
     {
-        var all = outputs.Where(o => o.Collector == "storagecli" && o.Status != CollectStatus.Covered).ToList();
+        var all = outputs.Where(o => o.Collector is "storagecli" or "storageapi" && o.Status != CollectStatus.Covered).ToList();
         if (all.Count == 0) return null;
-        var read = all.Where(o => o.Data["storagecli"] is JsonObject).OrderBy(StorageCliName, StringComparer.OrdinalIgnoreCase).ToList();
-        var section = new Section("Speichersysteme (SSH-CLI)");
-        section.Paragraph(read.Count == 0
-            ? "Kein Speichersystem konnte per SSH-CLI gelesen werden (siehe Hinweise zur Abfrage)."
-            : $"{(read.Count == 1 ? "Ein Speichersystem wurde" : $"{read.Count} Speichersysteme wurden")} per SSH mit festen Anzeigebefehlen gelesen. Die Ausgaben liegen geschwärzt im "
-              + $"Ordner „{StorageOutputFolder}“ neben diesem Dokument.");
+        var read = all.Where(o => StorageModel(o) is JsonObject).OrderBy(StorageCliName, StringComparer.OrdinalIgnoreCase).ToList();
+        var cli = all.Any(o => o.Collector == "storagecli");
+        var api = all.Any(o => o.Collector == "storageapi");
+        var section = new Section(api ? cli ? "Speichersysteme (API und SSH-CLI)" : "Speichersysteme (API)" : "Speichersysteme (SSH-CLI)");
+        var readCli = read.Count(o => o.Collector == "storagecli");
+        var readApi = read.Count - readCli;
+        if (read.Count == 0)
+            section.Paragraph(api
+                ? "Kein Speichersystem konnte gelesen werden (siehe Hinweise zur Abfrage)."
+                : "Kein Speichersystem konnte per SSH-CLI gelesen werden (siehe Hinweise zur Abfrage).");
+        if (readApi > 0)
+            section.Paragraph($"{(readApi == 1 ? "Ein Speichersystem wurde" : $"{readApi} Speichersysteme wurden")} über die API des Herstellers gelesen "
+                              + "(nur lesende Abfragen einer festen Liste).");
+        if (readCli > 0)
+            section.Paragraph($"{(readCli == 1 ? "Ein Speichersystem wurde" : $"{readCli} Speichersysteme wurden")} per SSH mit festen Anzeigebefehlen gelesen. Die Ausgaben liegen geschwärzt im "
+                              + $"Ordner „{StorageOutputFolder}“ neben diesem Dokument.");
         if (read.Count > 0)
             section.Table(["System", "Plattform", "Modell", "Seriennummer", "Firmware", "Zustand", "Erkannt über"],
                 read.Select(o =>
                 {
-                    var d = o.Data["storagecli"]!;
+                    var d = StorageModel(o)!;
                     var sys = d["system"];
                     return (IReadOnlyList<string>)
                     [
@@ -36,7 +50,7 @@ public static partial class DocumentBuilder
                         Str(sys, "firmware") ?? "", Str(sys, "health") ?? "", Str(d, "detectedBy") ?? "",
                     ];
                 }));
-        foreach (var o in read) section.Subsections.Add(StorageCliSystemSection(o));
+        foreach (var o in read) section.Subsections.Add(o.Collector == "storageapi" ? StorageApiSystemSection(o) : StorageCliSystemSection(o));
 
         var messages = all.Where(o => o.Errors.Count + o.Warnings.Count > 0).ToList();
         if (messages.Count > 0)
@@ -45,7 +59,7 @@ public static partial class DocumentBuilder
         return section;
     }
 
-    private static string StorageCliName(CollectorOutput o) => Str(o.Data["storagecli"]?["system"], "name") ?? o.HostName ?? o.Target;
+    private static string StorageCliName(CollectorOutput o) => Str(StorageModel(o)?["system"], "name") ?? o.HostName ?? o.Target;
 
     /// <summary>Dateiname der Rohausgaben (eine Stelle für Dokument und <see cref="ReportWriter"/>); gekürzt wie bei Konfigurationen.</summary>
     public static string StorageOutputFileName(CollectorOutput o) => DeviceFileName(StorageCliName(o), o.Target);

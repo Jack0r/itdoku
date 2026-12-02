@@ -383,7 +383,9 @@ internal sealed class ReadOnlyGuardHandler(HttpWritePolicy policy, IAuditSink au
             reason = policyReason;
         else if (OverrideHeaders.Any(h => request.Headers.Contains(h)))
             reason = "Methoden-Override-Header sind nicht erlaubt";
-        else if (uri.Query.Contains("_method", StringComparison.OrdinalIgnoreCase))
+        // Grob nach Teilstring. Ausnahme Speicher-APIs: Dort geht nur eine wörtliche Liste durch (geprüft weiter unten, ohne
+        // einen Parameter _method), und ONTAP-Felder wie „authentication_methods“ enthalten das Wort.
+        else if (policy.Storage is null && uri.Query.Contains("_method", StringComparison.OrdinalIgnoreCase))
             reason = "Methoden-Override über '_method' ist nicht erlaubt";
         // NonValidated: Ein Header, den .NET nicht als Schema erkennt (Proxmox-Token), wäre über Authorization unsichtbar.
         // Sitzungs-Header (Redfish, vSphere) tragen nach dem Login dieselbe Berechtigung wie das Kennwort.
@@ -400,6 +402,9 @@ internal sealed class ReadOnlyGuardHandler(HttpWritePolicy policy, IAuditSink au
         // WLAN-Controller ebenso: Pfad, Parameter und beim Anmelden der Inhalt gegen die Freigabeliste.
         else if (policy.Wlan is { } wlan)
             reason = await WlanApiPolicy.CheckAsync(wlan, request, ct).ConfigureAwait(false);
+        // Speicher-APIs: Pfad und Parameter wörtlich gegen die Freigabeliste.
+        else if (policy.Storage is { } storage)
+            reason = StorageApiPolicy.Check(storage, request);
         if (reason is not null)
         {
             audit.Record(uri.Host, "HTTP", operation, "blockiert", reason);

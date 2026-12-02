@@ -356,14 +356,17 @@ public sealed class StorageCliTests
         var jobs = CollectorCatalog.Plan(target, users);
 
         Assert.Equal([storageProfile], Assert.Single(jobs, j => j.Collector.Name == "storagecli").Credentials);
-        Assert.Equal(["storagecli"], CollectorCatalog.All.Where(c => CollectorCatalog.Fits(c, storageProfile)).Select(c => c.Name));
+        // Seit Etappe 5c auch an die Speicher-API (nur eingetragene ONTAP-Systeme): bewusst geändert. Am MSA kein Auftrag dafür.
+        Assert.Equal(["storagecli", "storageapi"], CollectorCatalog.All.Where(c => CollectorCatalog.Fits(c, storageProfile)).Select(c => c.Name));
+        Assert.DoesNotContain(jobs, j => j.Collector.Name == "storageapi");
         foreach (var other in users.Where(u => u.Purpose != CredentialPurpose.Storage))
             Assert.False(CollectorCatalog.Fits(new StorageCliCollector(), other), other.Name);
         Assert.True(new StorageCliCollector().StopAfterRejection);
         Assert.Equal(CredentialPurpose.Storage, CredentialPurposes.Parse("speicher"));
         Assert.Equal(CredentialPurpose.Storage, CredentialPurposes.Parse(" Storage "));
         Assert.Null(CredentialPurposes.Parse("speichersystem"));
-        Assert.Equal("Nur Speichersysteme (SSH)", CredentialPurposes.Label(CredentialPurpose.Storage));
+        // Seit Etappe 5c auch für die API (NetApp ONTAP): bewusst geänderter Text.
+        Assert.Equal("Nur Speichersysteme (SSH, API)", CredentialPurposes.Label(CredentialPurpose.Storage));
     }
 
     [Fact]

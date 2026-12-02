@@ -114,11 +114,7 @@ internal static class CliMain
         var entries = o.Many(option).SelectMany(e => RunPlanning.ParseNetworkDevices(e)).ToList();
         foreach (var e in entries)
         {
-            var (belongs, what) = ItDoku.Collectors.Firewall.FirewallPlatforms.Find(e.Platform) is not null ? ("firewall-device", "eine Firewall")
-                : ItDoku.Collectors.Wlan.WlanPlatforms.Find(e.Platform) is not null ? ("wlan-device", "ein WLAN-Controller")
-                : ItDoku.Collectors.StorageCli.StoragePlatforms.Find(e.Platform) is not null ? ("storage-device", "ein Speichersystem")
-                : ItDoku.Collectors.NetCli.NetPlatforms.Find(e.Platform) is not null ? ("network-device", "ein Netzwerkgerät")
-                : (option, "");
+            var (belongs, what) = ItDoku.Collectors.Engine.DeviceList.CliOption(e.Platform) ?? (option, "");
             if (belongs != option)
                 throw new ArgumentException($"--{option} {e.Address}={e.Platform}: {what}, dafür --{belongs}");
         }
@@ -414,7 +410,7 @@ internal static class CliMain
                            [--user <Benutzer> [--purpose alle|windows|bmc|virtualisierung|linux|netzwerk|speicher|firewall|wlan]
                             [--ssh-key <Datei>] [--enable ja|nein]]
                            [--linux-sudo ja|nein] [--network-device <Adresse=Plattform> …]
-                           [--storage-device <Adresse=Plattform> …] [--firewall-device <Adresse=Plattform[:Port]> …]
+                           [--storage-device <Adresse=Plattform[:Port]> …] [--firewall-device <Adresse=Plattform[:Port]> …]
                            [--firewall-key fortigate|panos …] [--wlan-device <Adresse=Plattform[:Port][@ID]> …]
                            [--wlan-key unifi|omada …] [--output <Ordner>]
                            [--token <benutzer@realm!name> …] [--rvtools <Datei.xlsx> …]
@@ -426,7 +422,7 @@ internal static class CliMain
                 Ohne --user wird das angemeldete Konto verwendet (Kerberos). --purpose: wo das Profil
                 versucht wird (Standard alle; bmc = nur Management-Boards, Konto ohne Domäne;
                 virtualisierung (oder vsphere) = nur vCenter und ESXi; linux = nur Linux per SSH; netzwerk = nur
-                Switches und Router per SSH-CLI; speicher = nur Speichersysteme per SSH-CLI; „alle“ geht nie per SSH
+                Switches und Router per SSH-CLI; speicher = nur Speichersysteme per SSH-CLI oder API; „alle“ geht nie per SSH
                 hinaus). --ssh-key: privater Schlüssel für das Profil aus --user (linux, netzwerk oder speicher; ohne
                 --purpose linux); die Passphrase wird abgefragt. --enable ja: zusätzlich ein enable-Kennwort für
                 Cisco IOS abfragen (nur mit --purpose netzwerk).
@@ -435,6 +431,9 @@ internal static class CliMain
                 Suche). Netzwerk: {string.Join(", ", ItDoku.Collectors.NetCli.NetPlatforms.Ids)};
                 Speicher: {string.Join(", ", ItDoku.Collectors.StorageCli.StoragePlatforms.Ids)}.
                 Ohne Eintrag erkennt ITDoku die Plattform über SNMP oder (Cisco, Comware) den SSH-Banner.
+                --storage-device <Adresse=Plattform[:Port]> mit {string.Join(", ", ItDoku.Collectors.StorageApi.StorageApiPlatforms.Ids)}:
+                Speichersystem für das Lesen über seine API eintragen (Port 443, wenn keiner angegeben ist); die API
+                wird nur an eingetragenen Systemen gelesen, mit einem Profil für speicher (Benutzer und Kennwort).
                 --firewall-device <Adresse=Plattform[:Port]>: Firewall für das Lesen über ihre API eintragen
                 ({string.Join(", ", ItDoku.Collectors.Firewall.FirewallPlatforms.All.Select(p => $"{p.Id}, Port {p.DefaultPort}"))}). Firewalls werden nur
                 gelesen, wenn sie eingetragen sind. --firewall-key fortigate|panos: API-Schlüssel für diese Plattform (wird
