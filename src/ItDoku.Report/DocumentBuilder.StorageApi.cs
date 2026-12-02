@@ -4,13 +4,14 @@ using static ItDoku.Report.Fmt;
 
 namespace ItDoku.Report;
 
-/// <summary>Abschnitt eines über die API gelesenen Speichersystems (NetApp ONTAP) im Kapitel Speichersysteme.</summary>
+/// <summary>Abschnitt eines über die API gelesenen Speichersystems (NetApp ONTAP, Dell PowerStore) im Kapitel Speichersysteme.</summary>
 public static partial class DocumentBuilder
 {
     private static Section StorageApiSystemSection(CollectorOutput o)
     {
         var d = o.Data["storageapi"]!;
         var sys = d["system"];
+        var powerStore = Str(d, "platform") == "dell-powerstore";
         var s = new Section(StorageCliName(o)) { Key = SectionKeys.Output(o) };
         s.KeyValues(
             ("Plattform", $"{Str(d, "vendor")} {Str(d, "family")}".Trim()),
@@ -25,7 +26,8 @@ public static partial class DocumentBuilder
             ("DNS", JoinParts(Str(sys, "dnsDomains"), Str(sys, "dnsServers"))),
             ("NTP", Str(sys, "ntpServers")),
             ("Zeitzone", Str(sys, "timezone")),
-            ("Knoten", CountText(d, "controllers")),
+            (powerStore ? "Appliances" : "Knoten", CountText(d, "controllers")),
+            ("Verschlüsselung ruhender Daten", Str(sys, "encryption")),
             ("Laufwerke", CountText(d, "disks")),
             ("Volumes", CountText(d, "volumes")),
             ("Erkannt über", Str(d, "detectedBy")),
@@ -34,6 +36,11 @@ public static partial class DocumentBuilder
         // Nur was das System selbst meldet (Zustände, Ereignisse); keine eigenen Schwellen.
         var problems = Rows(d, "problems").Select(p => p.ToString()).ToList();
         if (problems.Count > 0) s.Note("Vom System gemeldet: " + string.Join("; ", problems) + ".");
+        if (powerStore)
+        {
+            PowerStoreTables(s, d);
+            return s;
+        }
 
         AddIfFilled(s, "Knoten", sub => sub.Table(["Knoten", "Modell", "Seriennummer", "Version", "HA-Partner", "Zustand", "Verwaltung", "Service-Prozessor"],
             Rows(d, "controllers").Select(n => Cells(n, "name", "model", "serial", "version", "haPartner", "status", "ip")
@@ -73,6 +80,45 @@ public static partial class DocumentBuilder
         AddIfFilled(s, "Ereignisse (Notfälle, Alarme, Fehler)", sub => sub.Table(["Zeit", "Stufe", "Knoten", "Meldung"],
             Rows(d, "events").Select(e => (IReadOnlyList<string>)[Str(e, "time") ?? "", Str(e, "severity") ?? "", Str(e, "node") ?? "", Shorten(Str(e, "text") ?? "")])));
         return s;
+    }
+
+    /// <summary>Tabellen eines Dell PowerStore mit dessen Begriffen (Appliances, NAS-Server, Schutzrichtlinien).</summary>
+    private static void PowerStoreTables(Section s, JsonNode d)
+    {
+        AddIfFilled(s, "Appliances", sub => sub.Table(["Appliance", "Modell", "Service-Tag", "Express-Service-Code", "Version", "Ausfalltoleranz Laufwerke"],
+            Rows(d, "controllers").Select(n => Cells(n, "name", "model", "serial", "expressCode", "version", "faultTolerance"))));
+        AddIfFilled(s, "Gehäuse", sub => sub.Table(["Gehäuse", "Art", "Modell", "Seriennummer", "Teilenummer", "Appliance", "Zustand"],
+            Rows(d, "shelves").Select(x => Cells(x, "name", "type", "model", "serial", "part", "appliance", "status"))));
+        AddIfFilled(s, "Hardware", sub => sub.Table(["Komponente", "Art", "Modell", "Seriennummer", "Teilenummer", "Appliance", "Zustand"],
+            Rows(d, "hardware").Select(x => Cells(x, "name", "type", "model", "serial", "part", "appliance", "status"))));
+        AddIfFilled(s, "Laufwerke", sub => sub.Table(["Laufwerk", "Typ", "Größe", "Firmware", "Seriennummer", "Appliance", "Zustand"],
+            Rows(d, "disks").Select(x => Cells(x, "location", "type", "size", "firmware", "serial", "appliance", "status"))));
+        AddIfFilled(s, "Volumes", sub => sub.Table(["Volume", "Appliance", "Größe", "Belegt", "Belegt %", "WWN", "Schutzrichtlinie", "Replikationsziel", "Zustand"],
+            Rows(d, "volumes").Select(v => Cells(v, "name", "pool", "size", "used", "usedPercent", "wwn", "snapshotPolicy", "replicationTarget", "status"))));
+        AddIfFilled(s, "Hosts", sub => sub.Table(["Host", "Hostgruppe", "Betriebssystem", "Initiatoren"],
+            Rows(d, "hosts").Select(h => Cells(h, "name", "group", "type", "ids"))));
+        AddIfFilled(s, "Zuordnungen (Volume-Mapping)", sub => sub.Table(["Volume", "Host bzw. Hostgruppe", "LUN-Nummer"],
+            Rows(d, "mappings").Select(m => Cells(m, "volume", "host", "lun"))));
+        AddIfFilled(s, "NAS-Server", sub => sub.Table(["NAS-Server", "Zustand"], Rows(d, "svms").Select(v => Cells(v, "name", "status"))));
+        AddIfFilled(s, "Dateisysteme", sub => sub.Table(["Dateisystem", "NAS-Server", "Größe", "Belegt", "Belegt %", "Zugriffsrichtlinie", "Schutzrichtlinie"],
+            Rows(d, "filesystems").Select(f => Cells(f, "name", "svm", "size", "used", "usedPercent", "access", "protectionPolicy"))));
+        AddIfFilled(s, "SMB-Freigaben", sub => sub.Table(["Freigabe", "Dateisystem", "Pfad", "ABE", "Verschlüsselung", "Beschreibung"],
+            Rows(d, "shares").Select(x => Cells(x, "name", "filesystem", "path", "abe", "encryption", "comment"))));
+        AddIfFilled(s, "NFS-Exporte", sub => sub.Table(["Export", "Dateisystem", "Pfad", "Standardzugriff", "Sicherheit", "Hosts"],
+            Rows(d, "exports").Select(x => Cells(x, "name", "filesystem", "path", "defaultAccess", "security", "rules"))));
+        AddIfFilled(s, "Schutzrichtlinien", sub => sub.Table(["Richtlinie", "Snapshot-Regeln", "Replikationsregeln", "Beschreibung"],
+            Rows(d, "snapshotPolicies").Select(x => Cells(x, "name", "copies", "replication", "comment"))));
+        AddIfFilled(s, "Replikation", sub => sub.Table(["Art", "Partnersystem", "Rolle", "Zustand", "Letzte Synchronisation"],
+            Rows(d, "replication").Select(r => Cells(r, "name", "partner", "role", "status", "lastSync"))));
+        AddIfFilled(s, "Netzwerkadressen", sub => sub.Table(["Name", "Adresse", "Netz", "VLAN", "Gateway", "Appliance", "Verwendung"],
+            Rows(d, "interfaces").Select(x => Cells(x, "name", "ip", "network", "vlan", "gateway", "appliance", "services"))));
+        AddIfFilled(s, "Ports", sub => sub.Table(["Appliance", "Port", "Art", "Geschwindigkeit", "MTU", "WWN", "Verbindung"],
+            Rows(d, "ports").Select(x => Cells(x, "node", "name", "type", "speed", "mtu", "wwn", "status"))));
+        AddIfFilled(s, "Konten", sub => sub.Table(["Konto", "Rolle", "Gesperrt", "Eingebaut", "Standardkennwort"],
+            Rows(d, "accounts").Select(x => Cells(x, "name", "role", "locked", "builtIn", "defaultPassword"))));
+        AddIfFilled(s, "Alarme (aktiv, Major und Critical)", sub => sub.Table(["Zeit", "Stufe", "Betroffen", "Meldung", "Bestätigt"],
+            Rows(d, "events").Select(e => (IReadOnlyList<string>)[Str(e, "time") ?? "", Str(e, "severity") ?? "", Str(e, "node") ?? "",
+                Shorten(Str(e, "text") ?? ""), Str(e, "acknowledged") ?? ""])));
     }
 
     private static List<string> Cells(JsonNode row, params string[] keys) => [.. keys.Select(k => Str(row, k) ?? "")];

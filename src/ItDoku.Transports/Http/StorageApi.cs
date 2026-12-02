@@ -7,11 +7,13 @@ using ItDoku.Core;
 namespace ItDoku.Transports.Http;
 
 /// <summary>Speicher-APIs, die ITDoku lesen darf.</summary>
-public enum StorageApiKind { Ontap }
+public enum StorageApiKind { Ontap, PowerStore }
 
 /// <summary>
-/// Freigabelisten der Speicher-APIs. Erlaubt ist nur, was hier wörtlich steht (Pfad samt Parametern, nur GET). Der Wächter in
-/// <see cref="SafeHttp"/> prüft jede Anfrage dagegen, auch wenn sie nicht über <see cref="SafeOntapApi"/> gebaut wurde.
+/// Freigabelisten der Speicher-APIs. Erlaubt ist nur, was hier wörtlich steht (Pfad samt Parametern, nur GET; bei Sitzungs-APIs
+/// dazu die Anmeldung als einziges GET mit Kennwort und das Abmelden als einziges POST ohne Inhalt). Der Wächter in
+/// <see cref="SafeHttp"/> prüft jede Anfrage dagegen, auch wenn sie nicht über <see cref="SafeOntapApi"/> oder
+/// <see cref="SafePowerStoreApi"/> gebaut wurde.
 /// </summary>
 public static partial class StorageApiPolicy
 {
@@ -92,15 +94,42 @@ public static partial class StorageApiPolicy
         OntapInterfaces, OntapPorts, OntapSnapMirror, OntapSnapshotPolicies, OntapDisks, OntapShelves, OntapLicenses, OntapAccounts, OntapEvents,
     }.ToFrozenSet(StringComparer.Ordinal);
 
-    /// <summary>Methode passt grundsätzlich zur API (Feinprüfung in <see cref="Check"/>): nur GET, kein Anmelden (Basic je Anfrage).</summary>
-    internal static bool MethodAllowed(StorageApiKind kind, HttpMethod method) => method == HttpMethod.Get;
+    /// <summary>
+    /// Methode passt grundsätzlich zur API (Feinprüfung in <see cref="Check"/>): ONTAP nur GET (Basic je Anfrage); APIs mit
+    /// Sitzung zusätzlich POST, aber nur für das wörtlich festgelegte Abmelden.
+    /// </summary>
+    internal static bool MethodAllowed(StorageApiKind kind, HttpMethod method) =>
+        method == HttpMethod.Get || (kind == StorageApiKind.PowerStore && method == HttpMethod.Post);
 
     /// <summary>Grund für die Ablehnung einer Anfrage oder null, wenn sie auf der Freigabeliste steht.</summary>
     internal static string? Check(StorageApiKind kind, HttpRequestMessage request) => kind switch
     {
         StorageApiKind.Ontap => CheckLiteral("ONTAP", OntapRequests, request),
+        StorageApiKind.PowerStore => CheckSession("PowerStore", PowerStoreRequests, PowerStoreLogin, PowerStoreLogout, request),
         _ => "unbekannte Speicher-API",
     };
+
+    /// <summary>
+    /// APIs mit Sitzung: GET nur von der Liste oder auf die Anmeldung; das Kennwort (Authorization) geht nur mit der Anmeldung
+    /// hinaus, danach trägt das Sitzungs-Cookie. POST nur auf das Abmelden, ohne Inhalt und ohne Kennwort.
+    /// </summary>
+    private static string? CheckSession(string name, FrozenSet<string> requests, string login, string logout, HttpRequestMessage request)
+    {
+        var uri = request.RequestUri!;
+        if (uri.Fragment.Length > 0) return $"{name}: Adresse mit Fragment";
+        var withPassword = request.Headers.NonValidated.Contains("Authorization");
+        if (request.Method == HttpMethod.Post)
+        {
+            if (uri.PathAndQuery != logout) return $"{name}: POST {uri.AbsolutePath} ist nicht erlaubt (nur Abmelden)";
+            if (request.Content is not null) return $"{name}: Abmelden ohne Inhalt";
+            return withPassword ? $"{name}: Abmelden ohne Kennwort" : null;
+        }
+        if (request.Method != HttpMethod.Get) return $"{name}: {request.Method} {uri.AbsolutePath} ist nicht erlaubt";
+        if (request.Content is not null) return $"{name}: GET ohne Inhalt";
+        if (uri.PathAndQuery == login) return null;
+        if (withPassword) return $"{name}: Kennwort nur mit der Anmeldung";
+        return requests.Contains(uri.PathAndQuery) ? null : $"{name}: GET {uri.AbsolutePath} steht so nicht auf der Freigabeliste";
+    }
 
     private static string? CheckLiteral(string name, FrozenSet<string> requests, HttpRequestMessage request)
     {
@@ -168,7 +197,7 @@ public sealed class SafeOntapApi : IDisposable
     {
         AuthErrors.EnsureUsable(credential);
         if (credential.Kind != CredentialKind.UserPassword) throw new ArgumentException("ONTAP braucht Benutzer und Kennwort", nameof(credential));
-        if (SecretProblem(credential) is { } problem) throw new ArgumentException(problem, nameof(credential));
+        if (StorageApiCredentials.Problem(credential) is { } problem) throw new ArgumentException(problem, nameof(credential));
         if (!settings.TlsCertificates.Enforced)
             throw new ReadOnlyViolationException("Zugangsdaten nur mit geprüftem TLS-Zertifikat (nicht mit den Einstellungen der Gerätesuche)");
         _credential = credential;
@@ -179,29 +208,6 @@ public sealed class SafeOntapApi : IDisposable
         _http = new SafeHttp(settings, HttpWritePolicy.ForStorage(StorageApiKind.Ontap), basicAuth: credential, target: host);
         _http.SetSessionHeader("Accept", "application/json");
     }
-
-    /// <summary>
-    /// Regeln für Basic: Benutzer und Kennwort nur aus druckbaren ASCII-Zeichen (wie ONTAP Umlaute im Basic-Kopf vergleicht, ist
-    /// nicht belegt), Benutzer ohne „:“ (trennt Benutzer und Kennwort) und ohne Leerzeichen am Rand. Sonst wäre jede Anfrage ein
-    /// sicherer Fehlversuch, der bei einem AD-Konto auf die Sperre zählt. Ohne Kennwort (Befehlszeile vor der Abfrage) nur der Benutzer.
-    /// </summary>
-    public static string? SecretProblem(CredentialProfile profile)
-    {
-        if (profile.Kind != CredentialKind.UserPassword) return "Speicher-APIs brauchen Benutzer und Kennwort.";
-        var user = profile.UserName;
-        if (string.IsNullOrWhiteSpace(user)) return "Benutzer für das Speichersystem fehlt.";
-        if (user.Contains(':', StringComparison.Ordinal)) return "Benutzer für das Speichersystem darf keinen Doppelpunkt enthalten.";
-        if (user.Trim() != user) return "Benutzer für das Speichersystem darf nicht mit einem Leerzeichen beginnen oder enden.";
-        if (!PrintableAscii(user)) return "Benutzer für das Speichersystem nur aus ASCII-Zeichen (Buchstaben ohne Umlaute, Ziffern, Satzzeichen).";
-        if (profile.Secret is null) return null;
-        var secret = profile.RevealSecret();
-        return secret.Length == 0 ? "Kennwort fehlt."
-            : secret.Length > SafeFirewallApi.MaxSecretLength ? $"Kennwort länger als {SafeFirewallApi.MaxSecretLength} Zeichen."
-            : !PrintableAscii(secret) ? "Kennwort für das Speichersystem nur aus ASCII-Zeichen (Buchstaben ohne Umlaute, Ziffern, Satzzeichen)."
-            : null;
-    }
-
-    private static bool PrintableAscii(string text) => text.All(c => c is >= ' ' and <= '~');
 
     /// <summary>Ob ONTAP das Konto angenommen hat (Daten oder eine ONTAP-Fehlerantwort auf eine angemeldete Anfrage).</summary>
     public bool Accepted => _accepted;
@@ -288,4 +294,35 @@ public sealed class SafeOntapApi : IDisposable
     internal static string Short(string request) => request.Split('?', 2)[0]["/api/".Length..];
 
     public void Dispose() => _http.Dispose();
+}
+
+/// <summary>
+/// Regeln für Benutzer und Kennwort an Speicher-APIs (Basic): nur druckbare ASCII-Zeichen (wie die Systeme Umlaute im Basic-Kopf
+/// vergleichen, ist nicht belegt), Benutzer ohne „:“ (trennt Benutzer und Kennwort) und ohne Leerzeichen am Rand. Sonst wäre jede
+/// Anmeldung ein sicherer Fehlversuch, der bei einem AD-Konto auf die Sperre zählt. Ohne Kennwort (Befehlszeile vor der Abfrage)
+/// nur der Benutzer.
+/// </summary>
+public static class StorageApiCredentials
+{
+    public static string? Problem(CredentialProfile profile)
+    {
+        if (profile.Kind != CredentialKind.UserPassword) return "Speicher-APIs brauchen Benutzer und Kennwort.";
+        var user = profile.UserName;
+        if (string.IsNullOrWhiteSpace(user)) return "Benutzer für das Speichersystem fehlt.";
+        if (user.Contains(':', StringComparison.Ordinal)) return "Benutzer für das Speichersystem darf keinen Doppelpunkt enthalten.";
+        if (user.Trim() != user) return "Benutzer für das Speichersystem darf nicht mit einem Leerzeichen beginnen oder enden.";
+        if (!PrintableAscii(user)) return "Benutzer für das Speichersystem nur aus ASCII-Zeichen (Buchstaben ohne Umlaute, Ziffern, Satzzeichen).";
+        if (profile.Secret is null) return null;
+        var secret = profile.RevealSecret();
+        return secret.Length == 0 ? "Kennwort fehlt."
+            : secret.Length > SafeFirewallApi.MaxSecretLength ? $"Kennwort länger als {SafeFirewallApi.MaxSecretLength} Zeichen."
+            : !PrintableAscii(secret) ? "Kennwort für das Speichersystem nur aus ASCII-Zeichen (Buchstaben ohne Umlaute, Ziffern, Satzzeichen)."
+            : null;
+    }
+
+    /// <summary>Basic-Kopf „Benutzer:Kennwort“ (nach <see cref="Problem"/> nur ASCII).</summary>
+    internal static System.Net.Http.Headers.AuthenticationHeaderValue Basic(CredentialProfile profile) =>
+        new("Basic", Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"{profile.UserName}:{profile.RevealSecret()}")));
+
+    private static bool PrintableAscii(string text) => text.All(c => c is >= ' ' and <= '~');
 }

@@ -153,6 +153,24 @@ public sealed class SafeHttp : IDisposable
         _client.DefaultRequestHeaders.Add(name, value);
     }
 
+    /// <summary>Sitzungs-Token von Dell PowerStore (für Abmelden und andere Anfragen außer GET).</summary>
+    internal const string PowerStoreTokenHeader = "DELL-EMC-TOKEN";
+
+    private static readonly HashSet<string> StorageHeaders = new(StringComparer.OrdinalIgnoreCase) { "Cookie", PowerStoreTokenHeader };
+
+    /// <summary>
+    /// Sitzungs-Header einer Speicher-API (Cookie, Token), nur an einer Verbindung mit Speicher-Freigabeliste. Add prüft den Wert
+    /// (keine Zeilenumbrüche); beide gelten im Wächter als Zugangsdaten (nur HTTPS, nie bei der Gerätesuche).
+    /// </summary>
+    internal void SetStorageHeader(string name, string value)
+    {
+        // Nur PowerStore hat eine Sitzung; ONTAP schickt Basic bei jeder Anfrage und braucht keine Sitzungs-Header.
+        if (_policy.Storage != StorageApiKind.PowerStore) throw new ReadOnlyViolationException("Sitzungs-Header nur an einer Speicher-API mit Sitzung");
+        if (!StorageHeaders.Contains(name)) throw new ReadOnlyViolationException($"Header '{name}' ist nicht freigegeben");
+        _client.DefaultRequestHeaders.Remove(name);
+        _client.DefaultRequestHeaders.Add(name, value);
+    }
+
     /// <summary>Header eines WLAN-Controllers wieder entfernen (z. B. ein CSRF-Token einer abgelaufenen Sitzung).</summary>
     internal void RemoveWlanHeader(string name)
     {
@@ -371,7 +389,8 @@ internal sealed class ReadOnlyGuardHandler(HttpWritePolicy policy, IAuditSink au
 {
     private static readonly string[] OverrideHeaders = ["X-HTTP-Method-Override", "X-HTTP-Method", "X-Method-Override"];
     internal static readonly string[] CredentialHeaders =
-        ["Authorization", "X-Auth-Token", "vmware-api-session-id", SafeHttp.PanKeyHeader, SafeHttp.UniFiKeyHeader, "Cookie", "X-CSRF-Token"];
+        ["Authorization", "X-Auth-Token", "vmware-api-session-id", SafeHttp.PanKeyHeader, SafeHttp.UniFiKeyHeader, "Cookie", "X-CSRF-Token",
+         SafeHttp.PowerStoreTokenHeader];
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {

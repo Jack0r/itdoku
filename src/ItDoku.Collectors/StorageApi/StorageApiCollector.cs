@@ -6,9 +6,10 @@ using ItDoku.Transports.Http;
 namespace ItDoku.Collectors.StorageApi;
 
 /// <summary>
-/// Speichersysteme über ihre API (NetApp ONTAP), nur an Systeme aus der Projektliste und nur mit Profilen für „Nur
-/// Speichersysteme“ (dieselben Konten wie für die SSH-CLI). Gelesen wird nur über <see cref="SafeOntapApi"/>; deren Freigabeliste
-/// erlaubt nur GET auf wörtlich genannte Anfragen.
+/// Speichersysteme über ihre API (NetApp ONTAP, Dell PowerStore), nur an Systeme aus der Projektliste und nur mit Profilen für
+/// „Nur Speichersysteme“ (dieselben Konten wie für die SSH-CLI). Gelesen wird nur über <see cref="SafeOntapApi"/> bzw.
+/// <see cref="SafePowerStoreApi"/>; deren Freigabelisten erlauben nur GET auf wörtlich genannte Anfragen, dazu bei PowerStore
+/// das Anmelden (GET mit Kennwort) und das Abmelden (POST).
 /// </summary>
 public sealed class StorageApiCollector : ICollector
 {
@@ -28,10 +29,13 @@ public sealed class StorageApiCollector : ICollector
     public bool Accepts(CredentialProfile profile) => profile.Purpose == CredentialPurpose.Storage;
 
     /// <summary>Ein Benutzer oder Kennwort, das Basic nicht sicher überträgt, geht gar nicht erst hinaus (sicherer Fehlversuch).</summary>
-    public bool Accepts(CredentialProfile profile, Target target) => SafeOntapApi.SecretProblem(profile) is null;
+    public bool Accepts(CredentialProfile profile, Target target) => StorageApiCredentials.Problem(profile) is null;
 
     /// <summary>Speicher-Konten hängen oft an LDAP/AD: nach einer Ablehnung an diesem System kein weiteres Profil.</summary>
     public bool StopAfterRejection => true;
+
+    /// <summary>So lange darf das Abmelden einer Sitzung höchstens dauern.</summary>
+    internal static readonly TimeSpan LogoutTimeout = TimeSpan.FromSeconds(10);
 
     public async Task CollectAsync(CollectContext ctx, CancellationToken ct)
     {
@@ -43,6 +47,21 @@ public sealed class StorageApiCollector : ICollector
             case StorageApiKind.Ontap:
                 using (var api = new SafeOntapApi(ctx.Transport, credential, ctx.Target.Address, port))
                     await OntapReader.ReadAsync(ctx, api, platform, port, ct).ConfigureAwait(false);
+                break;
+            case StorageApiKind.PowerStore:
+                using (var api = new SafePowerStoreApi(ctx.Transport, credential, ctx.Target.Address, port))
+                {
+                    try
+                    {
+                        await PowerStoreReader.ReadAsync(ctx, api, platform, port, ct).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        // Sitzung immer freigeben, auch nach Abbruch oder Zeitlimit (eigene kurze Frist, nicht das Token des Auftrags).
+                        using var logout = new CancellationTokenSource(LogoutTimeout);
+                        await api.LogoutAsync(logout.Token).ConfigureAwait(false);
+                    }
+                }
                 break;
             default:
                 throw new NotSupportedException($"{platform.Name} wird noch nicht gelesen");

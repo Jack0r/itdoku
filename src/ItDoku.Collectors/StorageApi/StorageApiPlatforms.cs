@@ -18,6 +18,7 @@ public sealed record StorageApiPlatform(string Id, string Vendor, string Family,
 public static class StorageApiPlatforms
 {
     public const string Ontap = "netapp-ontap";
+    public const string PowerStore = "dell-powerstore";
 
     /// <summary>Merkmal „als Speichersystem (API) eingetragen“ mit der Plattform-ID; der Port steht in <see cref="PortFingerprint"/>.</summary>
     public const string ListedFingerprint = "storageapi.listed";
@@ -27,6 +28,7 @@ public static class StorageApiPlatforms
     [
         // Auch Lenovo ThinkSystem DM/DG und Fujitsu ETERNUS AX/HX: dasselbe ONTAP, das Modell nennt den Hersteller.
         new(Ontap, "NetApp", "ONTAP", StorageApiKind.Ontap, 443),
+        new(PowerStore, "Dell", "PowerStore", StorageApiKind.PowerStore, 443),
     ];
 
     public static IReadOnlyList<string> Ids => [.. All.Select(p => p.Id)];

@@ -41,8 +41,9 @@ public sealed class HttpWritePolicy
     internal WlanApiKind? Wlan { get; private init; }
 
     /// <summary>
-    /// Speicher-API: nur Anfragen von der Freigabeliste (<see cref="StorageApiPolicy"/>), wörtlich samt Parametern. Kein HEAD,
-    /// keine Anmelde- oder Abmelde-Ausnahmen (ONTAP: Basic bei jeder Anfrage).
+    /// Speicher-API: nur Anfragen von der Freigabeliste (<see cref="StorageApiPolicy"/>), wörtlich samt Parametern. Kein HEAD.
+    /// ONTAP: nur GET, Basic bei jeder Anfrage. PowerStore: Kennwort nur auf der Anmeldung (GET login_session), dazu das
+    /// Abmelden als einziges POST ohne Inhalt.
     /// </summary>
     internal static HttpWritePolicy ForStorage(StorageApiKind kind) => new() { Storage = kind };
 

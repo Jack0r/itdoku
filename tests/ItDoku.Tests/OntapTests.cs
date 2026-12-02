@@ -200,7 +200,7 @@ public sealed class OntapTests
         var discovery = Settings(new MemoryAuditSink()).ForDiscovery(TimeSpan.FromSeconds(3));
         Assert.Throws<ReadOnlyViolationException>(() => new SafeOntapApi(discovery, Profile(), "127.0.0.1", 443));
         // Gegenprobe: Sonderzeichen im ASCII-Bereich sind erlaubt.
-        Assert.Null(SafeOntapApi.SecretProblem(Profile()));
+        Assert.Null(StorageApiCredentials.Problem(Profile()));
     }
 
     // ---------- Lesen ----------
@@ -498,6 +498,9 @@ public sealed class OntapTests
             Assert.Contains(chapter.Subsections.Single().Subsections, s => s.Title == title);
         Assert.Contains("Vom System gemeldet: 1 Knoten nicht in Ordnung", text, StringComparison.Ordinal);
         Assert.DoesNotContain("Speichersysteme-Ausgaben", text, StringComparison.Ordinal);
+        // Gegenprobe zu PowerStore: dessen Begriffe und Zeilen erscheinen bei ONTAP nicht.
+        Assert.DoesNotContain("Verschlüsselung ruhender Daten", text, StringComparison.Ordinal);
+        Assert.DoesNotContain(chapter.Subsections.Single().Subsections, s => s.Title == "Appliances");
     }
 
     [Fact]
