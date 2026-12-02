@@ -476,6 +476,79 @@ public sealed class SnmpCaptureTests : IDisposable
     }
 
     [Fact]
+    public async Task Aireos_controllers_are_masked_and_get_no_vendor_walk()
+    {
+        await using var agent = AireOsTests.Controller();
+        var store = Store(SnmpCaptureMode.VendorTree);
+        var output = await Collect(agent, store, "a", allowVendorWalk: true);
+        Assert.NotNull(output.Data["wlan"]);
+
+        // Kein Walk des Cisco-Baums: Die übrigen CISCO-LWAPP-MIBs (AAA, Clients) sind nicht recherchiert und nicht gesperrt.
+        var device = Assert.Single(store.Devices);
+        Assert.Contains("Cisco WLAN-Controller", device.VendorTree, StringComparison.Ordinal);
+        Assert.DoesNotContain(agent.Requests, r => r.Oids.Contains("1.3.6.1.4.1.9"));
+        Assert.Equal(1, store.WriteAll());
+        var file = await File.ReadAllTextAsync(Assert.Single(Directory.GetFiles(_dir, "*.snmprec")), Ct);
+        // Seriennummern, AP-Namen, SSIDs, AP-Gruppen, Profile, Schnittstellen- und Kontennamen (auch im Index), AP-MACs im Index.
+        foreach (var text in new[] { "ZZZQA5520SN", "ZZZQAAP1", "zzzqa-ap-a", "ZZZQA Buero", "ZZZQA-Gruppe-1", "ZZZQA-Corp", "zzzqa-buero", "ZZZCANARY" })
+            Assert.DoesNotContain(text, file, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(".11.122.122.122.113.97.45.97.100.109.105.110|", file, StringComparison.Ordinal); // „zzzqa-admin“ im Index
+        Assert.DoesNotContain(".2.0.0.0.16.1|", file, StringComparison.Ordinal);
+        // Gegenprobe: Die Spalten stehen maskiert im Mitschnitt, das Modell (kein Kundendatum) unverändert.
+        Assert.Contains("1.3.6.1.4.1.14179.2.2.1.1.3.2.0.0.", file, StringComparison.Ordinal);
+        Assert.Contains("1.3.6.1.4.1.14179.2.5.11.1.3.", file, StringComparison.Ordinal);
+        Assert.Contains("AIR-CT5520-K9", file, StringComparison.Ordinal);
+        Assert.Contains(device.Values, v => v.Value == "ZZZQA5520SN");
+        Assert.Contains(device.Values, v => v.Oid.EndsWith(".11.122.122.122.113.97.45.97.100.109.105.110", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Aireos_names_in_an_index_are_replaced_even_when_malformed()
+    {
+        var m = new SnmpMasker(Key);
+        const string user = "1.3.6.1.4.1.14179.2.5.11.1.3.";
+        var good = m.MaskOid(user + "5.122.122.122.113.97"); // „zzzqa“
+        var broken = m.MaskOid(user + "9.122.122.122.113.97"); // Länge passt nicht
+        var wide = m.MaskOid(user + "2.300.97"); // Stelle über 255
+        Assert.All(new[] { good, broken, wide }, o => Assert.StartsWith(user + "21.122.122.122.113.97.45.116.101.120.116.45", o, StringComparison.Ordinal));
+        Assert.DoesNotContain(".122.122.122.113.97", good[(user.Length + 3)..].Replace("122.122.122.113.97.45.116.101.120.116.45", "", StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.NotEqual(good, broken);
+        // Wert und Index desselben Namens werden gleich ersetzt (bsnDot11EssInterfaceName verweist auf den Index).
+        var value = m.Mask(new SnmpValue("1.3.6.1.4.1.14179.2.1.1.1.42.1", "zzzqa", "OctetString", Encoding.UTF8.GetBytes("zzzqa")));
+        Assert.Equal(good[user.Length..], $"{value.Value.Length}." + string.Join('.', value.Value.Select(c => (int)c)));
+        // Gegenprobe: Tabellen ohne Namen im Index bleiben unverändert.
+        Assert.Equal("1.3.6.1.4.1.14179.2.5.1.1.2.5", m.MaskOid("1.3.6.1.4.1.14179.2.5.1.1.2.5"));
+    }
+
+    [Fact]
+    public void A_printable_ap_ethernet_mac_is_still_masked()
+    {
+        var m = new SnmpMasker(Key);
+        var mac = new SnmpValue("1.3.6.1.4.1.14179.2.2.1.1.33.2.0.0.0.16.1", "ZZQA!a", "OctetString", "ZZQA!a"u8.ToArray());
+        m.Learn([mac], "192.0.2.1", null);
+        var masked = m.Mask(mac);
+        Assert.Equal(mac.Raw![..3], masked.Raw![..3]); // Herstellerteil bleibt
+        Assert.NotEqual(mac.Raw, masked.Raw);
+        // Gegenprobe: derselbe Text in einer beliebigen Herstellerspalte bleibt Text (wird nicht als MAC gelernt).
+        var other = new SnmpMasker(Key);
+        var text = mac with { Oid = "1.3.6.1.4.1.14179.2.2.1.1.8.2.0.0.0.16.1" };
+        other.Learn([text], "192.0.2.1", null);
+        Assert.Equal("ZZQA!a", other.Mask(text).Value);
+    }
+
+    [Fact]
+    public async Task Catalyst_9800_and_airespace_trees_get_no_vendor_walk()
+    {
+        await using var agent = SnmpCollectorTests.MinimalAgent(bridgeMac: false).SetOid("1.3.6.1.2.1.1.2.0", "1.3.6.1.4.1.9.1.2530");
+        var store = Store(SnmpCaptureMode.VendorTree);
+        await Collect(agent, store, "a", allowVendorWalk: true);
+        Assert.Contains("Cisco WLAN-Controller", Assert.Single(store.Devices).VendorTree, StringComparison.Ordinal);
+        Assert.DoesNotContain(agent.Requests, r => r.Oids.Contains("1.3.6.1.4.1.9"));
+        Assert.NotNull(SafeSnmp.VendorWalkRefusal("1.3.6.1.4.1.14179"));
+        Assert.Null(SafeSnmp.VendorWalkRefusal("1.3.6.1.4.1.9")); // Gegenprobe: andere Cisco-Geräte (siehe Vendor_tree_capture_reads_the_vendor_tree_last)
+    }
+
+    [Fact]
     public async Task Net_snmp_devices_get_no_vendor_walk()
     {
         await using var agent = SnmpCollectorTests.MinimalAgent().SetOid("1.3.6.1.2.1.1.2.0", "1.3.6.1.4.1.8072.3.2.10")

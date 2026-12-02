@@ -154,7 +154,7 @@ internal static class SnmpReader
                     await ReadAllAsync(ctx, snmp, raw, ct).ConfigureAwait(false);
                 // Zuletzt, wenn alles Übrige gelesen ist: Was hier scheitert, kostet nur den Mitschnitt.
                 if (ctx.SnmpCapture?.Mode == SnmpCaptureMode.VendorTree)
-                    vendorTree = await WalkVendorTreeAsync(ctx, snmp, objectId, ct).ConfigureAwait(false);
+                    vendorTree = await WalkVendorTreeAsync(ctx, snmp, objectId, Text(byOid.GetValueOrDefault(SysDescr)), ct).ConfigureAwait(false);
                 return true;
             }
             finally
@@ -186,11 +186,15 @@ internal static class SnmpReader
     internal static readonly TimeSpan VendorWalkBudget = TimeSpan.FromMinutes(3);
 
     /// <summary>Herstellerbaum für den Mitschnitt; liefert, was in der Übersicht des Mitschnitts steht; Abbrüche und Gerätefehler werfen nicht.</summary>
-    private static async Task<string> WalkVendorTreeAsync(CollectContext ctx, SafeSnmp snmp, string? objectId, CancellationToken ct)
+    private static async Task<string> WalkVendorTreeAsync(CollectContext ctx, SafeSnmp snmp, string? objectId, string? description, CancellationToken ct)
     {
         var root = VendorRoot(objectId);
         if (root is null) return "nicht gelesen: keine Herstellerkennung (sysObjectID)";
         if (SafeSnmp.VendorWalkRefusal(root) is { } reason) return $"nicht gelesen ({root}): {reason}";
+        // WLAN-Controller von Cisco (AireOS, Catalyst 9800) bedienen unter 1.3.6.1.4.1.9 viele CISCO-LWAPP-MIBs (AAA, Clients,
+        // Mesh, Local-Auth), deren Schlüsselspalten nicht recherchiert und damit nicht gesperrt sind.
+        if (Wlan.AireOsReader.IsController(objectId) || NetCli.NetPlatforms.FromSnmp(objectId, description) == NetCli.NetPlatforms.Cisco9800Cli)
+            return $"nicht gelesen ({root}): Cisco WLAN-Controller (Schlüssel und Clients in weiteren CISCO-LWAPP-MIBs nicht gesperrt)";
         ctx.Step("Herstellerbaum mitschneiden");
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(VendorWalkBudget);
@@ -304,6 +308,13 @@ internal static class SnmpReader
             else
                 raw["profileMissing"] = true;
         }).ConfigureAwait(false);
+        // Cisco AireOS-Controller: zusätzlich ins WLAN-Kapitel (gemeinsames WLAN-Modell).
+        if (Wlan.AireOsReader.IsController(raw["system"]?["objectId"]?.GetValue<string>()) && raw["system"] is JsonObject system)
+            await Part("WLAN-Controller lesen", async () =>
+                {
+                    if (await Wlan.AireOsReader.ReadAsync(snmp, system, ctx.Output.Warnings, ct).ConfigureAwait(false) is { } wlan)
+                        ctx.Output.Data["wlan"] = wlan;
+                }).ConfigureAwait(false);
         // Nur Zwischenwert fürs Profil; auch wenn das Gerät vorher verstummt ist, nicht in die Rohdaten.
         raw.Remove("entityIndexes");
         // Hat das Profil nichts geliefert, ist es kein bestätigtes Speichersystem.

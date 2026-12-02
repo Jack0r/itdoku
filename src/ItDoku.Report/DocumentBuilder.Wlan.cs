@@ -8,14 +8,15 @@ namespace ItDoku.Report;
 /// Kapitel WLAN-Controller (API): Übersicht und je Controller ein Abschnitt mit Hinweisen, Sites, SSIDs, Netzen, RADIUS-Profilen,
 /// Geräten und Administratoren. Alles aus dem gemeinsamen Modell der Leser; Clients und Passphrasen gibt es dort nicht.
 /// Ein Cisco 9800, der über die SSH-CLI gelesen wurde, steht hier zusätzlich zum Kapitel Netzwerkgeräte; liest auch RESTCONF
-/// denselben Controller, gilt nur diese Quelle (eine Zeile je Controller).
+/// denselben Controller, gilt nur diese Quelle (eine Zeile je Controller). Ebenso ein Cisco AireOS-Controller, der über SNMP gelesen
+/// wurde (zusätzlich zum SNMP-Teil des Kapitels Netzwerkgeräte).
 /// </summary>
 public static partial class DocumentBuilder
 {
     private static Section? WlanSection(IReadOnlyList<CollectorOutput> outputs)
     {
         var all = outputs.Where(o => o.Collector == "wlan" && o.Status != CollectStatus.Covered).ToList();
-        var cli = outputs.Where(o => o.Collector == "netcli" && o.Status != CollectStatus.Covered && o.Data["wlan"] is JsonObject).ToList();
+        var cli = outputs.Where(o => o.Collector is "netcli" or "snmp" && o.Status != CollectStatus.Covered && o.Data["wlan"] is JsonObject).ToList();
         if (all.Count == 0 && cli.Count == 0) return null;
         // Eine Quelle je Controller, RESTCONF vor CLI; hat RESTCONF aber keine SSIDs (z. B. ohne NACM-Leserecht) und die CLI schon,
         // gilt die CLI, damit die Bewertung der SSIDs nicht verloren geht.
@@ -25,7 +26,7 @@ public static partial class DocumentBuilder
         var section = new Section("WLAN-Controller");
         section.Paragraph(read.Count == 0
             ? "Kein WLAN-Controller konnte über seine API gelesen werden (siehe Hinweise zur Abfrage)."
-            : $"{(read.Count == 1 ? "Ein WLAN-Controller wurde" : $"{read.Count} WLAN-Controller wurden")} mit festen Leseanfragen gelesen (API bzw. SSH-CLI). "
+            : $"{(read.Count == 1 ? "Ein WLAN-Controller wurde" : $"{read.Count} WLAN-Controller wurden")} mit festen Leseanfragen gelesen (API, SSH-CLI bzw. SNMP). "
               + "Passphrasen, RADIUS-Secrets und verbundene Clients werden nicht gelesen bzw. nicht übernommen.");
         if (read.Count > 0)
             section.Table(["Controller", "Plattform", "Version", "Sites", "SSIDs", "Geräte", "Hinweise"],
@@ -41,9 +42,9 @@ public static partial class DocumentBuilder
                 }));
         foreach (var o in read) section.Subsections.Add(WlanControllerSection(o));
 
-        // Bei der CLI nur die Hinweise des WLAN-Teils (die übrigen stehen unter Netzwerkgeräte).
+        // Bei CLI und SNMP nur die Hinweise des WLAN-Teils (die übrigen stehen unter Netzwerkgeräte).
         var messages = all.Select(o => (Output: o, Texts: o.Errors.Concat(o.Warnings).ToList()))
-            .Concat(read.Where(o => o.Collector == "netcli").Select(o => (Output: o,
+            .Concat(read.Where(o => o.Collector != "wlan").Select(o => (Output: o,
                 Texts: (o.Data["wlan"]?["warnings"] as JsonArray ?? []).Select(n => n?.GetValue<string>()).OfType<string>().ToList())))
             .Where(m => m.Texts.Count > 0).ToList();
         if (messages.Count > 0)

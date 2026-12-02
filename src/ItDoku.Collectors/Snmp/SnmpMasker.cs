@@ -36,6 +36,7 @@ internal sealed class SnmpMasker
         "1.0.8802.1.1.2.1.3.3", // lldpLocSysName
         "1.0.8802.1.1.2.1.4.1.1.9", // lldpRemSysName
         "1.3.6.1.4.1.9.9.23.1.2.1.1.6", // cdpCacheDeviceId
+        "1.3.6.1.4.1.14179.2.2.1.1.3", // AireOS bsnAPName
     ];
 
     private static readonly string[] FreeColumns =
@@ -50,6 +51,10 @@ internal sealed class SnmpMasker
         "1.3.6.1.2.1.33.1.1.5", // upsIdentName
         "1.3.6.1.2.1.33.1.1.6", // upsIdentAttachedDevices
         "1.3.6.1.4.1.318.1.1.1.1.1.2", // APC upsBasicIdentName
+        "1.3.6.1.4.1.14179.2.1.1.1.2", // AireOS bsnDot11EssSsid
+        "1.3.6.1.4.1.14179.2.1.1.1.42", // AireOS bsnDot11EssInterfaceName (wie der Name im Index der Schnittstellen)
+        "1.3.6.1.4.1.14179.2.2.1.1.30", // AireOS bsnAPGroupVlanName (AP-Gruppe)
+        "1.3.6.1.4.1.9.9.512.1.1.1.1.3", // AireOS cLWlanProfileName
     ];
 
     /// <summary>
@@ -68,6 +73,18 @@ internal sealed class SnmpMasker
         "1.3.6.1.2.1.47.1.1.1.1.11", // entPhysicalSerialNum
         "1.3.6.1.4.1.318.1.1.1.1.2.3", // APC upsAdvIdentSerialNumber
         "1.3.6.1.4.1.534.1.1.6", // Eaton xupsIdentSerialNumber
+        "1.3.6.1.4.1.14179.1.1.1.4", // AireOS agentInventorySerialNumber
+        "1.3.6.1.4.1.14179.2.2.1.1.17", // AireOS bsnAPSerialNumber
+    ];
+
+    /// <summary>
+    /// Tabellen mit einem Namen im Index (Länge, dann die Zeichen): AireOS-Schnittstellen und lokale Verwaltungskonten.
+    /// Der Name wird wie ein freier Text ersetzt, damit Index und Verweise darauf (bsnDot11EssInterfaceName) gleich bleiben.
+    /// </summary>
+    private static readonly string[] TextIndexTables =
+    [
+        "1.3.6.1.4.1.14179.1.2.13.1", // agentInterfaceConfigEntry
+        "1.3.6.1.4.1.14179.2.5.11.1", // bsnLocalManagementUserEntry
     ];
 
     /// <summary>Spalten, die immer eine MAC enthalten (auch wenn die Bytes zufällig lesbar sind).</summary>
@@ -76,6 +93,7 @@ internal sealed class SnmpMasker
         "1.3.6.1.2.1.2.2.1.6", // ifPhysAddress
         "1.3.6.1.2.1.17.1.1", // dot1dBaseBridgeAddress
         "1.3.6.1.2.1.4.22.1.2", // ipNetToMediaPhysAddress
+        "1.3.6.1.4.1.14179.2.2.1.1.33", // AireOS bsnAPEthernetMacAddress
     ];
 
     /// <summary>LLDP-Kennungen: je nach Untertyp MAC, Netzadresse (1 + IPv4) oder Name; „Gi0/10“ hat auch sechs Byte.</summary>
@@ -183,6 +201,7 @@ internal sealed class SnmpMasker
                 else if (length == 6) AddMac(Mac(field, 0));
                 else _ip6.Add(Convert.ToHexString(field));
             }
+            if (IndexText(arcs) is { } indexText) LearnFree(indexText.Text.TrimEnd('\0'));
             if (v.Type == IpType && TryParseIp(v.Value, out var a)) AddIp(a);
             if (v.Type != OctetType) continue;
             var bytes = Bytes(v);
@@ -317,6 +336,14 @@ internal sealed class SnmpMasker
     internal string MaskOid(string oid)
     {
         var arcs = Arcs(oid);
+        if (arcs is not null && TextIndexStart(arcs) is { } indexStart)
+        {
+            // Ein Index, der nicht wie erwartet aussieht (ohne Länge, Stellen über 255), wird als Ganzes ersetzt statt durchgelassen.
+            var text = IndexText(arcs)?.Text.TrimEnd('\0').Trim() ?? string.Join(".", arcs[indexStart..]);
+            var masked = Encoding.ASCII.GetBytes(Token(text));
+            return string.Join(".", arcs[..indexStart].Select(a => a.ToString(CultureInfo.InvariantCulture))
+                .Append(masked.Length.ToString(CultureInfo.InvariantCulture)).Concat(masked.Select(b => b.ToString(CultureInfo.InvariantCulture))));
+        }
         if (arcs is null || (_ips.Count == 0 && _macs.Count == 0 && _ip6.Count == 0)) return oid;
         var changed = false;
         if (Starts(arcs, Enterprises))
@@ -338,6 +365,23 @@ internal sealed class SnmpMasker
     }
 
     private const string Enterprises = "1.3.6.1.4.1";
+
+    /// <summary>Stelle des Index (nach der Spalte) in einer <see cref="TextIndexTables"/>-Tabelle, sonst null.</summary>
+    private static int? TextIndexStart(uint[] arcs)
+    {
+        foreach (var table in TextIndexTables)
+            if (Starts(arcs, table) && arcs.Length > Arcs(table)!.Length + 1)
+                return Arcs(table)!.Length + 1;
+        return null;
+    }
+
+    /// <summary>Name im Index einer <see cref="TextIndexTables"/>-Tabelle (Länge, dann die Zeichen); Start ist die Stelle der Längenangabe.</summary>
+    private static (string Text, int Start)? IndexText(uint[] arcs)
+    {
+        if (TextIndexStart(arcs) is not { } start) return null;
+        if (arcs[start] != arcs.Length - start - 1 || arcs.AsSpan(start + 1).ContainsAnyExceptInRange(0u, 255u)) return null;
+        return (Encoding.UTF8.GetString([.. arcs[(start + 1)..].Select(x => (byte)x)]), start);
+    }
 
     /// <summary>Ersetzt eine bekannte Adresse (4), MAC (6) oder IPv6-Adresse (16) ab <paramref name="start"/>.</summary>
     private bool Replace(uint[] arcs, int start, int length)
@@ -374,6 +418,9 @@ internal sealed class SnmpMasker
             yield return (20, 4);
         }
         else if (Starts(a, "1.3.6.1.2.1.17.4.3.1")) yield return (11, 6); // dot1dTpFdbTable
+        // Nur zum Lernen: Ersetzt werden MACs unter enterprises an jeder Stelle (MaskOid).
+        else if (Starts(a, "1.3.6.1.4.1.14179.2.2.1.1") || Starts(a, "1.3.6.1.4.1.14179.2.2.2.1")) yield return (12, 6); // AireOS-APs und -Funk: Basis-MAC
+        else if (Starts(a, "1.3.6.1.4.1.9.9.513.1.2.1.1")) yield return (14, 6); // cLAp11Cap…: AP-MAC
         else if (Starts(a, "1.3.6.1.2.1.17.7.1.2.2.1")) yield return (14, 6); // dot1qTpFdbTable: FDB-ID, MAC
         else if (Starts(a, LldpRemManAddr) && a.Length > 15) // Spalte, TimeMark, Port, Index, Untertyp, [Länge,] Adresse
         {

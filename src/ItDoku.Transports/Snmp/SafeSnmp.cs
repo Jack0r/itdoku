@@ -406,6 +406,59 @@ public sealed class SafeSnmp
     ];
 
     /// <summary>
+    /// Cisco AireOS-Controller (WLAN-Kapitel, Collectors/Wlan/AireOsReader): nur einzelne Skalare und Tabellenspalten.
+    /// Die Schlüsselspalten derselben Tabellen (PSK, WEP, RADIUS-Secret, Kennwörter) stehen zusätzlich in
+    /// <see cref="DeniedRoots"/>. Ein Test gleicht diese Liste mit den Spalten des Lesers ab. Steht vor <see cref="AllowedRoots"/>.
+    /// </summary>
+    internal static IReadOnlyList<string> WlanRoots { get; } =
+    [
+        "1.3.6.1.4.1.14179.1.1.1.3.0", // agentInventoryMachineModel
+        "1.3.6.1.4.1.14179.1.1.1.4.0", // agentInventorySerialNumber
+        "1.3.6.1.4.1.14179.1.1.1.14.0", // agentInventoryProductVersion
+        "1.3.6.1.4.1.14179.1.2.13.1.2", // agentInterfaceVlanId (Index: Name)
+        "1.3.6.1.4.1.14179.2.1.1.1.2", // bsnDot11EssSsid
+        "1.3.6.1.4.1.14179.2.1.1.1.6", // bsnDot11EssAdminStatus
+        "1.3.6.1.4.1.14179.2.1.1.1.8", // bsnDot11EssStaticWEPSecurity (an/aus, nicht der Schlüssel)
+        "1.3.6.1.4.1.14179.2.1.1.1.13", // bsnDot11Ess8021xSecurity
+        "1.3.6.1.4.1.14179.2.1.1.1.14", // bsnDot11Ess8021xEncryptionType
+        "1.3.6.1.4.1.14179.2.1.1.1.16", // bsnDot11EssWPASecurity
+        "1.3.6.1.4.1.14179.2.1.1.1.29", // bsnDot11EssWebSecurity
+        "1.3.6.1.4.1.14179.2.1.1.1.42", // bsnDot11EssInterfaceName
+        "1.3.6.1.4.1.14179.2.1.1.1.45", // bsnDot11EssWPAAuthKeyMgmtMode (PSK an/aus)
+        "1.3.6.1.4.1.14179.2.1.1.1.51", // bsnDot11EssBroadcastSsid
+        "1.3.6.1.4.1.14179.2.1.1.1.53", // bsnDot11EssRSNSecurity
+        "1.3.6.1.4.1.14179.2.1.1.1.56", // bsnDot11EssRSNAuthKeyMgmtMode (PSK an/aus)
+        "1.3.6.1.4.1.14179.2.2.1.1.3", // bsnAPName
+        "1.3.6.1.4.1.14179.2.2.1.1.5", // bsnAPMonitorOnlyMode
+        "1.3.6.1.4.1.14179.2.2.1.1.6", // bsnAPOperationStatus
+        "1.3.6.1.4.1.14179.2.2.1.1.8", // bsnAPSoftwareVersion
+        "1.3.6.1.4.1.14179.2.2.1.1.16", // bsnAPModel
+        "1.3.6.1.4.1.14179.2.2.1.1.17", // bsnAPSerialNumber
+        "1.3.6.1.4.1.14179.2.2.1.1.19", // bsnApIpAddress
+        "1.3.6.1.4.1.14179.2.2.1.1.30", // bsnAPGroupVlanName (AP-Gruppe)
+        "1.3.6.1.4.1.14179.2.2.1.1.33", // bsnAPEthernetMacAddress
+        "1.3.6.1.4.1.14179.2.2.1.1.37", // bsnAPAdminStatus
+        "1.3.6.1.4.1.14179.2.2.2.1.2", // bsnAPIfType
+        "1.3.6.1.4.1.14179.2.2.2.1.4", // bsnAPIfPhyChannelNumber
+        "1.3.6.1.4.1.14179.2.2.2.1.12", // bsnAPIfOperStatus
+        "1.3.6.1.4.1.14179.2.2.2.1.34", // bsnAPIfAdminStatus
+        "1.3.6.1.4.1.14179.2.5.1.1.2", // bsnRadiusAuthServerAddress
+        "1.3.6.1.4.1.14179.2.5.1.1.3", // bsnRadiusAuthClientServerPortNumber
+        "1.3.6.1.4.1.14179.2.5.1.1.5", // bsnRadiusAuthServerStatus
+        "1.3.6.1.4.1.14179.2.5.2.1.2", // bsnRadiusAccServerAddress
+        "1.3.6.1.4.1.14179.2.5.2.1.3", // bsnRadiusAccClientServerPortNumber
+        "1.3.6.1.4.1.14179.2.5.2.1.5", // bsnRadiusAccServerStatus
+        "1.3.6.1.4.1.14179.2.5.11.1.3", // bsnLocalManagementUserAccessMode (Index: Name)
+        "1.3.6.1.4.1.9.9.512.1.1.1.1.3", // cLWlanProfileName
+        "1.3.6.1.4.1.9.9.513.1.2.1.1.23", // cLAp11ChannelBandwidth
+        "1.3.6.1.4.1.9.9.521.1.1.1.1.1", // cLWSecDot11EssCckmWpaSupport
+        "1.3.6.1.4.1.9.9.521.1.1.1.1.2", // cLWSecDot11EssWpa1Security
+        "1.3.6.1.4.1.9.9.521.1.1.1.1.4", // cLWSecDot11EssWpa2Security
+        "1.3.6.1.4.1.9.9.521.1.1.1.1.6", // cLWSecDot11EssCckmKeyMgmtMode
+        "1.3.6.1.4.1.9.9.521.1.1.1.1.17", // cLWSecDot11EssWpa3Security
+    ];
+
+    /// <summary>
     /// Erlaubte OID-Bäume (Standard-MIBs für Netzwerkgeräte und USV). Bewusst nicht: 1.3.6.1.6.3 (SNMP-Rahmen:
     /// Communities, USM-Benutzer, VACM), HOST-RESOURCES (Prozesslisten), herstellereigene Bäume außer CDP und den
     /// USV-Messwerten von APC und Eaton.
@@ -457,6 +510,7 @@ public sealed class SafeSnmp
         "1.3.6.1.4.1.534.1.10.3", // xupsConfigOutputWatts (Nennleistung)
 
         .. ProfileRoots,
+        .. WlanRoots,
     ];
 
     private readonly TransportSettings _ctx;
@@ -522,6 +576,63 @@ public sealed class SafeSnmp
         "1.3.6.1.4.1.890.1.15.3.2.3", // zyxel sysMgmtRestoreDefaultConfig: Steuerung
         "1.3.6.1.4.1.890.1.15.3.2.16", // zyxel sysMgmtUsers: Benutzer
         "1.3.6.1.4.1.890.1.15.3.26.4", // zyxel zyxelHwMonitorSetup: Steuerung
+        // Cisco AireOS (AIRESPACE- und CISCO-LWAPP-MIBs, nach den MIB-Dateien): Schlüssel, Kennwörter, Clients, Rogues, Sitzungen.
+        "1.3.6.1.4.1.9.9.512.1.10.2", // cLAPGroupNtpAuthKeyConfigTable: Schlüssel
+        "1.3.6.1.4.1.9.9.513.1.1.1.1.37", // cLApNsiKey: Schlüssel
+        "1.3.6.1.4.1.9.9.513.1.1.1.1.87", // cLApCtsSxpDefaultPassword: Kennwort
+        "1.3.6.1.4.1.9.9.513.1.4", // CISCO-LWAPP-AP-MIB Zugangsdaten der APs: Kennwort
+        "1.3.6.1.4.1.9.9.513.1.7", // 802.1X-Supplicant der APs: Kennwort
+        "1.3.6.1.4.1.9.9.513.1.8", // cLApSeClientTable: Clients mit Benutzer und Adresse
+        "1.3.6.1.4.1.9.9.513.1.11", // ciscoLwappPacketDumpInfo: FTP-Benutzer und -Kennwort
+        "1.3.6.1.4.1.9.9.513.1.16.1.1.3", // cLApProfileCredentialGlobalUserName: Benutzer
+        "1.3.6.1.4.1.9.9.513.1.16.1.1.4", // cLApProfileCredentialGlobalPassword: Kennwort
+        "1.3.6.1.4.1.9.9.513.1.16.1.1.5", // cLApProfileCredentialGlobalSecret: Kennwort
+        "1.3.6.1.4.1.9.9.513.1.16.1.1.39", // cLApProfile802dot1xSupplicantUsername: Benutzer
+        "1.3.6.1.4.1.9.9.513.1.16.1.1.40", // cLApProfile802dot1xSupplicantPassword: Kennwort
+        "1.3.6.1.4.1.9.9.513.1.17", // Paketmitschnitt-Profile der APs: FTP-Benutzer und -Kennwort
+        "1.3.6.1.4.1.9.9.521.1.1.1.1.8", // cLWSecDot11EssPsk: PSK
+        "1.3.6.1.4.1.9.9.521.1.1.2.1.5", // cLWSecDot11EssCkipKey: Schlüssel
+        "1.3.6.1.4.1.9.9.521.1.1.5", // cLWSecMPskKeysTable: Schlüssel
+        "1.3.6.1.4.1.9.9.618.1.1", // CISCO-LWAPP-SYS-MIB Übertragungen: Schlüssel, Kennwörter
+        "1.3.6.1.4.1.14179.1.1.2.4", // agentTrapLogTable: Ereignistexte (Benutzer, Adressen)
+        "1.3.6.1.4.1.14179.1.2.1.1", // agentLoginSessionTable: Sitzungen mit Benutzer und Adresse
+        "1.3.6.1.4.1.14179.1.2.3.18", // agentNetworkSecureWebPassword: Kennwort
+        "1.3.6.1.4.1.14179.1.2.5.5", // agentSnmpCommunityConfigTable: Communities
+        "1.3.6.1.4.1.14179.1.2.5.6", // agentSnmpTrapReceiverConfigTable: Trap-Empfänger mit Community
+        "1.3.6.1.4.1.14179.1.2.6.2", // agentSnmpV3UserConfigTable: Kennwörter
+        "1.3.6.1.4.1.14179.1.2.9", // agentTransfer: Ziele, Schlüssel der Konfigurationsdatei, Steuerung
+        "1.3.6.1.4.1.14179.2.1.1.1.10", // bsnDot11EssStaticWEPDefaultKey: WEP-Schlüssel
+        "1.3.6.1.4.1.14179.2.1.1.1.22", // bsnDot11EssVpnSharedKey: Schlüssel
+        "1.3.6.1.4.1.14179.2.1.1.1.46", // bsnDot11EssWPAAuthPresharedKey: PSK
+        "1.3.6.1.4.1.14179.2.1.1.1.50", // bsnDot11EssWPAAuthPresharedKeyHex: PSK
+        "1.3.6.1.4.1.14179.2.1.1.1.57", // bsnDot11EssRSNAuthPresharedKey: PSK
+        "1.3.6.1.4.1.14179.2.1.1.1.58", // bsnDot11EssRSNAuthPresharedKeyHex: PSK
+        "1.3.6.1.4.1.14179.2.1.4", // bsnMobileStationTable: Clients
+        "1.3.6.1.4.1.14179.2.1.5", // bsnMobileStationPerRadioPerVapTable: Clients
+        "1.3.6.1.4.1.14179.2.1.6", // bsnMobileStationStatsTable: Clients
+        "1.3.6.1.4.1.14179.2.1.7", // bsnRogueAPTable: fremde Geräte
+        "1.3.6.1.4.1.14179.2.1.8", // bsnRogueAPAirespaceAPTable: fremde Geräte
+        "1.3.6.1.4.1.14179.2.1.10", // bsnMobileStationByIpTable: Clients
+        "1.3.6.1.4.1.14179.2.1.11", // bsnMobileStationRssiDataTable: Clients
+        "1.3.6.1.4.1.14179.2.1.12", // bsnWatchListClientTable: Clients
+        "1.3.6.1.4.1.14179.2.1.13", // bsnMobileStationByUsernameTable: Clients
+        "1.3.6.1.4.1.14179.2.1.14", // bsnRogueClientTable: fremde Clients
+        "1.3.6.1.4.1.14179.2.1.15", // bsnRogueClientAirespaceAPTable: fremde Clients
+        "1.3.6.1.4.1.14179.2.1.16", // bsnRogueClientPerRogueAPTable: fremde Clients
+        "1.3.6.1.4.1.14179.2.1.21", // bsnMobileStationExtStatsTable: Clients
+        "1.3.6.1.4.1.14179.2.3.1.47.2", // bsnBridgingSharedSecretKey: Schlüssel
+        "1.3.6.1.4.1.14179.2.5.1.1.4", // bsnRadiusAuthServerKey: RADIUS-Secret
+        "1.3.6.1.4.1.14179.2.5.1.1.18", // bsnRadiusAuthServerKeyWrapKEKkey: Schlüssel
+        "1.3.6.1.4.1.14179.2.5.1.1.19", // bsnRadiusAuthServerKeyWrapMACKkey: Schlüssel
+        "1.3.6.1.4.1.14179.2.5.2.1.4", // bsnRadiusAccServerKey: RADIUS-Secret
+        "1.3.6.1.4.1.14179.2.5.5", // bsnUsersTable: Kennwörter
+        "1.3.6.1.4.1.14179.2.5.6", // bsnBlackListClientTable: Clients
+        "1.3.6.1.4.1.14179.2.5.9", // bsnMacFilterTable: Clients mit Beschreibung
+        "1.3.6.1.4.1.14179.2.5.10", // bsnLocalNetUserTable: Kennwörter
+        "1.3.6.1.4.1.14179.2.5.11.1.2", // bsnLocalManagementUserPassword: Kennwort
+        "1.3.6.1.4.1.14179.2.5.19", // bsnExternalPolicyServerTable: Schlüssel
+        "1.3.6.1.4.1.14179.2.5.22", // bsnAPAuthorizationTable: Schlüssel
+        "1.3.6.1.4.1.14179.2.9", // bsnIpsec: Zertifikate, Kennwort
         "1.3.6.1.4.1.1916.1.1.1.6", // extreme extremeConfigToUseOnReboot: Steuerung
         "1.3.6.1.4.1.1916.1.1.1.42", // extreme extremeRebootTable: Steuerung
         "1.3.6.1.4.1.1916.1.1.1.43", // extreme extremeDownloadImageTable: Steuerung
@@ -817,6 +928,7 @@ public sealed class SafeSnmp
         "1.3.6.1.4.1.318", // APC PowerNet
         "1.3.6.1.4.1.534", // Eaton XUPS
         "1.3.6.1.4.1.705", // MGE (heute Eaton)
+        "1.3.6.1.4.1.14179", // Airespace (Cisco AireOS): PSKs, RADIUS-Secrets, Kennwörter; nur die gesperrten sind recherchiert
     ];
 
     /// <summary>Höchstzahl Werte je Herstellerbaum; Cisco- oder Huawei-Bäume können sehr groß sein.</summary>

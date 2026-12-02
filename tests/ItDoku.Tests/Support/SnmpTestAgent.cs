@@ -58,7 +58,7 @@ public sealed class SnmpTestAgent : IAsyncDisposable
     /// <summary>GET wird mit diesem Fehlerstatus beantwortet (Variablen unverändert zurück, wie v1-artige Agenten).</summary>
     public ErrorCode? GetError { get; set; }
 
-    /// <summary>GETs, die eine dieser OIDs enthalten, bekommen genErr (wie alte Agenten bei einem unbekannten Objekt).</summary>
+    /// <summary>GETs und GETBULKs (ab dieser OID), die eine dieser OIDs enthalten, bekommen genErr (wie alte Agenten bei einem unbekannten Objekt).</summary>
     public HashSet<string> ErrorOids { get; } = new(StringComparer.Ordinal);
 
     /// <summary>GETs, die eine dieser OIDs enthalten, bleiben ohne Antwort (Agent schweigt zu diesem Baum).</summary>
@@ -420,6 +420,7 @@ public sealed class SnmpTestAgent : IAsyncDisposable
                 case SnmpType.GetBulkRequestPdu:
                 {
                     if (BulkError is { } error) return (error, 1, []);
+                    if (pdu.Variables.Any(v => ErrorOids.Contains(v.Id.ToString()))) return (ErrorCode.GenError, 1, []);
                     if (pdu.Variables.Any(v => DropBulkFrom.Contains(v.Id.ToString())))
                     {
                         _bulkDropped.TrySetResult();
