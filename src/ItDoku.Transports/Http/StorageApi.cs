@@ -7,13 +7,14 @@ using ItDoku.Core;
 namespace ItDoku.Transports.Http;
 
 /// <summary>Speicher-APIs, die ITDoku lesen darf.</summary>
-public enum StorageApiKind { Ontap, PowerStore, Unity }
+public enum StorageApiKind { Ontap, PowerStore, Unity, HpeWsapi }
 
 /// <summary>
 /// Freigabelisten der Speicher-APIs. Erlaubt ist nur, was hier wörtlich steht (Pfad samt Parametern, nur GET; bei Sitzungs-APIs
 /// dazu die Anmeldung als einziges GET mit Kennwort und das Abmelden als einziges POST: bei PowerStore ohne Inhalt, bei Unity nur
-/// mit <see cref="UnityLogoutContent"/>). Der Wächter in <see cref="SafeHttp"/> prüft jede Anfrage dagegen, auch wenn sie nicht
-/// über <see cref="SafeOntapApi"/>, <see cref="SafePowerStoreApi"/> oder <see cref="SafeUnityApi"/> gebaut wurde.
+/// mit <see cref="UnityLogoutContent"/>; bei HPE WSAPI das Anmelden per POST mit <see cref="HpeLoginContent"/> und das Abmelden per
+/// DELETE auf die eigene Sitzung). Der Wächter in <see cref="SafeHttp"/> prüft jede Anfrage dagegen, auch wenn sie nicht über
+/// <see cref="SafeOntapApi"/>, <see cref="SafePowerStoreApi"/>, <see cref="SafeUnityApi"/> oder <see cref="SafeHpeApi"/> gebaut wurde.
 /// </summary>
 public static partial class StorageApiPolicy
 {
@@ -96,10 +97,13 @@ public static partial class StorageApiPolicy
 
     /// <summary>
     /// Methode passt grundsätzlich zur API (Feinprüfung in <see cref="Check"/>): ONTAP nur GET (Basic je Anfrage); APIs mit
-    /// Sitzung zusätzlich POST, aber nur für das wörtlich festgelegte Abmelden.
+    /// Sitzung zusätzlich POST, aber nur für das wörtlich festgelegte Abmelden (HPE WSAPI: Anmelden); HPE WSAPI dazu DELETE, nur
+    /// für die eigene Sitzung.
     /// </summary>
     internal static bool MethodAllowed(StorageApiKind kind, HttpMethod method) =>
-        method == HttpMethod.Get || (kind is (StorageApiKind.PowerStore or StorageApiKind.Unity) && method == HttpMethod.Post);
+        method == HttpMethod.Get
+        || (kind is (StorageApiKind.PowerStore or StorageApiKind.Unity or StorageApiKind.HpeWsapi) && method == HttpMethod.Post)
+        || (kind == StorageApiKind.HpeWsapi && method == HttpMethod.Delete);
 
     /// <summary>Grund für die Ablehnung einer Anfrage oder null, wenn sie auf der Freigabeliste steht.</summary>
     internal static string? Check(StorageApiKind kind, HttpRequestMessage request) => kind switch
@@ -108,6 +112,7 @@ public static partial class StorageApiPolicy
         StorageApiKind.PowerStore => CheckSession("PowerStore", PowerStoreRequests, PowerStoreLogin, PowerStoreLogout, c => c is null, request),
         // Unity: Abmelden nur mit dem festen Inhalt, erkannt an der Klasse (ein gleichlautender Text anderer Herkunft genügt nicht).
         StorageApiKind.Unity => CheckSession("Unity", UnityRequests, UnityLogin, UnityLogout, c => c is UnityLogoutContent, request),
+        StorageApiKind.HpeWsapi => CheckHpe(request),
         _ => "unbekannte Speicher-API",
     };
 

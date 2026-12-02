@@ -4,7 +4,10 @@ using static ItDoku.Report.Fmt;
 
 namespace ItDoku.Report;
 
-/// <summary>Abschnitt eines über die API gelesenen Speichersystems (NetApp ONTAP, Dell PowerStore, Dell Unity) im Kapitel Speichersysteme.</summary>
+/// <summary>
+/// Abschnitt eines über die API gelesenen Speichersystems (NetApp ONTAP, Dell PowerStore, Dell Unity, HPE 3PAR/Primera/Alletra) im
+/// Kapitel Speichersysteme.
+/// </summary>
 public static partial class DocumentBuilder
 {
     private static Section StorageApiSystemSection(CollectorOutput o)
@@ -13,6 +16,7 @@ public static partial class DocumentBuilder
         var sys = d["system"];
         // Die Plattform bestimmt die Begriffe und Tabellen (IDs wie in StorageApiPlatforms; der Bericht kennt die Collectors nicht).
         var platform = Str(d, "platform");
+        var hpe = platform is "hpe-3par" or "hpe-alletra";
         var s = new Section(StorageCliName(o)) { Key = SectionKeys.Output(o) };
         s.KeyValues(
             ("Plattform", $"{Str(d, "vendor")} {Str(d, "family")}".Trim()),
@@ -27,17 +31,26 @@ public static partial class DocumentBuilder
             ("DNS", JoinParts(Str(sys, "dnsDomains"), Str(sys, "dnsServers"))),
             ("NTP", Str(sys, "ntpServers")),
             ("Zeitzone", Str(sys, "timezone")),
+            ("Syslog-Ziel", Str(sys, "syslog")),
+            ("Knoten", Str(sys, "nodes")),
+            ("Kapazität", Str(sys, "capacity")),
             (platform switch { "dell-powerstore" => "Appliances", "dell-unity" => "Storage-Prozessoren", _ => "Knoten" }, CountText(d, "controllers")),
             ("Verschlüsselung ruhender Daten", Str(sys, "encryption")),
             ("All-Flash", Str(sys, "allFlash")),
             ("Laufwerke", CountText(d, "disks")),
             (platform == "dell-unity" ? "LUNs" : "Volumes", CountText(d, "volumes")),
+            ("Snapshots", Str(sys, "snapshots")),
+            ("Remote Copy", Str(sys, "remoteCopy")),
+            ("Nicht lizenziert", Str(sys, "unlicensed")),
             ("Erkannt über", Str(d, "detectedBy")),
             ("Abgefragt", DateTimeText(o.CollectedAt)));
 
         // Nur was das System selbst meldet (Zustände, Ereignisse); keine eigenen Schwellen.
         var problems = Rows(d, "problems").Select(p => p.ToString()).ToList();
         if (problems.Count > 0) s.Note("Vom System gemeldet: " + string.Join("; ", problems) + ".");
+        // WSAPI v1 hat keinen Endpunkt für den Zustand der Hardware: ohne Probleme trotzdem kein „alles in Ordnung“.
+        if (hpe) s.Note("Den Zustand von Knoten, Gehäusen, Netzteilen, Lüftern und Batterien sowie NTP und DNS liefert WSAPI v1 nicht; "
+                        + "dafür die Systemverwaltung (SSMC) oder die CLI ansehen.");
         switch (platform)
         {
             case "dell-powerstore":
@@ -45,6 +58,9 @@ public static partial class DocumentBuilder
                 return s;
             case "dell-unity":
                 UnityTables(s, d);
+                return s;
+            case "hpe-3par" or "hpe-alletra":
+                HpeTables(s, d);
                 return s;
         }
 
@@ -166,6 +182,36 @@ public static partial class DocumentBuilder
         AddIfFilled(s, "Alarme (aktiv, Fehler und schlimmer)", sub => sub.Table(["Zeit", "Stufe", "Meldung", "Bestätigt"],
             Rows(d, "events").Select(e => (IReadOnlyList<string>)[Str(e, "time") ?? "", Str(e, "severity") ?? "", Shorten(Str(e, "text") ?? ""),
                 Str(e, "acknowledged") ?? ""])));
+    }
+
+    /// <summary>Tabellen eines HPE 3PAR/Primera/Alletra mit dessen Begriffen (CPGs, VLUNs, Remote Copy).</summary>
+    private static void HpeTables(Section s, JsonNode d)
+    {
+        AddIfFilled(s, "CPGs (Common Provisioning Groups)", sub => sub.Table(["CPG", "Domäne", "Größe", "Belegt", "Frei", "Belegt %", "Volumes", "Zustand"],
+            Rows(d, "pools").Select(p => Cells(p, "name", "domain", "size", "used", "free", "usedPercent", "volumes", "status"))));
+        AddIfFilled(s, "Volumes", sub => sub.Table(["Volume", "CPG", "Art", "Größe", "Belegt", "Belegt %", "WWN", "Datenreduktion", "Remote-Copy-Gruppe", "Zustand"],
+            Rows(d, "volumes").Select(v => Cells(v, "name", "pool", "type", "size", "used", "usedPercent", "wwn", "efficiency", "replication", "status"))));
+        AddIfFilled(s, "Hosts", sub => sub.Table(["Host", "Domäne", "Persona", "Betriebssystem", "Initiatoren", "CHAP"],
+            Rows(d, "hosts").Select(h => Cells(h, "name", "domain", "type", "os", "ids", "chap"))));
+        AddIfFilled(s, "Host-Sets", sub => sub.Table(["Host-Set", "Domäne", "Mitglieder", "Kommentar"],
+            Rows(d, "hostSets").Select(h => Cells(h, "name", "domain", "members", "comment"))));
+        AddIfFilled(s, "Zuordnungen (VLUNs)", sub => sub.Table(["Volume", "Host bzw. Host-Set", "LUN", "Port", "Art"],
+            Rows(d, "mappings").Select(m => Cells(m, "volume", "host", "lun", "port", "type"))));
+        AddIfFilled(s, "Ports", sub => sub.Table(["Port", "Bezeichnung", "Modus", "Verwendung", "Protokoll", "WWN", "Adresse", "Verbindung", "Failover"],
+            Rows(d, "ports").Select(x => Cells(x, "name", "label", "mode", "type", "protocol", "wwn", "ip", "status", "failover"))));
+        AddIfFilled(s, "Laufwerke", sub => sub.Table(["Laufwerk (Gehäuse:Einschub:Position)", "Typ", "Größe", "RPM (Systemwert)", "Modell", "Seriennummer", "Firmware", "Zustand"],
+            Rows(d, "disks").Select(x => Cells(x, "location", "type", "size", "rpm", "model", "serial", "firmware", "status"))));
+        AddIfFilled(s, "Remote-Copy-Ziele", sub => sub.Table(["Ziel", "Art", "Partnersystem", "Quorum", "Zustand"],
+            Rows(d, "rcTargets").Select(x => Cells(x, "name", "type", "partner", "quorum", "status"))));
+        AddIfFilled(s, "Remote-Copy-Gruppen", sub => sub.Table(["Gruppe", "Rolle", "Ziel", "Modus", "Volumes", "Letzte Synchronisation", "Zustand"],
+            Rows(d, "replication").Select(r => Cells(r, "name", "role", "partner", "mode", "volumes", "lastSync", "status"))));
+        AddIfFilled(s, "Remote-Copy-Verbindungen", sub => sub.Table(["Ziel", "Verbindung", "Adresse", "Port", "Zustand"],
+            Rows(d, "rcLinks").Select(x => Cells(x, "target", "name", "address", "port", "status"))));
+        AddIfFilled(s, "Lizenzen", sub => sub.Table(["Lizenz", "Ablauf"], Rows(d, "licenses").Select(x => Cells(x, "name", "expiry"))));
+        AddIfFilled(s, "Konten", sub => sub.Table(["Konto", "Domäne: Rolle"], Rows(d, "accounts").Select(x => Cells(x, "name", "role"))));
+        AddIfFilled(s, "Ereignisse (letzte 24 Stunden, Fatal bis Schwer)", sub => sub.Table(["Zeit", "Stufe", "Betroffen", "Meldung"],
+            Rows(d, "events").Select(e => (IReadOnlyList<string>)[Str(e, "time") ?? "", Str(e, "severity") ?? "", Str(e, "node") ?? "",
+                Shorten(Str(e, "text") ?? "")])));
     }
 
     private static List<string> Cells(JsonNode row, params string[] keys) => [.. keys.Select(k => Str(row, k) ?? "")];

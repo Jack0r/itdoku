@@ -6,10 +6,12 @@ using ItDoku.Transports.Http;
 namespace ItDoku.Collectors.StorageApi;
 
 /// <summary>
-/// Speichersysteme über ihre API (NetApp ONTAP, Dell PowerStore, Dell Unity), nur an Systeme aus der Projektliste und nur mit Profilen für
-/// „Nur Speichersysteme“ (dieselben Konten wie für die SSH-CLI). Gelesen wird nur über <see cref="SafeOntapApi"/>,
-/// <see cref="SafePowerStoreApi"/> bzw. <see cref="SafeUnityApi"/>; deren Freigabelisten erlauben nur GET auf wörtlich genannte
-/// Anfragen, dazu bei PowerStore und Unity das Anmelden (GET mit Kennwort) und das Abmelden (POST, bei Unity mit festem Inhalt).
+/// Speichersysteme über ihre API (NetApp ONTAP, Dell PowerStore, Dell Unity, HPE 3PAR/Primera/Alletra), nur an Systeme aus der
+/// Projektliste und nur mit Profilen für „Nur Speichersysteme“ (dieselben Konten wie für die SSH-CLI). Gelesen wird nur über
+/// <see cref="SafeOntapApi"/>, <see cref="SafePowerStoreApi"/>, <see cref="SafeUnityApi"/> bzw. <see cref="SafeHpeApi"/>; deren
+/// Freigabelisten erlauben nur GET auf wörtlich genannte Anfragen, dazu bei PowerStore und Unity das Anmelden (GET mit Kennwort) und
+/// das Abmelden (POST, bei Unity mit festem Inhalt), bei HPE WSAPI das Anmelden (POST mit festem Inhalt) und das Abmelden der
+/// eigenen Sitzung (DELETE).
 /// </summary>
 public sealed class StorageApiCollector : ICollector
 {
@@ -73,6 +75,21 @@ public sealed class StorageApiCollector : ICollector
                     finally
                     {
                         // Wie bei PowerStore: Sitzung immer freigeben, mit eigener kurzer Frist.
+                        using var logout = new CancellationTokenSource(LogoutTimeout);
+                        await api.LogoutAsync(logout.Token).ConfigureAwait(false);
+                    }
+                }
+                break;
+            case StorageApiKind.HpeWsapi:
+                using (var api = new SafeHpeApi(ctx.Transport, credential, ctx.Target.Address, port))
+                {
+                    try
+                    {
+                        await HpeWsapiReader.ReadAsync(ctx, api, platform, port, ct).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        // Wie bei PowerStore: Sitzung immer freigeben (WSAPI hat nur wenige Sitzungsplätze), mit eigener kurzer Frist.
                         using var logout = new CancellationTokenSource(LogoutTimeout);
                         await api.LogoutAsync(logout.Token).ConfigureAwait(false);
                     }

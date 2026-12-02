@@ -21,6 +21,12 @@ public static class StorageApiPlatforms
     public const string PowerStore = "dell-powerstore";
     public const string Unity = "dell-unity";
 
+    /// <summary>HPE 3PAR StoreServ (3PAR OS 3.x): WSAPI v1 an Port 8080.</summary>
+    public const string Hpe3Par = "hpe-3par";
+
+    /// <summary>HPE Primera, Alletra 9000 und Alletra MP B10000 (Block): WSAPI v1 an Port 443.</summary>
+    public const string HpeAlletra = "hpe-alletra";
+
     /// <summary>Merkmal „als Speichersystem (API) eingetragen“ mit der Plattform-ID; der Port steht in <see cref="PortFingerprint"/>.</summary>
     public const string ListedFingerprint = "storageapi.listed";
     public const string PortFingerprint = "storageapi.port";
@@ -32,6 +38,10 @@ public static class StorageApiPlatforms
         new(PowerStore, "Dell", "PowerStore", StorageApiKind.PowerStore, 443),
         // Unity und Unity XT (Unity OE ab 5.0); Unity VSA ebenso.
         new(Unity, "Dell", "Unity", StorageApiKind.Unity, 443),
+        // Dieselbe WSAPI v1, nur der Standard-Port unterscheidet sich (3PAR: 8080; Primera, Alletra 9000 und Alletra MP: 443).
+        new(Hpe3Par, "HPE", "3PAR StoreServ", StorageApiKind.HpeWsapi, 8080),
+        // Nicht Alletra 5000/6000: Das sind Nimble-Systeme (SSH-CLI, Plattform hpe-nimble).
+        new(HpeAlletra, "HPE", "Alletra 9000 / Alletra MP / Primera", StorageApiKind.HpeWsapi, 443),
     ];
 
     public static IReadOnlyList<string> Ids => [.. All.Select(p => p.Id)];

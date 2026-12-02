@@ -159,11 +159,15 @@ public sealed class SafeHttp : IDisposable
 
     internal const string UnityCsrfHeader = "EMC-CSRF-TOKEN";
 
+    /// <summary>Sitzungsschlüssel von HPE WSAPI (wirkt wie ein Kennwort, solange die Sitzung lebt).</summary>
+    internal const string HpeSessionHeader = "X-HP3PAR-WSAPI-SessionKey";
+
     /// <summary>Sitzungs-Header je Speicher-API (das CSRF-Token von Unity geht nur mit dem Abmelden hinaus, nicht als Standard).</summary>
     private static readonly Dictionary<StorageApiKind, HashSet<string>> StorageHeaders = new()
     {
         [StorageApiKind.PowerStore] = new(StringComparer.OrdinalIgnoreCase) { "Cookie", PowerStoreTokenHeader },
         [StorageApiKind.Unity] = new(StringComparer.OrdinalIgnoreCase) { "Cookie" },
+        [StorageApiKind.HpeWsapi] = new(StringComparer.OrdinalIgnoreCase) { HpeSessionHeader },
     };
 
     /// <summary>
@@ -172,7 +176,7 @@ public sealed class SafeHttp : IDisposable
     /// </summary>
     internal void SetStorageHeader(string name, string value)
     {
-        // Nur PowerStore und Unity haben eine Sitzung; ONTAP schickt Basic bei jeder Anfrage und braucht keine Sitzungs-Header.
+        // Nur PowerStore, Unity und HPE WSAPI haben eine Sitzung; ONTAP schickt Basic bei jeder Anfrage und braucht keine Sitzungs-Header.
         if (_policy.Storage is not { } kind || !StorageHeaders.TryGetValue(kind, out var allowed))
             throw new ReadOnlyViolationException("Sitzungs-Header nur an einer Speicher-API mit Sitzung");
         if (!allowed.Contains(name)) throw new ReadOnlyViolationException($"Header '{name}' ist nicht freigegeben");
@@ -399,12 +403,13 @@ internal sealed class ReadOnlyGuardHandler(HttpWritePolicy policy, IAuditSink au
     private static readonly string[] OverrideHeaders = ["X-HTTP-Method-Override", "X-HTTP-Method", "X-Method-Override"];
     internal static readonly string[] CredentialHeaders =
         ["Authorization", "X-Auth-Token", "vmware-api-session-id", SafeHttp.PanKeyHeader, SafeHttp.UniFiKeyHeader, "Cookie", "X-CSRF-Token",
-         SafeHttp.PowerStoreTokenHeader, SafeHttp.UnityCsrfHeader];
+         SafeHttp.PowerStoreTokenHeader, SafeHttp.UnityCsrfHeader, SafeHttp.HpeSessionHeader];
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         var uri = request.RequestUri ?? throw new InvalidOperationException("Anfrage ohne Ziel");
-        var operation = $"{request.Method} {uri.AbsolutePath}";
+        // Bei HPE WSAPI steht beim Abmelden der Sitzungsschlüssel im Pfad: im Audit nur ersetzt.
+        var operation = $"{request.Method} {StorageApiPolicy.AuditPath(policy.Storage, uri)}";
 
         string? reason = null;
         if (!policy.IsAllowed(request.Method, uri, out var policyReason))
