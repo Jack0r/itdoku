@@ -27,6 +27,12 @@ public static class StorageApiPlatforms
     /// <summary>HPE Primera, Alletra 9000 und Alletra MP B10000 (Block): WSAPI v1 an Port 443.</summary>
     public const string HpeAlletra = "hpe-alletra";
 
+    /// <summary>NetApp E-Series und EF-Series ab E2800/E5700 (SANtricity OS 11.x, eingebettete Web Services an Port 8443).</summary>
+    public const string NetAppEseries = "netapp-eseries";
+
+    /// <summary>Lenovo ThinkSystem DE (dasselbe SANtricity wie NetApp E-Series).</summary>
+    public const string LenovoDe = "lenovo-de";
+
     /// <summary>Merkmal „als Speichersystem (API) eingetragen“ mit der Plattform-ID; der Port steht in <see cref="PortFingerprint"/>.</summary>
     public const string ListedFingerprint = "storageapi.listed";
     public const string PortFingerprint = "storageapi.port";
@@ -42,6 +48,9 @@ public static class StorageApiPlatforms
         new(Hpe3Par, "HPE", "3PAR StoreServ", StorageApiKind.HpeWsapi, 8080),
         // Nicht Alletra 5000/6000: Das sind Nimble-Systeme (SSH-CLI, Plattform hpe-nimble).
         new(HpeAlletra, "HPE", "Alletra 9000 / Alletra MP / Primera", StorageApiKind.HpeWsapi, 443),
+        // SANtricity: Port 8443 ist auf dem Controller fest; ältere Systeme (E2700/E5600) haben keine eingebetteten Web Services.
+        new(NetAppEseries, "NetApp", "E-Series / EF-Series", StorageApiKind.Santricity, 8443),
+        new(LenovoDe, "Lenovo", "ThinkSystem DE", StorageApiKind.Santricity, 8443),
     ];
 
     public static IReadOnlyList<string> Ids => [.. All.Select(p => p.Id)];

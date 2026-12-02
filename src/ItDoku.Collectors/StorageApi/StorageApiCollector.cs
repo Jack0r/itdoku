@@ -6,9 +6,11 @@ using ItDoku.Transports.Http;
 namespace ItDoku.Collectors.StorageApi;
 
 /// <summary>
-/// Speichersysteme über ihre API (NetApp ONTAP, Dell PowerStore, Dell Unity, HPE 3PAR/Primera/Alletra), nur an Systeme aus der
+/// Speichersysteme über ihre API (NetApp ONTAP, Dell PowerStore, Dell Unity, HPE 3PAR/Primera/Alletra, NetApp E-Series und Lenovo DE
+/// über SANtricity), nur an Systeme aus der
 /// Projektliste und nur mit Profilen für „Nur Speichersysteme“ (dieselben Konten wie für die SSH-CLI). Gelesen wird nur über
-/// <see cref="SafeOntapApi"/>, <see cref="SafePowerStoreApi"/>, <see cref="SafeUnityApi"/> bzw. <see cref="SafeHpeApi"/>; deren
+/// <see cref="SafeOntapApi"/>, <see cref="SafePowerStoreApi"/>, <see cref="SafeUnityApi"/>, <see cref="SafeHpeApi"/> bzw.
+/// <see cref="SafeSantricityApi"/>; deren
 /// Freigabelisten erlauben nur GET auf wörtlich genannte Anfragen, dazu bei PowerStore und Unity das Anmelden (GET mit Kennwort) und
 /// das Abmelden (POST, bei Unity mit festem Inhalt), bei HPE WSAPI das Anmelden (POST mit festem Inhalt) und das Abmelden der
 /// eigenen Sitzung (DELETE).
@@ -94,6 +96,13 @@ public sealed class StorageApiCollector : ICollector
                         await api.LogoutAsync(logout.Token).ConfigureAwait(false);
                     }
                 }
+                break;
+            case StorageApiKind.Santricity:
+                // Basic je Anfrage wie ONTAP: keine Sitzung, nichts abzumelden. Den Namen einmal auflösen: Erkennung und Kennwort
+                // laufen über zwei Verbindungen und müssen dieselbe Adresse treffen (Round-Robin über Controller und Proxy).
+                var address = (await ItDoku.Transports.ScopedResolver.ResolveAllowedAsync(ctx.Target.Address, ctx.Transport.Scope, ct).ConfigureAwait(false)).ToString();
+                using (var api = new SafeSantricityApi(ctx.Transport, credential, address, port))
+                    await SantricityReader.ReadAsync(ctx, api, platform, port, ct).ConfigureAwait(false);
                 break;
             default:
                 throw new NotSupportedException($"{platform.Name} wird noch nicht gelesen");

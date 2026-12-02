@@ -5,7 +5,8 @@ using static ItDoku.Report.Fmt;
 namespace ItDoku.Report;
 
 /// <summary>
-/// Abschnitt eines über die API gelesenen Speichersystems (NetApp ONTAP, Dell PowerStore, Dell Unity, HPE 3PAR/Primera/Alletra) im
+/// Abschnitt eines über die API gelesenen Speichersystems (NetApp ONTAP, Dell PowerStore, Dell Unity, HPE 3PAR/Primera/Alletra,
+/// NetApp E-Series und Lenovo DE über SANtricity) im
 /// Kapitel Speichersysteme.
 /// </summary>
 public static partial class DocumentBuilder
@@ -17,6 +18,7 @@ public static partial class DocumentBuilder
         // Die Plattform bestimmt die Begriffe und Tabellen (IDs wie in StorageApiPlatforms; der Bericht kennt die Collectors nicht).
         var platform = Str(d, "platform");
         var hpe = platform is "hpe-3par" or "hpe-alletra";
+        var santricity = platform is "netapp-eseries" or "lenovo-de";
         var s = new Section(StorageCliName(o)) { Key = SectionKeys.Output(o) };
         s.KeyValues(
             ("Plattform", $"{Str(d, "vendor")} {Str(d, "family")}".Trim()),
@@ -31,10 +33,15 @@ public static partial class DocumentBuilder
             ("DNS", JoinParts(Str(sys, "dnsDomains"), Str(sys, "dnsServers"))),
             ("NTP", Str(sys, "ntpServers")),
             ("Zeitzone", Str(sys, "timezone")),
+            ("Systemzustand", Str(sys, "state")),
+            ("WWN", Str(sys, "wwn")),
+            ("AutoSupport", Str(sys, "autoSupport")),
+            ("Hot-Spares", Str(sys, "hotSpares")),
             ("Syslog-Ziel", Str(sys, "syslog")),
             ("Knoten", Str(sys, "nodes")),
             ("Kapazität", Str(sys, "capacity")),
-            (platform switch { "dell-powerstore" => "Appliances", "dell-unity" => "Storage-Prozessoren", _ => "Knoten" }, CountText(d, "controllers")),
+            (platform switch { "dell-powerstore" => "Appliances", "dell-unity" => "Storage-Prozessoren", _ when santricity => "Controller", _ => "Knoten" },
+                CountText(d, "controllers")),
             ("Verschlüsselung ruhender Daten", Str(sys, "encryption")),
             ("All-Flash", Str(sys, "allFlash")),
             ("Laufwerke", CountText(d, "disks")),
@@ -51,6 +58,8 @@ public static partial class DocumentBuilder
         // WSAPI v1 hat keinen Endpunkt für den Zustand der Hardware: ohne Probleme trotzdem kein „alles in Ordnung“.
         if (hpe) s.Note("Den Zustand von Knoten, Gehäusen, Netzteilen, Lüftern und Batterien sowie NTP und DNS liefert WSAPI v1 nicht; "
                         + "dafür die Systemverwaltung (SSMC) oder die CLI ansehen.");
+        if (santricity) s.Note("Das Ereignisprotokoll (MEL) liest ITDoku nicht; die vom System gemeldeten Ausfälle (Recovery Guru) stehen oben, "
+                               + "sofern sie lesbar waren (sonst steht ein Hinweis bei den Warnungen).");
         switch (platform)
         {
             case "dell-powerstore":
@@ -61,6 +70,9 @@ public static partial class DocumentBuilder
                 return s;
             case "hpe-3par" or "hpe-alletra":
                 HpeTables(s, d);
+                return s;
+            case not null when santricity:
+                SantricityTables(s, d);
                 return s;
         }
 
@@ -212,6 +224,32 @@ public static partial class DocumentBuilder
         AddIfFilled(s, "Ereignisse (letzte 24 Stunden, Fatal bis Schwer)", sub => sub.Table(["Zeit", "Stufe", "Betroffen", "Meldung"],
             Rows(d, "events").Select(e => (IReadOnlyList<string>)[Str(e, "time") ?? "", Str(e, "severity") ?? "", Str(e, "node") ?? "",
                 Shorten(Str(e, "text") ?? "")])));
+    }
+
+    /// <summary>Tabellen einer NetApp E-Series bzw. Lenovo DE mit SANtricity-Begriffen (Controller, Pools und Volume-Gruppen, Host-Gruppen).</summary>
+    private static void SantricityTables(Section s, JsonNode d)
+    {
+        AddIfFilled(s, "Controller", sub => sub.Table(["Controller", "Modell", "Seriennummer", "Version", "Aktiv", "Zustand"],
+            Rows(d, "controllers").Select(n => Cells(n, "name", "model", "serial", "version", "active", "status"))));
+        AddIfFilled(s, "Gehäuse", sub => sub.Table(["Gehäuse", "Art", "Teilenummer", "Seriennummer"],
+            Rows(d, "shelves").Select(x => Cells(x, "name", "type", "model", "serial"))));
+        AddIfFilled(s, "Hardware", sub => sub.Table(["Komponente", "Art", "Teilenummer", "Seriennummer", "Zustand"],
+            Rows(d, "hardware").Select(x => Cells(x, "name", "type", "model", "serial", "status"))));
+        AddIfFilled(s, "Pools und Volume-Gruppen", sub => sub.Table(["Name", "Art", "RAID", "Medium", "Größe", "Belegt", "Frei", "Belegt %", "Zustand"],
+            Rows(d, "pools").Select(p => Cells(p, "name", "type", "raid", "media", "size", "used", "free", "usedPercent", "status"))));
+        AddIfFilled(s, "Laufwerke", sub => sub.Table(["Laufwerk (Gehäuse:Platz)", "Typ", "Größe", "Pool", "Verwendung", "Modell", "Seriennummer", "Firmware", "Zustand"],
+            Rows(d, "disks").Select(x => Cells(x, "location", "type", "size", "pool", "usage", "model", "serial", "firmware", "status"))));
+        AddIfFilled(s, "Volumes", sub => sub.Table(["Volume", "Pool", "Größe", "Belegt", "Belegt %", "Thin", "RAID", "WWN", "Zugeordnet", "Zustand"],
+            Rows(d, "volumes").Select(v => Cells(v, "name", "pool", "size", "used", "usedPercent", "thin", "raid", "wwn", "mapped", "status"))));
+        AddIfFilled(s, "Hosts", sub => sub.Table(["Host", "Host-Gruppe", "Host-Typ", "Host-Ports", "CHAP"],
+            Rows(d, "hosts").Select(h => Cells(h, "name", "group", "type", "ids", "chap"))));
+        AddIfFilled(s, "Host-Gruppen", sub => sub.Table(["Host-Gruppe", "Hosts"], Rows(d, "hostGroups").Select(g => Cells(g, "name", "members"))));
+        AddIfFilled(s, "Zuordnungen (LUN-Mapping)", sub => sub.Table(["Volume", "Host bzw. Host-Gruppe", "LUN"],
+            Rows(d, "mappings").Select(m => Cells(m, "volume", "host", "lun"))));
+        AddIfFilled(s, "Verwaltungsanschlüsse", sub => sub.Table(["Anschluss", "Adresse", "Vergabe", "Verbindung"],
+            Rows(d, "interfaces").Select(x => Cells(x, "name", "ip", "mode", "status"))));
+        AddIfFilled(s, "Spiegelung", sub => sub.Table(["Gruppe bzw. Volume", "Art", "Rolle", "Partner", "Zustand"],
+            Rows(d, "replication").Select(r => Cells(r, "name", "mode", "role", "partner", "status"))));
     }
 
     private static List<string> Cells(JsonNode row, params string[] keys) => [.. keys.Select(k => Str(row, k) ?? "")];
