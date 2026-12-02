@@ -37,10 +37,10 @@ internal static class StorageJson
         _ => null,
     } : null;
 
-    /// <summary>Freitext geschwärzt wie die Ausgaben der Speicher-CLIs; geschwärzt wird vor dem Kürzen, damit kein halbes Geheimnis stehen bleibt.</summary>
+    /// <summary>Freitext geschwärzt wie die Kommentare der Firewalls (auch „Kennwort Sommer2024“ ohne Trennzeichen); geschwärzt wird vor dem Kürzen, damit kein halbes Geheimnis stehen bleibt.</summary>
     internal static string? Redacted(JsonElement e, string path) =>
         At(e, path) is { ValueKind: JsonValueKind.String } v && v.GetString() is { } raw && !string.IsNullOrWhiteSpace(raw)
-            ? Clean(StorageCliCollector.Redact(raw))
+            ? Clean(Firewall.FirewallData.RedactFree(raw))
             : null;
 
     internal static long? Long(JsonElement e, string path) => At(e, path) is { ValueKind: JsonValueKind.Number } v && v.TryGetInt64(out var n) ? n : null;

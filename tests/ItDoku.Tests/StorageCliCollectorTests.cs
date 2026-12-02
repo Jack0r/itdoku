@@ -241,6 +241,7 @@ public sealed class StorageCliCollectorTests
     [InlineData("CHAP Secret [zzzqasecret]", "CHAP Secret")]
     [InlineData("  Password = zzzqasecret", "  Password")]
     [InlineData("API Key: zzzqasecret", "API Key")]
+    [InlineData("Ablage Kennwort: zzzqasecret", "Ablage Kennwort")]
     public void Storage_redaction_removes_the_value_and_keeps_the_key(string line, string keyPart)
     {
         var redacted = StorageCliCollector.Redact(line);
@@ -280,6 +281,7 @@ public sealed class StorageCliCollectorTests
     [Theory]
     [InlineData("System Name: ZZZ-QA")]
     [InlineData("Health Reason [Normal]")]
+    [InlineData("Kennwortrichtlinie aktiv")]
     [InlineData("Location Serial Number Vendor Health")]
     public void Storage_redaction_leaves_harmless_lines(string line) => Assert.Equal(line, StorageCliCollector.Redact(line));
 

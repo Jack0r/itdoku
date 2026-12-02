@@ -59,13 +59,17 @@ internal sealed partial class FirewallData
 
     /// <summary>Freitext (Kommentar, Beschreibung): bereinigt und wie die Speicher-Ausgaben geschwärzt.</summary>
     public static string? Free(string? text) =>
-        NetCliParser.Text(text) is { } t ? NetCliParser.Text(FreeSecret().Replace(StorageCliCollector.Redact(t), m => m.Groups["key"].Value + " " + ConfigRedactor.Mark)) : null;
+        NetCliParser.Text(text) is { } t ? NetCliParser.Text(RedactFree(t)) : null;
+
+    /// <summary>Schwärzung der Freitexte ohne Bereinigen und Kürzen; auch für die Freitexte der Speicher-APIs.</summary>
+    internal static string RedactFree(string text) =>
+        FreeSecret().Replace(StorageCliCollector.Redact(text), m => m.Groups["key"].Value + " " + ConfigRedactor.Mark);
 
     /// <summary>
     /// Zusätzlich zur Schwärzung der Speicher-Ausgaben: Kommentare an Firewalls nennen Zugangsdaten oft ohne Trennzeichen
     /// („VPN PSK Sommer2024“, „Kennwort Sommer2024“). Das Wort danach wird geschwärzt, auch wenn es keins war (lieber zu viel).
     /// </summary>
-    [GeneratedRegex(@"(?<key>\b(?:kennwort|passwort|password|passwd|pwd|psk|pre-?shared[ _-]?key|schlüssel|secret)\b)\s*[:=]?\s*[^\s<:=]\S*",
+    [GeneratedRegex(@"(?<key>\b(?:kennwort|passwort|password|passwd|pwd|pw|psk|pre-?shared[ _-]?key|schlüssel|secret)\b)\s*[:=]?\s*[^\s<:=]\S*",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex FreeSecret();
 

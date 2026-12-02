@@ -6,7 +6,7 @@ namespace ItDoku.Report;
 
 /// <summary>
 /// Abschnitt eines über die API gelesenen Speichersystems (NetApp ONTAP, Dell PowerStore, Dell Unity, HPE 3PAR/Primera/Alletra,
-/// NetApp E-Series und Lenovo DE über SANtricity) im
+/// NetApp E-Series und Lenovo DE über SANtricity, Synology DSM) im
 /// Kapitel Speichersysteme.
 /// </summary>
 public static partial class DocumentBuilder
@@ -19,6 +19,7 @@ public static partial class DocumentBuilder
         var platform = Str(d, "platform");
         var hpe = platform is "hpe-3par" or "hpe-alletra";
         var santricity = platform is "netapp-eseries" or "lenovo-de";
+        var synology = platform == "synology-dsm";
         var s = new Section(StorageCliName(o)) { Key = SectionKeys.Output(o) };
         s.KeyValues(
             ("Plattform", $"{Str(d, "vendor")} {Str(d, "family")}".Trim()),
@@ -33,6 +34,15 @@ public static partial class DocumentBuilder
             ("DNS", JoinParts(Str(sys, "dnsDomains"), Str(sys, "dnsServers"))),
             ("NTP", Str(sys, "ntpServers")),
             ("Zeitzone", Str(sys, "timezone")),
+            ("Gateway", Str(sys, "gateway")),
+            ("Arbeitsgruppe", Str(sys, "workgroup")),
+            ("Arbeitsspeicher", Str(sys, "memory")),
+            ("Laufzeit", Str(sys, "uptime")),
+            ("Dienste", Str(sys, "services")),
+            ("Firewall", Str(sys, "firewall")),
+            ("Pflicht zur Zwei-Faktor-Anmeldung", Str(sys, "twoFactor")),
+            ("Auto Block", Str(sys, "autoBlock")),
+            ("Sicherheitsberater", Str(sys, "securityAdvisor")),
             ("Systemzustand", Str(sys, "state")),
             ("WWN", Str(sys, "wwn")),
             ("AutoSupport", Str(sys, "autoSupport")),
@@ -46,6 +56,7 @@ public static partial class DocumentBuilder
             ("All-Flash", Str(sys, "allFlash")),
             ("Laufwerke", CountText(d, "disks")),
             (platform == "dell-unity" ? "LUNs" : "Volumes", CountText(d, "volumes")),
+            ("Freigegebene Ordner", synology ? CountText(d, "shares") : null),
             ("Snapshots", Str(sys, "snapshots")),
             ("Remote Copy", Str(sys, "remoteCopy")),
             ("Nicht lizenziert", Str(sys, "unlicensed")),
@@ -60,6 +71,8 @@ public static partial class DocumentBuilder
                         + "dafür die Systemverwaltung (SSMC) oder die CLI ansehen.");
         if (santricity) s.Note("Das Ereignisprotokoll (MEL) liest ITDoku nicht; die vom System gemeldeten Ausfälle (Recovery Guru) stehen oben, "
                                + "sofern sie lesbar waren (sonst steht ein Hinweis bei den Warnungen).");
+        if (synology) s.Note("Lüfter, Netzteile und Temperaturen liest ITDoku über SNMP (Kapitel Speichersysteme (SNMP), sofern SNMP am NAS an ist); "
+                             + "über die API gibt es deshalb kein „OK“, nur die vom System gemeldeten Probleme.");
         switch (platform)
         {
             case "dell-powerstore":
@@ -73,6 +86,9 @@ public static partial class DocumentBuilder
                 return s;
             case not null when santricity:
                 SantricityTables(s, d);
+                return s;
+            case not null when synology:
+                SynologyTables(s, d);
                 return s;
         }
 
@@ -250,6 +266,27 @@ public static partial class DocumentBuilder
             Rows(d, "interfaces").Select(x => Cells(x, "name", "ip", "mode", "status"))));
         AddIfFilled(s, "Spiegelung", sub => sub.Table(["Gruppe bzw. Volume", "Art", "Rolle", "Partner", "Zustand"],
             Rows(d, "replication").Select(r => Cells(r, "name", "mode", "role", "partner", "status"))));
+    }
+
+    /// <summary>Tabellen eines Synology-NAS mit DSM-Begriffen (Speicherpools, freigegebene Ordner, Pakete, Hyper Backup).</summary>
+    private static void SynologyTables(Section s, JsonNode d)
+    {
+        AddIfFilled(s, "Speicherpools", sub => sub.Table(["Speicherpool", "RAID", "Größe", "Belegt", "Belegt %", "Laufwerke", "Zustand"],
+            Rows(d, "pools").Select(p => Cells(p, "name", "raid", "size", "used", "usedPercent", "disks", "status"))));
+        AddIfFilled(s, "Volumes", sub => sub.Table(["Volume", "Pfad", "Speicherpool", "Dateisystem", "Größe", "Belegt", "Belegt %", "Zustand"],
+            Rows(d, "volumes").Select(v => Cells(v, "name", "path", "pool", "type", "size", "used", "usedPercent", "status"))));
+        AddIfFilled(s, "Laufwerke", sub => sub.Table(["Laufwerk", "Typ", "Größe", "Modell", "Seriennummer", "Firmware", "Temperatur", "Zustand"],
+            Rows(d, "disks").Select(x => Cells(x, "location", "type", "size", "model", "serial", "firmware", "temperature", "status"))));
+        AddIfFilled(s, "Freigegebene Ordner", sub => sub.Table(["Ordner", "Volume", "Beschreibung", "Verborgen", "Verschlüsselt", "Papierkorb", "Kontingent", "Snapshots möglich"],
+            Rows(d, "shares").Select(x => Cells(x, "name", "path", "comment", "hidden", "encryption", "recycleBin", "quota", "snapshots"))));
+        AddIfFilled(s, "Lokale Benutzer", sub => sub.Table(["Benutzer", "Beschreibung", "Zustand"],
+            Rows(d, "accounts").Select(x => Cells(x, "name", "comment", "state"))));
+        AddIfFilled(s, "Lokale Gruppen", sub => sub.Table(["Gruppe", "Beschreibung"], Rows(d, "groups").Select(x => Cells(x, "name", "comment"))));
+        AddIfFilled(s, "Netzwerkschnittstellen", sub => sub.Table(["Schnittstelle", "Art", "Adressen", "MAC"],
+            Rows(d, "interfaces").Select(x => Cells(x, "name", "type", "ip", "mac"))));
+        AddIfFilled(s, "Pakete", sub => sub.Table(["Paket", "Version"], Rows(d, "packages").Select(x => Cells(x, "name", "version"))));
+        AddIfFilled(s, "Hyper-Backup-Aufträge", sub => sub.Table(["Auftrag", "Art", "Ziel", "Zustand"],
+            Rows(d, "backups").Select(x => Cells(x, "name", "type", "target", "status"))));
     }
 
     private static List<string> Cells(JsonNode row, params string[] keys) => [.. keys.Select(k => Str(row, k) ?? "")];

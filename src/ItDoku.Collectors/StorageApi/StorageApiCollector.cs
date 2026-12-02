@@ -7,13 +7,13 @@ namespace ItDoku.Collectors.StorageApi;
 
 /// <summary>
 /// Speichersysteme über ihre API (NetApp ONTAP, Dell PowerStore, Dell Unity, HPE 3PAR/Primera/Alletra, NetApp E-Series und Lenovo DE
-/// über SANtricity), nur an Systeme aus der
+/// über SANtricity, Synology DSM), nur an Systeme aus der
 /// Projektliste und nur mit Profilen für „Nur Speichersysteme“ (dieselben Konten wie für die SSH-CLI). Gelesen wird nur über
 /// <see cref="SafeOntapApi"/>, <see cref="SafePowerStoreApi"/>, <see cref="SafeUnityApi"/>, <see cref="SafeHpeApi"/> bzw.
-/// <see cref="SafeSantricityApi"/>; deren
+/// <see cref="SafeSantricityApi"/> bzw. <see cref="SafeSynologyApi"/>; deren
 /// Freigabelisten erlauben nur GET auf wörtlich genannte Anfragen, dazu bei PowerStore und Unity das Anmelden (GET mit Kennwort) und
 /// das Abmelden (POST, bei Unity mit festem Inhalt), bei HPE WSAPI das Anmelden (POST mit festem Inhalt) und das Abmelden der
-/// eigenen Sitzung (DELETE).
+/// eigenen Sitzung (DELETE), bei Synology DSM das Anmelden (POST mit festem Inhalt).
 /// </summary>
 public sealed class StorageApiCollector : ICollector
 {
@@ -103,6 +103,23 @@ public sealed class StorageApiCollector : ICollector
                 var address = (await ItDoku.Transports.ScopedResolver.ResolveAllowedAsync(ctx.Target.Address, ctx.Transport.Scope, ct).ConfigureAwait(false)).ToString();
                 using (var api = new SafeSantricityApi(ctx.Transport, credential, address, port))
                     await SantricityReader.ReadAsync(ctx, api, platform, port, ct).ConfigureAwait(false);
+                break;
+            case StorageApiKind.Synology:
+                // Wie bei SANtricity den Namen einmal auflösen: Erkennung, Anmeldung und Lesen treffen dieselbe Adresse.
+                var dsm = (await ItDoku.Transports.ScopedResolver.ResolveAllowedAsync(ctx.Target.Address, ctx.Transport.Scope, ct).ConfigureAwait(false)).ToString();
+                using (var api = new SafeSynologyApi(ctx.Transport, credential, dsm, port))
+                {
+                    try
+                    {
+                        await SynologyReader.ReadAsync(ctx, api, platform, port, ct).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        // Sitzung immer beenden, mit eigener kurzer Frist.
+                        using var logout = new CancellationTokenSource(LogoutTimeout);
+                        await api.LogoutAsync(logout.Token).ConfigureAwait(false);
+                    }
+                }
                 break;
             default:
                 throw new NotSupportedException($"{platform.Name} wird noch nicht gelesen");
