@@ -7,13 +7,13 @@ using ItDoku.Core;
 namespace ItDoku.Transports.Http;
 
 /// <summary>Speicher-APIs, die ITDoku lesen darf.</summary>
-public enum StorageApiKind { Ontap, PowerStore }
+public enum StorageApiKind { Ontap, PowerStore, Unity }
 
 /// <summary>
 /// Freigabelisten der Speicher-APIs. Erlaubt ist nur, was hier wörtlich steht (Pfad samt Parametern, nur GET; bei Sitzungs-APIs
-/// dazu die Anmeldung als einziges GET mit Kennwort und das Abmelden als einziges POST ohne Inhalt). Der Wächter in
-/// <see cref="SafeHttp"/> prüft jede Anfrage dagegen, auch wenn sie nicht über <see cref="SafeOntapApi"/> oder
-/// <see cref="SafePowerStoreApi"/> gebaut wurde.
+/// dazu die Anmeldung als einziges GET mit Kennwort und das Abmelden als einziges POST: bei PowerStore ohne Inhalt, bei Unity nur
+/// mit <see cref="UnityLogoutContent"/>). Der Wächter in <see cref="SafeHttp"/> prüft jede Anfrage dagegen, auch wenn sie nicht
+/// über <see cref="SafeOntapApi"/>, <see cref="SafePowerStoreApi"/> oder <see cref="SafeUnityApi"/> gebaut wurde.
 /// </summary>
 public static partial class StorageApiPolicy
 {
@@ -99,21 +99,25 @@ public static partial class StorageApiPolicy
     /// Sitzung zusätzlich POST, aber nur für das wörtlich festgelegte Abmelden.
     /// </summary>
     internal static bool MethodAllowed(StorageApiKind kind, HttpMethod method) =>
-        method == HttpMethod.Get || (kind == StorageApiKind.PowerStore && method == HttpMethod.Post);
+        method == HttpMethod.Get || (kind is (StorageApiKind.PowerStore or StorageApiKind.Unity) && method == HttpMethod.Post);
 
     /// <summary>Grund für die Ablehnung einer Anfrage oder null, wenn sie auf der Freigabeliste steht.</summary>
     internal static string? Check(StorageApiKind kind, HttpRequestMessage request) => kind switch
     {
         StorageApiKind.Ontap => CheckLiteral("ONTAP", OntapRequests, request),
-        StorageApiKind.PowerStore => CheckSession("PowerStore", PowerStoreRequests, PowerStoreLogin, PowerStoreLogout, request),
+        StorageApiKind.PowerStore => CheckSession("PowerStore", PowerStoreRequests, PowerStoreLogin, PowerStoreLogout, c => c is null, request),
+        // Unity: Abmelden nur mit dem festen Inhalt, erkannt an der Klasse (ein gleichlautender Text anderer Herkunft genügt nicht).
+        StorageApiKind.Unity => CheckSession("Unity", UnityRequests, UnityLogin, UnityLogout, c => c is UnityLogoutContent, request),
         _ => "unbekannte Speicher-API",
     };
 
     /// <summary>
     /// APIs mit Sitzung: GET nur von der Liste oder auf die Anmeldung; das Kennwort (Authorization) geht nur mit der Anmeldung
-    /// hinaus, danach trägt das Sitzungs-Cookie. POST nur auf das Abmelden, ohne Inhalt und ohne Kennwort.
+    /// hinaus, danach trägt das Sitzungs-Cookie. POST nur auf das Abmelden, ohne Kennwort und nur mit dem Inhalt, den
+    /// <paramref name="logoutContent"/> zulässt (PowerStore: keiner, Unity: <see cref="UnityLogoutContent"/>).
     /// </summary>
-    private static string? CheckSession(string name, FrozenSet<string> requests, string login, string logout, HttpRequestMessage request)
+    private static string? CheckSession(string name, FrozenSet<string> requests, string login, string logout, Func<HttpContent?, bool> logoutContent,
+        HttpRequestMessage request)
     {
         var uri = request.RequestUri!;
         if (uri.Fragment.Length > 0) return $"{name}: Adresse mit Fragment";
@@ -121,7 +125,7 @@ public static partial class StorageApiPolicy
         if (request.Method == HttpMethod.Post)
         {
             if (uri.PathAndQuery != logout) return $"{name}: POST {uri.AbsolutePath} ist nicht erlaubt (nur Abmelden)";
-            if (request.Content is not null) return $"{name}: Abmelden ohne Inhalt";
+            if (!logoutContent(request.Content)) return $"{name}: Abmelden mit unzulässigem Inhalt";
             return withPassword ? $"{name}: Abmelden ohne Kennwort" : null;
         }
         if (request.Method != HttpMethod.Get) return $"{name}: {request.Method} {uri.AbsolutePath} ist nicht erlaubt";

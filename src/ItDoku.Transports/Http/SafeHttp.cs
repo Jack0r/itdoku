@@ -27,6 +27,7 @@ public sealed class SafeHttp : IDisposable
     {
         "X-Auth-Token", "Accept", "Accept-Language", "OData-Version", "vmware-api-session-id",
         "x-api-version", // Veeam: Pflichtangabe der API-Revision
+        "X-EMC-REST-CLIENT", // Dell Unity: kennzeichnet einen API-Client (sonst Umleitung auf die Anmeldeseite)
     };
 
     internal const int MaxResponseBytes = 32 * 1024 * 1024;
@@ -156,7 +157,14 @@ public sealed class SafeHttp : IDisposable
     /// <summary>Sitzungs-Token von Dell PowerStore (für Abmelden und andere Anfragen außer GET).</summary>
     internal const string PowerStoreTokenHeader = "DELL-EMC-TOKEN";
 
-    private static readonly HashSet<string> StorageHeaders = new(StringComparer.OrdinalIgnoreCase) { "Cookie", PowerStoreTokenHeader };
+    internal const string UnityCsrfHeader = "EMC-CSRF-TOKEN";
+
+    /// <summary>Sitzungs-Header je Speicher-API (das CSRF-Token von Unity geht nur mit dem Abmelden hinaus, nicht als Standard).</summary>
+    private static readonly Dictionary<StorageApiKind, HashSet<string>> StorageHeaders = new()
+    {
+        [StorageApiKind.PowerStore] = new(StringComparer.OrdinalIgnoreCase) { "Cookie", PowerStoreTokenHeader },
+        [StorageApiKind.Unity] = new(StringComparer.OrdinalIgnoreCase) { "Cookie" },
+    };
 
     /// <summary>
     /// Sitzungs-Header einer Speicher-API (Cookie, Token), nur an einer Verbindung mit Speicher-Freigabeliste. Add prüft den Wert
@@ -164,9 +172,10 @@ public sealed class SafeHttp : IDisposable
     /// </summary>
     internal void SetStorageHeader(string name, string value)
     {
-        // Nur PowerStore hat eine Sitzung; ONTAP schickt Basic bei jeder Anfrage und braucht keine Sitzungs-Header.
-        if (_policy.Storage != StorageApiKind.PowerStore) throw new ReadOnlyViolationException("Sitzungs-Header nur an einer Speicher-API mit Sitzung");
-        if (!StorageHeaders.Contains(name)) throw new ReadOnlyViolationException($"Header '{name}' ist nicht freigegeben");
+        // Nur PowerStore und Unity haben eine Sitzung; ONTAP schickt Basic bei jeder Anfrage und braucht keine Sitzungs-Header.
+        if (_policy.Storage is not { } kind || !StorageHeaders.TryGetValue(kind, out var allowed))
+            throw new ReadOnlyViolationException("Sitzungs-Header nur an einer Speicher-API mit Sitzung");
+        if (!allowed.Contains(name)) throw new ReadOnlyViolationException($"Header '{name}' ist nicht freigegeben");
         _client.DefaultRequestHeaders.Remove(name);
         _client.DefaultRequestHeaders.Add(name, value);
     }
@@ -390,7 +399,7 @@ internal sealed class ReadOnlyGuardHandler(HttpWritePolicy policy, IAuditSink au
     private static readonly string[] OverrideHeaders = ["X-HTTP-Method-Override", "X-HTTP-Method", "X-Method-Override"];
     internal static readonly string[] CredentialHeaders =
         ["Authorization", "X-Auth-Token", "vmware-api-session-id", SafeHttp.PanKeyHeader, SafeHttp.UniFiKeyHeader, "Cookie", "X-CSRF-Token",
-         SafeHttp.PowerStoreTokenHeader];
+         SafeHttp.PowerStoreTokenHeader, SafeHttp.UnityCsrfHeader];
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {

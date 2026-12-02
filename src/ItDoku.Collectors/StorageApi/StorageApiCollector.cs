@@ -6,10 +6,10 @@ using ItDoku.Transports.Http;
 namespace ItDoku.Collectors.StorageApi;
 
 /// <summary>
-/// Speichersysteme über ihre API (NetApp ONTAP, Dell PowerStore), nur an Systeme aus der Projektliste und nur mit Profilen für
-/// „Nur Speichersysteme“ (dieselben Konten wie für die SSH-CLI). Gelesen wird nur über <see cref="SafeOntapApi"/> bzw.
-/// <see cref="SafePowerStoreApi"/>; deren Freigabelisten erlauben nur GET auf wörtlich genannte Anfragen, dazu bei PowerStore
-/// das Anmelden (GET mit Kennwort) und das Abmelden (POST).
+/// Speichersysteme über ihre API (NetApp ONTAP, Dell PowerStore, Dell Unity), nur an Systeme aus der Projektliste und nur mit Profilen für
+/// „Nur Speichersysteme“ (dieselben Konten wie für die SSH-CLI). Gelesen wird nur über <see cref="SafeOntapApi"/>,
+/// <see cref="SafePowerStoreApi"/> bzw. <see cref="SafeUnityApi"/>; deren Freigabelisten erlauben nur GET auf wörtlich genannte
+/// Anfragen, dazu bei PowerStore und Unity das Anmelden (GET mit Kennwort) und das Abmelden (POST, bei Unity mit festem Inhalt).
 /// </summary>
 public sealed class StorageApiCollector : ICollector
 {
@@ -58,6 +58,21 @@ public sealed class StorageApiCollector : ICollector
                     finally
                     {
                         // Sitzung immer freigeben, auch nach Abbruch oder Zeitlimit (eigene kurze Frist, nicht das Token des Auftrags).
+                        using var logout = new CancellationTokenSource(LogoutTimeout);
+                        await api.LogoutAsync(logout.Token).ConfigureAwait(false);
+                    }
+                }
+                break;
+            case StorageApiKind.Unity:
+                using (var api = new SafeUnityApi(ctx.Transport, credential, ctx.Target.Address, port))
+                {
+                    try
+                    {
+                        await UnityReader.ReadAsync(ctx, api, platform, port, ct).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        // Wie bei PowerStore: Sitzung immer freigeben, mit eigener kurzer Frist.
                         using var logout = new CancellationTokenSource(LogoutTimeout);
                         await api.LogoutAsync(logout.Token).ConfigureAwait(false);
                     }

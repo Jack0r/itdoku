@@ -599,6 +599,9 @@ public sealed class PowerStoreTests
         // Gegenprobe: keine ONTAP-Begriffe.
         Assert.DoesNotContain("Aggregates", titles);
         Assert.DoesNotContain("SVMs (Storage VMs)", titles);
+        // Gegenprobe zu Unity: dessen Begriffe und Zeilen erscheinen bei PowerStore nicht.
+        Assert.DoesNotContain("Storage-Prozessoren", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("All-Flash", text, StringComparison.Ordinal);
         Assert.Contains("Vom System gemeldet: 1 Hardware-Komponente(n) nicht in Ordnung", text, StringComparison.Ordinal);
     }
 }

@@ -43,7 +43,7 @@ public sealed class HttpWritePolicy
     /// <summary>
     /// Speicher-API: nur Anfragen von der Freigabeliste (<see cref="StorageApiPolicy"/>), wörtlich samt Parametern. Kein HEAD.
     /// ONTAP: nur GET, Basic bei jeder Anfrage. PowerStore: Kennwort nur auf der Anmeldung (GET login_session), dazu das
-    /// Abmelden als einziges POST ohne Inhalt.
+    /// Abmelden als einziges POST ohne Inhalt. Unity wie PowerStore, das Abmelden mit festem Inhalt.
     /// </summary>
     internal static HttpWritePolicy ForStorage(StorageApiKind kind) => new() { Storage = kind };
 
