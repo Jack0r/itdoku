@@ -18,6 +18,8 @@
             <local:CheckStatusConverter x:Key="CheckText" />
             <local:CheckStatusBrushConverter x:Key="CheckBrush" />
             <BooleanToVisibilityConverter x:Key="BoolVisible" />
+            <local:InverseBoolVisibilityConverter x:Key="BoolCollapsed" />
+            <local:ZeroVisibilityConverter x:Key="ZeroVisible" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

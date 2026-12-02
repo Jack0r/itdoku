@@ -4,6 +4,9 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:local="clr-namespace:ItDoku.App"
+             xmlns:views="clr-namespace:ItDoku.App.Views"
+             xmlns:scm="clr-namespace:System.ComponentModel;assembly=WindowsBase"
+             xmlns:sys="clr-namespace:System;assembly=System.Runtime"
              xmlns:vm="clr-namespace:ItDoku.ViewModels;assembly=ItDoku.ViewModels"
              mc:Ignorable="d" d:DataContext="{d:DesignInstance Type=vm:WizardViewModel}">
     <UserControl.Resources>
@@ -11,81 +14,229 @@
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="TextTrimming" Value="CharacterEllipsis" />
         </Style>
+        <Style x:Key="CellMono" TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+            <Setter Property="FontFamily" Value="{StaticResource Mono}" />
+        </Style>
+        <!-- Gruppiert nach Art (Server zuerst, nicht erkannte zuletzt), darin nach Adresse. Live: Eine gewählte Plattform verschiebt die Zeile sofort. -->
+        <CollectionViewSource x:Key="TargetView" Source="{Binding Targets}" IsLiveGroupingRequested="True" IsLiveSortingRequested="True">
+            <CollectionViewSource.GroupDescriptions>
+                <PropertyGroupDescription PropertyName="Group" />
+            </CollectionViewSource.GroupDescriptions>
+            <CollectionViewSource.SortDescriptions>
+                <scm:SortDescription PropertyName="GroupOrder" />
+                <scm:SortDescription PropertyName="OrderKey" />
+            </CollectionViewSource.SortDescriptions>
+            <CollectionViewSource.LiveGroupingProperties>
+                <sys:String>Group</sys:String>
+            </CollectionViewSource.LiveGroupingProperties>
+            <CollectionViewSource.LiveSortingProperties>
+                <sys:String>GroupOrder</sys:String>
+            </CollectionViewSource.LiveSortingProperties>
+        </CollectionViewSource>
     </UserControl.Resources>
-    <DockPanel>
-        <StackPanel DockPanel.Dock="Top">
-            <TextBlock Style="{StaticResource Eyebrow}" Text="SCHRITT 04" />
-            <TextBlock Style="{StaticResource Heading}" Text="Systeme auswählen" />
-            <TextBlock Style="{StaticResource Hint}" MaxWidth="1060" HorizontalAlignment="Left"
-                       Text="Vorausgewählt ist jedes System, das ITDoku mit den eingetragenen Zugangsdaten auslesen kann (Spalte „Wird ausgelesen“). Die übrigen sind nur aufgelistet; ein System lässt sich auch von Hand anhaken." />
-            <DockPanel Margin="0,0,0,10">
-                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-                    <Button Content="Erneut suchen" Command="{Binding DiscoverCommand}" Margin="0" />
-                    <Button Content="Alle" Command="{Binding SelectAllCommand}">
-                        <Button.CommandParameter><x:Static Member="local:Boxes.True" /></Button.CommandParameter>
-                    </Button>
-                    <Button Content="Keine" Command="{Binding SelectAllCommand}">
-                        <Button.CommandParameter><x:Static Member="local:Boxes.False" /></Button.CommandParameter>
-                    </Button>
-                </StackPanel>
-                <Button DockPanel.Dock="Right" Content="Hinzufügen" Command="{Binding AddTargetCommand}" />
-                <TextBox AutomationProperties.Name="Weiteres System" Text="{Binding AddTargetText, UpdateSourceTrigger=PropertyChanged}" Margin="16,0,0,0"
-                         ToolTip="Name oder Adresse eines weiteren Systems" FontFamily="{StaticResource Mono}">
-                    <TextBox.InputBindings>
-                        <KeyBinding Key="Return" Command="{Binding AddTargetCommand}" />
-                    </TextBox.InputBindings>
-                </TextBox>
-            </DockPanel>
-            <StackPanel Orientation="Horizontal" Margin="0,0,0,8" Visibility="{Binding IsBusy, Converter={StaticResource BoolVisible}}">
-                <Ellipse Width="8" Height="8" Fill="{StaticResource LsAccent}" VerticalAlignment="Center" Margin="0,0,8,0" local:Motion.Pulse="True" />
-                <TextBlock Text="{Binding CurrentActivity}" Foreground="{StaticResource LsMuted}" TextTrimming="CharacterEllipsis" />
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" MinWidth="440" />
+            <ColumnDefinition Width="16" />
+            <ColumnDefinition Width="380" MinWidth="320" />
+        </Grid.ColumnDefinitions>
+
+        <DockPanel>
+            <StackPanel DockPanel.Dock="Top">
+                <TextBlock Style="{StaticResource Eyebrow}" Text="SCHRITT 03" />
+                <TextBlock Style="{StaticResource Heading}" Text="Geräte und Zugangsdaten" />
+                <TextBlock Style="{StaticResource Hint}"
+                           Text="Die Suche füllt die Liste laufend. Angehakt („Auslesen“) ist jedes Gerät, das mit den Zugangsdaten rechts gelesen werden kann; die übrigen sind nur aufgelistet. Zeilen anklicken (mit Strg oder Umschalt mehrere) markiert sie: Ein Profil lässt sich dann nur für diese Geräte eintragen. Erkennt ITDoku ein Gerät nicht, in der Zeile die Plattform wählen." />
+
+                <!-- Kennzahlen -->
+                <Border Style="{StaticResource Card}" Padding="18,12" Margin="0,0,0,12">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" MinWidth="160"
+                                    Visibility="{Binding IsBusy, Converter={StaticResource BoolVisible}}">
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse Width="8" Height="8" Fill="{StaticResource LsAccent}" VerticalAlignment="Center" Margin="0,0,8,0" local:Motion.Pulse="True" />
+                                <TextBlock Foreground="{StaticResource LsMuted}" FontFamily="{StaticResource Mono}">
+                                    <Run Text="geprüft " /><Run Text="{Binding Completed, Mode=OneWay}" /><Run Text=" / " /><Run Text="{Binding Total, Mode=OneWay}" />
+                                </TextBlock>
+                            </StackPanel>
+                            <ProgressBar Height="4" Value="{Binding Completed}" Margin="0,6,0,0">
+                                <ProgressBar.Style>
+                                    <Style TargetType="ProgressBar" BasedOn="{StaticResource {x:Type ProgressBar}}">
+                                        <Setter Property="Maximum" Value="{Binding Total}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Total}" Value="0">
+                                                <Setter Property="Maximum" Value="1" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ProgressBar.Style>
+                            </ProgressBar>
+                        </StackPanel>
+                        <WrapPanel>
+                            <StackPanel Margin="0,0,32,0">
+                                <TextBlock Style="{StaticResource KpiValue}" Text="{Binding Targets.Count}" />
+                                <TextBlock Style="{StaticResource KpiLabel}" Text="in der Liste" />
+                            </StackPanel>
+                            <StackPanel Margin="0,0,32,0">
+                                <TextBlock Style="{StaticResource KpiValue}" Text="{Binding ReadableCount}" Foreground="{StaticResource LsGreen}" />
+                                <TextBlock Style="{StaticResource KpiLabel}" Text="mit Zugang" />
+                            </StackPanel>
+                            <StackPanel Margin="0,0,32,0">
+                                <TextBlock Style="{StaticResource KpiValue}" Text="{Binding MissingAccessCount}" Foreground="{StaticResource LsAmber}" />
+                                <TextBlock Style="{StaticResource KpiLabel}" Text="ohne Zugang" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource KpiValue}" Text="{Binding SelectedCount}" Foreground="{StaticResource LsAccentText}" />
+                                <TextBlock Style="{StaticResource KpiLabel}" Text="werden ausgelesen" />
+                            </StackPanel>
+                        </WrapPanel>
+                    </DockPanel>
+                </Border>
+
+                <DockPanel Margin="0,0,0,10">
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                        <Button Content="Erneut suchen" Command="{Binding DiscoverCommand}" Margin="0" />
+                        <Button Content="Alle" Command="{Binding SelectAllCommand}" AutomationProperties.Name="Alle auslesen">
+                            <Button.CommandParameter><x:Static Member="local:Boxes.True" /></Button.CommandParameter>
+                        </Button>
+                        <Button Content="Keine" Command="{Binding SelectAllCommand}" AutomationProperties.Name="Keine auslesen">
+                            <Button.CommandParameter><x:Static Member="local:Boxes.False" /></Button.CommandParameter>
+                        </Button>
+                    </StackPanel>
+                    <Button DockPanel.Dock="Right" Content="Hinzufügen" Command="{Binding AddTargetCommand}" />
+                    <TextBox AutomationProperties.Name="Weiteres Gerät" Text="{Binding AddTargetText, UpdateSourceTrigger=PropertyChanged}" Margin="16,0,0,0"
+                             ToolTip="Name oder Adresse eines weiteren Geräts" FontFamily="{StaticResource Mono}">
+                        <TextBox.InputBindings>
+                            <KeyBinding Key="Return" Command="{Binding AddTargetCommand}" />
+                        </TextBox.InputBindings>
+                    </TextBox>
+                </DockPanel>
             </StackPanel>
-        </StackPanel>
-        <DataGrid AutomationProperties.AutomationId="TargetsGrid" ItemsSource="{Binding Targets}" IsReadOnly="False">
-            <DataGrid.RowStyle>
-                <Style TargetType="DataGridRow" BasedOn="{StaticResource DefaultDataGridRowStyle}">
-                    <Setter Property="local:Motion.FadeInOnLoad" Value="True" />
-                </Style>
-            </DataGrid.RowStyle>
-            <DataGrid.Columns>
-                <DataGridTemplateColumn Header="" Width="44">
-                    <DataGridTemplateColumn.CellTemplate>
-                        <DataTemplate>
-                            <CheckBox IsChecked="{Binding Selected, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" MinWidth="0" />
-                        </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                </DataGridTemplateColumn>
-                <DataGridTextColumn Header="Adresse" Binding="{Binding Address, Mode=OneWay}" IsReadOnly="True" Width="130">
-                    <DataGridTextColumn.ElementStyle>
-                        <Style TargetType="TextBlock">
-                            <Setter Property="FontFamily" Value="{StaticResource Mono}" />
-                            <Setter Property="VerticalAlignment" Value="Center" />
-                        </Style>
-                    </DataGridTextColumn.ElementStyle>
-                </DataGridTextColumn>
-                <DataGridTextColumn Header="Name" Binding="{Binding HostName, Mode=OneWay}" IsReadOnly="True" Width="2*" MinWidth="120" ElementStyle="{StaticResource CellText}" />
-                <DataGridTextColumn Header="Art" Binding="{Binding Kind, Mode=OneWay}" IsReadOnly="True" Width="2*" MinWidth="110" ElementStyle="{StaticResource CellText}" />
-                <DataGridTextColumn Header="Offene Ports" Binding="{Binding Ports, Mode=OneWay}" IsReadOnly="True" Width="2*" MinWidth="110">
-                    <DataGridTextColumn.ElementStyle>
-                        <Style TargetType="TextBlock">
-                            <Setter Property="FontFamily" Value="{StaticResource Mono}" />
-                            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-                            <Setter Property="VerticalAlignment" Value="Center" />
-                            <Setter Property="ToolTip" Value="{Binding Ports}" />
-                        </Style>
-                    </DataGridTextColumn.ElementStyle>
-                </DataGridTextColumn>
-                <DataGridTextColumn Header="Merkmale" Binding="{Binding Details, Mode=OneWay}" IsReadOnly="True" Width="3*" MinWidth="120">
-                    <DataGridTextColumn.ElementStyle>
-                        <Style TargetType="TextBlock">
-                            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-                            <Setter Property="VerticalAlignment" Value="Center" />
-                            <Setter Property="ToolTip" Value="{Binding Details}" />
-                        </Style>
-                    </DataGridTextColumn.ElementStyle>
-                </DataGridTextColumn>
-                <DataGridCheckBoxColumn Header="Wird ausgelesen" Binding="{Binding Supported, Mode=OneWay}" IsReadOnly="True" Width="Auto" />
-            </DataGrid.Columns>
-        </DataGrid>
-    </DockPanel>
+
+            <!-- Was das markierte Gerät braucht, in voller Länge (in der Tabelle wird gekürzt). -->
+            <Border DockPanel.Dock="Bottom">
+                <Border.Style>
+                    <Style TargetType="Border" BasedOn="{StaticResource Callout}">
+                        <Setter Property="Padding" Value="12,8" />
+                        <Setter Property="Margin" Value="0,10,0,0" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding SelectedItem, ElementName=TargetsGrid}" Value="{x:Null}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <StackPanel DataContext="{Binding SelectedItem, ElementName=TargetsGrid}">
+                    <!-- Die Kennung sitzt am Text: Ein Border erscheint in UI Automation nicht. -->
+                    <TextBlock AutomationProperties.AutomationId="MarkedNeeds" TextWrapping="Wrap" Foreground="{StaticResource LsTextSecondary}">
+                        <Run Text="{Binding Address, Mode=OneWay}" FontFamily="{StaticResource Mono}" Foreground="{StaticResource LsText}" /><Run Text="  ·  Zugang: " /><Run Text="{Binding Access, Mode=OneWay}" /><LineBreak /><Run Text="braucht: " Foreground="{StaticResource LsMuted}" /><Run Text="{Binding Needs, Mode=OneWay}" />
+                    </TextBlock>
+                    <!-- Merkmale (Hersteller, SSH-Banner); in der Tabelle nur als Tooltip am Namen. -->
+                    <TextBlock Text="{Binding Details, Mode=OneWay}" TextWrapping="Wrap" Foreground="{StaticResource LsMuted}" FontFamily="{StaticResource Mono}" Margin="0,2,0,0">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Details}" Value="">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </StackPanel>
+            </Border>
+
+            <DataGrid x:Name="TargetsGrid" AutomationProperties.AutomationId="TargetsGrid" ItemsSource="{Binding Source={StaticResource TargetView}}" IsReadOnly="True"
+                      SelectionMode="Extended" SelectionUnit="FullRow" SelectionChanged="OnSelectionChanged"
+                      VirtualizingPanel.IsVirtualizingWhenGrouping="True" VirtualizingPanel.ScrollUnit="Pixel">
+                <DataGrid.RowStyle>
+                    <Style TargetType="DataGridRow" BasedOn="{StaticResource DefaultDataGridRowStyle}">
+                        <Setter Property="local:Motion.FadeInOnLoad" Value="True" />
+                    </Style>
+                </DataGrid.RowStyle>
+                <DataGrid.GroupStyle>
+                    <GroupStyle>
+                        <GroupStyle.HeaderTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal" Margin="6,12,0,4">
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{StaticResource LsAccentText}" />
+                                    <TextBlock Text="{Binding ItemCount}" FontFamily="{StaticResource Mono}" Foreground="{StaticResource LsMuted}" Margin="8,0,0,0" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </GroupStyle.HeaderTemplate>
+                    </GroupStyle>
+                </DataGrid.GroupStyle>
+                <DataGrid.Columns>
+                    <!-- Feste Spalten mit MinWidth: Sonst nimmt die Tabelle bei knappem Platz zuerst ihnen die Breite (bis 20 px). -->
+                    <DataGridTemplateColumn Header="Auslesen" Width="86" MinWidth="86">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <CheckBox IsChecked="{Binding Selected, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" MinWidth="0"
+                                          AutomationProperties.Name="{Binding Address, StringFormat={}{0} auslesen}" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="Adresse" Binding="{Binding Address, Mode=OneWay}" IsReadOnly="True" Width="120" MinWidth="120" ElementStyle="{StaticResource CellMono}" />
+                    <DataGridTextColumn Header="Name" Binding="{Binding HostName, Mode=OneWay}" IsReadOnly="True" Width="2*" MinWidth="90">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+                                <Setter Property="ToolTip" Value="{Binding Details}" />
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTemplateColumn Header="Plattform" Width="132" MinWidth="132">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <Grid>
+                                    <!-- Aus der Liste unter „Erweitert“ (ggf. mit Port oder Kennung): nur anzeigen, dort ändern. -->
+                                    <TextBlock Text="{Binding ListedPlatform, Mode=OneWay}" Style="{StaticResource CellMono}" ToolTip="Unter „Erweitert“ eingetragen"
+                                               Visibility="{Binding PlatformEditable, Converter={StaticResource BoolCollapsed}}" />
+                                    <ComboBox ItemsSource="{x:Static vm:PlatformOption.Options}" SelectedItem="{Binding Platform, UpdateSourceTrigger=PropertyChanged}"
+                                              DisplayMemberPath="Label" MinWidth="0" Margin="0,1"
+                                              AutomationProperties.Name="{Binding Address, StringFormat=Plattform von {0}}"
+                                              Visibility="{Binding PlatformEditable, Converter={StaticResource BoolVisible}}" />
+                                </Grid>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTemplateColumn Header="Zugang" Width="1.4*" MinWidth="90">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding Access, Mode=OneWay}" ToolTip="{Binding Access, Mode=OneWay}">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+                                            <Setter Property="Foreground" Value="{StaticResource LsGreen}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Supported}" Value="False">
+                                                    <Setter Property="Foreground" Value="{StaticResource LsAmber}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTemplateColumn Header="Braucht" Width="3*" MinWidth="120">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <!-- Nur wo der Zugang fehlt; für die übrigen steht es im Hinweis unter der Liste, sobald die Zeile markiert ist. -->
+                                <TextBlock Text="{Binding Needs, Mode=OneWay}" ToolTip="{Binding Needs, Mode=OneWay}" Style="{StaticResource CellText}" Foreground="{StaticResource LsMuted}"
+                                           Visibility="{Binding Supported, Converter={StaticResource BoolCollapsed}}" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="Ports" Binding="{Binding Ports, Mode=OneWay}" IsReadOnly="True" Width="1.4*" MinWidth="60">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource CellMono}">
+                                <Setter Property="ToolTip" Value="{Binding Ports}" />
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                </DataGrid.Columns>
+            </DataGrid>
+        </DockPanel>
+
+        <views:CredentialsPanel x:Name="CredentialsView" Grid.Column="2" />
+    </Grid>
 </UserControl>

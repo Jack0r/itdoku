@@ -24,14 +24,20 @@ public class DiscoveryTests
             var audit = new MemoryAuditSink();
             var options = new DiscoveryOptions { TcpPorts = [open], UsePing = false, ReverseDns = false };
 
-            var found = await Service(audit).DiscoverAsync([IpRange.Parse("127.0.0.1")], options, TestContext.Current.CancellationToken);
+            var live = new List<Target>();
+            var found = await Service(audit).DiscoverAsync([IpRange.Parse("127.0.0.1")], options, TestContext.Current.CancellationToken,
+                new SyncProgress<Target>(live.Add));
             var t = Assert.Single(found);
             Assert.Contains(open, t.OpenPorts);
+            Assert.Same(t, Assert.Single(live)); // schon während der Suche gemeldet (der Assistent füllt damit die Liste)
 
-            // Gegenprobe: ohne offenen Port und ohne Ping wird nichts gefunden
+            // Gegenprobe: ohne offenen Port und ohne Ping wird nichts gefunden und nichts gemeldet
             listener.Stop();
-            var none = await Service(audit).DiscoverAsync([IpRange.Parse("127.0.0.1")], options, TestContext.Current.CancellationToken);
+            live.Clear();
+            var none = await Service(audit).DiscoverAsync([IpRange.Parse("127.0.0.1")], options, TestContext.Current.CancellationToken,
+                new SyncProgress<Target>(live.Add));
             Assert.Empty(none);
+            Assert.Empty(live);
         }
         finally
         {

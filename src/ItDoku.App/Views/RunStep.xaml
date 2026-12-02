@@ -8,7 +8,7 @@
              mc:Ignorable="d" d:DataContext="{d:DesignInstance Type=vm:WizardViewModel}">
     <DockPanel>
         <StackPanel DockPanel.Dock="Top">
-            <TextBlock Style="{StaticResource Eyebrow}" Text="SCHRITT 05" />
+            <TextBlock Style="{StaticResource Eyebrow}" Text="SCHRITT 04" />
             <TextBlock Style="{StaticResource Heading}" Text="Auslesen" />
             <Border Style="{StaticResource Card}">
                 <StackPanel>

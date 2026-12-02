@@ -56,20 +56,32 @@ public sealed class RunSession : IDisposable
         }
     }
 
-    public async Task<IReadOnlyList<Target>> DiscoverAsync(DiscoveryOptions? options, CancellationToken ct)
+    /// <param name="found">Jedes gefundene System sofort (Liste im Assistenten wächst während der Suche).</param>
+    public async Task<IReadOnlyList<Target>> DiscoverAsync(DiscoveryOptions? options, CancellationToken ct, IProgress<Target>? found = null)
     {
         var service = new DiscoveryService(Transport, new LoggingProgress(_progress, Store));
         var ranges = Project.Ranges.Select(IpRange.Parse).ToArray();
-        var targets = await service.DiscoverAsync(ranges, options ?? new DiscoveryOptions(), ct).ConfigureAwait(false);
+        var targets = await service.DiscoverAsync(ranges, options ?? new DiscoveryOptions(), ct, found).ConfigureAwait(false);
         Store.WriteJson("targets.json", targets);
         return targets;
     }
 
     /// <param name="deselected">Im Assistenten abgewählte Adressen: Die Liste der Netzwerkgeräte fügt sie nicht wieder hinzu.</param>
+    /// <param name="devices">
+    /// Im Assistenten je Gerät gewählte Plattformen (samt Liste unter „Erweitert“); gilt statt der Liste des Projekts und wird in
+    /// project.json nachgetragen, damit der Laufordner zeigt, womit gelesen wurde. Null: die Liste des Projekts (Befehlszeile).
+    /// Das Projekt selbst bleibt unverändert: Es gehört dem Aufrufer, und der Lauf läuft in einem anderen Thread.
+    /// </param>
     public async Task<IReadOnlyList<CollectorOutput>> CollectAsync(IReadOnlyList<Target> targets, IReadOnlyList<CredentialProfile> profiles, CancellationToken ct,
-        IReadOnlyCollection<string>? deselected = null)
+        IReadOnlyCollection<string>? deselected = null, IReadOnlyList<NetworkDeviceEntry>? devices = null)
     {
-        targets = DeviceList.Apply(targets, Project.NetworkDevices, deselected);
+        IReadOnlyList<NetworkDeviceEntry> entries = Project.NetworkDevices;
+        if (devices is not null)
+        {
+            entries = [.. devices];
+            Store.WriteJson("project.json", Project.WithNetworkDevices(entries));
+        }
+        targets = DeviceList.Apply(targets, entries, deselected);
         Store.WriteJson("targets.json", targets);
         var imported = ImportRvTools(ct);
         var jobs = CollectorCatalog.Plan(targets, profiles);

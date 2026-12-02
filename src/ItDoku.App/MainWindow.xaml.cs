@@ -31,7 +31,7 @@ public partial class MainWindow : Window
         Closing += OnClosing;
         Closed += (_, _) =>
         {
-            CredentialsView.ClearSecrets();
+            TargetsView.ClearSecrets();
             _vm.Dispose();
         };
     }
@@ -54,11 +54,13 @@ public partial class MainWindow : Window
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
     {
         // Ein eingetipptes, aber nicht hinzugefügtes Kennwort nicht über den Schritt hinaus stehen lassen.
-        // Ebenso beim Wechsel der Art: Ein Kennwort soll nicht als Token-Secret mitgehen und umgekehrt.
-        if (e.PropertyName == nameof(WizardViewModel.Step) && _vm.Step != WizardStep.Credentials
-            || e.PropertyName == nameof(WizardViewModel.NewKind))
+        // Ebenso beim Wechsel von Art, Zweck oder Gerät: Ein Kennwort soll nicht als Token-Secret, ein FortiGate-Schlüssel
+        // nicht an UniFi mitgehen und umgekehrt.
+        if (e.PropertyName == nameof(WizardViewModel.Step) && _vm.Step != WizardStep.Targets
+            || e.PropertyName is nameof(WizardViewModel.NewKind) or nameof(WizardViewModel.NewPurpose)
+                or nameof(WizardViewModel.NewKeyPlatform) or nameof(WizardViewModel.NewSshPurpose))
         {
-            CredentialsView.ClearSecrets();
+            TargetsView.ClearSecrets();
         }
     }
 

@@ -10,10 +10,10 @@ using ItDoku.Report;
 
 namespace ItDoku.ViewModels;
 
-public enum WizardStep { Project, Preflight, Credentials, Targets, Run, Result }
+public enum WizardStep { Project, Preflight, Targets, Run, Result }
 
 /// <summary>
-/// Ablauf des Assistenten: Projekt → Vorabprüfung → Zugangsdaten → Ziele → Lauf → Ergebnis.
+/// Ablauf des Assistenten: Projekt → Vorabprüfung → Geräte (Suche, Plattform und Zugangsdaten je Gerät) → Lauf → Ergebnis.
 /// Kennwörter kommen nur als SecureString herein (aus PasswordBox.SecurePassword) und werden nie als string gehalten.
 /// </summary>
 public sealed partial class WizardViewModel : ObservableObject, IDisposable
@@ -24,6 +24,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     private readonly IRunEngine _engine;
     private readonly IShell _shell;
     private readonly Func<Action<RunEvent>, IProgress<RunEvent>> _progressFactory;
+    private readonly Func<Action<Target>, IProgress<Target>> _targetProgressFactory;
     private ProjectDefinition? _project;
     private IRunHandle? _run;
     private CancellationTokenSource? _cts;
@@ -33,11 +34,16 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     private bool _localOnly;
 
     /// <param name="progressFactory">Standard: <see cref="Progress{T}"/> (meldet im UI-Thread, in dem der Schritt gestartet wurde).</param>
-    public WizardViewModel(IRunEngine engine, IShell shell, Func<Action<RunEvent>, IProgress<RunEvent>>? progressFactory = null)
+    /// <param name="targetProgressFactory">Ebenso für Suchtreffer, die sofort in die Liste kommen.</param>
+    public WizardViewModel(IRunEngine engine, IShell shell, Func<Action<RunEvent>, IProgress<RunEvent>>? progressFactory = null,
+        Func<Action<Target>, IProgress<Target>>? targetProgressFactory = null)
     {
         _engine = engine;
         _shell = shell;
         _progressFactory = progressFactory ?? (a => new Progress<RunEvent>(a));
+        _targetProgressFactory = targetProgressFactory ?? (a => new Progress<Target>(a));
+        // Ein neues oder entferntes Profil ändert, welche Geräte gelesen werden können.
+        Credentials.CollectionChanged += (_, _) => RefreshAccess();
         var defaults = new ProjectDefinition();
         Parallelism = defaults.Parallelism;
         ConnectionTimeoutSeconds = defaults.ConnectionTimeoutSeconds;
@@ -84,9 +90,6 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
                     Error = "Die Vorabprüfung hat einen Fehler gemeldet. Bitte beheben (z. B. anderen Ausgabeordner wählen) und zurückgehen.";
                     return;
                 }
-                Step = WizardStep.Credentials;
-                break;
-            case WizardStep.Credentials:
                 Step = WizardStep.Targets;
                 await PrepareTargetsAsync();
                 break;
@@ -102,7 +105,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         }
     }
 
-    private bool CanGoBack() => !IsBusy && Step is WizardStep.Preflight or WizardStep.Credentials or WizardStep.Targets;
+    private bool CanGoBack() => !IsBusy && Step is WizardStep.Preflight or WizardStep.Targets;
 
     [RelayCommand(CanExecute = nameof(CanGoBack))]
     private void Back()
@@ -113,7 +116,11 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         {
             // Bereiche können sich ändern: der Lauf (Zielbereich, Ordner) wird neu angelegt.
             CloseRun();
-            Targets.Clear();
+            ClearTargets();
+            // Profile nur für markierte Geräte hängen an Adressen dieser Liste. Mit anderem Kunden oder Bereich hätte dort
+            // womöglich ein fremdes Gerät dieselbe IP und bekäme das Kennwort (statt der allgemeinen Profile): verwerfen.
+            foreach (var item in Credentials.Where(c => c.Profile.RestrictTo is not null).ToList())
+                RemoveCredential(item);
         }
     }
 
@@ -318,7 +325,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         }
     }
 
-    // ---------- 3. Zugangsdaten ----------
+    // ---------- 3. Geräte: Zugangsdaten ----------
 
     public ObservableCollection<CredentialItem> Credentials { get; } = [];
     [ObservableProperty] public partial string NewProfileName { get; set; } = "";
@@ -363,6 +370,9 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
 
     /// <summary>SSH-Schlüssel: Pfad zur privaten Schlüsseldatei auf diesem Rechner.</summary>
     [ObservableProperty] public partial string NewKeyFile { get; set; } = "";
+
+    /// <summary>Neues Profil nur für die in der Liste markierten Geräte (sonst für alle passenden, wie bisher).</summary>
+    [ObservableProperty] public partial bool NewOnlyMarked { get; set; }
     /// <summary>Eine Community und ein API-Schlüssel haben keinen Benutzer.</summary>
     public bool NewHasUser => !NewIsCommunity && NewKind.Value != CredentialKind.ApiKey;
     public string NewUserLabel => NewKind.Value switch
@@ -401,6 +411,18 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
             CredentialKind.UserPassword => NewPurpose?.Value ?? CredentialPurpose.All,
             _ => CredentialPurpose.All,
         };
+        IReadOnlySet<string>? restrictTo = null;
+        var marked = Targets.Where(t => t.IsMarked).ToList();
+        if (NewOnlyMarked)
+        {
+            if (marked.Count == 0)
+            {
+                Error = "Keine Geräte markiert. Bitte in der Liste die Geräte markieren (Klick, mit Strg oder Umschalt mehrere), für die das Profil gelten soll.";
+                return false;
+            }
+            restrictTo = marked.Select(t => t.Address).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+        var skipped = new List<string>();
         var name = NewProfileName.Trim();
         // Ein API-Schlüssel hat keinen Benutzer; das Feld trägt die Plattform, an die er gehen darf.
         var user = kind switch { CredentialKind.SnmpCommunity => "", CredentialKind.ApiKey => NewKeyPlatform.Id, _ => NewUserName.Trim() };
@@ -413,8 +435,20 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
             SnmpPriv = kind == CredentialKind.SnmpV3 ? NewSnmpPriv.Value : SnmpPrivProtocol.None,
             // Firewalls und WLAN-Controller: Schlüssel bzw. Kennwort prüft der Katalog wie beim Verbinden (nur lesend, der Aufrufer gibt es frei).
             Secret = purpose is CredentialPurpose.Firewall or CredentialPurpose.Wlan ? password : null,
+            RestrictTo = restrictTo,
         };
         var problem = CredentialProblem(kind, name, user, password, privacy) ?? CollectorCatalog.ProfileProblem(candidate);
+        // Nur für markierte Geräte, aber an keinem davon verwendbar (Art oder Zweck passt nicht): lieber gleich sagen, was dort fehlt.
+        if (problem is null && restrictTo is not null)
+        {
+            // Nur die markierten Geräte, an denen es auch verwendet würde: „gilt für“ soll keine Geräte nennen, an die es nie geht.
+            var fitting = marked.Where(m => UsesProfile(Effective(m), candidate)).ToList();
+            if (fitting.Count == 0)
+                problem = "Das Profil passt zu keinem der markierten Geräte (Art oder Zweck). Dort nötig: "
+                          + string.Join("; ", marked.Select(m => m.Needs).Distinct()) + ".";
+            skipped = marked.Except(fitting).Select(m => m.Address).ToList();
+            restrictTo = fitting.Select(t => t.Address).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
         if (problem is not null)
         {
             Error = problem;
@@ -438,10 +472,15 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         {
             Name = name, Kind = kind, UserName = candidate.UserName, Secret = secret, PrivacySecret = privacySecret, Purpose = purpose,
             SnmpAuth = candidate.SnmpAuth, SnmpPriv = candidate.SnmpPriv, KeyFile = candidate.KeyFile, EnableSecret = enableSecret,
+            RestrictTo = restrictTo,
         }));
         NewProfileName = "";
         NewUserName = "";
         NewKeyFile = "";
+        // „Nur markierte“ gilt für dieses eine Profil; das nächste soll nicht unbemerkt eingeschränkt sein.
+        NewOnlyMarked = false;
+        if (skipped.Count > 0)
+            Error = $"Profil hinzugefügt, gilt aber nicht für {string.Join(", ", skipped)}: Art oder Zweck passen dort nicht.";
         // Zweck bewusst stehen lassen: Wer mehrere BMC-Konten einträgt, soll keines versehentlich auf „Alle“ stehen haben.
         return true;
     }
@@ -492,16 +531,25 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         item.Profile.DisposeSecrets();
     }
 
-    // ---------- 4. Ziele ----------
+    // ---------- 3. Geräte: Liste ----------
 
     public ObservableCollection<TargetItem> Targets { get; } = [];
     [ObservableProperty] public partial string AddTargetText { get; set; } = "";
+
+    /// <summary>Kennzahlen über der Liste.</summary>
+    [ObservableProperty] public partial int ReadableCount { get; set; }
+    [ObservableProperty] public partial int MissingAccessCount { get; set; }
+    [ObservableProperty] public partial int SelectedCount { get; set; }
+    [ObservableProperty] public partial int MarkedCount { get; set; }
 
     private async Task PrepareTargetsAsync()
     {
         if (!TryEnsureRun()) return;
         foreach (var t in RunPlanning.ManualTargets(RunPlanning.SplitList(ManualTargetsText)))
-            AddTargetIfNew(t, selected: true);
+            AddOrUpdateTarget(t, manual: true);
+        // Einträge unter „Erweitert“ (Adresse=Plattform) stehen auch ohne Suchtreffer in der Liste.
+        foreach (var entry in _project!.NetworkDevices)
+            AddOrUpdateTarget(new Target { Address = entry.Address.Trim() }, manual: true);
         // Reiner localhost-Lauf: keine Suche in 127.0.0.1, sonst stünde derselbe Rechner zweimal in der Liste.
         if (UseDiscovery && !_localOnly && !Targets.Any(t => t.FromDiscovery))
             await DiscoverAsync();
@@ -520,14 +568,20 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         {
             var run = _run!;
             var ct = _cts.Token;
-            var found = await Task.Run(() => run.DiscoverAsync(ct), ct);
-            foreach (var t in found)
-                AddTargetIfNew(t, selected: IsRead(t), fromDiscovery: true);
+            // Treffer kommen sofort in die Liste; Meldungen eines inzwischen geschlossenen Laufs werden verworfen.
+            var generation = _generation;
+            var live = _targetProgressFactory(t =>
+            {
+                if (generation == _generation) AddOrUpdateTarget(t, manual: false);
+            });
+            var found = await Task.Run(() => run.DiscoverAsync(ct, live), ct);
+            // Noch einmal alle: Eine Meldung kann noch unterwegs sein; vorhandene Zeilen werden nur aktualisiert.
+            foreach (var t in found) AddOrUpdateTarget(t, manual: false);
             if (found.Count == 0) Error = "In den Bereichen wurde kein System gefunden.";
         }
         catch (OperationCanceledException)
         {
-            Error = "Suche abgebrochen.";
+            Error = "Suche abgebrochen. Was bis dahin gefunden wurde, steht in der Liste.";
         }
         catch (Exception ex)
         {
@@ -553,7 +607,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
             return;
         }
         foreach (var t in RunPlanning.ManualTargets(entries))
-            AddTargetIfNew(t, selected: true);
+            AddOrUpdateTarget(t, manual: true);
         AddTargetText = "";
     }
 
@@ -563,17 +617,106 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         foreach (var t in Targets) t.Selected = selected;
     }
 
-    private void AddTargetIfNew(Target target, bool selected, bool fromDiscovery = false)
+    /// <summary>
+    /// Neue Zeile (nach Adresse einsortiert) oder, wenn die Suche ein schon gelistetes Gerät meldet, dessen Daten aktualisieren:
+    /// Auswahl, Plattform und Markierung des Technikers bleiben. Von Hand eingetragene Geräte sind ausgewählt.
+    /// </summary>
+    private void AddOrUpdateTarget(Target target, bool manual)
     {
-        if (Targets.Any(t => string.Equals(t.Target.Address, target.Address, StringComparison.OrdinalIgnoreCase))) return;
-        Targets.Add(new TargetItem(target, fromDiscovery, IsRead(target)) { Selected = selected });
+        var item = Targets.FirstOrDefault(t => DeviceList.SameAddress(t.Address, target.Address));
+        if (item is null)
+        {
+            item = new TargetItem(target, fromDiscovery: !manual, ListedPlatform(target.Address));
+            if (manual) item.Selected = true;
+            item.PropertyChanged += OnTargetChanged;
+            var index = 0;
+            while (index < Targets.Count && TargetOrder.Compare(Targets[index].Address, target.Address) <= 0) index++;
+            Targets.Insert(index, item);
+        }
+        else if (!manual)
+        {
+            item.Update(target);
+        }
+        else
+        {
+            return;
+        }
+        UpdateAccess(item);
+        UpdateCounts();
+    }
+
+    private void OnTargetChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (sender is not TargetItem item) return;
+        if (e.PropertyName == nameof(TargetItem.Platform)) UpdateAccess(item);
+        if (e.PropertyName is nameof(TargetItem.Platform) or nameof(TargetItem.Selected) or nameof(TargetItem.IsMarked)) UpdateCounts();
+    }
+
+    private void ClearTargets()
+    {
+        foreach (var t in Targets) t.PropertyChanged -= OnTargetChanged;
+        Targets.Clear();
+        UpdateCounts();
+    }
+
+    /// <summary>Alle Zeilen neu bewerten (Profil hinzugefügt oder entfernt).</summary>
+    private void RefreshAccess()
+    {
+        foreach (var t in Targets) UpdateAccess(t);
+        UpdateCounts();
     }
 
     /// <summary>
-    /// Ob mit den eingetragenen Profilen ein Collector das Ziel liest. Nicht nur „irgendein Collector passt“: SNMP passt auf
-    /// jedes nicht erkannte System, ohne SNMP-Profil würde dort aber nichts gelesen.
+    /// Ob und womit das Gerät gelesen wird, mit Plattform aus Liste und Auswahl wie im Lauf. Nicht nur „irgendein Collector
+    /// passt“: SNMP passt auf jedes nicht erkannte System, ohne SNMP-Profil würde dort aber nichts gelesen. Nicht angefasste
+    /// Zeilen folgen der Bewertung; was der Techniker selbst an- oder abgewählt hat, bleibt.
     /// </summary>
-    private bool IsRead(Target target) => CollectorCatalog.Plan([target], Credentials.Select(c => c.Profile).ToList()).Count > 0;
+    private void UpdateAccess(TargetItem item)
+    {
+        var effective = Effective(item);
+        var jobs = CollectorCatalog.Plan([effective], Credentials.Select(c => c.Profile).ToList());
+        item.SetAccess(effective, jobs, AccessNeeds.For(effective));
+        if (!item.Touched) item.AutoSelect(item.Supported);
+    }
+
+    private void UpdateCounts()
+    {
+        ReadableCount = Targets.Count(t => t.Supported);
+        MissingAccessCount = Targets.Count - ReadableCount;
+        SelectedCount = Targets.Count(t => t.Selected);
+        MarkedCount = Targets.Count(t => t.IsMarked);
+    }
+
+    /// <summary>Das Ziel, wie es der Lauf sieht: mit Plattform aus der Liste unter „Erweitert“ bzw. der Auswahl in der Zeile.</summary>
+    private Target Effective(TargetItem item)
+    {
+        var entries = DeviceEntries(item);
+        try
+        {
+            return entries.Count == 0 ? item.Target : DeviceList.Apply([item.Target], entries).Single(t => DeviceList.SameAddress(t.Address, item.Address));
+        }
+        catch (ArgumentException)
+        {
+            return item.Target;
+        }
+    }
+
+    private List<NetworkDeviceEntry> DeviceEntries(TargetItem item)
+    {
+        var listed = _project?.NetworkDevices.Where(e => DeviceList.SameAddress(e.Address, item.Address)).ToList() ?? [];
+        if (listed.Count > 0) return listed;
+        return item.Platform.Id is { } id ? [new NetworkDeviceEntry(item.Address, id)] : [];
+    }
+
+    /// <summary>Für den Lauf: Liste unter „Erweitert“ plus die in den Zeilen gewählten Plattformen.</summary>
+    private List<NetworkDeviceEntry> EffectiveDevices() =>
+        [.. _project?.NetworkDevices ?? [], .. Targets.Where(t => t.PlatformEditable && t.Platform.Id is not null).Select(t => new NetworkDeviceEntry(t.Address, t.Platform.Id!))];
+
+    private string? ListedPlatform(string address) =>
+        _project?.NetworkDevices.FirstOrDefault(e => DeviceList.SameAddress(e.Address, address))?.Platform;
+
+    private static bool UsesProfile(Target target, CredentialProfile profile) =>
+        CollectorCatalog.Plan([target], [profile]).Any(j => j.Credentials.Contains(profile));
 
     // ---------- 5. Lauf ----------
 
@@ -608,7 +751,8 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
                 var targets = Targets.Where(t => t.Selected).Select(t => t.Target).ToArray();
                 var deselected = Targets.Where(t => !t.Selected).Select(t => t.Target.Address).ToArray();
                 var profiles = Credentials.Select(c => c.Profile).ToArray();
-                outputs = await Task.Run(() => run.CollectAsync(targets, profiles, ct, deselected), ct);
+                var devices = EffectiveDevices();
+                outputs = await Task.Run(() => run.CollectAsync(targets, profiles, ct, deselected, devices), ct);
             }
             catch (OperationCanceledException)
             {
@@ -713,7 +857,8 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
             c.Profile.DisposeSecrets();
         }
         Credentials.Clear();
-        Targets.Clear();
+        NewOnlyMarked = false;
+        ClearTargets();
         Events.Clear();
         PreflightResults.Clear();
         Report = null;
@@ -784,6 +929,11 @@ public sealed class CredentialItem(CredentialProfile profile)
     public CredentialProfile Profile { get; } = profile;
     public string Name => Profile.Name;
     public string UserName => Profile.UserName ?? "";
+    public string Scope => Profile.RestrictTo is not { } only ? "alle passenden Geräte"
+        : only.Count <= 3 ? string.Join(", ", only.Order(AddressOrder))
+        : $"{only.Count} Geräte: {string.Join(", ", only.Order(AddressOrder).Take(2))} …";
+
+    private static readonly IComparer<string> AddressOrder = Comparer<string>.Create(TargetOrder.Compare);
     public string Purpose => Profile.Kind switch
     {
         CredentialKind.ApiToken => "Proxmox (API-Token)",
@@ -875,16 +1025,103 @@ public sealed record PurposeOption(CredentialPurpose Value)
     public override string ToString() => Label;
 }
 
-/// <summary>Ein System in der Auswahl.</summary>
-public sealed partial class TargetItem(Target target, bool fromDiscovery, bool supported = true) : ObservableObject
+/// <summary>Plattform-Auswahl je Gerät; „automatisch“ = wie erkannt.</summary>
+public sealed record PlatformOption(string? Id, string Label)
 {
-    public Target Target { get; } = target;
-    public bool FromDiscovery { get; } = fromDiscovery;
-    [ObservableProperty] public partial bool Selected { get; set; }
+    public static PlatformOption Automatic { get; } = new(null, "automatisch");
+    public static IReadOnlyList<PlatformOption> Options { get; } = [Automatic, .. DeviceList.Ids.Distinct(StringComparer.OrdinalIgnoreCase).Select(id => new PlatformOption(id, id))];
+    public override string ToString() => Label;
+}
+
+/// <summary>Ein Gerät in der Liste.</summary>
+public sealed partial class TargetItem(Target target, bool fromDiscovery, string? listedPlatform = null) : ObservableObject
+{
+    private bool _selected;
+
+    public Target Target { get; private set; } = target;
+    public bool FromDiscovery { get; private set; } = fromDiscovery;
+
+    /// <summary>Wird ausgelesen (Häkchen). Eine Änderung über die Oberfläche gilt als Entscheidung des Technikers.</summary>
+    public bool Selected
+    {
+        get => _selected;
+        set
+        {
+            if (SetProperty(ref _selected, value)) Touched = true;
+        }
+    }
+
+    /// <summary>Vom Techniker an- oder abgewählt: Die automatische Auswahl lässt die Zeile dann in Ruhe.</summary>
+    public bool Touched { get; private set; }
+
+    internal void AutoSelect(bool value) => SetProperty(ref _selected, value, nameof(Selected));
+
+    /// <summary>In der Liste markiert (für Profile „nur markierte Geräte“); setzt die Oberfläche aus der Zeilenauswahl.</summary>
+    [ObservableProperty] public partial bool IsMarked { get; set; }
+
+    /// <summary>Plattform aus der Liste unter „Erweitert“ (mit Port oder Controller-Kennung); dann ist die Auswahl gesperrt.</summary>
+    public string? ListedPlatform { get; } = listedPlatform;
+    public bool PlatformEditable => ListedPlatform is null;
+    /// <summary>
+    /// In der Zeile gewählte Plattform. Null wird zu „automatisch“: Eine Auswahl in einer wiederverwendeten Tabellenzeile kann
+    /// beim Wechsel des Datenkontexts null zurückschreiben.
+    /// </summary>
+    public PlatformOption Platform
+    {
+        get => _platform;
+        set => SetProperty(ref _platform, value ?? PlatformOption.Automatic);
+    }
+
+    private PlatformOption _platform = PlatformOption.Automatic;
 
     public string Address => Target.Address;
     public string HostName => Target.HostName ?? "";
-    public string Kind => Target.Kind switch
+    public string Ports => string.Join(", ", Target.OpenPorts);
+    public string Details => Target.Fingerprint("redfish.vendor") is { } v ? $"{v} {Target.Fingerprint("redfish.product")}".Trim()
+        : Target.Fingerprint("ssh.banner") ?? "";
+
+    /// <summary>Art und Gruppe nach Anwendung der Plattform.</summary>
+    public string Kind { get; private set; } = KindLabel(target.Kind);
+    public string Group { get; private set; } = GroupLabel(target.Kind);
+    /// <summary>Reihenfolge der Gruppen: Server zuerst, nicht erkannte zuletzt.</summary>
+    public int GroupOrder { get; private set; } = GroupRank(target.Kind);
+    /// <summary>Sortierschlüssel innerhalb der Gruppe (IPv4 numerisch, dann IPv6, dann Namen), siehe <see cref="TargetOrder"/>.</summary>
+    public string OrderKey { get; } = TargetOrder.SortKey(target.Address);
+    /// <summary>Wird mit den eingetragenen Profilen ausgelesen (sonst nur aufgelistet).</summary>
+    public bool Supported { get; private set; }
+    /// <summary>Womit gelesen wird (Profilnamen) oder „fehlt“.</summary>
+    public string Access { get; private set; } = "";
+    /// <summary>Was das Gerät braucht (AccessNeeds).</summary>
+    public string Needs { get; private set; } = "";
+
+    /// <summary>Neue Daten aus der Suche für eine schon gelistete Zeile.</summary>
+    internal void Update(Target target)
+    {
+        Target = target;
+        FromDiscovery = true;
+        OnPropertyChanged(nameof(HostName));
+        OnPropertyChanged(nameof(Ports));
+        OnPropertyChanged(nameof(Details));
+    }
+
+    internal void SetAccess(Target effective, IReadOnlyList<CollectJob> jobs, string needs)
+    {
+        Kind = KindLabel(effective.Kind);
+        Group = GroupLabel(effective.Kind);
+        GroupOrder = GroupRank(effective.Kind);
+        Supported = jobs.Count > 0;
+        Access = jobs.Count == 0 ? "fehlt"
+            : string.Join(", ", jobs.Select(j => j.Credentials.FirstOrDefault()?.Name ?? "angemeldetes Konto").Distinct());
+        Needs = needs;
+        OnPropertyChanged(nameof(Kind));
+        OnPropertyChanged(nameof(Group));
+        OnPropertyChanged(nameof(GroupOrder));
+        OnPropertyChanged(nameof(Supported));
+        OnPropertyChanged(nameof(Access));
+        OnPropertyChanged(nameof(Needs));
+    }
+
+    private static string KindLabel(TargetKind kind) => kind switch
     {
         TargetKind.Windows => "Windows",
         TargetKind.Linux => "Linux",
@@ -897,9 +1134,59 @@ public sealed partial class TargetItem(Target target, bool fromDiscovery, bool s
         TargetKind.Other => "Sonstiges",
         _ => "unbekannt",
     };
-    public string Ports => string.Join(", ", Target.OpenPorts);
-    public string Details => Target.Fingerprint("redfish.vendor") is { } v ? $"{v} {Target.Fingerprint("redfish.product")}".Trim()
-        : Target.Fingerprint("ssh.banner") ?? "";
-    /// <summary>Wird mit den eingetragenen Profilen ausgelesen (sonst nur aufgelistet).</summary>
-    public bool Supported { get; } = supported;
+
+    /// <summary>Gruppen der Liste.</summary>
+    private static string GroupLabel(TargetKind kind) => kind switch
+    {
+        TargetKind.Windows => "Windows-Server",
+        TargetKind.Linux => "Linux",
+        TargetKind.Hypervisor => "Virtualisierung",
+        TargetKind.Bmc => "Management-Boards",
+        TargetKind.Storage => "Speichersysteme",
+        TargetKind.NetworkDevice => "Netzwerkgeräte und Firewalls",
+        TargetKind.Ups => "USV",
+        _ => "Nicht erkannt",
+    };
+
+    private static int GroupRank(TargetKind kind) => kind switch
+    {
+        TargetKind.Windows => 1,
+        TargetKind.Linux => 2,
+        TargetKind.Hypervisor => 3,
+        TargetKind.Bmc => 4,
+        TargetKind.Storage => 5,
+        TargetKind.NetworkDevice => 6,
+        TargetKind.Ups => 7,
+        _ => 8,
+    };
+}
+
+/// <summary>Sortierung nach Adresse: IPv4 numerisch, dann IPv6, dann Namen.</summary>
+internal static class TargetOrder
+{
+    public static int Compare(string a, string b)
+    {
+        var (ka, kb) = (Key(a), Key(b));
+        var c = ka.Rank.CompareTo(kb.Rank);
+        if (c != 0) return c;
+        for (var i = 0; i < Math.Min(ka.Bytes.Length, kb.Bytes.Length); i++)
+        {
+            c = ka.Bytes[i].CompareTo(kb.Bytes[i]);
+            if (c != 0) return c;
+        }
+        return string.Compare(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Derselbe Vergleich als Text (für die sortierte, gruppierte Ansicht der Oberfläche).</summary>
+    public static string SortKey(string address)
+    {
+        var (rank, bytes) = Key(address);
+        return $"{rank}{Convert.ToHexString(bytes)}|{address.Trim().ToLowerInvariant()}";
+    }
+
+    private static (int Rank, byte[] Bytes) Key(string address) =>
+        System.Net.IPAddress.TryParse(address.Trim(), out var ip)
+            // IPv4 hat 4 Byte; AddressFamily (System.Net.Sockets) ist im ViewModel bewusst nicht referenziert (Architekturtest).
+            ? (ip.GetAddressBytes().Length == 4 ? 0 : 1, ip.GetAddressBytes())
+            : (2, []);
 }

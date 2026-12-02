@@ -39,6 +39,14 @@ public sealed class ProjectDefinition
     /// Linux-Server mit OpenSSH melden und kein SNMP haben (Aruba-CX, Dell OS10); sonst erkennt ITDoku sie selbst.
     /// </summary>
     public List<NetworkDeviceEntry> NetworkDevices { get; set; } = [];
+
+    /// <summary>Flache Kopie mit anderer Geräteliste (für project.json eines Laufs, ohne das Projekt des Aufrufers zu ändern).</summary>
+    public ProjectDefinition WithNetworkDevices(IEnumerable<NetworkDeviceEntry> devices)
+    {
+        var copy = (ProjectDefinition)MemberwiseClone();
+        copy.NetworkDevices = [.. devices];
+        return copy;
+    }
     /// <summary>RVTools-Exporte (xlsx), die zusätzlich übernommen werden; ohne Netzwerkzugriff.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public List<string> RvToolsFiles { get; set; } = [];

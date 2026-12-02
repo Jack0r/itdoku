@@ -4,9 +4,9 @@
   Nimmt jeden Schritt der Oberflaeche als PNG auf (Vorher/Nachher-Vergleich bei Aenderungen am Design).
 .DESCRIPTION
   Startet ITDoku, fuellt Schritt 1 mit Testwerten (Kunde "ZZZ QA Oberflaeche", Zielbereich nur 127.0.0.1),
-  zeigt "Erweitert", jede Art von Zugangsdaten und die Systemsuche. Mit -Run wird localhost zusaetzlich
-  ausgelesen (nur lesend) und Auslesen/Ergebnis aufgenommen. Der Laufordner (schon der Schritt Systeme legt
-  einen an) liegt immer in einem eigenen Ordner OutDir\lauf-<guid> und wird am Ende geloescht.
+  zeigt "Erweitert", den Schritt Geraete (Suche, jede Art von Zugangsdaten, markiertes Geraet). Mit -Run wird
+  localhost zusaetzlich ausgelesen (nur lesend) und Auslesen/Ergebnis aufgenommen. Der Laufordner (schon der
+  Schritt Geraete legt einen an) liegt immer in einem eigenen Ordner OutDir\lauf-<guid> und wird am Ende geloescht.
   Gesteuert ueber UI Automation (AutomationId bzw. Name); aufgenommen per PrintWindow, also auch hinter
   anderen Fenstern. Gewartet wird auf Zustaende (Element da, Knopf frei), nicht auf feste Zeiten; nur vor
   jeder Aufnahme eine kurze Pause, bis die Einblend-Animation (hoechstens 260 ms) durch ist.
@@ -79,16 +79,20 @@ function Save-Shot([string]$Name) {
 $runDir = Join-Path $OutDir ('lauf-' + [guid]::NewGuid().ToString('N'))
 $p = Start-Process $Exe -PassThru
 try {
+    # Das Fenster nehmen, das den Schritt Projekt zeigt: Kurz nach dem Start kann der Prozess noch ein anderes
+    # Fenster der obersten Ebene haben; an dem einmal gefundenen haengt sonst jede weitere Suche.
+    $customer = New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, 'Customer')
     $script:win = Wait-Until {
         $c = New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $p.Id)
-        $A::RootElement.FindFirst($Scope::Children, $c)
-    } 'Hauptfenster'
-    Wait-Until { Find-ById 'Customer' } 'Schritt Projekt' | Out-Null
+        foreach ($w in $A::RootElement.FindAll($Scope::Children, $c)) {
+            if ($w.FindFirst($Scope::Descendants, $customer)) { return $w }
+        }
+    } 'Hauptfenster mit Schritt Projekt'
     Save-Shot '1-projekt'
 
     Set-Field 'Customer' 'ZZZ QA Oberflaeche'
     Set-Field 'Ranges' '127.0.0.1'
-    # Immer in den eigenen Wegwerf-Ordner: Schon der Schritt Systeme legt einen Lauf an.
+    # Immer in den eigenen Wegwerf-Ordner: Schon der Schritt Geraete legt einen Lauf an.
     Set-Field 'OutputDirectory' $runDir
     $exp = (Find-ById 'Advanced').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
     $exp.Expand()
@@ -105,7 +109,10 @@ try {
     Save-Shot '2-vorabpruefung'
 
     Invoke-Button 'Weiter'
-    $combo = Wait-Until { Find-ById 'CredentialKind' } 'Schritt Zugangsdaten'
+    $combo = Wait-Until { Find-ById 'CredentialKind' } 'Schritt Geraete'
+    # Suche fertig: "Auslesen starten" ist erst danach frei.
+    Wait-Until { $b = Get-Button 'Auslesen starten'; $b -and $b.Current.IsEnabled } 'Geraetesuche beendet' | Out-Null
+    Save-Shot '3-geraete'
     # Geheimnis darf ueber UI Automation nicht lesbar sein; Positivkontrolle: das Benutzerfeld schon.
     Set-Field 'CredentialUser' 'ZZZQA\pruefer'
     $userValue = (Find-ById 'CredentialUser').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
@@ -116,7 +123,7 @@ try {
     try { $leak = $secret.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { }
     if ($leak) { throw 'Kennwortfeld ist per UI Automation lesbar' }
     '  Kennwortfeld per UI Automation nicht lesbar (Benutzerfeld schon)'
-    Save-Shot '3-zugangsdaten'
+    Save-Shot '3a-zugangsdaten'
     # Jede Art einmal waehlen; die Beschriftung des Geheimnis-Felds wechselt dabei immer.
     $cp = $combo.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
     $cp.Expand()
@@ -129,21 +136,39 @@ try {
         $before = (Find-ById 'CredentialSecret').Current.Name
         $items[$k].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
         Wait-Until { (Find-ById 'CredentialSecret').Current.Name -ne $before } "Art $k angezeigt" | Out-Null
-        Save-Shot ('3-zugangsdaten-art{0}' -f $k)
+        Save-Shot ('3a-zugangsdaten-art{0}' -f $k)
     }
     $items[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    $hints = (Find-ById 'CredentialHints').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    $hints.Expand()
+    Wait-Until { $hints.Current.ExpandCollapseState -eq 'Expanded' } 'Hinweise offen' | Out-Null
+    Save-Shot '3b-hinweise'
+    $hints.Collapse()
 
-    Invoke-Button 'Weiter'
-    # Suche fertig: "Auslesen starten" ist erst danach frei.
-    Wait-Until { $b = Get-Button 'Auslesen starten'; $b -and $b.Current.IsEnabled } 'Systemsuche beendet' | Out-Null
-    Save-Shot '4-systeme'
+    # Die Tabelle ist schreibgeschuetzt (Live-Gruppierung); das Haekchen in der Zeile muss trotzdem schalten.
+    $check = Wait-Until { Find-ByName '127.0.0.1 auslesen' $Types::CheckBox } 'Haekchen der Zeile'
+    $toggle = $check.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    $before = $toggle.Current.ToggleState
+    $toggle.Toggle()
+    Wait-Until { $toggle.Current.ToggleState -ne $before } 'Haekchen umgeschaltet' | Out-Null
+    $toggle.Toggle()
+    Wait-Until { $toggle.Current.ToggleState -eq $before } 'Haekchen zurueck' | Out-Null
+    '  Haekchen in der schreibgeschuetzten Tabelle schaltet'
+
+    # Erstes Geraet markieren: Darunter erscheint, was es braucht.
+    $row = Wait-Until {
+        (Find-ById 'TargetsGrid').FindFirst($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $Types::DataItem)))
+    } 'Zeile in der Geraeteliste'
+    $row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Wait-Until { $x = Find-ById 'MarkedNeeds'; $x -and -not $x.Current.IsOffscreen } 'Hinweis zum markierten Geraet' | Out-Null
+    Save-Shot '3c-markiert'
 
     if ($Run) {
         Invoke-Button 'Auslesen starten'
         Wait-Until { $x = Find-ById 'EventList'; $x -and -not $x.Current.IsOffscreen } 'Schritt Auslesen' | Out-Null
-        Save-Shot '5-auslesen'
+        Save-Shot '4-auslesen'
         Wait-Until { $x = Get-Button 'Neuer Lauf'; $x -and -not $x.Current.IsOffscreen } 'Lauf beendet' 600 | Out-Null
-        Save-Shot '6-ergebnis'
+        Save-Shot '5-ergebnis'
     }
 }
 finally {

@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Net;
 using System.Security;
 
@@ -162,6 +163,24 @@ public sealed class CredentialProfile
     public string? KeyFile { get; init; }
     /// <summary>Netzwerkgeräte: optionales enable-Kennwort (Cisco IOS), nur bei Zweck <see cref="CredentialPurpose.Network"/>.</summary>
     public SecureString? EnableSecret { get; init; }
+
+    /// <summary>
+    /// Nur an diese Adressen (im Assistenten markierte Geräte); null = an alle passenden Ziele wie bisher. Schränkt nur ein:
+    /// Art, Zweck und alle übrigen Regeln gelten zusätzlich. Unveränderlich, weil laufende Abfragen das Profil lesen, während
+    /// die Oberfläche bedienbar bleibt. Adressen ohne Leerraum, Groß-/Kleinschreibung egal (wie DeviceList.SameAddress).
+    /// Verglichen wird die Adresse des Ziels. Windows, AD und Veeam verbinden aber über dessen DNS-Namen (Target.ConnectName,
+    /// aus der Rückwärtsauflösung der Suche); zeigt der Name auf einen anderen Rechner, geht das Profil dorthin (wie bisher).
+    /// </summary>
+    public IReadOnlySet<string>? RestrictTo
+    {
+        get => _restrictTo;
+        init => _restrictTo = value?.Select(a => a.Trim()).Where(a => a.Length > 0).ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private readonly FrozenSet<string>? _restrictTo;
+
+    /// <summary>Ob das Profil an diese Adresse darf (ohne Einschränkung immer).</summary>
+    public bool AppliesTo(string address) => _restrictTo is null || _restrictTo.Contains(address.Trim());
 
     public bool IsDisabled
     {

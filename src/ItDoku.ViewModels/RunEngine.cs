@@ -18,10 +18,12 @@ public interface IRunEngine
 public interface IRunHandle : IDisposable
 {
     string Directory { get; }
-    Task<IReadOnlyList<Target>> DiscoverAsync(CancellationToken ct);
+    /// <param name="found">Jedes gefundene System sofort, nicht erst am Ende.</param>
+    Task<IReadOnlyList<Target>> DiscoverAsync(CancellationToken ct, IProgress<Target>? found = null);
     /// <param name="deselected">Abgewählte Adressen: Die Liste der Netzwerkgeräte fügt sie nicht wieder hinzu.</param>
+    /// <param name="devices">Plattform je Gerät aus dem Assistenten (ersetzt die Liste des Projekts).</param>
     Task<IReadOnlyList<CollectorOutput>> CollectAsync(IReadOnlyList<Target> targets, IReadOnlyList<CredentialProfile> profiles, CancellationToken ct,
-        IReadOnlyCollection<string>? deselected = null);
+        IReadOnlyCollection<string>? deselected = null, IReadOnlyList<NetworkDeviceEntry>? devices = null);
     ReportFiles WriteReport();
 }
 
@@ -36,11 +38,12 @@ public sealed class RunEngine : IRunEngine
     {
         public string Directory => session.Store.Directory;
 
-        public Task<IReadOnlyList<Target>> DiscoverAsync(CancellationToken ct) => session.DiscoverAsync(new DiscoveryOptions(), ct);
+        public Task<IReadOnlyList<Target>> DiscoverAsync(CancellationToken ct, IProgress<Target>? found = null) =>
+            session.DiscoverAsync(new DiscoveryOptions(), ct, found);
 
         public Task<IReadOnlyList<CollectorOutput>> CollectAsync(IReadOnlyList<Target> targets, IReadOnlyList<CredentialProfile> profiles, CancellationToken ct,
-            IReadOnlyCollection<string>? deselected = null) =>
-            session.CollectAsync(targets, profiles, ct, deselected);
+            IReadOnlyCollection<string>? deselected = null, IReadOnlyList<NetworkDeviceEntry>? devices = null) =>
+            session.CollectAsync(targets, profiles, ct, deselected, devices);
 
         public ReportFiles WriteReport() => ReportWriter.WriteAll(session.Store.Directory, session.Project.Customer, session.Started);
 

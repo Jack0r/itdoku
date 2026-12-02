@@ -132,3 +132,20 @@ public sealed class CheckStatusBrushConverter : IValueConverter
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
 }
+
+/// <summary>Sichtbar bei 0 (Hinweis „noch keine …“), sonst ausgeblendet; mit Parameter "invert" umgekehrt.</summary>
+public sealed class ZeroVisibilityConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        (value is 0) != (parameter as string == "invert") ? Visibility.Visible : Visibility.Collapsed;
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
+/// <summary>Umgekehrte Sichtbarkeit zu einem Wahrheitswert (z. B. Text statt Auswahlfeld, wenn die Plattform gesperrt ist).</summary>
+public sealed class InverseBoolVisibilityConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value is true ? Visibility.Collapsed : Visibility.Visible;
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
+}

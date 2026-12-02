@@ -15,6 +15,8 @@ public sealed class WizardViewModelTests
         public FakeRun? LastRun { get; private set; }
         public int Starts { get; private set; }
         public Func<CancellationToken, Task<IReadOnlyList<Target>>> Discover { get; set; } = _ => Task.FromResult<IReadOnlyList<Target>>([]);
+        /// <summary>Wie die echte Suche: Treffer werden schon während der Suche gemeldet (vor dem Ergebnis).</summary>
+        public bool ReportLive { get; set; } = true;
         public Func<IReadOnlyList<Target>, IReadOnlyList<CredentialProfile>, CancellationToken, Task<IReadOnlyList<CollectorOutput>>> Collect { get; set; } =
             (t, _, _) => Task.FromResult<IReadOnlyList<CollectorOutput>>(t.Select(x => new CollectorOutput { Collector = "windows", Target = x.Address }).ToArray());
 
@@ -44,20 +46,27 @@ public sealed class WizardViewModelTests
         public IReadOnlyList<Target>? CollectedTargets { get; private set; }
         public IReadOnlyList<CredentialProfile>? CollectedProfiles { get; private set; }
         public IReadOnlyCollection<string>? Deselected { get; private set; }
+        public IReadOnlyList<NetworkDeviceEntry>? Devices { get; private set; }
+        public IProgress<Target>? Found { get; private set; }
         public string Directory => @"X:\Ausgabe\ZZZ QA\lauf";
 
         public int DiscoverCalls { get; private set; }
 
-        public Task<IReadOnlyList<Target>> DiscoverAsync(CancellationToken ct)
+        public async Task<IReadOnlyList<Target>> DiscoverAsync(CancellationToken ct, IProgress<Target>? found = null)
         {
             DiscoverCalls++;
-            return engine.Discover(ct);
+            Found = found;
+            var hits = await engine.Discover(ct);
+            if (engine.ReportLive)
+                foreach (var hit in hits) found?.Report(hit);
+            return hits;
         }
 
         public Task<IReadOnlyList<CollectorOutput>> CollectAsync(IReadOnlyList<Target> targets, IReadOnlyList<CredentialProfile> profiles, CancellationToken ct,
-            IReadOnlyCollection<string>? deselected = null)
+            IReadOnlyCollection<string>? deselected = null, IReadOnlyList<NetworkDeviceEntry>? devices = null)
         {
             Deselected = deselected;
+            Devices = devices;
             CollectedTargets = targets;
             CollectedProfiles = profiles;
             return engine.Collect(targets, profiles, ct);
@@ -94,7 +103,7 @@ public sealed class WizardViewModelTests
     {
         var engine = new FakeEngine();
         var shell = new FakeShell();
-        var vm = new WizardViewModel(engine, shell, a => new SyncProgress<RunEvent>(a))
+        var vm = new WizardViewModel(engine, shell, a => new SyncProgress<RunEvent>(a), t => new SyncProgress<Target>(t))
         {
             Customer = "ZZZ QA Kunde",
             RangesText = "10.0.0.0/24",
@@ -104,6 +113,7 @@ public sealed class WizardViewModelTests
     }
 
     private static SecureString Secret(string s) => CredentialProfile.ToSecure(s);
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
     public async Task Invalid_project_stays_on_first_step()
@@ -166,7 +176,7 @@ public sealed class WizardViewModelTests
         vm.BackCommand.Execute(null);
         await vm.NextCommand.ExecuteAsync(null);
         await vm.NextCommand.ExecuteAsync(null);
-        Assert.Equal(WizardStep.Credentials, vm.Step);
+        Assert.Equal(WizardStep.Targets, vm.Step);
     }
 
     [Fact]
@@ -507,8 +517,7 @@ public sealed class WizardViewModelTests
     private static async Task GoToTargets(WizardViewModel vm)
     {
         await vm.NextCommand.ExecuteAsync(null); // → Vorabprüfung
-        await vm.NextCommand.ExecuteAsync(null); // → Zugangsdaten
-        await vm.NextCommand.ExecuteAsync(null); // → Systeme
+        await vm.NextCommand.ExecuteAsync(null); // → Geräte (Suche, Zugangsdaten)
         Assert.Equal(WizardStep.Targets, vm.Step);
     }
 
@@ -528,6 +537,322 @@ public sealed class WizardViewModelTests
         Assert.True(vm.Targets.Single(t => t.Address == "10.0.0.10").Selected);
         Assert.False(vm.Targets.Single(t => t.Address == "10.0.0.20").Selected); // wird (noch) nicht ausgelesen
         Assert.True(vm.Targets.Single(t => t.Address == "srv-manuell").Selected);
+    }
+
+    private static Target WindowsServer(string address, string? host = null) => new() { Address = address, HostName = host, OpenPorts = [135, 445, 5985], Kind = TargetKind.Windows };
+
+    private static Target LinuxServer(string address)
+    {
+        var t = new Target { Address = address, OpenPorts = [22], Kind = TargetKind.Linux };
+        t.Fingerprints["ssh.banner"] = "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13";
+        return t;
+    }
+
+    [Fact]
+    public async Task Discovery_hits_appear_while_searching_sorted_and_update_existing_rows()
+    {
+        var (vm, engine, _) = Create();
+        engine.ReportLive = false; // Der Fake meldet selbst, um den Zustand mitten in der Suche zu prüfen.
+        vm.ManualTargetsText = "10.0.0.31";
+        var duringSearch = new List<string>();
+        engine.Discover = _ =>
+        {
+            var found = engine.LastRun!.Found!;
+            found.Report(WindowsServer("10.0.0.100"));
+            found.Report(WindowsServer("10.0.0.9"));
+            found.Report(WindowsServer("10.0.0.31", "srv31.zzzqa.example.invalid"));
+            duringSearch.AddRange(vm.Targets.Select(t => t.Address));
+            return Task.FromResult<IReadOnlyList<Target>>([WindowsServer("10.0.0.100"), WindowsServer("10.0.0.9", "srv09.zzzqa.example.invalid"), WindowsServer("10.0.0.31")]);
+        };
+
+        await GoToTargets(vm);
+
+        // Schon vor dem Ende der Suche in der Liste, numerisch sortiert (als Text stünde 10.0.0.100 vor 10.0.0.31).
+        Assert.Equal(["10.0.0.9", "10.0.0.31", "10.0.0.100"], duringSearch);
+        Assert.Equal(["10.0.0.9", "10.0.0.31", "10.0.0.100"], vm.Targets.Select(t => t.Address));
+        // Der von Hand eingetragene Server wird ergänzt statt doppelt gelistet und bleibt ausgewählt.
+        var manual = vm.Targets.Single(t => t.Address == "10.0.0.31");
+        Assert.True(manual.Selected);
+        Assert.True(manual.FromDiscovery);
+        Assert.Equal("srv09.zzzqa.example.invalid", vm.Targets[0].HostName); // Endergebnis aktualisiert die Zeile
+        Assert.Equal(3, vm.ReadableCount);
+        Assert.Equal(0, vm.MissingAccessCount);
+
+        // Gegenprobe: Meldungen eines geschlossenen Laufs landen nicht in der Liste.
+        var oldFound = engine.LastRun!.Found!;
+        vm.BackCommand.Execute(null);
+        vm.BackCommand.Execute(null);
+        oldFound.Report(WindowsServer("10.0.0.77"));
+        Assert.Empty(vm.Targets);
+    }
+
+    [Fact]
+    public async Task Untouched_rows_follow_the_profiles_and_touched_rows_stay()
+    {
+        var (vm, engine, _) = Create();
+        engine.Discover = _ => Task.FromResult<IReadOnlyList<Target>>(
+        [
+            LinuxServer("10.0.0.20"),
+            LinuxServer("10.0.0.21"),
+        ]);
+        await GoToTargets(vm);
+        var (a, b) = (vm.Targets[0], vm.Targets[1]);
+        Assert.Equal(("fehlt", false), (a.Access, a.Selected));
+        Assert.Contains("SSH", a.Needs, StringComparison.Ordinal);
+        Assert.Equal(2, vm.MissingAccessCount);
+        b.Selected = true;
+        b.Selected = false; // bewusst abgewählt
+
+        vm.NewUserName = "zzzqa-ssh";
+        vm.NewPurpose = PurposeOption.Options.Single(o => o.Value == CredentialPurpose.Linux);
+        Assert.True(vm.AddCredential(Secret("x")));
+
+        Assert.Equal(("zzzqa-ssh", true, true), (a.Access, a.Supported, a.Selected));
+        Assert.Equal((true, false), (b.Supported, b.Selected)); // Entscheidung des Technikers bleibt
+        Assert.Equal((2, 0, 1), (vm.ReadableCount, vm.MissingAccessCount, vm.SelectedCount));
+
+        // Gegenprobe: Profil wieder entfernt, die nicht angefasste Zeile folgt zurück.
+        vm.RemoveCredentialCommand.Execute(vm.Credentials.Single());
+        Assert.Equal(("fehlt", false), (a.Access, a.Selected));
+        Assert.Equal(0, vm.SelectedCount);
+    }
+
+    [Fact]
+    public async Task Platform_chosen_in_the_row_changes_access_and_reaches_the_run()
+    {
+        var (vm, engine, _) = Create();
+        engine.Discover = _ => Task.FromResult<IReadOnlyList<Target>>(
+        [
+            new Target { Address = "10.0.0.40", OpenPorts = [22] },
+            new Target { Address = "10.0.0.41", OpenPorts = [22] },
+        ]);
+        vm.NewUserName = "zzzqa-net";
+        vm.NewPurpose = PurposeOption.Options.Single(o => o.Value == CredentialPurpose.Network);
+        Assert.True(vm.AddCredential(Secret("x")));
+        await GoToTargets(vm);
+        var row = vm.Targets.Single(t => t.Address == "10.0.0.40");
+        Assert.Equal((false, "Nicht erkannt", 8), (row.Supported, row.Group, row.GroupOrder));
+        Assert.True(row.PlatformEditable);
+
+        row.Platform = PlatformOption.Options.Single(o => o.Id == "aruba-cx");
+
+        Assert.Equal((true, true, "Netzwerkgerät", "Netzwerkgeräte und Firewalls", 6), (row.Supported, row.Selected, row.Kind, row.Group, row.GroupOrder));
+        Assert.Equal("zzzqa-net", row.Access);
+        await vm.NextCommand.ExecuteAsync(null);
+        var run = engine.LastRun!;
+        Assert.Equal([new NetworkDeviceEntry("10.0.0.40", "aruba-cx")], run.Devices!);
+        // Gegenprobe: Die Zeile ohne Plattform wird weder ausgelesen noch in die Geräteliste geschrieben.
+        Assert.Equal(["10.0.0.40"], run.CollectedTargets!.Select(t => t.Address));
+    }
+
+    [Fact]
+    public async Task Platform_from_the_advanced_list_is_shown_and_locked()
+    {
+        var (vm, engine, _) = Create();
+        vm.NetworkDevicesText = "10.0.0.50=aruba-cx"; // Suche an, findet aber nichts: Die Zeile kommt aus der Liste
+        await GoToTargets(vm);
+        var row = Assert.Single(vm.Targets);
+        Assert.Equal(("aruba-cx", false, "Netzwerkgerät"), (row.ListedPlatform, row.PlatformEditable, row.Kind));
+        Assert.True(row.Selected); // eingetragen wie von Hand
+
+        await vm.NextCommand.ExecuteAsync(null);
+        Assert.Equal([new NetworkDeviceEntry("10.0.0.50", "aruba-cx")], engine.LastRun!.Devices!);
+    }
+
+    [Fact]
+    public async Task Profile_only_for_marked_devices_reaches_the_engine_restricted()
+    {
+        var (vm, engine, _) = Create();
+        engine.Discover = _ => Task.FromResult<IReadOnlyList<Target>>([WindowsServer("10.0.0.10"), WindowsServer("10.0.0.11")]);
+        await GoToTargets(vm);
+        vm.NewOnlyMarked = true;
+        vm.NewProfileName = "ZZZ QA nur 11";
+        vm.NewUserName = @"ZZZQAdmin11";
+
+        Assert.False(vm.AddCredential(Secret("x")));
+        Assert.Contains("Keine Geräte markiert", vm.Error, StringComparison.Ordinal);
+
+        vm.Targets[1].IsMarked = true;
+        Assert.Equal(1, vm.MarkedCount);
+        vm.NewPurpose = PurposeOption.Options.Single(o => o.Value == CredentialPurpose.Bmc);
+        vm.NewUserName = "root";
+        Assert.False(vm.AddCredential(Secret("x"))); // BMC-Konto an einem Windows-Server: sagen, was dort nötig ist
+        Assert.Contains("passt zu keinem der markierten Geräte", vm.Error, StringComparison.Ordinal);
+        Assert.Contains("WMI", vm.Error, StringComparison.Ordinal);
+        Assert.Empty(vm.Credentials);
+
+        vm.NewPurpose = PurposeOption.Options.Single(o => o.Value == CredentialPurpose.Windows);
+        vm.NewUserName = @"ZZZQAdmin11";
+        Assert.True(vm.AddCredential(Secret("x")));
+        Assert.Equal("10.0.0.11", vm.Credentials.Single().Scope);
+        Assert.Contains("ZZZ QA nur 11", vm.Targets[1].Access, StringComparison.Ordinal);
+        Assert.DoesNotContain("ZZZ QA nur 11", vm.Targets[0].Access, StringComparison.Ordinal);
+
+        // Gegenprobe: ohne „nur markierte“ gilt das Profil wie bisher für alle passenden Geräte.
+        vm.NewOnlyMarked = false;
+        vm.NewProfileName = "ZZZ QA alle";
+        vm.NewUserName = @"ZZZQAdmin";
+        Assert.True(vm.AddCredential(Secret("x")));
+        Assert.Equal("alle passenden Geräte", vm.Credentials[1].Scope);
+        Assert.Contains("ZZZ QA alle", vm.Targets[0].Access, StringComparison.Ordinal);
+        Assert.DoesNotContain("ZZZ QA alle", vm.Targets[1].Access, StringComparison.Ordinal); // dort gilt die Ausnahme
+
+        await vm.NextCommand.ExecuteAsync(null);
+        var profiles = engine.LastRun!.CollectedProfiles!;
+        Assert.Equal(["10.0.0.11"], profiles.Single(p => p.Name == "ZZZ QA nur 11").RestrictTo!);
+        Assert.Null(profiles.Single(p => p.Name == "ZZZ QA alle").RestrictTo);
+    }
+
+    [Fact]
+    public async Task Going_back_to_the_project_drops_device_exceptions_but_keeps_general_profiles()
+    {
+        var (vm, engine, _) = Create();
+        engine.Discover = _ => Task.FromResult<IReadOnlyList<Target>>([WindowsServer("10.0.0.11")]);
+        await GoToTargets(vm);
+        vm.NewProfileName = "ZZZ QA allgemein";
+        vm.NewUserName = @"ZZZQAdmin";
+        Assert.True(vm.AddCredential(Secret("x")));
+        vm.Targets[0].IsMarked = true;
+        vm.NewOnlyMarked = true;
+        vm.NewProfileName = "ZZZ QA nur 11";
+        vm.NewUserName = @"ZZZQAdmin11";
+        Assert.True(vm.AddCredential(Secret("y")));
+        var exception = vm.Credentials[1].Profile;
+
+        vm.BackCommand.Execute(null); // Vorabprüfung: alles bleibt
+        Assert.Equal(2, vm.Credentials.Count);
+        vm.BackCommand.Execute(null); // Projekt: Bereiche oder Kunde können sich ändern
+
+        // Die Ausnahme hing an einer Adresse der alten Liste: weg und freigegeben. Positivkontrolle: das allgemeine Profil bleibt.
+        Assert.Equal(["ZZZ QA allgemein"], vm.Credentials.Select(c => c.Profile.Name));
+        Assert.Throws<ObjectDisposedException>(() => exception.Secret!.Length);
+    }
+
+    [Fact]
+    public async Task Advanced_list_and_row_platforms_reach_the_run_without_duplicates()
+    {
+        var (vm, engine, _) = Create();
+        vm.NetworkDevicesText = "10.0.0.50=aruba-cx";
+        // Die Suche findet das eingetragene Gerät auch: bleibt eine Zeile, gesperrt und ausgewählt.
+        engine.Discover = _ => Task.FromResult<IReadOnlyList<Target>>(
+            [new Target { Address = "10.0.0.50", OpenPorts = [22] }, new Target { Address = "10.0.0.51", OpenPorts = [22] }]);
+        await GoToTargets(vm);
+        var listed = vm.Targets.Single(t => t.Address == "10.0.0.50");
+        Assert.Equal((false, true, true), (listed.PlatformEditable, listed.Selected, listed.FromDiscovery));
+        Assert.Equal(2, vm.Targets.Count);
+
+        // Gegenprobe: Eine Plattform an der gesperrten Zeile (per Code gesetzt) erzeugt keinen zweiten Eintrag.
+        listed.Platform = PlatformOption.Options.Single(o => o.Id == "dell-os10");
+        vm.Targets.Single(t => t.Address == "10.0.0.51").Platform = PlatformOption.Options.Single(o => o.Id == "aruba-cx");
+        await vm.NextCommand.ExecuteAsync(null);
+
+        Assert.Equal([new NetworkDeviceEntry("10.0.0.50", "aruba-cx"), new NetworkDeviceEntry("10.0.0.51", "aruba-cx")], engine.LastRun!.Devices!);
+    }
+
+    [Fact]
+    public async Task Cancelled_search_keeps_the_hits_found_so_far()
+    {
+        var (vm, engine, _) = CreateManual();
+        await GoToTargets(vm);
+        engine.ReportLive = false;
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        engine.Discover = async ct =>
+        {
+            engine.LastRun!.Found!.Report(WindowsServer("10.0.0.12"));
+            started.SetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+            return [];
+        };
+        var running = vm.DiscoverCommand.ExecuteAsync(null);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        vm.CancelCommand.Execute(null);
+        await running.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        Assert.Contains(vm.Targets, t => t.Address == "10.0.0.12");
+        Assert.Contains("steht in der Liste", vm.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Only_marked_is_reset_after_adding_and_for_a_new_run()
+    {
+        var (vm, engine, _) = Create();
+        engine.Discover = _ => Task.FromResult<IReadOnlyList<Target>>([WindowsServer("10.0.0.11")]);
+        await GoToTargets(vm);
+        vm.Targets[0].IsMarked = true;
+        vm.NewOnlyMarked = true;
+        vm.NewUserName = @"ZZZQA";
+        Assert.True(vm.AddCredential(Secret("x")));
+        Assert.False(vm.NewOnlyMarked); // das nächste Profil gilt wieder für alle passenden Geräte
+        vm.NewUserName = @"ZZZQA";
+        Assert.True(vm.AddCredential(Secret("x")));
+        Assert.Null(vm.Credentials[1].Profile.RestrictTo);
+
+        vm.NewOnlyMarked = true;
+        vm.NewRunCommand.Execute(null);
+        Assert.False(vm.NewOnlyMarked);
+    }
+
+    [Fact]
+    public async Task Marked_devices_where_the_profile_does_not_fit_are_left_out_and_named()
+    {
+        var (vm, engine, _) = Create();
+        var bmc = new Target { Address = "10.0.0.100", OpenPorts = [443], Kind = TargetKind.Bmc };
+        bmc.Fingerprints["redfish.version"] = "1.15.0";
+        engine.Discover = _ => Task.FromResult<IReadOnlyList<Target>>([WindowsServer("10.0.0.11"), WindowsServer("10.0.0.9"), bmc]);
+        await GoToTargets(vm);
+        foreach (var t in vm.Targets) t.IsMarked = true;
+        vm.NewOnlyMarked = true;
+        vm.NewProfileName = "ZZZ QA Windows";
+        vm.NewUserName = @"ZZZQAdmin";
+        vm.NewPurpose = PurposeOption.Options.Single(o => o.Value == CredentialPurpose.Windows);
+
+        Assert.True(vm.AddCredential(Secret("x")));
+
+        var profile = vm.Credentials.Single().Profile;
+        Assert.Equal(["10.0.0.11", "10.0.0.9"], profile.RestrictTo!.Order());
+        Assert.Equal("10.0.0.9, 10.0.0.11", vm.Credentials.Single().Scope); // numerisch sortiert
+        Assert.Contains("10.0.0.100", vm.Error, StringComparison.Ordinal); // das BMC wird genannt
+    }
+
+    [Fact]
+    public void Platform_never_becomes_null()
+    {
+        var item = new TargetItem(WindowsServer("10.0.0.5"), fromDiscovery: true);
+        item.Platform = null!;
+        Assert.Same(PlatformOption.Automatic, item.Platform);
+        // Positivkontrolle: eine echte Wahl bleibt.
+        item.Platform = PlatformOption.Options[1];
+        Assert.Same(PlatformOption.Options[1], item.Platform);
+    }
+
+    [Fact]
+    public void Platform_options_have_no_duplicates()
+    {
+        Assert.Equal(PlatformOption.Options.Count, PlatformOption.Options.Select(o => o.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+    }
+
+    [Fact]
+    public void Access_needs_have_a_text_for_every_kind()
+    {
+        foreach (var kind in Enum.GetValues<TargetKind>())
+            Assert.False(string.IsNullOrWhiteSpace(AccessNeeds.For(new Target { Address = "192.0.2.1", Kind = kind })));
+        // Gegenprobe: nicht überall derselbe Standardtext.
+        Assert.NotEqual(AccessNeeds.For(new Target { Address = "192.0.2.1", Kind = TargetKind.Windows }),
+            AccessNeeds.For(new Target { Address = "192.0.2.1" }));
+    }
+
+    [Theory]
+    [InlineData("10.0.0.9", "10.0.0.10", -1)]
+    [InlineData("10.0.0.100", "10.0.0.31", 1)]
+    [InlineData("10.0.0.5", "2001:db8::1", -1)]
+    [InlineData("2001:db8::1", "srv01", -1)]
+    [InlineData("SRV01", " srv01 ", 0)]
+    public void Target_order_is_numeric_then_ipv6_then_names(string a, string b, int sign)
+    {
+        Assert.Equal(sign, Math.Sign(TargetOrder.Compare(a, b)));
+        Assert.Equal(-sign, Math.Sign(TargetOrder.Compare(b, a)));
+        // Die Oberfläche sortiert nach dem Schlüssel als Text: gleiche Reihenfolge.
+        Assert.Equal(sign, Math.Sign(string.CompareOrdinal(TargetOrder.SortKey(a), TargetOrder.SortKey(b))));
     }
 
     [Fact]
@@ -645,9 +970,8 @@ public sealed class WizardViewModelTests
         await GoToTargets(vm);
         var first = engine.LastRun!;
 
-        vm.BackCommand.Execute(null); // → Zugangsdaten: Lauf bleibt
+        vm.BackCommand.Execute(null); // → Vorabprüfung: Lauf bleibt
         Assert.False(first.Disposed);
-        vm.BackCommand.Execute(null); // → Vorabprüfung
         vm.BackCommand.Execute(null); // → Projekt: Bereiche können sich ändern
         Assert.True(first.Disposed);
         Assert.Empty(vm.Targets);
@@ -819,8 +1143,7 @@ public sealed class WizardViewModelTests
     {
         var (vm, _, _) = CreateManual(); // Bereich 10.0.0.0/24 vorhanden, Suche aus
         await vm.NextCommand.ExecuteAsync(null);
-        await vm.NextCommand.ExecuteAsync(null);
-        Assert.False(vm.DiscoverCommand.CanExecute(null)); // Gegenprobe: in Schritt 3 nicht
+        Assert.False(vm.DiscoverCommand.CanExecute(null)); // Gegenprobe: in der Vorabprüfung nicht
         await vm.NextCommand.ExecuteAsync(null);
         Assert.True(vm.DiscoverCommand.CanExecute(null));
     }
@@ -848,7 +1171,7 @@ public sealed class WizardViewModelTests
         vm.CancelCommand.Execute(null);
         await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         Assert.False(vm.IsBusy);
-        Assert.Equal("Suche abgebrochen.", vm.Error);
+        Assert.Equal("Suche abgebrochen. Was bis dahin gefunden wurde, steht in der Liste.", vm.Error);
         Assert.True(vm.NextCommand.CanExecute(null));
     }
 
@@ -963,9 +1286,9 @@ public sealed class WizardViewModelTests
         var (vm, engine, _) = CreateManual();
         engine.StartFailure = new IOException("Ordner gesperrt");
         await vm.NextCommand.ExecuteAsync(null);
-        await vm.NextCommand.ExecuteAsync(null);
-        await vm.NextCommand.ExecuteAsync(null);
+        await vm.NextCommand.ExecuteAsync(null); // Geräte: der Lauf wird hier angelegt
         Assert.Contains("Ordner gesperrt", vm.Error);
+        Assert.Empty(vm.Targets);
         Assert.False(vm.IsBusy);
         Assert.True(vm.BackCommand.CanExecute(null));
     }
@@ -992,7 +1315,6 @@ public sealed class WizardViewModelTests
         var (vm, engine, _) = CreateManual();
         await GoToTargets(vm);
         var oldProgress = engine.LastRun!.Progress;
-        vm.BackCommand.Execute(null);
         vm.BackCommand.Execute(null);
         vm.BackCommand.Execute(null); // Projekt: Lauf geschlossen
 

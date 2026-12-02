@@ -104,6 +104,10 @@
         <Setter Property="CanUserDeleteRows" Value="False" />
         <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling" />
     </Style>
+    <!-- Markierte Zeilen nur dezent hinterlegen: Die volle Akzentfläche von Fluent machte hellen und grünen Zelltext unlesbar.
+         Fluent liest diese beiden Schlüssel in seiner Zeilenvorlage. -->
+    <SolidColorBrush x:Key="DataGridRowSelectedBackgroundThemeBrush" Color="#3322C3E6" />
+    <SolidColorBrush x:Key="DataGridRowSelectedForegroundThemeBrush" Color="{StaticResource LsTextColor}" />
 
     <!-- Text -->
     <Style x:Key="Eyebrow" TargetType="TextBlock">

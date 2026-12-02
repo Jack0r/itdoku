@@ -5,9 +5,9 @@ using ItDoku.ViewModels;
 
 namespace ItDoku.App.Views;
 
-public partial class CredentialsStep : UserControl
+public partial class CredentialsPanel : UserControl
 {
-    public CredentialsStep() => InitializeComponent();
+    public CredentialsPanel() => InitializeComponent();
 
     /// <summary>Eingetippte, nicht hinzugefügte Kennwörter verwerfen (Schritt- oder Artwechsel, Schließen).</summary>
     public void ClearSecrets()
@@ -29,6 +29,12 @@ public partial class CredentialsStep : UserControl
         using var enable = EnableInput.SecurePassword;
         if (!vm.AddCredential(password, privacy, vm.NewShowsEnable ? enable : null)) return;
         ClearSecrets();
+    }
+
+    /// <summary>Aufgeklappte Hinweise ins Bild holen: Sie liegen sonst unterhalb des sichtbaren Bereichs.</summary>
+    private void OnHintsExpanded(object sender, RoutedEventArgs e)
+    {
+        if (sender is Expander expander) expander.Dispatcher.BeginInvoke(() => expander.BringIntoView(), System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     private void OnPasswordKeyDown(object sender, KeyEventArgs e)

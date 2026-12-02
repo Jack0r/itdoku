@@ -27,7 +27,7 @@ public static class CollectorCatalog
         collector.CredentialKinds.Contains(profile.Kind)
         && (profile.Purpose == CredentialPurpose.All || profile.Purpose == collector.Purpose)
         && collector.Accepts(profile)
-        && (target is null || collector.Accepts(profile, target))
+        && (target is null || collector.Accepts(profile, target) && profile.AppliesTo(target.Address))
         // Ein DC hat keine lokalen Konten: „admin“ oder „.\admin“ träfe dort das gleichnamige Domänenkonto (Fehlversuch,
         // womöglich Sperre) und sperrte das Profil für die Server, für die es gedacht war. Gilt für jeden Collector am DC außer
         // WLAN-Controllern: Deren Konten verwaltet der Controller selbst (selbst betrieben oft auf dem einzigen Server, also dem DC).
@@ -109,7 +109,9 @@ public static class CollectorCatalog
 
     /// <summary>
     /// Plant die Aufträge: je Ziel jeder passende Collector, mit allen Profilen passender Art
-    /// in der vom Techniker festgelegten Reihenfolge.
+    /// in der vom Techniker festgelegten Reihenfolge. Passt ein auf bestimmte Geräte eingeschränktes Profil, gehen an dieses
+    /// Ziel nur die eingeschränkten (Ausnahme je Gerät): Ein allgemeines Profil mit anderem Kennwort würde dort sonst zuerst
+    /// abgelehnt, für den ganzen Lauf gesperrt und zählte beim Kunden als Fehlversuch.
     /// </summary>
     public static IReadOnlyList<CollectJob> Plan(IEnumerable<Target> targets, IReadOnlyList<CredentialProfile> profiles, IEnumerable<ICollector>? collectors = null)
     {
@@ -120,7 +122,9 @@ public static class CollectorCatalog
         {
             foreach (var c in list.Where(c => c.AppliesTo(target)))
             {
-                IReadOnlyList<CredentialProfile?> creds = c.Order(profiles.Where(p => Fits(c, p, target))).ToArray();
+                var fitting = profiles.Where(p => Fits(c, p, target)).ToArray();
+                if (fitting.Any(p => p.RestrictTo is not null)) fitting = fitting.Where(p => p.RestrictTo is not null).ToArray();
+                IReadOnlyList<CredentialProfile?> creds = c.Order(fitting).ToArray();
                 // Windows ohne eigenes Profil: angemeldetes Konto (Kerberos) verwenden.
                 if (creds.Count == 0 && c.CredentialKinds.Contains(CredentialKind.CurrentUser)) creds = [null];
                 if (creds.Count == 0) continue;

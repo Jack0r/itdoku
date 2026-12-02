@@ -37,7 +37,9 @@ public sealed class DiscoveryOptions
 /// </summary>
 public sealed class DiscoveryService(TransportSettings transport, IProgress<RunEvent> progress)
 {
-    public async Task<IReadOnlyList<Target>> DiscoverAsync(IEnumerable<IpRange> ranges, DiscoveryOptions options, CancellationToken ct)
+    /// <param name="found">Meldet jedes gefundene System sofort (fertig eingeordnet), damit die Liste schon während der Suche wächst.</param>
+    public async Task<IReadOnlyList<Target>> DiscoverAsync(IEnumerable<IpRange> ranges, DiscoveryOptions options, CancellationToken ct,
+        IProgress<Target>? found = null)
     {
         var rangeList = ranges.ToArray();
         foreach (var r in rangeList.Where(r => !r.IsIPv4))
@@ -60,7 +62,7 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
             Report(RunEventLevel.Warning, $"DNS-Rückwärtsauflösung abgeschaltet: Der Rechner nutzt öffentliche DNS-Server ({string.Join(", ", SafeDns.PublicDnsServers())}).");
 
         Report(RunEventLevel.Info, $"Suche in {hosts.Length} Adressen ({string.Join(", ", rangeList.Select(r => r.Text))})");
-        var found = new ConcurrentBag<Target>();
+        var hits = new ConcurrentBag<Target>();
         var done = 0;
         await Parallel.ForEachAsync(hosts, new ParallelOptions { MaxDegreeOfParallelism = options.Parallelism, CancellationToken = ct }, async (ip, token) =>
         {
@@ -68,7 +70,8 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
             var n = Interlocked.Increment(ref done);
             if (target is not null)
             {
-                found.Add(target);
+                hits.Add(target);
+                found?.Report(target);
                 Report(RunEventLevel.Success, $"gefunden: {Describe(target)}", target.DisplayName, null, n, hosts.Length);
             }
             else if (n % 64 == 0 || n == hosts.Length)
@@ -77,7 +80,7 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
             }
         }).ConfigureAwait(false);
 
-        var result = found.OrderBy(t => IPAddress.Parse(t.Address).GetAddressBytes(), ByteComparer.Instance).ToArray();
+        var result = hits.OrderBy(t => IPAddress.Parse(t.Address).GetAddressBytes(), ByteComparer.Instance).ToArray();
         Report(RunEventLevel.Success, $"{result.Length} Systeme gefunden");
         return result;
     }
