@@ -1,8 +1,5 @@
-﻿using System.Collections.Specialized;
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Windows;
-using System.Windows.Input;
-using System.Windows.Threading;
 using ItDoku.ViewModels;
 
 namespace ItDoku.App;
@@ -20,43 +17,38 @@ public partial class MainWindow : Window
         InitializeComponent();
         _vm = new WizardViewModel(new RunEngine(), new WpfShell(this));
         DataContext = _vm;
-        _vm.Events.CollectionChanged += OnEventsChanged;
         _vm.PropertyChanged += OnViewModelChanged;
+        SourceInitialized += (_, _) =>
+        {
+            DarkTitleBar.Apply(this);
+            FitToWorkArea();
+        };
         Loaded += (_, _) =>
         {
             if (smokeExit) Close();
-            else CustomerBox.Focus();
+            else ProjectView.FocusCustomer();
         };
         Closing += OnClosing;
         Closed += (_, _) =>
         {
-            PasswordInput.Clear();
-            PrivacyInput.Clear();
-            EnableInput.Clear();
+            CredentialsView.ClearSecrets();
             _vm.Dispose();
         };
     }
 
     /// <summary>
-    /// Kennwort direkt als SecureString aus der PasswordBox übergeben; es wird nie an einen string gebunden.
-    /// SecurePassword liefert bei jedem Zugriff eine neue Kopie: die wird hier freigegeben.
+    /// Auf kleinen Bildschirmen (RDP mit 1366×768, 125 % Skalierung) passt das Fenster sonst nicht ganz hinein und die
+    /// Fußzeile mit „Weiter“ läge außerhalb.
     /// </summary>
-    private void OnAddCredential(object sender, RoutedEventArgs e)
+    private void FitToWorkArea()
     {
-        using var password = PasswordInput.SecurePassword;
-        using var privacy = PrivacyInput.SecurePassword;
-        using var enable = EnableInput.SecurePassword;
-        if (!_vm.AddCredential(password, privacy, _vm.NewShowsEnable ? enable : null)) return;
-        PasswordInput.Clear();
-        PrivacyInput.Clear();
-        EnableInput.Clear();
-    }
-
-    private void OnPasswordKeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key != Key.Enter) return;
-        e.Handled = true;
-        OnAddCredential(sender, e);
+        var area = SystemParameters.WorkArea;
+        MinWidth = Math.Min(MinWidth, area.Width);
+        MinHeight = Math.Min(MinHeight, area.Height);
+        Width = Math.Min(Width, area.Width);
+        Height = Math.Min(Height, area.Height);
+        Left = area.Left + (area.Width - Width) / 2;
+        Top = area.Top + (area.Height - Height) / 2;
     }
 
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
@@ -66,22 +58,8 @@ public partial class MainWindow : Window
         if (e.PropertyName == nameof(WizardViewModel.Step) && _vm.Step != WizardStep.Credentials
             || e.PropertyName == nameof(WizardViewModel.NewKind))
         {
-            PasswordInput.Clear();
-            PrivacyInput.Clear();
-            EnableInput.Clear();
+            CredentialsView.ClearSecrets();
         }
-    }
-
-    private void OnEventsChanged(object? sender, NotifyCollectionChangedEventArgs e)
-    {
-        if (e.Action != NotifyCollectionChangedAction.Add || e.NewItems is not { Count: > 0 } items) return;
-        // Nicht hier scrollen: Dieser Handler kann vor dem der Liste laufen; ScrollIntoView misst dann die Liste mit der
-        // neuen Anzahl, bevor sie vom neuen Eintrag weiß („ItemsControl ist nicht konsistent“, bei der Suche gesehen).
-        var last = items[items.Count - 1];
-        Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
-        {
-            if (EventList.IsVisible && EventList.Items.Contains(last)) EventList.ScrollIntoView(last);
-        });
     }
 
     private async void OnClosing(object? sender, CancelEventArgs e)

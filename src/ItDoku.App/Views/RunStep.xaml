@@ -1,0 +1,64 @@
+<UserControl x:Class="ItDoku.App.Views.RunStep"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:local="clr-namespace:ItDoku.App"
+             xmlns:vm="clr-namespace:ItDoku.ViewModels;assembly=ItDoku.ViewModels"
+             mc:Ignorable="d" d:DataContext="{d:DesignInstance Type=vm:WizardViewModel}">
+    <DockPanel>
+        <StackPanel DockPanel.Dock="Top">
+            <TextBlock Style="{StaticResource Eyebrow}" Text="SCHRITT 05" />
+            <TextBlock Style="{StaticResource Heading}" Text="Auslesen" />
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <StackPanel Margin="0,0,40,0">
+                            <TextBlock Style="{StaticResource KpiValue}" Text="{Binding Completed}" Foreground="{StaticResource LsAccentText}" />
+                            <TextBlock Style="{StaticResource KpiLabel}" Text="Abfragen fertig" />
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource KpiValue}" Text="{Binding Total}" />
+                            <TextBlock Style="{StaticResource KpiLabel}" Text="Abfragen gesamt" />
+                        </StackPanel>
+                    </StackPanel>
+                    <ProgressBar Height="6" Value="{Binding Completed}" Margin="0,14,0,10">
+                        <ProgressBar.Style>
+                            <Style TargetType="ProgressBar" BasedOn="{StaticResource {x:Type ProgressBar}}">
+                                <Setter Property="Maximum" Value="{Binding Total}" />
+                                <Style.Triggers>
+                                    <!-- Solange die Zahl der Abfragen noch nicht feststeht, wäre 0 von 0 ein voller Balken. -->
+                                    <DataTrigger Binding="{Binding Total}" Value="0">
+                                        <Setter Property="Maximum" Value="1" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ProgressBar.Style>
+                    </ProgressBar>
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse Width="8" Height="8" Fill="{StaticResource LsAccent}" VerticalAlignment="Center" Margin="0,0,8,0" local:Motion.Pulse="True"
+                                 Visibility="{Binding IsBusy, Converter={StaticResource BoolVisible}}" />
+                        <TextBlock Text="{Binding CurrentActivity}" Foreground="{StaticResource LsMuted}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+        <Border Style="{StaticResource Card}" Padding="4" Margin="0">
+            <ListBox x:Name="EventList" ItemsSource="{Binding Events}" FontFamily="{StaticResource Mono}" FontSize="12" Background="Transparent" BorderThickness="0"
+                     VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource DefaultListBoxItemStyle}">
+                        <Setter Property="Padding" Value="8,2" />
+                        <Setter Property="MinHeight" Value="0" />
+                        <Setter Property="local:Motion.FadeInOnLoad" Value="True" />
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding Converter={StaticResource EventText}}" Foreground="{Binding Level, Converter={StaticResource LevelBrush}}" TextWrapping="Wrap" />
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Border>
+    </DockPanel>
+</UserControl>

@@ -10,6 +10,7 @@ Alle Versionen zentral in `Directory.Packages.props`, festgenagelt per `packages
 | System.DirectoryServices.Protocols | 10.0.15 | MIT | LDAP zu Domänencontrollern (SafeLdap); kam schon über Microsoft.PowerShell.SDK mit, jetzt direkt deklariert |
 | DocumentFormat.OpenXml | 3.5.1 | MIT | Word-Dokument ohne installiertes Office; RVTools-Exporte (xlsx) lesen |
 | CommunityToolkit.Mvvm | 8.4.2 | MIT | WPF-Oberfläche (MVVM) |
+| PresentationFramework.Fluent (Teil der WPF-Laufzeit, kein NuGet-Paket) | 10.0 | MIT | Fluent-Dunkelthema als Grundlage des Leitstand-Designs; liegt im Paket wie die übrige Laufzeit |
 | xunit.v3 | 4.0.3 | Apache-2.0 | Tests (nur Entwicklung) |
 
 Testdaten (nur im Testprojekt, nicht im ausgelieferten Paket):

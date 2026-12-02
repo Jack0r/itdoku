@@ -1,0 +1,34 @@
+<UserControl x:Class="ItDoku.App.Views.ResultStep"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="clr-namespace:ItDoku.ViewModels;assembly=ItDoku.ViewModels"
+             mc:Ignorable="d" d:DataContext="{d:DesignInstance Type=vm:WizardViewModel}">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel MaxWidth="900" HorizontalAlignment="Left" Margin="0,0,12,0">
+            <TextBlock Style="{StaticResource Eyebrow}" Text="SCHRITT 06" />
+            <TextBlock Style="{StaticResource Heading}" Text="Ergebnis" />
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" Margin="0,0,0,14" LineHeight="20" />
+                    <WrapPanel>
+                        <Button Style="{StaticResource PrimaryButton}" Content="Word-Dokument öffnen" Command="{Binding OpenWordCommand}" Margin="0,0,8,6" />
+                        <Button Content="HTML-Ansicht öffnen" Command="{Binding OpenHtmlCommand}" Margin="0,0,8,6" />
+                        <Button Content="Laufordner öffnen" Command="{Binding OpenFolderCommand}" Margin="0,0,8,6" />
+                    </WrapPanel>
+                    <TextBlock Text="{Binding RunDirectory}" FontFamily="{StaticResource Mono}" FontSize="12" Foreground="{StaticResource LsFaint}"
+                               TextWrapping="Wrap" Margin="0,8,0,0" />
+                </StackPanel>
+            </Border>
+            <TextBlock Style="{StaticResource Hint}" Text="PDF für den Kunden: das Word-Dokument nach dem Feinschliff in Word über „Speichern unter → PDF“ ablegen." />
+            <Border Style="{StaticResource CalloutWarning}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource HintWarning}" Text="Der Laufordner enthält Kundendaten (Rohdaten, Audit-Log, Dokumente). Nach dem Einsatz vom Jump-Host entfernen." />
+                    <TextBlock Style="{StaticResource HintWarning}" Text="Hinweis: ITDoku selbst hinterlässt keine Spuren im Profil, Word, Browser und Explorer aber schon (zuletzt verwendete Dateien, Verlauf). Dokumente möglichst erst auf dem eigenen Rechner öffnen." />
+                </StackPanel>
+            </Border>
+            <Button Content="Neuer Lauf" Command="{Binding NewRunCommand}" HorizontalAlignment="Left" Margin="0,8,0,0" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

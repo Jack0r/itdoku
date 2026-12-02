@@ -1,0 +1,91 @@
+<UserControl x:Class="ItDoku.App.Views.TargetsStep"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:local="clr-namespace:ItDoku.App"
+             xmlns:vm="clr-namespace:ItDoku.ViewModels;assembly=ItDoku.ViewModels"
+             mc:Ignorable="d" d:DataContext="{d:DesignInstance Type=vm:WizardViewModel}">
+    <UserControl.Resources>
+        <Style x:Key="CellText" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+    </UserControl.Resources>
+    <DockPanel>
+        <StackPanel DockPanel.Dock="Top">
+            <TextBlock Style="{StaticResource Eyebrow}" Text="SCHRITT 04" />
+            <TextBlock Style="{StaticResource Heading}" Text="Systeme auswählen" />
+            <TextBlock Style="{StaticResource Hint}" MaxWidth="1060" HorizontalAlignment="Left"
+                       Text="Vorausgewählt ist jedes System, das ITDoku mit den eingetragenen Zugangsdaten auslesen kann (Spalte „Wird ausgelesen“). Die übrigen sind nur aufgelistet; ein System lässt sich auch von Hand anhaken." />
+            <DockPanel Margin="0,0,0,10">
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                    <Button Content="Erneut suchen" Command="{Binding DiscoverCommand}" Margin="0" />
+                    <Button Content="Alle" Command="{Binding SelectAllCommand}">
+                        <Button.CommandParameter><x:Static Member="local:Boxes.True" /></Button.CommandParameter>
+                    </Button>
+                    <Button Content="Keine" Command="{Binding SelectAllCommand}">
+                        <Button.CommandParameter><x:Static Member="local:Boxes.False" /></Button.CommandParameter>
+                    </Button>
+                </StackPanel>
+                <Button DockPanel.Dock="Right" Content="Hinzufügen" Command="{Binding AddTargetCommand}" />
+                <TextBox AutomationProperties.Name="Weiteres System" Text="{Binding AddTargetText, UpdateSourceTrigger=PropertyChanged}" Margin="16,0,0,0"
+                         ToolTip="Name oder Adresse eines weiteren Systems" FontFamily="{StaticResource Mono}">
+                    <TextBox.InputBindings>
+                        <KeyBinding Key="Return" Command="{Binding AddTargetCommand}" />
+                    </TextBox.InputBindings>
+                </TextBox>
+            </DockPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,8" Visibility="{Binding IsBusy, Converter={StaticResource BoolVisible}}">
+                <Ellipse Width="8" Height="8" Fill="{StaticResource LsAccent}" VerticalAlignment="Center" Margin="0,0,8,0" local:Motion.Pulse="True" />
+                <TextBlock Text="{Binding CurrentActivity}" Foreground="{StaticResource LsMuted}" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+        </StackPanel>
+        <DataGrid AutomationProperties.AutomationId="TargetsGrid" ItemsSource="{Binding Targets}" IsReadOnly="False">
+            <DataGrid.RowStyle>
+                <Style TargetType="DataGridRow" BasedOn="{StaticResource DefaultDataGridRowStyle}">
+                    <Setter Property="local:Motion.FadeInOnLoad" Value="True" />
+                </Style>
+            </DataGrid.RowStyle>
+            <DataGrid.Columns>
+                <DataGridTemplateColumn Header="" Width="44">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <CheckBox IsChecked="{Binding Selected, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" MinWidth="0" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="Adresse" Binding="{Binding Address, Mode=OneWay}" IsReadOnly="True" Width="130">
+                    <DataGridTextColumn.ElementStyle>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="FontFamily" Value="{StaticResource Mono}" />
+                            <Setter Property="VerticalAlignment" Value="Center" />
+                        </Style>
+                    </DataGridTextColumn.ElementStyle>
+                </DataGridTextColumn>
+                <DataGridTextColumn Header="Name" Binding="{Binding HostName, Mode=OneWay}" IsReadOnly="True" Width="2*" MinWidth="120" ElementStyle="{StaticResource CellText}" />
+                <DataGridTextColumn Header="Art" Binding="{Binding Kind, Mode=OneWay}" IsReadOnly="True" Width="2*" MinWidth="110" ElementStyle="{StaticResource CellText}" />
+                <DataGridTextColumn Header="Offene Ports" Binding="{Binding Ports, Mode=OneWay}" IsReadOnly="True" Width="2*" MinWidth="110">
+                    <DataGridTextColumn.ElementStyle>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="FontFamily" Value="{StaticResource Mono}" />
+                            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                            <Setter Property="VerticalAlignment" Value="Center" />
+                            <Setter Property="ToolTip" Value="{Binding Ports}" />
+                        </Style>
+                    </DataGridTextColumn.ElementStyle>
+                </DataGridTextColumn>
+                <DataGridTextColumn Header="Merkmale" Binding="{Binding Details, Mode=OneWay}" IsReadOnly="True" Width="3*" MinWidth="120">
+                    <DataGridTextColumn.ElementStyle>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                            <Setter Property="VerticalAlignment" Value="Center" />
+                            <Setter Property="ToolTip" Value="{Binding Details}" />
+                        </Style>
+                    </DataGridTextColumn.ElementStyle>
+                </DataGridTextColumn>
+                <DataGridCheckBoxColumn Header="Wird ausgelesen" Binding="{Binding Supported, Mode=OneWay}" IsReadOnly="True" Width="Auto" />
+            </DataGrid.Columns>
+        </DataGrid>
+    </DockPanel>
+</UserControl>

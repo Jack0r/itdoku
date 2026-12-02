@@ -88,31 +88,21 @@ public sealed class EventTextConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
+/// <summary>Farbe einer Meldung; die Farben stehen im Leitstand-Design (Themes/Leitstand.xaml).</summary>
 public sealed class LevelBrushConverter : IValueConverter
 {
-    private static readonly System.Windows.Media.Brush Error = Freeze(0xC0, 0x00, 0x00);
-    private static readonly System.Windows.Media.Brush Warning = Freeze(0x9C, 0x57, 0x00);
-    private static readonly System.Windows.Media.Brush Success = Freeze(0x37, 0x86, 0x3C);
-    private static readonly System.Windows.Media.Brush Step = Freeze(0x70, 0x70, 0x70);
-    private static readonly System.Windows.Media.Brush Normal = Freeze(0x20, 0x20, 0x20);
-
-    private static System.Windows.Media.Brush Freeze(byte r, byte g, byte b)
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => ThemeBrush(value switch
     {
-        var brush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(r, g, b));
-        brush.Freeze();
-        return brush;
-    }
-
-    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value switch
-    {
-        ItDoku.Core.Model.RunEventLevel.Error => Error,
-        ItDoku.Core.Model.RunEventLevel.Warning => Warning,
-        ItDoku.Core.Model.RunEventLevel.Success => Success,
-        ItDoku.Core.Model.RunEventLevel.Step => Step,
-        _ => Normal,
-    };
+        ItDoku.Core.Model.RunEventLevel.Error => "LevelError",
+        ItDoku.Core.Model.RunEventLevel.Warning => "LevelWarning",
+        ItDoku.Core.Model.RunEventLevel.Success => "LevelSuccess",
+        ItDoku.Core.Model.RunEventLevel.Step => "LevelStep",
+        _ => "LevelNormal",
+    });
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
+
+    internal static object ThemeBrush(string key) => Application.Current?.TryFindResource(key) ?? DependencyProperty.UnsetValue;
 }
 
 public sealed class CheckStatusConverter : IValueConverter
@@ -125,6 +115,20 @@ public sealed class CheckStatusConverter : IValueConverter
         ItDoku.Core.CheckStatus.Error => "Fehler",
         _ => "",
     };
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
+/// <summary>Farbe des Prüfergebnisses der Vorabprüfung.</summary>
+public sealed class CheckStatusBrushConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => LevelBrushConverter.ThemeBrush(value switch
+    {
+        ItDoku.Core.CheckStatus.Ok => "LevelSuccess",
+        ItDoku.Core.CheckStatus.Warning => "LevelWarning",
+        ItDoku.Core.CheckStatus.Error => "LevelError",
+        _ => "LevelInfo",
+    });
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
 }

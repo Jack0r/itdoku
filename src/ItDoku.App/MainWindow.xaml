@@ -4,45 +4,42 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:ItDoku.App"
+        xmlns:views="clr-namespace:ItDoku.App.Views"
         xmlns:vm="clr-namespace:ItDoku.ViewModels;assembly=ItDoku.ViewModels"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:WizardViewModel}"
-        Title="ITDoku – IT-Dokumentation (nur lesend)" Height="720" Width="1040" MinHeight="560" MinWidth="820"
-        WindowStartupLocation="CenterScreen" FontSize="13">
-    <Window.Resources>
-        <local:EventTextConverter x:Key="EventText" />
-        <local:LevelBrushConverter x:Key="LevelBrush" />
-        <local:CheckStatusConverter x:Key="CheckText" />
-        <Style x:Key="StepPill" TargetType="Border">
-            <Setter Property="Padding" Value="12,6" />
-            <Setter Property="Margin" Value="0,0,6,0" />
-            <Setter Property="CornerRadius" Value="3" />
-            <Setter Property="Background" Value="#EDEDED" />
-            <Style.Triggers>
-                <Trigger Property="Tag" Value="current">
-                    <Setter Property="Background" Value="#1F3864" />
-                    <Setter Property="TextElement.Foreground" Value="White" />
-                </Trigger>
-                <Trigger Property="Tag" Value="done">
-                    <Setter Property="Background" Value="#D9E2F3" />
-                </Trigger>
-            </Style.Triggers>
-        </Style>
-    </Window.Resources>
-
+        Title="ITDoku – IT-Dokumentation (nur lesend)" Height="780" Width="1180" MinHeight="600" MinWidth="880"
+        WindowStartupLocation="CenterScreen" FontSize="13"
+        Background="{StaticResource LsBg}" Foreground="{StaticResource LsText}">
     <DockPanel>
-        <!-- Schrittanzeige -->
-        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="16,14,16,8">
-            <Border Style="{StaticResource StepPill}" Tag="{Binding Step, Converter={StaticResource StepState}, ConverterParameter=Project}"><TextBlock Text="1 Projekt" /></Border>
-            <Border Style="{StaticResource StepPill}" Tag="{Binding Step, Converter={StaticResource StepState}, ConverterParameter=Preflight}"><TextBlock Text="2 Vorabprüfung" /></Border>
-            <Border Style="{StaticResource StepPill}" Tag="{Binding Step, Converter={StaticResource StepState}, ConverterParameter=Credentials}"><TextBlock Text="3 Zugangsdaten" /></Border>
-            <Border Style="{StaticResource StepPill}" Tag="{Binding Step, Converter={StaticResource StepState}, ConverterParameter=Targets}"><TextBlock Text="4 Systeme" /></Border>
-            <Border Style="{StaticResource StepPill}" Tag="{Binding Step, Converter={StaticResource StepState}, ConverterParameter=Run}"><TextBlock Text="5 Auslesen" /></Border>
-            <Border Style="{StaticResource StepPill}" Tag="{Binding Step, Converter={StaticResource StepState}, ConverterParameter=Result}"><TextBlock Text="6 Ergebnis" /></Border>
-        </StackPanel>
+        <!-- Kopf: Name, Kunde, Zusagen und Schrittanzeige -->
+        <Border DockPanel.Dock="Top" Background="{StaticResource LsSurface}" BorderBrush="{StaticResource LsStroke}" BorderThickness="0,0,0,1" Padding="24,14,24,0">
+            <StackPanel>
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Style="{StaticResource Badge}"><TextBlock Text="● nur lesend" /></Border>
+                        <Border Style="{StaticResource Badge}"><TextBlock Text="● kein Internet" /></Border>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Width="10" Height="10" CornerRadius="2" Background="{StaticResource LsAccent}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                        <TextBlock Text="ITDoku" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Customer}" FontFamily="{StaticResource Mono}" Foreground="{StaticResource LsMuted}" VerticalAlignment="Center"
+                                   Margin="14,1,0,0" TextTrimming="CharacterEllipsis" MaxWidth="420" />
+                    </StackPanel>
+                </DockPanel>
+                <WrapPanel Margin="0,8,0,0">
+                    <local:StepIndicator Number="01" Title="Projekt" State="{Binding Step, Converter={StaticResource StepState}, ConverterParameter=Project}" />
+                    <local:StepIndicator Number="02" Title="Vorabprüfung" State="{Binding Step, Converter={StaticResource StepState}, ConverterParameter=Preflight}" />
+                    <local:StepIndicator Number="03" Title="Zugangsdaten" State="{Binding Step, Converter={StaticResource StepState}, ConverterParameter=Credentials}" />
+                    <local:StepIndicator Number="04" Title="Systeme" State="{Binding Step, Converter={StaticResource StepState}, ConverterParameter=Targets}" />
+                    <local:StepIndicator Number="05" Title="Auslesen" State="{Binding Step, Converter={StaticResource StepState}, ConverterParameter=Run}" />
+                    <local:StepIndicator Number="06" Title="Ergebnis" State="{Binding Step, Converter={StaticResource StepState}, ConverterParameter=Result}" />
+                </WrapPanel>
+            </StackPanel>
+        </Border>
 
         <!-- Fußzeile: Meldung und Navigation -->
-        <Border DockPanel.Dock="Bottom" BorderBrush="#DDDDDD" BorderThickness="0,1,0,0" Padding="16,10">
+        <Border DockPanel.Dock="Bottom" Background="{StaticResource LsSurface}" BorderBrush="{StaticResource LsStroke}" BorderThickness="0,1,0,0" Padding="24,12">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Content="Zurück" Command="{Binding BackCommand}" />
@@ -50,7 +47,7 @@
                             Visibility="{Binding IsEnabled, RelativeSource={RelativeSource Self}, Converter={StaticResource BoolVisible}}" />
                     <Button x:Name="NextButton" Command="{Binding NextCommand}">
                         <Button.Style>
-                            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                            <Style TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
                                 <Setter Property="Content" Value="Weiter" />
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding Step}" Value="Targets">
@@ -67,340 +64,25 @@
                         </Button.Style>
                     </Button>
                 </StackPanel>
-                <TextBlock Text="{Binding Error}" Foreground="#C00000" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <TextBlock AutomationProperties.AutomationId="ErrorText" Text="{Binding Error}" Foreground="{StaticResource LsRed}" TextWrapping="Wrap"
+                           VerticalAlignment="Center" Margin="0,0,16,0" />
             </DockPanel>
         </Border>
 
-        <Grid Margin="16,4,16,8">
-            <!-- 1 Projekt -->
-            <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Project}">
-                <StackPanel MaxWidth="760" HorizontalAlignment="Left">
-                    <TextBlock Style="{StaticResource Heading}" Text="Projekt" />
-                    <TextBlock Style="{StaticResource Hint}" Text="ITDoku liest nur und speichert alles lokal im Ausgabeordner. Verbindungen gehen ausschließlich in die angegebenen Zielbereiche, nie ins Internet." />
-                    <TextBlock Style="{StaticResource Label}" Text="Kunde" />
-                    <TextBox x:Name="CustomerBox" Text="{Binding Customer, UpdateSourceTrigger=PropertyChanged}" />
-                    <TextBlock Style="{StaticResource Label}" Text="Zielbereiche (z. B. 10.0.0.0/24 oder 10.0.0.5-10.0.0.40; eine Angabe je Zeile)" />
-                    <TextBox Text="{Binding RangesText, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" Height="70" VerticalScrollBarVisibility="Auto" />
-                    <TextBlock Style="{StaticResource Label}" Text="Ausnehmen (Adressen oder Bereiche, die nie abgefragt werden)" />
-                    <TextBox Text="{Binding ExclusionsText, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" Height="46" VerticalScrollBarVisibility="Auto" />
-                    <CheckBox Content="Systeme in den Zielbereichen suchen (Ping und Port-Prüfung)" IsChecked="{Binding UseDiscovery}" Margin="0,4,0,6" />
-                    <TextBlock Style="{StaticResource Label}" Text="Systeme von Hand (Namen oder Adressen; für Kerberos besser den vollständigen DNS-Namen)" />
-                    <TextBox Text="{Binding ManualTargetsText, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" Height="46" VerticalScrollBarVisibility="Auto" />
-                    <TextBlock Style="{StaticResource Label}" Text="RVTools-Exporte (optional; ohne Zielbereich und Systeme nur der Import)" />
-                    <DockPanel>
-                        <Button DockPanel.Dock="Right" Content="Hinzufügen …" Command="{Binding AddRvToolsFilesCommand}" Margin="6,2,0,8" VerticalAlignment="Top" />
-                        <ItemsControl ItemsSource="{Binding RvToolsFiles}" Margin="0,2,0,8">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <DockPanel>
-                                        <Button DockPanel.Dock="Right" Content="Entfernen" Margin="6,0,0,2"
-                                                Command="{Binding DataContext.RemoveRvToolsFileCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                                CommandParameter="{Binding}" />
-                                        <TextBlock Text="{Binding}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding}" />
-                                    </DockPanel>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </DockPanel>
-                    <TextBlock Style="{StaticResource Label}" Text="Ausgabeordner (am besten auf einem verschlüsselten USB-Stick)" />
-                    <DockPanel>
-                        <Button DockPanel.Dock="Right" Content="Wählen …" Command="{Binding PickOutputDirectoryCommand}" Margin="6,2,0,8" />
-                        <TextBox Text="{Binding OutputDirectory, UpdateSourceTrigger=PropertyChanged}" />
-                    </DockPanel>
-                    <Expander Header="Erweitert" Margin="0,6,0,0">
-                        <Grid Margin="0,6,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="260" />
-                                <ColumnDefinition Width="100" />
-                                <ColumnDefinition Width="200" />
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
-                                <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
-                                <RowDefinition /><RowDefinition /><RowDefinition />
-                            </Grid.RowDefinitions>
-                            <TextBlock Text="Gleichzeitige Abfragen" VerticalAlignment="Center" />
-                            <TextBox Grid.Column="1" Text="{Binding Parallelism, UpdateSourceTrigger=PropertyChanged}" />
-                            <TextBlock Grid.Row="1" Text="Zeitlimit je Verbindung (Sekunden)" VerticalAlignment="Center" />
-                            <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ConnectionTimeoutSeconds, UpdateSourceTrigger=PropertyChanged}" />
-                            <TextBlock Grid.Row="2" Text="Zeitlimit je System (Minuten)" VerticalAlignment="Center" />
-                            <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding CollectorTimeoutMinutes, UpdateSourceTrigger=PropertyChanged}" />
-                            <TextBlock Grid.Row="3" Text="USV-Hinweis: Restlaufzeit unter (Minuten)" VerticalAlignment="Center" />
-                            <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding UpsRuntimeMinutes, UpdateSourceTrigger=PropertyChanged}" />
-                            <TextBlock Grid.Row="4" Text="USV-Hinweis: Last ab (%)" VerticalAlignment="Center" />
-                            <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding UpsLoadPercent, UpdateSourceTrigger=PropertyChanged}" />
-                            <TextBlock Grid.Row="5" Text="USV-Hinweis: Batteriealter ab (Jahren)" VerticalAlignment="Center" />
-                            <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding UpsBatteryAgeYears, UpdateSourceTrigger=PropertyChanged}" />
-                            <TextBlock Grid.Row="6" Text="Netzwerkkarte: Uplink ab (MAC-Adressen)" VerticalAlignment="Center"
-                                       ToolTip="Ein Port ohne LLDP/CDP-Nachbarn mit so vielen MAC-Adressen gilt als Uplink, z. B. zu einem nicht verwalteten Switch." />
-                            <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding UplinkMacs, UpdateSourceTrigger=PropertyChanged}" />
-                            <TextBlock Grid.Row="7" Text="SNMP-Mitschnitt (nur dieser Lauf)" VerticalAlignment="Center"
-                                       ToolTip="Legt die gelesenen SNMP-Werte jedes SNMP-Geräts (Netzwerk, USV, Speicher) pseudonymisiert als snmprec-Datei im Ordner „mitschnitt“ ab, um daraus Geräteprofile und Testdaten zu bauen. Pseudonymisiert heißt: Adressen, Namen und Seriennummern sind ersetzt, wer das Netz kennt, kann aber vieles zuordnen." />
-                            <ComboBox Grid.Row="7" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,2" ItemsSource="{x:Static vm:SnmpCaptureOption.Options}"
-                                      SelectedItem="{Binding SnmpCapture}" DisplayMemberPath="Label" />
-                            <TextBlock Grid.Row="8" Grid.ColumnSpan="3" Style="{StaticResource Hint}" Foreground="DarkRed" TextWrapping="Wrap" MaxWidth="560"
-                                       HorizontalAlignment="Left" Visibility="{Binding ShowVendorTreeWarning, Converter={StaticResource BoolVisible}}"
-                                       Text="Achtung: Der Herstellerbaum liest auch Objekte, die ITDoku sonst nicht liest. Gesperrte Bereiche (Kennwörter, Konfiguration, Befehle) bleiben außen vor, das Gerät liest aber das erste Objekt eines solchen Bereichs, bevor ITDoku es verwirft. Bei unbekannten Herstellern kann es Objekte geben, die beim Lesen etwas auslösen und noch in keiner Sperrliste stehen. Nur mit Zustimmung des Kunden und möglichst an einzelnen Geräten. Mit SNMPv2c geht alles unverschlüsselt über das Netz. Freitexte aus dem Herstellerbaum vor der Weitergabe prüfen." />
-                            <TextBlock Grid.Row="9" Text="Linux: sudo -n für Lesebefehle (nur dieser Lauf)" VerticalAlignment="Center"
-                                       ToolTip="Das Linux-Skript ruft einzelne Lesebefehle mit sudo -n auf (Firewall-Regeln, LVM, Seriennummer, Crontabs, Container). Ohne sudo liest es nur, was das Konto selbst darf." />
-                            <CheckBox Grid.Row="9" Grid.Column="1" VerticalAlignment="Center" IsChecked="{Binding LinuxSudo}" />
-                            <TextBlock Grid.Row="11" Text="Netzwerkgeräte, Speichersysteme (SSH-CLI), Firewalls und WLAN-Controller (API), je Zeile Adresse=Plattform" VerticalAlignment="Top" Margin="0,4,0,0" TextWrapping="Wrap"
-                                       ToolTip="Nötig für Switches und Speichersysteme, die sich wie ein Linux-Server melden und kein SNMP haben (z. B. Aruba-CX, Dell OS10, Nimble). Cisco IOS und Comware erkennt ITDoku am SSH-Banner, die übrigen Plattformen über SNMP. Kennwörter für Speichersysteme gehen nur an eingetragene Systeme oder solche mit bekanntem Host-Schlüssel. Firewalls (FortiGate, Palo Alto, Sophos) und WLAN-Controller (UniFi, Omada, Aruba, Cisco Catalyst 9800) werden nur gelesen, wenn sie hier eingetragen sind; ein eingetragener Controller auf einem Windows- oder Linux-Server wird dort weiter wie bisher gelesen." />
-                            <TextBox Grid.Row="11" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,2" AcceptsReturn="True" MinHeight="44" VerticalScrollBarVisibility="Auto"
-                                     Text="{Binding NetworkDevicesText, UpdateSourceTrigger=PropertyChanged}" />
-                            <TextBlock Grid.Row="12" Grid.ColumnSpan="3" Style="{StaticResource Hint}" TextWrapping="Wrap" MaxWidth="560" HorizontalAlignment="Left"
-                                       Text="{Binding NetworkDevicesHint, Mode=OneTime}" />
-                            <TextBlock Grid.Row="13" Text="Gespeicherte Zertifikate und SSH-Host-Schlüssel dieses Kunden" VerticalAlignment="Center" Margin="0,8,0,0" TextWrapping="Wrap"
-                                       ToolTip="ITDoku speichert beim ersten Kontakt das TLS-Zertifikat bzw. den SSH-Host-Schlüssel jedes Geräts (je Kunde im Ausgabeordner). Ein späterer Wechsel bricht die Verbindung ab, bevor Zugangsdaten gesendet werden." />
-                            <StackPanel Grid.Row="13" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,8,0,0">
-                                <Button Content="Anzeigen" Command="{Binding LoadKnownPeersCommand}" Margin="0,2,6,2" />
-                                <Button Content="Ausgewählte vergessen …" Command="{Binding ForgetKnownPeersCommand}" Margin="0,2" />
-                            </StackPanel>
-                            <DataGrid Grid.Row="14" Grid.ColumnSpan="3" ItemsSource="{Binding KnownPeerItems}" AutoGenerateColumns="False" CanUserAddRows="False"
-                                      HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#EEEEEE" MaxHeight="180" MaxWidth="560"
-                                      HorizontalAlignment="Left" Margin="0,2" CanUserDeleteRows="False">
-                                <DataGrid.Columns>
-                                    <DataGridTemplateColumn Header="" Width="34">
-                                        <DataGridTemplateColumn.CellTemplate>
-                                            <DataTemplate>
-                                                <CheckBox IsChecked="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" />
-                                            </DataTemplate>
-                                        </DataGridTemplateColumn.CellTemplate>
-                                    </DataGridTemplateColumn>
-                                    <DataGridTextColumn Header="Art" Binding="{Binding Peer.Kind, Mode=OneWay}" IsReadOnly="True" Width="130" />
-                                    <DataGridTextColumn Header="Gerät" Binding="{Binding Peer.Key, Mode=OneWay}" IsReadOnly="True" Width="150" />
-                                    <DataGridTextColumn Header="Fingerabdruck" Binding="{Binding Peer.Fingerprint, Mode=OneWay}" IsReadOnly="True" Width="*">
-                                        <DataGridTextColumn.CellStyle>
-                                            <Style TargetType="DataGridCell">
-                                                <Setter Property="ToolTip" Value="{Binding Peer.Fingerprint}" />
-                                            </Style>
-                                        </DataGridTextColumn.CellStyle>
-                                    </DataGridTextColumn>
-                                </DataGrid.Columns>
-                            </DataGrid>
-                            <TextBlock Grid.Row="15" Grid.ColumnSpan="3" Style="{StaticResource Hint}" TextWrapping="Wrap" MaxWidth="560" HorizontalAlignment="Left"
-                                       Text="{Binding KnownPeersStatus}" />
-                            <TextBlock Grid.Row="10" Grid.ColumnSpan="3" Style="{StaticResource Hint}" Foreground="DarkRed" TextWrapping="Wrap" MaxWidth="560"
-                                       HorizontalAlignment="Left" Visibility="{Binding LinuxSudo, Converter={StaticResource BoolVisible}}"
-                                       Text="Achtung: Steht das Konto nicht in sudoers, meldet sudo jeden Versuch im Auth-Log und schickt in der Regel eine Sicherheits-Mail an root. Nur nach Absprache mit dem Kunden, am besten mit einem Eintrag in sudoers nur für diese Lesebefehle." />
-                        </Grid>
-                    </Expander>
-                </StackPanel>
-            </ScrollViewer>
-
-            <!-- 2 Vorabprüfung -->
-            <DockPanel Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Preflight}">
-                <StackPanel DockPanel.Dock="Top">
-                    <TextBlock Style="{StaticResource Heading}" Text="Vorabprüfung dieses Rechners" />
-                    <TextBlock Style="{StaticResource Hint}" Text="Prüft, ob ITDoku hier sicher und vollständig arbeiten kann. Warnungen sind Hinweise; bei einem Fehler geht es erst nach der Behebung weiter." />
-                </StackPanel>
-                <ItemsControl ItemsSource="{Binding PreflightResults}">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Grid Margin="0,3">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="80" />
-                                    <ColumnDefinition Width="170" />
-                                    <ColumnDefinition />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="{Binding Status, Converter={StaticResource CheckText}}" FontWeight="SemiBold" />
-                                <TextBlock Grid.Column="1" Text="{Binding Name}" />
-                                <TextBlock Grid.Column="2" Text="{Binding Message}" TextWrapping="Wrap" />
-                            </Grid>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </DockPanel>
-
-            <!-- 3 Zugangsdaten -->
-            <DockPanel Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Credentials}">
-                <StackPanel DockPanel.Dock="Top" MaxWidth="760" HorizontalAlignment="Left">
-                    <TextBlock Style="{StaticResource Heading}" Text="Zugangsdaten" />
-                    <TextBlock Style="{StaticResource Hint}" Text="Ohne Profil verwendet ITDoku das angemeldete Windows-Konto (Kerberos). Profile werden der Reihe nach versucht. Kennwörter bleiben nur im Arbeitsspeicher und werden nie gespeichert. Wird eine Anmeldung abgelehnt, sperrt ITDoku das Profil für diesen Lauf, damit kein Konto beim Kunden gesperrt wird." />
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="170" />
-                            <ColumnDefinition Width="230" />
-                            <ColumnDefinition Width="190" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <StackPanel Margin="0,0,8,0">
-                            <TextBlock Style="{StaticResource Label}" Text="Art" />
-                            <ComboBox ItemsSource="{x:Static vm:KindOption.Options}" SelectedItem="{Binding NewKind}" DisplayMemberPath="Label" />
-                        </StackPanel>
-                        <StackPanel Grid.Row="1" Margin="0,0,8,0">
-                            <TextBlock Style="{StaticResource Label}" Text="Profilname (optional)" />
-                            <TextBox Text="{Binding NewProfileName, UpdateSourceTrigger=PropertyChanged}" />
-                        </StackPanel>
-                        <StackPanel Grid.Row="1" Grid.Column="1" Margin="0,0,8,0" Visibility="{Binding NewHasUser, Converter={StaticResource BoolVisible}}">
-                            <TextBlock Style="{StaticResource Label}" Text="{Binding NewUserLabel}" />
-                            <TextBox Text="{Binding NewUserName, UpdateSourceTrigger=PropertyChanged}" />
-                        </StackPanel>
-                        <StackPanel Grid.Row="1" Grid.Column="1" Margin="0,0,8,0" Visibility="{Binding NewIsApiKey, Converter={StaticResource BoolVisible}}">
-                            <TextBlock Style="{StaticResource Label}" Text="Gerät" />
-                            <ComboBox ItemsSource="{Binding KeyPlatforms}" SelectedItem="{Binding NewKeyPlatform}" DisplayMemberPath="Name" />
-                        </StackPanel>
-                        <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,0,8,0">
-                            <TextBlock Style="{StaticResource Label}" Text="{Binding NewSecretLabel}" />
-                            <PasswordBox x:Name="PasswordInput" KeyDown="OnPasswordKeyDown" />
-                        </StackPanel>
-                        <Button Grid.Row="1" Grid.Column="3" Content="Hinzufügen" Click="OnAddCredential" VerticalAlignment="Bottom" Margin="0,0,0,8" />
-                        <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Margin="0,0,8,0" Visibility="{Binding NewIsPassword, Converter={StaticResource BoolVisible}}">
-                            <TextBlock Style="{StaticResource Label}" Text="Verwenden für" />
-                            <ComboBox ItemsSource="{x:Static vm:PurposeOption.Options}" SelectedItem="{Binding NewPurpose}" DisplayMemberPath="Label" />
-                        </StackPanel>
-                        <TextBlock Grid.Row="2" Grid.Column="2" Grid.ColumnSpan="2" Style="{StaticResource Hint}" VerticalAlignment="Bottom"
-                                   Visibility="{Binding NewIsPassword, Converter={StaticResource BoolVisible}}"
-                                   Text="Linux-Konten auf „Nur Linux (SSH)“, Switch-Konten auf „Nur Netzwerkgeräte (SSH)“, Konten für MSA, PowerVault ME, Nimble, ETERNUS, NetApp ONTAP, Dell PowerStore, Dell Unity, HPE 3PAR/Primera/Alletra, NetApp E-Series, Lenovo DE oder Synology auf „Nur Speichersysteme (SSH, API)“ stellen (dort reicht eine Rolle wie „monitor“, bei ONTAP „readonly“ mit Anwendung http, bei PowerStore und Unity „Operator“, bei HPE „browse“, bei E-Series und Lenovo DE der Benutzer „monitor“, bei Synology nötig: ein eigenes Konto in „administrators“ ohne Zwei-Faktor; Kennwörter nur an eingetragene Speichersysteme); „Alle Systeme“ geht nie per SSH hinaus. Konten ohne Domäne (z. B. root) auf „Nur Management-Boards“ oder „Nur Virtualisierung“ stellen: An Windows-Servern abgelehnt, wären sie für den ganzen Lauf gesperrt. Ans vCenter gehen nur Konten mit Domäne und Zweck „Nur Virtualisierung“ (z. B. itdoku@vsphere.local). Sophos-Firewalls: ein API-Konto mit Zweck „Nur Firewalls (API)“. UniFi-Controller vor Network 10, Aruba (AOS 8, Instant) und Cisco Catalyst 9800: ein lokales Lesekonto (UniFi Rolle „View Only“ ohne Zwei-Faktor, Aruba Rolle „read-only“, Cisco ab IOS-XE 17.5 Privilege 1 mit NACM-Leseregeln) mit Zweck „Nur WLAN-Controller (API)“; es geht an jeden eingetragenen Controller, der Kennwörter annimmt." />
-                        <TextBlock Grid.Row="2" Grid.ColumnSpan="4" Style="{StaticResource Hint}"
-                                   Visibility="{Binding NewIsApiKey, Converter={StaticResource BoolVisible}}"
-                                   Text="Der Schlüssel geht nur an Firewalls der gewählten Plattform, die unter „Erweitert“ eingetragen sind (z. B. 10.0.0.1=fortigate), nur über HTTPS und nur mit festen Leseanfragen. Bitte einen Schlüssel nur mit Leserechten anlegen: FortiGate ein REST-API-Admin mit Profil „super_admin_readonly“ oder einem eigenen Leseprofil und Trusted Host dieses Rechners; Palo Alto ein Admin mit Rolle „Superuser (read-only)“, Schlüssel über die Weboberfläche oder keygen erzeugt. UniFi: Schlüssel unter „Integrations“ des Controllers erzeugen (geht nur an eingetragene Controller, z. B. 10.0.0.5=unifi). Omada: unter Einstellungen &gt; Plattform-Integration &gt; Open API einen API-Schlüssel mit Recht „View“ (ab Controller 6.4) oder eine Anwendung im Client-Modus mit Leserolle anlegen; als Schlüssel dann „Client-ID:Client-Secret“ eingeben (z. B. 10.0.0.6=omada)." />
-                        <TextBlock Grid.Row="2" Grid.ColumnSpan="4" Style="{StaticResource Hint}"
-                                   Visibility="{Binding NewIsToken, Converter={StaticResource BoolVisible}}"
-                                   Text="Das Token geht nur an Systeme, die sich bei der Suche als Proxmox VE ausgeben (Port 8006). Ein Gerät im Netz kann das vortäuschen, daher ein Token anlegen, das nur lesen darf: Benutzer (z. B. itdoku@pve) mit der Rolle PVEAuditor auf „/“, Token mit Rechtetrennung und dieselbe Rolle am Token." />
-                        <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Margin="0,0,8,0" Visibility="{Binding NewIsSshKey, Converter={StaticResource BoolVisible}}">
-                            <TextBlock Style="{StaticResource Label}" Text="Schlüsseldatei (vollständiger Pfad)" />
-                            <TextBox Text="{Binding NewKeyFile, UpdateSourceTrigger=PropertyChanged}" />
-                        </StackPanel>
-                        <StackPanel Grid.Row="2" Grid.Column="2" Margin="0,0,8,0" Visibility="{Binding NewIsSshKey, Converter={StaticResource BoolVisible}}">
-                            <TextBlock Style="{StaticResource Label}" Text="Verwenden für" />
-                            <ComboBox ItemsSource="{x:Static vm:PurposeOption.SshOptions}" SelectedItem="{Binding NewSshPurpose}" DisplayMemberPath="Label" />
-                        </StackPanel>
-                        <StackPanel Grid.Row="4" Grid.Column="0" Margin="0,0,8,0" Visibility="{Binding NewShowsEnable, Converter={StaticResource BoolVisible}}">
-                            <TextBlock Style="{StaticResource Label}" Text="enable-Kennwort (optional, nur Cisco IOS)" />
-                            <PasswordBox x:Name="EnableInput" KeyDown="OnPasswordKeyDown" />
-                        </StackPanel>
-                        <TextBlock Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="3" Style="{StaticResource Hint}" VerticalAlignment="Bottom"
-                                   Visibility="{Binding NewShowsEnable, Converter={StaticResource BoolVisible}}"
-                                   Text="Netzwerkgeräte: nur Switches und Router, die über die Liste unter „Erweitert“, SNMP oder ihren SSH-Banner erkannt sind. ITDoku sendet nur feste show-/display-Befehle. Am besten ein Konto, das die Konfiguration schon lesen darf (z. B. privilege 15 oder Read-only-Rolle). Das enable-Kennwort geht nur an eingetragene Geräte oder solche, deren Host-Schlüssel aus einem früheren Lauf bekannt ist, höchstens einmal je Verbindung und nach zwei Ablehnungen an kein weiteres Gerät." />
-                        <TextBlock Grid.Row="3" Grid.ColumnSpan="4" Style="{StaticResource Hint}"
-                                   Visibility="{Binding NewIsSshKey, Converter={StaticResource BoolVisible}}"
-                                   Text="SSH-Profile für Linux gehen nur an Systeme, die die Suche mit einem Linux-SSH-Banner gefunden hat, solche für Netzwerkgeräte nur an erkannte Switches und Router, solche für Speichersysteme nur an eingetragene oder per SNMP erkannte Systeme. Beim ersten Kontakt wird der Host-Schlüssel gespeichert (je Kunde), ein späterer abweichender Schlüssel bricht ab. Ein Schlüssel ist sicherer als ein Kennwort: Beim ersten Kontakt ist der Server noch nicht bestätigt." />
-                        <StackPanel Grid.Row="2" Margin="0,0,8,0" Visibility="{Binding NewIsSnmpV3, Converter={StaticResource BoolVisible}}">
-                            <TextBlock Style="{StaticResource Label}" Text="Auth-Verfahren" />
-                            <ComboBox ItemsSource="{x:Static vm:SnmpAuthOption.Options}" SelectedItem="{Binding NewSnmpAuth}" DisplayMemberPath="Label" />
-                        </StackPanel>
-                        <StackPanel Grid.Row="2" Grid.Column="1" Margin="0,0,8,0" Visibility="{Binding NewIsSnmpV3, Converter={StaticResource BoolVisible}}">
-                            <TextBlock Style="{StaticResource Label}" Text="Privacy-Verfahren" />
-                            <ComboBox ItemsSource="{x:Static vm:SnmpPrivOption.Options}" SelectedItem="{Binding NewSnmpPriv}" DisplayMemberPath="Label" />
-                        </StackPanel>
-                        <StackPanel Grid.Row="2" Grid.Column="2" Margin="0,0,8,0" Visibility="{Binding NewIsSnmpV3, Converter={StaticResource BoolVisible}}">
-                            <TextBlock Style="{StaticResource Label}" Text="Privacy-Passphrase" />
-                            <PasswordBox x:Name="PrivacyInput" KeyDown="OnPasswordKeyDown" />
-                        </StackPanel>
-                        <TextBlock Grid.Row="3" Grid.ColumnSpan="4" Style="{StaticResource Hint}"
-                                   Visibility="{Binding NewIsSnmpV3, Converter={StaticResource BoolVisible}}"
-                                   Text="SNMP-Profile gehen nur an Netzwerkgeräte und Systeme, die die Suche nicht als Windows, Hypervisor oder Management-Board erkannt hat, SNMPv3 vor SNMPv2c. Nur lesend (GET); am Gerät einen v3-Benutzer mit Leserechten (read view) und authPriv anlegen." />
-                        <TextBlock Grid.Row="3" Grid.ColumnSpan="4" Style="{StaticResource Hint}" Foreground="#B45309"
-                                   Visibility="{Binding NewIsCommunity, Converter={StaticResource BoolVisible}}"
-                                   Text="Achtung: SNMPv2c ist unverschlüsselt. Community und gelesene Daten gehen im Klartext durchs Netz, und jedes nicht erkannte System im Bereich bekommt die Community zu sehen. Wo möglich SNMPv3 verwenden; sonst eine reine Lese-Community. Systeme ohne SNMP antworten nicht (kostet Zeit), manche Geräte melden falsche Communities per Trap." />
-                    </Grid>
-                </StackPanel>
-                <ListView ItemsSource="{Binding Credentials}" MaxWidth="760" HorizontalAlignment="Left" MinWidth="560">
-                    <ListView.View>
-                        <GridView>
-                            <GridViewColumn Header="Profil" Width="170" DisplayMemberBinding="{Binding Name}" />
-                            <GridViewColumn Header="Benutzer / Token-ID" Width="180" DisplayMemberBinding="{Binding UserName}" />
-                            <GridViewColumn Header="Verwenden für" Width="210" DisplayMemberBinding="{Binding Purpose}" />
-                            <GridViewColumn Width="110">
-                                <GridViewColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <Button Content="Entfernen" MinWidth="0" Margin="0"
-                                                Command="{Binding DataContext.RemoveCredentialCommand, RelativeSource={RelativeSource AncestorType=ListView}}"
-                                                CommandParameter="{Binding}" />
-                                    </DataTemplate>
-                                </GridViewColumn.CellTemplate>
-                            </GridViewColumn>
-                        </GridView>
-                    </ListView.View>
-                </ListView>
-            </DockPanel>
-
-            <!-- 4 Systeme -->
-            <DockPanel Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Targets}">
-                <StackPanel DockPanel.Dock="Top">
-                    <TextBlock Style="{StaticResource Heading}" Text="Systeme auswählen" />
-                    <TextBlock Style="{StaticResource Hint}" Text="Ausgewählt sind alle Systeme, die diese Version auslesen kann (bisher Windows). Andere werden gefunden und aufgelistet; ihre Abfrage folgt in den nächsten Etappen." />
-                    <DockPanel Margin="0,0,0,8">
-                        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-                            <Button Content="Erneut suchen" Command="{Binding DiscoverCommand}" Margin="0" />
-                            <Button Content="Alle" Command="{Binding SelectAllCommand}">
-                                <Button.CommandParameter><x:Static Member="local:Boxes.True" /></Button.CommandParameter>
-                            </Button>
-                            <Button Content="Keine" Command="{Binding SelectAllCommand}">
-                                <Button.CommandParameter><x:Static Member="local:Boxes.False" /></Button.CommandParameter>
-                            </Button>
-                        </StackPanel>
-                        <Button DockPanel.Dock="Right" Content="Hinzufügen" Command="{Binding AddTargetCommand}" />
-                        <TextBox Text="{Binding AddTargetText, UpdateSourceTrigger=PropertyChanged}" Margin="12,0,0,0" ToolTip="Name oder Adresse eines weiteren Systems">
-                            <TextBox.InputBindings>
-                                <KeyBinding Key="Return" Command="{Binding AddTargetCommand}" />
-                            </TextBox.InputBindings>
-                        </TextBox>
-                    </DockPanel>
-                    <TextBlock Text="{Binding CurrentActivity}" Foreground="{StaticResource Muted}" Margin="0,0,0,6"
-                               Visibility="{Binding IsBusy, Converter={StaticResource BoolVisible}}" />
-                </StackPanel>
-                <DataGrid ItemsSource="{Binding Targets}" AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column"
-                          GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#EEEEEE" IsReadOnly="False">
-                    <DataGrid.Columns>
-                        <DataGridTemplateColumn Header="" Width="34">
-                            <DataGridTemplateColumn.CellTemplate>
-                                <DataTemplate>
-                                    <CheckBox IsChecked="{Binding Selected, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" />
-                                </DataTemplate>
-                            </DataGridTemplateColumn.CellTemplate>
-                        </DataGridTemplateColumn>
-                        <DataGridTextColumn Header="Adresse" Binding="{Binding Address, Mode=OneWay}" IsReadOnly="True" Width="130" />
-                        <DataGridTextColumn Header="Name" Binding="{Binding HostName, Mode=OneWay}" IsReadOnly="True" Width="200" />
-                        <DataGridTextColumn Header="Art" Binding="{Binding Kind, Mode=OneWay}" IsReadOnly="True" Width="170" />
-                        <DataGridTextColumn Header="Offene Ports" Binding="{Binding Ports, Mode=OneWay}" IsReadOnly="True" Width="160" />
-                        <DataGridTextColumn Header="Merkmale" Binding="{Binding Details, Mode=OneWay}" IsReadOnly="True" Width="*" />
-                        <DataGridCheckBoxColumn Header="Wird ausgelesen" Binding="{Binding Supported, Mode=OneWay}" IsReadOnly="True" Width="110" />
-                    </DataGrid.Columns>
-                </DataGrid>
-            </DockPanel>
-
-            <!-- 5 Auslesen -->
-            <DockPanel Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Run}">
-                <StackPanel DockPanel.Dock="Top">
-                    <TextBlock Style="{StaticResource Heading}" Text="Auslesen" />
-                    <ProgressBar Height="16" Maximum="{Binding Total}" Value="{Binding Completed}" Margin="0,4,0,4" />
-                    <TextBlock Margin="0,0,0,8">
-                        <Run Text="{Binding Completed, Mode=OneWay}" /><Run Text=" von " /><Run Text="{Binding Total, Mode=OneWay}" /><Run Text=" Abfragen fertig" />
-                    </TextBlock>
-                </StackPanel>
-                <ListBox x:Name="EventList" ItemsSource="{Binding Events}" FontFamily="Consolas" FontSize="12">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <TextBlock Text="{Binding Converter={StaticResource EventText}}" Foreground="{Binding Level, Converter={StaticResource LevelBrush}}" />
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
-            </DockPanel>
-
-            <!-- 6 Ergebnis -->
-            <StackPanel MaxWidth="760" HorizontalAlignment="Left" Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Result}">
-                <TextBlock Style="{StaticResource Heading}" Text="Ergebnis" />
-                <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" Margin="0,0,0,12" />
-                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                    <Button Content="Word-Dokument öffnen" Command="{Binding OpenWordCommand}" Margin="0" />
-                    <Button Content="HTML-Ansicht öffnen" Command="{Binding OpenHtmlCommand}" />
-                    <Button Content="Laufordner öffnen" Command="{Binding OpenFolderCommand}" />
-                </StackPanel>
-                <TextBlock Style="{StaticResource Hint}" Text="PDF für den Kunden: das Word-Dokument nach dem Feinschliff in Word über „Speichern unter → PDF“ ablegen." />
-                <TextBlock Style="{StaticResource Hint}" Text="Der Laufordner enthält Kundendaten (Rohdaten, Audit-Log, Dokumente). Nach dem Einsatz vom Jump-Host entfernen." />
-                <TextBlock Style="{StaticResource Hint}" Text="Hinweis: ITDoku selbst hinterlässt keine Spuren im Profil, Word, Browser und Explorer aber schon (zuletzt verwendete Dateien, Verlauf). Dokumente möglichst erst auf dem eigenen Rechner öffnen." />
-                <TextBlock Style="{StaticResource Hint}" Text="{Binding RunDirectory}" />
-                <Button Content="Neuer Lauf" Command="{Binding NewRunCommand}" HorizontalAlignment="Left" Margin="0,8,0,0" />
-            </StackPanel>
+        <!-- Je Schritt ein eigenes Element (Views/); sichtbar ist nur der aktuelle. -->
+        <Grid Margin="24,18,24,12">
+            <views:ProjectStep x:Name="ProjectView" local:Motion.EnterOnShow="True"
+                               Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Project}" />
+            <views:PreflightStep local:Motion.EnterOnShow="True"
+                                 Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Preflight}" />
+            <views:CredentialsStep x:Name="CredentialsView" local:Motion.EnterOnShow="True"
+                                   Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Credentials}" />
+            <views:TargetsStep local:Motion.EnterOnShow="True"
+                               Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Targets}" />
+            <views:RunStep local:Motion.EnterOnShow="True"
+                           Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Run}" />
+            <views:ResultStep local:Motion.EnterOnShow="True"
+                              Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Result}" />
         </Grid>
     </DockPanel>
 </Window>
