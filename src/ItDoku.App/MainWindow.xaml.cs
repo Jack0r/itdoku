@@ -2,6 +2,7 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Threading;
 using ItDoku.ViewModels;
 
 namespace ItDoku.App;
@@ -73,8 +74,14 @@ public partial class MainWindow : Window
 
     private void OnEventsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        if (e.Action == NotifyCollectionChangedAction.Add && e.NewItems is { Count: > 0 } items)
-            EventList.ScrollIntoView(items[items.Count - 1]);
+        if (e.Action != NotifyCollectionChangedAction.Add || e.NewItems is not { Count: > 0 } items) return;
+        // Nicht hier scrollen: Dieser Handler kann vor dem der Liste laufen; ScrollIntoView misst dann die Liste mit der
+        // neuen Anzahl, bevor sie vom neuen Eintrag weiß („ItemsControl ist nicht konsistent“, bei der Suche gesehen).
+        var last = items[items.Count - 1];
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        {
+            if (EventList.IsVisible && EventList.Items.Contains(last)) EventList.ScrollIntoView(last);
+        });
     }
 
     private async void OnClosing(object? sender, CancelEventArgs e)
