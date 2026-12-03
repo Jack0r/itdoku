@@ -13,13 +13,17 @@ namespace ItDoku.Report;
 public static class HtmlRenderer
 {
     private const string Css = """
-        :root { --fg:#1f2328; --muted:#59636e; --line:#d1d9e0; --head:#f6f8fa; --accent:#0b5cad; color-scheme: light; }
+        :root { --fg:#1f2328; --muted:#59636e; --line:#d1d9e0; --head:#f6f8fa; --accent:#0b5cad; --title:var(--fg); --heading:var(--fg); --rule:var(--fg); color-scheme: light; }
         * { box-sizing: border-box; }
         body { font: 14px/1.5 "Segoe UI", system-ui, sans-serif; color: var(--fg); background: #fff; margin: 0; }
         header { padding: 24px 32px; border-bottom: 1px solid var(--line); }
-        header h1 { margin: 0 0 4px; font-size: 24px; }
+        header h1 { margin: 0 0 4px; font-size: 24px; color: var(--title); }
         header p { margin: 0; color: var(--muted); }
-        header img.logo { display: block; max-width: 240px; max-height: 80px; margin-bottom: 12px; }
+        header .logos { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; margin-bottom: 12px; }
+        header img.logo { display: block; max-width: 240px; max-height: 80px; }
+        header .company { margin-top: 12px; color: var(--muted); font-size: 13px; }
+        header .company strong { color: var(--accent); }
+        footer.doc { padding: 12px 32px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
         .layout { display: grid; grid-template-columns: 260px 1fr; }
         nav { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow: auto; padding: 16px 16px 32px 32px; border-right: 1px solid var(--line); font-size: 13px; }
         nav ul { list-style: none; padding-left: 12px; margin: 0; }
@@ -27,8 +31,8 @@ public static class HtmlRenderer
         nav a { color: var(--fg); text-decoration: none; display: block; padding: 2px 0; }
         nav a:hover { color: var(--accent); }
         main { padding: 8px 32px 64px; max-width: 1200px; }
-        h2 { margin-top: 40px; padding-bottom: 4px; border-bottom: 2px solid var(--fg); }
-        h3 { margin-top: 32px; }
+        h2 { margin-top: 40px; padding-bottom: 4px; border-bottom: 2px solid var(--rule); color: var(--title); }
+        h3 { margin-top: 32px; color: var(--heading); }
         h4 { margin: 20px 0 6px; color: var(--muted); }
         table { border-collapse: collapse; width: 100%; margin: 8px 0 16px; font-size: 13px; }
         th, td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
@@ -132,12 +136,21 @@ public static class HtmlRenderer
         // Keine Verbindungen nach außen: alles ist eingebettet; CSP verbietet Nachladen.
         var scriptHash = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(MapScript)));
         sb.Append($"<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'sha256-{scriptHash}'\">");
-        sb.Append($"<title>{E(doc.Title)}</title><style>{Css}</style></head><body>");
+        sb.Append($"<title>{E(doc.Title)}</title><style>{Css}{StyleCss(doc.Style)}</style></head><body>");
         sb.Append("<header>");
-        // Das Logo ist am Dateikopf als PNG oder JPEG geprüft; die CSP erlaubt nur data:-Bilder.
-        if (doc.Logo is { } logo)
-            sb.Append($"<img class=\"logo\" alt=\"Logo\" src=\"data:image/{(CustomerRedactions.LogoName(logo) == "logo.png" ? "png" : "jpeg")};base64,{Convert.ToBase64String(logo)}\">");
-        sb.Append($"<h1>{E(doc.Title)}</h1><p>Stand {doc.Date.ToLocalTime():dd.MM.yyyy HH:mm}</p></header>");
+        // Logos sind am Dateikopf als PNG oder JPEG geprüft; die CSP erlaubt nur data:-Bilder. Firma links, Kunde rechts.
+        if (doc.Style.CompanyLogo is not null || doc.Logo is not null)
+        {
+            sb.Append("<div class=\"logos\">");
+            if (doc.Style.CompanyLogo is { } firm) sb.Append(Image(firm, "logo company", "Firmenlogo"));
+            if (doc.Logo is { } logo) sb.Append(Image(logo, "logo", "Logo"));
+            sb.Append("</div>");
+        }
+        sb.Append($"<h1>{E(doc.Title)}</h1><p>Stand {doc.Date.ToLocalTime():dd.MM.yyyy HH:mm}</p>");
+        var lines = doc.Style.CompanyDetails().Select(E).ToList();
+        if (doc.Style.Company.Name is { } name) lines.Insert(0, $"<strong>{E(name)}</strong>");
+        if (lines.Count > 0) sb.Append("<div class=\"company\">").Append(string.Join("<br>", lines)).Append("</div>");
+        sb.Append("</header>");
         sb.Append("<div class=\"layout\"><nav><ul>");
         var id = 0;
         var ids = new Dictionary<Section, string>();
@@ -148,9 +161,42 @@ public static class HtmlRenderer
             if (section.Key is { } key) anchors.TryAdd(key, anchor);
         foreach (var s in doc.Sections) RenderSection(sb, s, 2, ids, anchors);
         sb.Append("</main></div>");
+        var footer = string.Join(" · ", new[] { doc.Style.Company.Confidentiality, doc.Style.Company.Name }.OfType<string>());
+        if (footer.Length > 0) sb.Append($"<footer class=\"doc\">{E(footer)}</footer>");
         if (doc.Figures().Count > 0) sb.Append($"<script>{MapScript}</script>");
         sb.Append("</body></html>");
         return sb.ToString();
+    }
+
+    private static string Image(byte[] bytes, string cssClass, string alt) =>
+        $"<img class=\"{cssClass}\" alt=\"{alt}\" src=\"data:image/{(CustomerRedactions.LogoName(bytes) == "logo.png" ? "png" : "jpeg")};base64,{Convert.ToBase64String(bytes)}\">";
+
+    /// <summary>
+    /// Farben der Vorlage und die Seitenränder beim Drucken (Vermerk links, „Seite x von y“ rechts). Farben kommen nur geprüft als
+    /// RRGGBB hierher; der Vermerk wird als CSS-Zeichenkette maskiert (er darf den Stilblock nicht verlassen).
+    /// </summary>
+    private static string StyleCss(DocumentStyle style)
+    {
+        var c = style.Colors;
+        // Ohne eigene Akzentfarbe bleiben die Farben des Stilblocks oben (wie vor der Firmenvorlage).
+        var css = new StringBuilder(c.Custom ? $":root {{ --title:#{c.Title}; --heading:#{c.Heading}; --rule:#{c.Title}; --accent:#{c.HtmlAccent}; --head:#{c.TableHead}; }}" : "");
+        css.Append(" @page { margin: 18mm 15mm; @bottom-right { content: \"Seite \" counter(page) \" von \" counter(pages); font: 9pt \"Segoe UI\", sans-serif; color: #59636e; }");
+        if (style.Company.Confidentiality is { } note)
+            css.Append($" @bottom-left {{ content: {CssString(note)}; font: 9pt \"Segoe UI\", sans-serif; color: #59636e; }}");
+        css.Append(" } @media print { footer.doc { display: none; } }");
+        return css.ToString();
+    }
+
+    /// <summary>CSS-Zeichenkette: alles außer Buchstaben, Ziffern und Leerzeichen als Hex-Escape (auch &lt;, Anführungszeichen, Zeilenumbrüche).</summary>
+    internal static string CssString(string text)
+    {
+        var sb = new StringBuilder("\"");
+        foreach (var rune in text.EnumerateRunes())
+        {
+            if (Rune.IsLetterOrDigit(rune) || rune.Value == ' ') sb.Append(rune.ToString());
+            else sb.Append('\\').Append(rune.Value.ToString("X", System.Globalization.CultureInfo.InvariantCulture)).Append(' ');
+        }
+        return sb.Append('"').ToString();
     }
 
     private static void Toc(StringBuilder sb, Section s, Dictionary<Section, string> ids, ref int id)

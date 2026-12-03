@@ -12,6 +12,8 @@ public sealed class DocumentModel
     public List<Section> Sections { get; } = [];
     /// <summary>Kundenlogo aus der Redaktion (PNG oder JPEG, schon geprüft); null: keins.</summary>
     public byte[]? Logo { get; set; }
+    /// <summary>Wirksame Firmenvorlage (Angaben, Akzentfarbe, Firmenlogo); ohne Vorlage die bisherigen Farben.</summary>
+    public DocumentStyle Style { get; set; } = DocumentStyle.Default;
 
     /// <summary>Alle Karten im Dokument, in Lesereihenfolge (für die draw.io-Datei).</summary>
     public IReadOnlyList<MapDrawing> Figures()

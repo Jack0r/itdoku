@@ -160,6 +160,8 @@ public static class CompareWriter
         var comparison = RunComparer.Compare(old, @new, ct);
         ct.ThrowIfCancellationRequested();
         var doc = ComparisonReport.Build(comparison);
+        // Gleiches Erscheinungsbild wie das Hauptdokument dieses Laufs: dessen Firmenvorlage (Kopie im Laufordner).
+        doc.Style = ReportWriter.RunStyleOrDefault(newDirectory);
         // Mit Sekunden: zwei Läufe in derselben Minute (Test, Wiederholung) dürfen sich nicht gegenseitig überschreiben.
         var baseName = $"Aenderungen_{RunStore.SafeName(@new.Side.Customer)}_{old.Side.Started.ToLocalTime():yyyy-MM-dd_HHmmss}_bis_{@new.Side.Started.ToLocalTime():yyyy-MM-dd_HHmmss}";
         var word = Path.Combine(newDirectory, baseName + ".docx");

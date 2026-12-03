@@ -1,0 +1,280 @@
+using System.Net;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using DocumentFormat.OpenXml.Packaging;
+using DocumentFormat.OpenXml.Validation;
+using DocumentFormat.OpenXml.Wordprocessing;
+using ItDoku.Core.Model;
+using ItDoku.Report;
+using ItDoku.Report.Compare;
+
+namespace ItDoku.Tests;
+
+/// <summary>Firmenvorlage im Dokument: Word (gültig, Deckblatt, Kopf/Fuß, Farben), HTML (Farben, Maskierung) und der Weg über den ReportWriter.</summary>
+public sealed partial class CompanyDocumentTests : IDisposable
+{
+    private const string Customer = "ZZZ QA Kunde Vorlage";
+    private static readonly DateTimeOffset Date = new(2026, 5, 18, 9, 0, 0, TimeSpan.FromHours(2));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "itdoku-vorlage-dok-" + Guid.NewGuid().ToString("N"));
+
+    public CompanyDocumentTests() => Directory.CreateDirectory(_root);
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
+    }
+
+    // ---------- Testdaten ----------
+
+    private static readonly byte[] FirmLogo = TestImages.Png(60, 24, 227, 0, 122);
+    private static readonly byte[] CustomerLogo = TestImages.Png(40, 40, 30, 120, 200);
+
+    private static CompanyTemplate Full(string color = "#E3007A") => new()
+    {
+        Name = "ZZZ QA Systemhaus GmbH",
+        Address = "Musterweg 1\n12345 ZZZ QA Stadt",
+        Phone = "0000 000000",
+        Email = "kontakt@example.invalid",
+        Web = "https://systemhaus.example.invalid",
+        AccentColor = color,
+        Confidentiality = "Vertraulich – nur für ZZZ QA",
+    };
+
+    private static CollectorOutput Win(string target, string name, string serial) => new()
+    {
+        Collector = "windows", Target = target, HostName = name + ".zzzqa.example.invalid",
+        Data = new JsonObject
+        {
+            ["os"] = new JsonObject { ["Caption"] = "Microsoft Windows Server 2022 Standard", ["BuildNumber"] = "20348" },
+            ["computerSystem"] = new JsonObject { ["DNSHostName"] = name, ["Manufacturer"] = "Contoso", ["Model"] = "QA Server" },
+            ["bios"] = new JsonObject { ["SMBIOSBIOSVersion"] = "2.1.0", ["SerialNumber"] = serial },
+        },
+    };
+
+    private static DocumentModel Doc(DocumentStyle? style = null, byte[]? customerLogo = null)
+    {
+        var doc = DocumentBuilder.Build(Customer, [Win("192.0.2.10", "zzzqa-srv01", "ZZZQA-SN-1")], Date, [new Target { Address = "192.0.2.10" }]);
+        doc.Logo = customerLogo;
+        if (style is not null) doc.Style = style;
+        return doc;
+    }
+
+    private byte[] Word(DocumentModel doc)
+    {
+        var path = Path.Combine(_root, Guid.NewGuid().ToString("N") + ".docx");
+        WordRenderer.Render(doc, path);
+        return File.ReadAllBytes(path);
+    }
+
+    private static List<string> ValidationErrors(WordprocessingDocument doc) =>
+        new OpenXmlValidator().Validate(doc, TestContext.Current.CancellationToken).Select(e => $"{e.Path?.XPath}: {e.Description}").ToList();
+
+    private static WordprocessingDocument Open(byte[] bytes) => WordprocessingDocument.Open(new MemoryStream(bytes), false);
+
+    private static string StyleColor(WordprocessingDocument doc, string styleId) =>
+        doc.MainDocumentPart!.StyleDefinitionsPart!.Styles!.Elements<Style>().Single(s => s.StyleId == styleId)
+            .StyleRunProperties!.GetFirstChild<Color>()!.Val!.Value!;
+
+    // ---------- Word ----------
+
+    [Fact]
+    public void Word_without_template_is_valid_and_keeps_the_previous_colors()
+    {
+        using var word = Open(Word(Doc()));
+        var errors = ValidationErrors(word);
+        Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors.Take(6)));
+
+        Assert.Equal("1F3864", StyleColor(word, "Title"));
+        Assert.Equal("1F3864", StyleColor(word, "Heading1"));
+        Assert.Equal("2F5496", StyleColor(word, "Heading2"));
+        Assert.Equal("2F5496", StyleColor(word, "Heading3"));
+        var fills = word.MainDocumentPart!.Document!.Body!.Descendants<Shading>().Select(s => s.Fill?.Value).Distinct().ToList();
+        Assert.Equal(["F2F2F2"], fills);
+
+        // Kopfzeile nur mit Kunde, Fußzeile ohne Vermerk, aber mit Seitenzahlen; keine Firmenangaben auf dem Deckblatt.
+        var header = Assert.Single(word.MainDocumentPart.HeaderParts).Header!.InnerText;
+        Assert.Equal(Customer, header);
+        var footer = Assert.Single(word.MainDocumentPart.FooterParts).Footer!;
+        Assert.StartsWith("Seite ", footer.InnerText.Replace(" PAGE ", "").Replace(" NUMPAGES ", ""), StringComparison.Ordinal);
+        Assert.DoesNotContain(word.MainDocumentPart.Document.Body.Descendants<ParagraphStyleId>(), s => s.Val == "CoverCompany" || s.Val == "CoverDetail");
+        Assert.DoesNotContain(word.MainDocumentPart.Document.Body.Descendants<DocumentFormat.OpenXml.Drawing.Wordprocessing.DocProperties>(), p => p.Id! == 9001U);
+    }
+
+    [Fact]
+    public void Word_with_full_template_and_both_logos_is_valid_and_complete()
+    {
+        var style = new DocumentStyle(Full(), FirmLogo);
+        var colors = style.Colors;
+        Assert.True(colors.Custom);
+        using var word = Open(Word(Doc(style, CustomerLogo)));
+        var errors = ValidationErrors(word);
+        Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors.Take(6)));
+        var main = word.MainDocumentPart!;
+        var body = main.Document!.Body!;
+
+        // Farben in styles.xml und in den Tabellenköpfen; die alten Standardfarben sind weg.
+        Assert.Equal(colors.Title, StyleColor(word, "Title"));
+        Assert.Equal(colors.Title, StyleColor(word, "Heading1"));
+        Assert.Equal(colors.Heading, StyleColor(word, "Heading2"));
+        var stylesXml = main.StyleDefinitionsPart!.Styles!.OuterXml;
+        Assert.DoesNotContain("1F3864", stylesXml, StringComparison.Ordinal);
+        Assert.DoesNotContain("2F5496", stylesXml, StringComparison.Ordinal);
+        var h1Border = main.StyleDefinitionsPart.Styles.Elements<Style>().Single(s => s.StyleId == "Heading1").Descendants<BottomBorder>().Single();
+        Assert.Equal(colors.Title, h1Border.Color!.Value);
+        Assert.Equal([colors.TableHead], body.Descendants<Shading>().Select(s => s.Fill?.Value).Distinct().ToList());
+
+        // Deckblatt: zwei Logos in einer rahmenlosen Tabelle, Firma links (9001), Kunde rechts (9000).
+        var first = body.ChildElements.First();
+        var table = Assert.IsType<Table>(first);
+        var cells = table.Descendants<TableCell>().ToList();
+        Assert.Equal(2, cells.Count);
+        var left = cells[0].Descendants<DocumentFormat.OpenXml.Drawing.Wordprocessing.DocProperties>().Single();
+        var right = cells[1].Descendants<DocumentFormat.OpenXml.Drawing.Wordprocessing.DocProperties>().Single();
+        Assert.Equal((9001U, "Firmenlogo"), (left.Id!.Value, left.Name!.Value));
+        Assert.Equal((9000U, "Logo"), (right.Id!.Value, right.Name!.Value));
+        Assert.All(table.GetFirstChild<TableProperties>()!.GetFirstChild<TableBorders>()!.ChildElements,
+            b => Assert.Equal(BorderValues.None, ((BorderType)b).Val!.Value));
+        Assert.Equal(2, main.ImageParts.Count(p => p.ContentType == "image/png"));
+
+        // Firmenangaben auf dem Deckblatt, Anschrift zeilenweise.
+        var texts = body.Descendants<Paragraph>().Select(p => p.InnerText).ToList();
+        Assert.Contains("ZZZ QA Systemhaus GmbH", texts);
+        Assert.Contains("Musterweg 1", texts);
+        Assert.Contains("12345 ZZZ QA Stadt", texts);
+        Assert.Contains("Telefon: 0000 000000", texts);
+        Assert.Contains("E-Mail: kontakt@example.invalid", texts);
+        Assert.Contains("https://systemhaus.example.invalid", texts);
+
+        // Inhaltsverzeichnis beginnt per PageBreakBefore auf Seite 2; kein zusätzlicher Umbruch-Absatz (sonst eine leere Seite).
+        var toc = body.Descendants<Paragraph>().First(p => p.Descendants<FieldCode>().Any(c => c.Text.Contains("TOC", StringComparison.Ordinal)));
+        Assert.NotNull(toc.ParagraphProperties?.GetFirstChild<PageBreakBefore>());
+        Assert.DoesNotContain(body.Descendants<Break>(), b => b.Type?.Value == BreakValues.Page);
+
+        // Kopf- und Fußzeile, Deckblatt ohne beides.
+        var section = body.Elements<SectionProperties>().Single();
+        Assert.NotNull(section.GetFirstChild<TitlePage>());
+        var header = Assert.Single(main.HeaderParts);
+        var footer = Assert.Single(main.FooterParts);
+        Assert.Equal(main.GetIdOfPart(header), section.Elements<HeaderReference>().Single().Id!.Value);
+        Assert.Equal(main.GetIdOfPart(footer), section.Elements<FooterReference>().Single().Id!.Value);
+        Assert.Equal("ZZZ QA Systemhaus GmbH · " + Customer, header.Header!.InnerText);
+        Assert.StartsWith("Vertraulich – nur für ZZZ QA", footer.Footer!.InnerText, StringComparison.Ordinal);
+        var codes = footer.Footer.Descendants<FieldCode>().Select(c => c.Text.Trim()).ToList();
+        Assert.Equal(["PAGE", "NUMPAGES"], codes);
+        Assert.Equal(2, footer.Footer.Descendants<FieldChar>().Count(c => c.FieldCharType!.Value == FieldCharValues.Begin));
+    }
+
+    [Fact]
+    public void Word_with_only_one_logo_has_no_logo_table()
+    {
+        using (var word = Open(Word(Doc(customerLogo: CustomerLogo))))
+        {
+            var errors = ValidationErrors(word);
+            Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors.Take(6)));
+            var first = Assert.IsType<Paragraph>(word.MainDocumentPart!.Document!.Body!.ChildElements.First());
+            Assert.Equal(9000U, first.Descendants<DocumentFormat.OpenXml.Drawing.Wordprocessing.DocProperties>().Single().Id!.Value);
+        }
+        using (var word = Open(Word(Doc(new DocumentStyle(new CompanyTemplate { Name = "ZZZ QA Firma" }, FirmLogo)))))
+        {
+            var errors = ValidationErrors(word);
+            Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors.Take(6)));
+            var first = Assert.IsType<Paragraph>(word.MainDocumentPart!.Document!.Body!.ChildElements.First());
+            Assert.Equal(9001U, first.Descendants<DocumentFormat.OpenXml.Drawing.Wordprocessing.DocProperties>().Single().Id!.Value);
+            // Nur Name, keine Farbe: Farben wie bisher.
+            Assert.Equal("1F3864", StyleColor(word, "Title"));
+        }
+    }
+
+    [Fact]
+    public void Word_cleans_control_characters_from_template_texts()
+    {
+        var company = Full();
+        company.Name = "ZZZ QA\u0001 Firma";
+        company.Confidentiality = "Vertraulich\u0007";
+        using var word = Open(Word(Doc(new DocumentStyle(company))));
+        var errors = ValidationErrors(word);
+        Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors.Take(6)));
+        Assert.DoesNotContain('\u0001', word.MainDocumentPart!.HeaderParts.Single().Header!.InnerText);
+        Assert.DoesNotContain('\u0007', word.MainDocumentPart.FooterParts.Single().Footer!.InnerText);
+    }
+
+    // ---------- HTML ----------
+
+    [Fact]
+    public void Html_sets_the_template_colors_as_css_variables_only_with_an_own_color()
+    {
+        var style = new DocumentStyle(Full());
+        var c = style.Colors;
+        var html = HtmlRenderer.Render(Doc(style));
+        Assert.Contains($"--title:#{c.Title}", html, StringComparison.Ordinal);
+        Assert.Contains($"--heading:#{c.Heading}", html, StringComparison.Ordinal);
+        Assert.Contains($"--accent:#{c.HtmlAccent}", html, StringComparison.Ordinal);
+        Assert.Contains($"--head:#{c.TableHead}", html, StringComparison.Ordinal);
+
+        // Gegenprobe ohne Farbe: keine Überschreibung, keine der Akzentfarben.
+        var plain = HtmlRenderer.Render(Doc());
+        Assert.DoesNotContain(c.Title, plain, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(":root { --title:", plain, StringComparison.Ordinal);
+        Assert.DoesNotContain("--title:#", plain, StringComparison.Ordinal);
+        Assert.Equal(1, Regex.Count(plain, ":root"));
+        // Ohne Vorlage folgen Überschriften und Linie der Textfarbe wie vor der Firmenvorlage.
+        Assert.Contains("--title:var(--fg); --heading:var(--fg); --rule:var(--fg)", plain, StringComparison.Ordinal);
+    }
+
+    private const string Hostile = "</style><script>alert(\"x\")</script>'\"\\ & <b>";
+
+    [Fact]
+    public void Html_masks_the_confidentiality_note_in_css_and_escapes_company_texts()
+    {
+        var company = Full();
+        company.Confidentiality = Hostile;
+        company.Name = "<b>ZZZ QA & Co</b>";
+        company.Address = "Zeile <1>\nZeile \"2\"";
+        var doc = Doc(new DocumentStyle(company, FirmLogo), CustomerLogo);
+        Assert.Empty(doc.Figures()); // sonst stünde das Kartenskript legitim im Dokument
+        var raw = HtmlRenderer.Render(doc);
+
+        // Im Rohtext: genau ein </style>, kein Skript, kein ungeschütztes Markup der Angaben.
+        Assert.Equal(1, Regex.Count(raw, "</style>", RegexOptions.IgnoreCase));
+        Assert.DoesNotContain("<script", raw, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("<b>", raw, StringComparison.Ordinal);
+        Assert.DoesNotContain("<1>", raw, StringComparison.Ordinal);
+        // Im Stilblock als CSS-Escape (\3C für „<“, \22 für „"“).
+        var css = raw[..raw.IndexOf("</style>", StringComparison.Ordinal)];
+        Assert.Contains("@bottom-left", css, StringComparison.Ordinal);
+        Assert.Contains("\\3C ", css, StringComparison.Ordinal);
+        Assert.Contains("\\22 ", css, StringComparison.Ordinal);
+        Assert.DoesNotContain("alert(", css, StringComparison.Ordinal);
+
+        // Positivkontrolle: dekodiert stehen die Texte sichtbar im Dokument.
+        var decoded = WebUtility.HtmlDecode(raw);
+        Assert.Contains("<b>ZZZ QA & Co</b>", decoded, StringComparison.Ordinal);
+        Assert.Contains("Zeile <1>", decoded, StringComparison.Ordinal);
+        var footer = Regex.Match(raw, "<footer class=\"doc\">(.*?)</footer>").Groups[1].Value;
+        Assert.Equal(Hostile + " · <b>ZZZ QA & Co</b>", WebUtility.HtmlDecode(footer));
+        // Logos: Firma mit eigener Klasse, Kunde wie bisher.
+        Assert.Contains("class=\"logo company\" alt=\"Firmenlogo\"", raw, StringComparison.Ordinal);
+        Assert.Contains("class=\"logo\" alt=\"Logo\"", raw, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Vertraulich", "\"Vertraulich\"")]
+    [InlineData("a\"b", "\"a\\22 b\"")]
+    [InlineData("x\ny", "\"x\\A y\"")]
+    [InlineData("</style>", "\"\\3C \\2F style\\3E \"")]
+    [InlineData("Größe 1", "\"Größe 1\"")]
+    [InlineData("\\", "\"\\5C \"")]
+    public void CssString_escapes_everything_but_letters_digits_and_spaces(string input, string expected) =>
+        Assert.Equal(expected, HtmlRenderer.CssString(input));
+
+    [Fact]
+    public void Html_without_template_has_no_company_block_and_no_footer()
+    {
+        var raw = HtmlRenderer.Render(Doc());
+        Assert.DoesNotContain("<footer class=\"doc\">", raw, StringComparison.Ordinal);
+        Assert.DoesNotContain("<div class=\"company\">", raw, StringComparison.Ordinal);
+        Assert.DoesNotContain("@bottom-left", raw, StringComparison.Ordinal);
+        // Gegenprobe: Seitenzahl beim Druck gibt es immer.
+        Assert.Contains("counter(pages)", raw, StringComparison.Ordinal);
+    }
+}

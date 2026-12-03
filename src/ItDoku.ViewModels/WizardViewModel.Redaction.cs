@@ -306,11 +306,8 @@ public sealed partial class WizardViewModel
         var logoPrefix = logoProblem is null ? "" : "Logo nicht übernommen (" + logoProblem + "). ";
         try
         {
-            var files = await Task.Run(() =>
-            {
-                var input = ReportWriter.LoadCustomerRedaction(RunStore.CustomerDirectory(output, run.Customer), run.Customer);
-                return ReportWriter.WriteAll(dir, run.Customer, run.Started, writeDrawIo: false, redaction: input);
-            });
+            var files = await Task.Run(() => ReportWriter.WriteWithCustomerRedaction(dir, run.Customer, run.Started, writeDrawIo: false,
+                customerDirectory: RunStore.CustomerDirectory(output, run.Customer)));
             if (string.Equals(dir, RunDirectory, StringComparison.OrdinalIgnoreCase)) Report = files;
             RedactionStatus = logoPrefix + "Gespeichert; das Dokument ist neu erzeugt."
                               + (hidden.Count > 0 && files.DrawIo is not null

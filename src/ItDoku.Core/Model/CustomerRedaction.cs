@@ -11,7 +11,8 @@ namespace ItDoku.Core.Model;
 public sealed class CustomerRedaction
 {
     public const string FileName = "redaktion.json";
-    public const int CurrentVersion = 1;
+    /// <summary>2: mit Firmenangaben je Kunde (<see cref="Company"/>); ein älteres ITDoku überschreibt die Datei dann nicht. Ohne sie bleibt 1.</summary>
+    public const int CurrentVersion = 2;
 
     public int Version { get; set; } = CurrentVersion;
     public string Customer { get; set; } = "";
@@ -33,6 +34,12 @@ public sealed class CustomerRedaction
     public List<ManualFinding> ManualFindings { get; set; } = [];
     /// <summary>Schwellen der Befundregeln für diesen Kunden; leer: Standard.</summary>
     public FindingThresholds Thresholds { get; set; } = new();
+    /// <summary>
+    /// Firmenangaben nur für diesen Kunden; jedes leere Feld gilt als Wert der Firmenvorlage im Ausgabeordner. Ein eigenes
+    /// Firmenlogo gilt nur, wenn <see cref="CompanyTemplate.Logo"/> es nennt und es als firmenlogo.png/.jpg im Kundenordner liegt.
+    /// null: alles wie die Firmenvorlage.
+    /// </summary>
+    public CompanyTemplate? Company { get; set; }
 
     public FindingChoice? Finding(string key) => Findings.FirstOrDefault(f => string.Equals(f.Key, key, StringComparison.OrdinalIgnoreCase));
 
@@ -85,6 +92,7 @@ public sealed class CustomerRedaction
             Text("Betreff eines eigenen Befunds", m.Subject, RedactionLimits.MaxShortText);
             Text("Empfehlung eines eigenen Befunds", m.Recommendation, RedactionLimits.MaxFindingText);
         }
+        if (Company is not null) problems.AddRange(Company.Problems().Select(p => "Firmenangaben des Kunden – " + p));
         foreach (var (what, (count, max)) in tooLong)
             problems.Add(count == 1 ? $"{what}: länger als {max} Zeichen, bitte kürzen." : $"{what}: {count}-mal länger als {max} Zeichen, bitte kürzen.");
         return problems;
@@ -264,10 +272,12 @@ public static class CustomerRedactions
             var name = redaction.Customer.Length > 0 ? redaction.Customer : customer;
             change(redaction);
             redaction.Customer = name;
-            redaction.Version = CustomerRedaction.CurrentVersion;
             redaction.Chapters = redaction.Chapters.Where(c => !c.IsEmpty).ToList();
+            redaction.Company = CompanyTemplate.CleanOverride(redaction.Company);
             if (redaction.LimitProblems() is { Count: > 0 } problems)
-                throw new InvalidDataException("Zu groß für die Redaktion: " + string.Join(" ", problems));
+                throw new InvalidDataException("Ungültige Redaktion: " + string.Join(" ", problems));
+            // Aufbau 2 nur mit Firmenangaben: Nur dann verlöre ein älteres ITDoku beim Speichern etwas und darf nicht überschreiben.
+            redaction.Version = redaction.Company is null ? 1 : CustomerRedaction.CurrentVersion;
             redaction.Saved = DateTimeOffset.Now;
             var json = redaction.ToJson();
             // Nie eine Datei schreiben, die das Lesen danach ablehnt: Die Redaktion wäre dann gesperrt.
@@ -415,6 +425,7 @@ public static class CustomerRedactions
         // Ohne ein einziges Merkmal ließe sich der Eintrag nie zuordnen.
         r.HiddenDevices.RemoveAll(d => d.Serials.Count + d.Macs.Count + d.Names.Count + d.Addresses.Count == 0);
         r.Contacts = (r.Contacts ?? []).Where(c => c is not null && !string.IsNullOrWhiteSpace(c.Name)).ToList();
+        r.Company = CompanyTemplate.CleanOverride(r.Company);
         // Von Hand eingetragene Werte: unbekannte Entscheidungen fallen weg, unbekannte Prioritäten gelten als die der Regel,
         // doppelte Schlüssel zählen einmal (der erste, wie beim Nachschlagen).
         r.Findings = (r.Findings ?? []).Where(f => f is not null && !string.IsNullOrWhiteSpace(f.Key) && Enum.IsDefined(f.Decision))

@@ -19,10 +19,30 @@ public static class ReportWriter
     /// Anzuwendende Redaktion; sie wird als Kopie im Laufordner abgelegt. null: die Kopie aus dem Laufordner (Neuschreiben beim
     /// Laufvergleich oder per <c>report</c> zeigt dasselbe wie zuletzt).
     /// </param>
-    public static ReportFiles WriteAll(string runDirectory, string customer, DateTimeOffset date, bool writeDrawIo = true, RedactionInput? redaction = null)
+    /// <param name="style">
+    /// Wirksame Firmenvorlage (siehe <see cref="LoadStyle"/>), ebenfalls als Kopie abgelegt; eine leere entfernt die Kopie.
+    /// null: die Kopie aus dem Laufordner.
+    /// </param>
+    public static ReportFiles WriteAll(string runDirectory, string customer, DateTimeOffset date, bool writeDrawIo = true, RedactionInput? redaction = null,
+        DocumentStyle? style = null)
     {
         AtomicFile.RemoveStaleTemps(runDirectory);
         string? note = null;
+        if (style is null)
+        {
+            try
+            {
+                style = RunStyle(runDirectory);
+            }
+            catch (IOException ex)
+            {
+                note = "Die Firmenvorlage im Laufordner ließ sich nicht lesen; das Dokument ist ohne sie geschrieben: " + ex.Message;
+            }
+        }
+        else
+        {
+            WriteStyleCopy(runDirectory, style);
+        }
         if (redaction is null)
         {
             try
@@ -31,7 +51,7 @@ public static class ReportWriter
             }
             catch (IOException ex)
             {
-                note = "Die Redaktion im Laufordner ließ sich nicht lesen; das Dokument ist ohne sie geschrieben: " + ex.Message;
+                note = Join(note, "Die Redaktion im Laufordner ließ sich nicht lesen; das Dokument ist ohne sie geschrieben: " + ex.Message);
             }
         }
         else
@@ -41,6 +61,7 @@ public static class ReportWriter
         var outputs = RunStore.ReadRaw(runDirectory);
         var targets = RunStore.ReadTargets(runDirectory);
         var doc = DocumentBuilder.Build(customer, outputs, date, targets, Compare.CompareWriter.ReadIndex(runDirectory), redaction);
+        doc.Style = style ?? DocumentStyle.Default;
         var (word, html) = MainFiles(runDirectory, customer, date);
         // Nebendateien nur für Geräte, die im Dokument stehen; die eines inzwischen ausgeblendeten Geräts werden entfernt.
         var shown = redaction is null ? outputs : DocumentRedaction.HideDevices(redaction.Redaction, targets, outputs).Outputs;
@@ -54,7 +75,7 @@ public static class ReportWriter
         File.SetLastWriteTimeUtc(html, File.GetLastWriteTimeUtc(word));
         // Erst nach dem Dokument: Eine gesperrte Nebendatei darf das Neuschreiben nicht verhindern.
         if (RemoveSideFiles(runDirectory, outputs.Except(shown).ToList()) is { } sideProblem)
-            note = note is null ? sideProblem : note + " " + sideProblem;
+            note = Join(note, sideProblem);
         string? drawIo = null;
         if (doc.Figures() is { Count: > 0 } figures)
         {
@@ -66,29 +87,92 @@ public static class ReportWriter
     }
 
     /// <summary>
-    /// Dokument mit der aktuellen Redaktion des Kunden aus dem Ordner über dem Laufordner (dem Kundenordner). Liegt dort keine,
-    /// gilt die Kopie im Laufordner (verschobener Lauf). Lässt sie sich nicht lesen, entsteht das Dokument trotzdem, ohne sie
-    /// und mit Hinweis: Ein Lauf darf daran nicht scheitern.
+    /// Dokument mit der aktuellen Redaktion und Firmenvorlage des Kunden. Liegt keine vor, gilt die Kopie im Laufordner
+    /// (verschobener Lauf). Lässt sich eine nicht lesen, entsteht das Dokument trotzdem, mit der Kopie oder ohne, und mit
+    /// Hinweis: Ein Lauf darf daran nicht scheitern. Eine Stelle für Lauf, <c>report</c> und den Schritt „Redaktion“.
     /// </summary>
-    public static ReportFiles WriteWithCustomerRedaction(string runDirectory, string customer, DateTimeOffset date)
+    /// <param name="customerDirectory">Kundenordner; null: der Ordner über dem Laufordner.</param>
+    public static ReportFiles WriteWithCustomerRedaction(string runDirectory, string customer, DateTimeOffset date, bool writeDrawIo = true,
+        string? customerDirectory = null)
     {
         RedactionInput? input;
+        customerDirectory ??= Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(runDirectory)))!;
         try
         {
-            input = LoadCustomerRedaction(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(runDirectory)))!, customer);
+            input = LoadCustomerRedaction(customerDirectory, customer);
         }
         catch (IOException ex)
         {
             // Die Kopie im Laufordner bleibt, wie sie ist, und gilt weiter: Ein Tippfehler in der Kundendatei darf ausgeblendete
             // Kapitel und Geräte nicht wieder ins Dokument bringen.
-            var files = WriteAll(runDirectory, customer, date);
+            var files = WriteAll(runDirectory, customer, date, writeDrawIo);
             var copy = File.Exists(CustomerRedactions.PathIn(runDirectory)) && files.RedactionNote is null
                 ? "; das Dokument ist mit der zuletzt angewandten Redaktion dieses Laufs geschrieben"
                 : "; das Dokument ist ohne Redaktion geschrieben";
             var note = "Die Redaktion des Kunden ließ sich nicht lesen" + copy + ": " + ex.Message;
             return files with { RedactionNote = files.RedactionNote is { } more ? note + " " + more : note };
         }
-        return WriteAll(runDirectory, customer, date, redaction: input);
+        DocumentStyle? style = null;
+        string? styleNote = null;
+        try
+        {
+            style = LoadStyle(customerDirectory, input?.Redaction);
+        }
+        catch (IOException ex)
+        {
+            // Wie bei der Redaktion: Die Kopie im Laufordner gilt weiter, ein Tippfehler in firma.json lässt das Dokument nicht scheitern.
+            styleNote = File.Exists(Path.Combine(runDirectory, CompanyTemplates.CopyFileName))
+                ? "Die Firmenvorlage ließ sich nicht lesen; es gilt die zuletzt angewandte dieses Laufs: " + ex.Message
+                : "Die Firmenvorlage ließ sich nicht lesen; das Dokument ist ohne Firmenvorlage geschrieben: " + ex.Message;
+        }
+        var written = WriteAll(runDirectory, customer, date, writeDrawIo, input, style);
+        return styleNote is null ? written : written with { RedactionNote = Join(styleNote, written.RedactionNote) };
+    }
+
+    private static string? Join(string? first, string? second) => first is null ? second : second is null ? first : first + " " + second;
+
+    /// <summary>
+    /// Wirksame Firmenvorlage für einen Kunden: jedes Feld aus den Firmenangaben der Redaktion, sonst aus firma.json im
+    /// Ausgabeordner (dem Ordner über dem Kundenordner); Firmenlogo des Kunden vor dem globalen. null: weder das eine noch das
+    /// andere (z. B. verschobener Lauf), dann gilt die Kopie im Laufordner. Unlesbar: IOException.
+    /// </summary>
+    public static DocumentStyle? LoadStyle(string customerDirectory, CustomerRedaction? redaction)
+    {
+        var outputRoot = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(customerDirectory)));
+        var global = outputRoot is null ? null : CompanyTemplates.LoadFrom(outputRoot);
+        var own = redaction?.Company;
+        if (global is null && own is null) return null;
+        var logo = CompanyTemplates.ReadLogo(customerDirectory, own) ?? (outputRoot is null ? null : CompanyTemplates.ReadLogo(outputRoot, global));
+        return new DocumentStyle(CompanyTemplate.Merge(global, own), logo);
+    }
+
+    /// <summary>
+    /// Firmenvorlage aus der Kopie im Laufordner; fehlt oder unlesbar: ohne Vorlage. Für den Änderungsbericht genügt das ohne
+    /// Hinweis: Es geht nur ums Aussehen, und das Neuschreiben des Hauptdokuments meldet dieselbe unlesbare Kopie.
+    /// </summary>
+    internal static DocumentStyle RunStyleOrDefault(string runDirectory)
+    {
+        try
+        {
+            return RunStyle(runDirectory) ?? DocumentStyle.Default;
+        }
+        catch (IOException)
+        {
+            return DocumentStyle.Default;
+        }
+    }
+
+    /// <summary>Kopie im Laufordner; null, wenn der Lauf ohne Firmenvorlage erzeugt wurde.</summary>
+    private static DocumentStyle? RunStyle(string runDirectory) =>
+        CompanyTemplates.LoadCopy(runDirectory) is { } t ? new DocumentStyle(t, CompanyTemplates.ReadCopyLogo(runDirectory)) : null;
+
+    /// <summary>Ohne Vorlage keine Kopie: eine ältere wird entfernt, damit ein späteres Neuschreiben nicht die alte Vorlage zeigt.</summary>
+    private static void WriteStyleCopy(string runDirectory, DocumentStyle style)
+    {
+        if (!style.Company.IsEmpty || style.CompanyLogo is not null)
+            CompanyTemplates.WriteCopy(runDirectory, style.Company, style.CompanyLogo);
+        else
+            CompanyTemplates.RemoveCopy(runDirectory);
     }
 
     /// <summary>Redaktion des Kunden mit Logo; null, wenn es im Ordner keine redaktion.json gibt.</summary>
