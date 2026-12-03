@@ -12,7 +12,8 @@
     <UserControl.Resources>
         <Style x:Key="CellText" TargetType="TextBlock">
             <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <!-- Umbrechen statt abschneiden: Die Zeile wird höher, aber nichts geht verloren. -->
+            <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
         <Style x:Key="CellMono" TargetType="TextBlock" BasedOn="{StaticResource CellText}">
             <Setter Property="FontFamily" Value="{StaticResource Mono}" />
@@ -38,7 +39,7 @@
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" MinWidth="440" />
             <ColumnDefinition Width="16" />
-            <ColumnDefinition Width="380" MinWidth="320" />
+            <ColumnDefinition Width="340" MinWidth="320" />
         </Grid.ColumnDefinitions>
 
         <DockPanel>
@@ -131,7 +132,7 @@
                     <TextBlock AutomationProperties.AutomationId="MarkedNeeds" TextWrapping="Wrap" Foreground="{StaticResource LsTextSecondary}">
                         <Run Text="{Binding Address, Mode=OneWay}" FontFamily="{StaticResource Mono}" Foreground="{StaticResource LsText}" /><Run Text="  ·  Zugang: " /><Run Text="{Binding Access, Mode=OneWay}" /><LineBreak /><Run Text="braucht: " Foreground="{StaticResource LsMuted}" /><Run Text="{Binding Needs, Mode=OneWay}" />
                     </TextBlock>
-                    <!-- Merkmale (Hersteller, SSH-Banner); in der Tabelle nur als Tooltip am Namen. -->
+                    <!-- Merkmale (Produkt, SSH-Banner, TTL, NetBIOS, Zertifikat, Webserver); in der Tabelle nur als Tooltip am Namen. -->
                     <TextBlock Text="{Binding Details, Mode=OneWay}" TextWrapping="Wrap" Foreground="{StaticResource LsMuted}" FontFamily="{StaticResource Mono}" Margin="0,2,0,0">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
@@ -168,7 +169,7 @@
                 </DataGrid.GroupStyle>
                 <DataGrid.Columns>
                     <!-- Feste Spalten mit MinWidth: Sonst nimmt die Tabelle bei knappem Platz zuerst ihnen die Breite (bis 20 px). -->
-                    <DataGridTemplateColumn Header="Auslesen" Width="86" MinWidth="86">
+                    <DataGridTemplateColumn Header="Auslesen" Width="80" MinWidth="80">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <CheckBox IsChecked="{Binding Selected, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" MinWidth="0"
@@ -176,15 +177,28 @@
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTextColumn Header="Adresse" Binding="{Binding Address, Mode=OneWay}" IsReadOnly="True" Width="120" MinWidth="120" ElementStyle="{StaticResource CellMono}" />
-                    <DataGridTextColumn Header="Name" Binding="{Binding HostName, Mode=OneWay}" IsReadOnly="True" Width="2*" MinWidth="90">
+                    <DataGridTextColumn Header="Adresse" Binding="{Binding Address, Mode=OneWay}" IsReadOnly="True" Width="116" MinWidth="116" ElementStyle="{StaticResource CellMono}" />
+                    <DataGridTextColumn Header="Name" Binding="{Binding HostName, Mode=OneWay}" IsReadOnly="True" Width="1.5*" MinWidth="72">
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
                                 <Setter Property="ToolTip" Value="{Binding Details}" />
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTemplateColumn Header="Plattform" Width="132" MinWidth="132">
+                    <!-- MAC und Hersteller der Netzwerkkarte untereinander: spart eine Spalte, der Herstellername bleibt lesbar. -->
+                    <DataGridTemplateColumn Header="Netzwerkkarte" Width="1.6*" MinWidth="130" SortMemberPath="Mac">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Mac, Mode=OneWay}" Style="{StaticResource CellMono}" />
+                                    <TextBlock Text="{Binding Vendor, Mode=OneWay}" Style="{StaticResource CellText}" Foreground="{StaticResource LsMuted}" FontSize="11"
+                                               AutomationProperties.AutomationId="Vendor" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="Ping" Binding="{Binding Ping, Mode=OneWay}" IsReadOnly="True" Width="58" MinWidth="58" ElementStyle="{StaticResource CellMono}" />
+                    <DataGridTemplateColumn Header="Plattform" Width="124" MinWidth="124">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <Grid>
@@ -199,34 +213,30 @@
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTemplateColumn Header="Zugang" Width="1.4*" MinWidth="90">
+                    <!-- Zugang und Bedarf in einer Spalte: wo der Zugang fehlt, darunter, was das Gerät braucht. -->
+                    <DataGridTemplateColumn Header="Zugang" Width="2.4*" MinWidth="120">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
-                                <TextBlock Text="{Binding Access, Mode=OneWay}" ToolTip="{Binding Access, Mode=OneWay}">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
-                                            <Setter Property="Foreground" Value="{StaticResource LsGreen}" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding Supported}" Value="False">
-                                                    <Setter Property="Foreground" Value="{StaticResource LsAmber}" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Access, Mode=OneWay}">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+                                                <Setter Property="Foreground" Value="{StaticResource LsGreen}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Supported}" Value="False">
+                                                        <Setter Property="Foreground" Value="{StaticResource LsAmber}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <TextBlock Text="{Binding Needs, Mode=OneWay, StringFormat=braucht: {0}}" Style="{StaticResource CellText}" Foreground="{StaticResource LsMuted}" FontSize="11"
+                                               Visibility="{Binding Supported, Converter={StaticResource BoolCollapsed}}" />
+                                </StackPanel>
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTemplateColumn Header="Braucht" Width="3*" MinWidth="120">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <!-- Nur wo der Zugang fehlt; für die übrigen steht es im Hinweis unter der Liste, sobald die Zeile markiert ist. -->
-                                <TextBlock Text="{Binding Needs, Mode=OneWay}" ToolTip="{Binding Needs, Mode=OneWay}" Style="{StaticResource CellText}" Foreground="{StaticResource LsMuted}"
-                                           Visibility="{Binding Supported, Converter={StaticResource BoolCollapsed}}" />
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
-                    <DataGridTextColumn Header="Ports" Binding="{Binding Ports, Mode=OneWay}" IsReadOnly="True" Width="1.4*" MinWidth="60">
+                    <DataGridTextColumn Header="Ports" Binding="{Binding Ports, Mode=OneWay}" IsReadOnly="True" Width="1*" MinWidth="50">
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock" BasedOn="{StaticResource CellMono}">
                                 <Setter Property="ToolTip" Value="{Binding Ports}" />

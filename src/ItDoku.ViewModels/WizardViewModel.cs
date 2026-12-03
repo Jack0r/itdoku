@@ -6,6 +6,7 @@ using ItDoku.Collectors.Engine;
 using ItDoku.Collectors.NetCli;
 using ItDoku.Core;
 using ItDoku.Core.Model;
+using ItDoku.Core.Net;
 using ItDoku.Report;
 
 namespace ItDoku.ViewModels;
@@ -630,7 +631,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
             if (manual) item.Selected = true;
             item.PropertyChanged += OnTargetChanged;
             var index = 0;
-            while (index < Targets.Count && TargetOrder.Compare(Targets[index].Address, target.Address) <= 0) index++;
+            while (index < Targets.Count && AddressSort.Compare(Targets[index].Address, target.Address) <= 0) index++;
             Targets.Insert(index, item);
         }
         else if (!manual)
@@ -933,7 +934,7 @@ public sealed class CredentialItem(CredentialProfile profile)
         : only.Count <= 3 ? string.Join(", ", only.Order(AddressOrder))
         : $"{only.Count} Geräte: {string.Join(", ", only.Order(AddressOrder).Take(2))} …";
 
-    private static readonly IComparer<string> AddressOrder = Comparer<string>.Create(TargetOrder.Compare);
+    private static readonly IComparer<string> AddressOrder = AddressSort.Comparer;
     public string Purpose => Profile.Kind switch
     {
         CredentialKind.ApiToken => "Proxmox (API-Token)",
@@ -1075,18 +1076,27 @@ public sealed partial class TargetItem(Target target, bool fromDiscovery, string
     private PlatformOption _platform = PlatformOption.Automatic;
 
     public string Address => Target.Address;
-    public string HostName => Target.HostName ?? "";
+    /// <summary>DNS-Name, sonst NetBIOS-Name (nur Anzeige; verbunden wird über <see cref="Target.ConnectName"/>).</summary>
+    public string HostName => TargetFacts.NameOf(Target) ?? "";
     public string Ports => string.Join(", ", Target.OpenPorts);
-    public string Details => Target.Fingerprint("redfish.vendor") is { } v ? $"{v} {Target.Fingerprint("redfish.product")}".Trim()
-        : Target.Fingerprint("ssh.banner") ?? "";
+    public string Mac => TargetFacts.MacOf(Target) ?? "";
+    /// <summary>Hersteller der Netzwerkkarte aus der MAC.</summary>
+    public string Vendor => TargetFacts.VendorOf(Target) ?? "";
+    public string Ping => TargetFacts.PingText(Target);
+    /// <summary>Erkanntes Produkt (Redfish, SSH) und weitere Merkmale der Suche (TTL, NetBIOS, Zertifikat, Webserver).</summary>
+    public string Details => string.Join(" · ", new[]
+    {
+        Target.Fingerprint("redfish.vendor") is { } v ? $"{v} {Target.Fingerprint("redfish.product")}".Trim() : Target.Fingerprint("ssh.banner"),
+        TargetFacts.Summary(Target),
+    }.Where(x => !string.IsNullOrEmpty(x)));
 
     /// <summary>Art und Gruppe nach Anwendung der Plattform.</summary>
     public string Kind { get; private set; } = KindLabel(target.Kind);
     public string Group { get; private set; } = GroupLabel(target.Kind);
     /// <summary>Reihenfolge der Gruppen: Server zuerst, nicht erkannte zuletzt.</summary>
     public int GroupOrder { get; private set; } = GroupRank(target.Kind);
-    /// <summary>Sortierschlüssel innerhalb der Gruppe (IPv4 numerisch, dann IPv6, dann Namen), siehe <see cref="TargetOrder"/>.</summary>
-    public string OrderKey { get; } = TargetOrder.SortKey(target.Address);
+    /// <summary>Sortierschlüssel innerhalb der Gruppe (IPv4 numerisch, dann IPv6, dann Namen), siehe <see cref="AddressSort"/>.</summary>
+    public string OrderKey { get; } = AddressSort.SortKey(target.Address);
     /// <summary>Wird mit den eingetragenen Profilen ausgelesen (sonst nur aufgelistet).</summary>
     public bool Supported { get; private set; }
     /// <summary>Womit gelesen wird (Profilnamen) oder „fehlt“.</summary>
@@ -1101,6 +1111,9 @@ public sealed partial class TargetItem(Target target, bool fromDiscovery, string
         FromDiscovery = true;
         OnPropertyChanged(nameof(HostName));
         OnPropertyChanged(nameof(Ports));
+        OnPropertyChanged(nameof(Mac));
+        OnPropertyChanged(nameof(Vendor));
+        OnPropertyChanged(nameof(Ping));
         OnPropertyChanged(nameof(Details));
     }
 
@@ -1121,19 +1134,7 @@ public sealed partial class TargetItem(Target target, bool fromDiscovery, string
         OnPropertyChanged(nameof(Needs));
     }
 
-    private static string KindLabel(TargetKind kind) => kind switch
-    {
-        TargetKind.Windows => "Windows",
-        TargetKind.Linux => "Linux",
-        TargetKind.Bmc => "Server-Management (BMC)",
-        TargetKind.NetworkDevice => "Netzwerkgerät",
-        TargetKind.Hypervisor => "Hypervisor",
-        TargetKind.Storage => "Storage",
-        TargetKind.Ups => "USV",
-        TargetKind.Printer => "Drucker",
-        TargetKind.Other => "Sonstiges",
-        _ => "unbekannt",
-    };
+    private static string KindLabel(TargetKind kind) => TargetFacts.KindLabel(kind);
 
     /// <summary>Gruppen der Liste.</summary>
     private static string GroupLabel(TargetKind kind) => kind switch
@@ -1159,34 +1160,4 @@ public sealed partial class TargetItem(Target target, bool fromDiscovery, string
         TargetKind.Ups => 7,
         _ => 8,
     };
-}
-
-/// <summary>Sortierung nach Adresse: IPv4 numerisch, dann IPv6, dann Namen.</summary>
-internal static class TargetOrder
-{
-    public static int Compare(string a, string b)
-    {
-        var (ka, kb) = (Key(a), Key(b));
-        var c = ka.Rank.CompareTo(kb.Rank);
-        if (c != 0) return c;
-        for (var i = 0; i < Math.Min(ka.Bytes.Length, kb.Bytes.Length); i++)
-        {
-            c = ka.Bytes[i].CompareTo(kb.Bytes[i]);
-            if (c != 0) return c;
-        }
-        return string.Compare(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
-    }
-
-    /// <summary>Derselbe Vergleich als Text (für die sortierte, gruppierte Ansicht der Oberfläche).</summary>
-    public static string SortKey(string address)
-    {
-        var (rank, bytes) = Key(address);
-        return $"{rank}{Convert.ToHexString(bytes)}|{address.Trim().ToLowerInvariant()}";
-    }
-
-    private static (int Rank, byte[] Bytes) Key(string address) =>
-        System.Net.IPAddress.TryParse(address.Trim(), out var ip)
-            // IPv4 hat 4 Byte; AddressFamily (System.Net.Sockets) ist im ViewModel bewusst nicht referenziert (Architekturtest).
-            ? (ip.GetAddressBytes().Length == 4 ? 0 : 1, ip.GetAddressBytes())
-            : (2, []);
 }

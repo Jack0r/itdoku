@@ -12,7 +12,7 @@ public static class ReportWriter
     public static ReportFiles WriteAll(string runDirectory, string customer, DateTimeOffset date)
     {
         var outputs = RunStore.ReadRaw(runDirectory);
-        var doc = DocumentBuilder.Build(customer, outputs, date);
+        var doc = DocumentBuilder.Build(customer, outputs, date, RunStore.ReadTargets(runDirectory));
         var baseName = $"IT-Dokumentation_{RunStore.SafeName(customer)}_{date.ToLocalTime():yyyy-MM-dd}";
         var word = Path.Combine(runDirectory, baseName + ".docx");
         var html = Path.Combine(runDirectory, baseName + ".html");

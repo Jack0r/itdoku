@@ -2,6 +2,7 @@ using System.Security;
 using ItDoku.Collectors.Engine;
 using ItDoku.Core;
 using ItDoku.Core.Model;
+using ItDoku.Core.Net;
 using ItDoku.Report;
 using ItDoku.ViewModels;
 
@@ -849,10 +850,10 @@ public sealed class WizardViewModelTests
     [InlineData("SRV01", " srv01 ", 0)]
     public void Target_order_is_numeric_then_ipv6_then_names(string a, string b, int sign)
     {
-        Assert.Equal(sign, Math.Sign(TargetOrder.Compare(a, b)));
-        Assert.Equal(-sign, Math.Sign(TargetOrder.Compare(b, a)));
+        Assert.Equal(sign, Math.Sign(AddressSort.Compare(a, b)));
+        Assert.Equal(-sign, Math.Sign(AddressSort.Compare(b, a)));
         // Die Oberfläche sortiert nach dem Schlüssel als Text: gleiche Reihenfolge.
-        Assert.Equal(sign, Math.Sign(string.CompareOrdinal(TargetOrder.SortKey(a), TargetOrder.SortKey(b))));
+        Assert.Equal(sign, Math.Sign(string.CompareOrdinal(AddressSort.SortKey(a), AddressSort.SortKey(b))));
     }
 
     [Fact]

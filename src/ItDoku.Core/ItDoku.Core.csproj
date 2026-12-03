@@ -2,4 +2,8 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- Herstellerliste der IEEE (build/update-oui.ps1): nur aus der Programmdatei gelesen, nie als Datei abgelegt. -->
+    <EmbeddedResource Include="Net\mac-vendors.tsv" LogicalName="ItDoku.Core.mac-vendors.tsv" />
+  </ItemGroup>
 </Project>

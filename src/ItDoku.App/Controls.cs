@@ -122,7 +122,7 @@ internal static class DarkTitleBar
 {
     private const int DwmwaUseImmersiveDarkMode = 20;
 
-    [DllImport("dwmapi.dll")]
+    [DllImport("dwmapi.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
     public static void Apply(Window window)

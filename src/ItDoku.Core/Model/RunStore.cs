@@ -104,6 +104,24 @@ public sealed class RunStore : IDisposable
         }
     }
 
+    /// <summary>
+    /// Geräte des Laufs (targets.json). Fehlt die Datei oder ist sie nicht lesbar (alter oder beschädigter Laufordner),
+    /// ist die Liste leer: Das Dokument entsteht trotzdem, nur ohne Geräteliste.
+    /// </summary>
+    public static IReadOnlyList<Target> ReadTargets(string runDirectory)
+    {
+        var file = Path.Combine(runDirectory, "targets.json");
+        if (!File.Exists(file)) return [];
+        try
+        {
+            return JsonSerializer.Deserialize<List<Target>>(File.ReadAllText(file), Json)?.Where(t => t is not null).ToArray() ?? [];
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or NotSupportedException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
     public void WriteJson<T>(string fileName, T value) =>
         File.WriteAllText(Path.Combine(Directory, fileName), JsonSerializer.Serialize(value, Json), Encoding.UTF8);
 

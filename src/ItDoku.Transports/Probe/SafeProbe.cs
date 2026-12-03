@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using ItDoku.Core;
 using ItDoku.Core.Scope;
@@ -15,19 +17,71 @@ namespace ItDoku.Transports.Probe;
 /// </summary>
 public static class SafeProbe
 {
-    public static async Task<bool> PingAsync(TransportSettings settings, IPAddress ip, TimeSpan timeout, CancellationToken ct)
+    /// <summary>Antwort auf einen Ping: Laufzeit in ms, TTL (nur IPv4).</summary>
+    public sealed record PingResult(long RoundtripMs, int? Ttl);
+
+    /// <summary>Ping; null ohne Antwort. Antwortzeit 0 heißt unter 1 ms; TTL fehlt bei IPv6.</summary>
+    public static async Task<PingResult?> PingAsync(TransportSettings settings, IPAddress ip, TimeSpan timeout, CancellationToken ct)
     {
         EnsureInScope(settings, ip);
         using var ping = new Ping();
         try
         {
             var reply = await ping.SendPingAsync(ip, timeout, cancellationToken: ct).ConfigureAwait(false);
-            return reply.Status == IPStatus.Success;
+            return reply.Status == IPStatus.Success ? new PingResult(reply.RoundtripTime, reply.Options?.Ttl) : null;
         }
         catch (PingException)
         {
-            return false;
+            return null;
         }
+    }
+
+    /// <summary>
+    /// Liest das TLS-Zertifikat eines Dienstes und bricht den Handshake danach ab: Außer ClientHello und dem Abbruch-Alarm
+    /// geht nichts über die Verbindung (keine Anwendungsdaten), das Zertifikat wird weder geprüft noch gespeichert (nur
+    /// Anzeige in der Gerätesuche). Ketten werden ohne Download und ohne Sperrprüfung gebaut, gegen eine leere eigene
+    /// Vertrauensbasis (das Ergebnis wird nicht gebraucht): So fragt Windows auch keine Liste der Stammzertifikate ab.
+    /// </summary>
+    public static async Task<TlsCertificateInfo?> ReadCertificateAsync(TransportSettings settings, IPAddress ip, int port, TimeSpan timeout, CancellationToken ct)
+    {
+        EnsureInScope(settings, ip);
+        using var socket = new Socket(ip.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(timeout);
+        TlsCertificateInfo? seen = null;
+        try
+        {
+            await socket.ConnectAsync(new IPEndPoint(ip, port), cts.Token).ConfigureAwait(false);
+            await using var ssl = new SslStream(new NetworkStream(socket, ownsSocket: false), leaveInnerStreamOpen: false);
+            await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+            {
+                TargetHost = ip.ToString(),
+                CertificateChainPolicy = new X509ChainPolicy
+                {
+                    DisableCertificateDownloads = true,
+                    RevocationMode = X509RevocationMode.NoCheck,
+                    TrustMode = X509ChainTrustMode.CustomRootTrust,
+                },
+                CertificateRevocationCheckMode = X509RevocationMode.NoCheck,
+                RemoteCertificateValidationCallback = (_, cert, _, _) =>
+                {
+                    try
+                    {
+                        if (cert is not null) seen = TlsCertificateInfo.From(cert);
+                    }
+                    catch (Exception)
+                    {
+                        // Unlesbares Zertifikat eines Geräts: nur keine Anzeige, die Suche läuft weiter.
+                    }
+                    return false; // Abbruch nach dem Lesen: keine fertige TLS-Sitzung
+                },
+            }, cts.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            // Abgebrochener Handshake (gewollt), kein TLS, keine Antwort oder ein Fehler des TLS-Stapels: nur keine Anzeige.
+        }
+        return seen;
     }
 
     public static async Task<bool> TcpOpenAsync(TransportSettings settings, IPAddress ip, int port, TimeSpan timeout, CancellationToken ct)
@@ -108,4 +162,22 @@ public static class SafeDns
             return null;
         }
     }
+}
+
+/// <summary>Angezeigte Angaben eines TLS-Zertifikats (gekürzt, ohne Steuerzeichen: Text vom Gerät).</summary>
+public sealed record TlsCertificateInfo(string? Subject, string? Issuer, DateTime NotAfter)
+{
+    internal static TlsCertificateInfo From(X509Certificate cert)
+    {
+        // Das Zertifikat gehört dem SslStream: nur eine eigene Kopie freigeben.
+        if (cert is X509Certificate2 own) return From(own);
+        using var copy = new X509Certificate2(cert);
+        return From(copy);
+    }
+
+    private static TlsCertificateInfo From(X509Certificate2 c) =>
+        new(Name(c, X509NameType.SimpleName, false), Name(c, X509NameType.SimpleName, true), c.NotAfter);
+
+    private static string? Name(X509Certificate2 c, X509NameType type, bool issuer) =>
+        ItDoku.Core.Model.TargetFacts.Clean(c.GetNameInfo(type, issuer), 100);
 }

@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using ItDoku.Core.Model;
+using ItDoku.Core.Net;
 using static ItDoku.Report.Fmt;
 
 namespace ItDoku.Report;
@@ -12,7 +13,8 @@ public static partial class DocumentBuilder
 
     internal static bool IsLow(decimal? free, decimal? size) => free is { } f && size is > 0 && f * 100 / size.Value < LowFreePercent;
 
-    public static DocumentModel Build(string customer, IReadOnlyList<CollectorOutput> outputs, DateTimeOffset date)
+    /// <param name="targets">Geräte des Laufs (targets.json) für das Kapitel „Abgefragte Geräte“; leer: kein Kapitel.</param>
+    public static DocumentModel Build(string customer, IReadOnlyList<CollectorOutput> outputs, DateTimeOffset date, IReadOnlyList<Target>? targets = null)
     {
         var doc = new DocumentModel { Title = $"IT-Dokumentation {customer}", Customer = customer, Date = date };
 
@@ -36,6 +38,7 @@ public static partial class DocumentBuilder
         if (UpsSection(outputs) is { } ups) doc.Sections.Add(ups);
         if (StorageSection(outputs) is { } storage) doc.Sections.Add(storage);
 
+        if (DevicesSection(targets ?? []) is { } devices) doc.Sections.Add(devices);
         doc.Sections.Add(ProtocolSection(outputs));
         return doc;
     }
@@ -171,6 +174,33 @@ public static partial class DocumentBuilder
             s.Sub("Hinweise zur Abfrage").Table(["Hinweis"], o.Warnings.Select(w => (IReadOnlyList<string>)[w]));
         return s;
     }
+
+    /// <summary>
+    /// Die abgefragten Geräte des Laufs mit MAC und Hersteller der Netzwerkkarte, nach Adresse sortiert. Im Assistenten
+    /// abgewählte Geräte stehen bewusst nicht darin: Sie gehören meist nicht zum Auftrag.
+    /// </summary>
+    internal static Section? DevicesSection(IReadOnlyList<Target> targets)
+    {
+        if (targets.Count == 0) return null;
+        var sorted = targets.OrderBy(t => t.Address, AddressSort.Comparer).ToList();
+        var s = new Section(DevicesTitle);
+        var withMac = sorted.Count(t => TargetFacts.MacOf(t) is not null);
+        s.Paragraph($"{sorted.Count} {(sorted.Count == 1 ? "Gerät" : "Geräte")} im Lauf, davon {withMac} mit bekannter MAC-Adresse.");
+        s.Table(["Adresse", "Name", "MAC", "Hersteller (Netzwerkkarte)", "Art", "Offene Ports"],
+            sorted.Select(t => (IReadOnlyList<string>)
+            [
+                t.Address, TargetFacts.NameOf(t) ?? "", TargetFacts.MacOf(t) ?? "", TargetFacts.VendorOf(t) ?? "",
+                TargetFacts.KindLabel(t.Kind) + (t.Excluded ? " (abgewählt)" : ""), string.Join(", ", t.OpenPorts),
+            ]));
+        s.Table(["Adresse", "Weitere Merkmale"],
+            sorted.Where(t => TargetFacts.Summary(t).Length > 0).Select(t => (IReadOnlyList<string>)[t.Address, TargetFacts.Summary(t)]),
+            "Angaben der Geräte selbst (Ping, NetBIOS, Zertifikat, Webserver), ungeprüft");
+        s.Note("Die MAC-Adresse ist nur für Geräte im selben Netz wie der suchende Rechner bekannt (Nachbartabelle) oder wenn das "
+            + $"Gerät sie per NetBIOS nennt. Hersteller nach der Liste der IEEE ({MacVendors.ListDate ?? "Stand unbekannt"}).");
+        return s;
+    }
+
+    internal const string DevicesTitle = "Abgefragte Geräte";
 
     private static Section ProtocolSection(IReadOnlyList<CollectorOutput> outputs)
     {

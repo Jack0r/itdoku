@@ -1,11 +1,14 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using ItDoku.Collectors.Proxmox;
 using ItDoku.Collectors.Vsphere;
 using ItDoku.Core;
 using ItDoku.Core.Model;
+using ItDoku.Core.Net;
 using ItDoku.Core.Scope;
 using ItDoku.Transports;
 using ItDoku.Transports.Http;
@@ -28,12 +31,15 @@ public sealed class DiscoveryOptions
     public int MaxHosts { get; init; } = 4096;
     public bool UsePing { get; init; } = true;
     public bool ReverseDns { get; init; } = true;
+    /// <summary>NetBIOS-Name abfragen (UDP 137, jedes erreichbare Gerät).</summary>
+    public bool NetBios { get; init; } = true;
 }
 
 /// <summary>
 /// Findet Systeme in den freigegebenen Bereichen und ordnet sie grob ein (Windows, Linux,
-/// BMC, …). Liest nur: Ping, TCP-Verbindungsaufbau, SSH-Banner und das öffentliche
-/// Redfish-Verzeichnis (/redfish/v1 ohne Anmeldung).
+/// BMC, …). Liest nur: Ping, TCP-Verbindungsaufbau, SSH-Banner, das öffentliche
+/// Redfish-Verzeichnis (/redfish/v1 ohne Anmeldung), dazu für die Anzeige die Nachbartabelle (MAC),
+/// den NetBIOS-Namen, das TLS-Zertifikat und Server-Kennung und Titel der Startseite.
 /// </summary>
 public sealed class DiscoveryService(TransportSettings transport, IProgress<RunEvent> progress)
 {
@@ -62,11 +68,13 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
             Report(RunEventLevel.Warning, $"DNS-Rückwärtsauflösung abgeschaltet: Der Rechner nutzt öffentliche DNS-Server ({string.Join(", ", SafeDns.PublicDnsServers())}).");
 
         Report(RunEventLevel.Info, $"Suche in {hosts.Length} Adressen ({string.Join(", ", rangeList.Select(r => r.Text))})");
+        // Einmal je Suche: Die Liste der eigenen Netzwerkkarten zu lesen ist unter Windows teuer.
+        var own = SafeNeighbors.OwnAddresses();
         var hits = new ConcurrentBag<Target>();
         var done = 0;
         await Parallel.ForEachAsync(hosts, new ParallelOptions { MaxDegreeOfParallelism = options.Parallelism, CancellationToken = ct }, async (ip, token) =>
         {
-            var target = await ProbeHostAsync(ip, options, useDns, token).ConfigureAwait(false);
+            var target = await ProbeHostAsync(ip, options, useDns, own, token).ConfigureAwait(false);
             var n = Interlocked.Increment(ref done);
             if (target is not null)
             {
@@ -80,22 +88,30 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
             }
         }).ConfigureAwait(false);
 
-        var result = hits.OrderBy(t => IPAddress.Parse(t.Address).GetAddressBytes(), ByteComparer.Instance).ToArray();
+        var result = hits.OrderBy(t => t.Address, AddressSort.Comparer).ToArray();
         Report(RunEventLevel.Success, $"{result.Length} Systeme gefunden");
         return result;
     }
 
-    private async Task<Target?> ProbeHostAsync(IPAddress ip, DiscoveryOptions options, bool useDns, CancellationToken ct)
+    internal async Task<Target?> ProbeHostAsync(IPAddress ip, DiscoveryOptions options, bool useDns, IReadOnlyDictionary<IPAddress, string> own, CancellationToken ct)
     {
-        var pingTask = options.UsePing ? SafeProbe.PingAsync(transport, ip, options.ProbeTimeout, ct) : Task.FromResult(false);
+        var pingTask = options.UsePing ? SafeProbe.PingAsync(transport, ip, options.ProbeTimeout, ct) : Task.FromResult<SafeProbe.PingResult?>(null);
         var portTasks = options.TcpPorts.Select(async p => (Port: p, Open: await SafeProbe.TcpOpenAsync(transport, ip, p, options.ProbeTimeout, ct).ConfigureAwait(false))).ToArray();
-        var alive = await pingTask.ConfigureAwait(false);
+        var ping = await pingTask.ConfigureAwait(false);
         var open = (await Task.WhenAll(portTasks).ConfigureAwait(false)).Where(p => p.Open).Select(p => p.Port).ToArray();
-        if (!alive && open.Length == 0) return null;
+        if (ping is null && open.Length == 0) return null;
 
         var target = new Target { Address = ip.ToString() };
         foreach (var p in open) target.OpenPorts.Add(p);
-        if (useDns) target.HostName = await SafeDns.ReverseLookupAsync(ip, ct).ConfigureAwait(false);
+        if (ping is not null)
+        {
+            target.Fingerprints[TargetFacts.PingMs] = ping.RoundtripMs.ToString(CultureInfo.InvariantCulture);
+            if (ping.Ttl is { } ttl) target.Fingerprints[TargetFacts.PingTtl] = ttl.ToString(CultureInfo.InvariantCulture);
+        }
+
+        var dnsTask = useDns ? SafeDns.ReverseLookupAsync(ip, ct) : Task.FromResult<string?>(null);
+        await AddDisplayFactsAsync(target, ip, options, own, ct).ConfigureAwait(false);
+        target.HostName = await dnsTask.ConfigureAwait(false);
 
         if (open.Contains(22))
         {
@@ -110,9 +126,95 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
             await ProbeProxmoxAsync(target, ct).ConfigureAwait(false);
 
         target.Kind = Classify(target);
-        transport.Audit.Record(target.Address, "Discovery", "Ping/Port-Check", "gefunden",
+        transport.Audit.Record(target.Address, "Discovery", options.NetBios ? "Ping/Port-Check, NetBIOS, TLS-Zertifikat, GET /" : "Ping/Port-Check, TLS-Zertifikat, GET /", "gefunden",
             $"Ports {string.Join(",", open)}{(target.HostName is null ? "" : ", " + target.HostName)}");
         return target;
+    }
+
+    /// <summary>
+    /// NetBIOS-Name, Webserver, Zertifikat und MAC, nur zur Anzeige. Ein Fehler dabei (fremdes Gerät, TLS-Stapel, Tabelle)
+    /// kostet nur diese Angaben, nie die Suche; außerhalb des Zielbereichs bleibt es ein Fehler.
+    /// </summary>
+    private async Task AddDisplayFactsAsync(Target target, IPAddress ip, DiscoveryOptions options, IReadOnlyDictionary<IPAddress, string> own, CancellationToken ct)
+    {
+        try
+        {
+            var open = target.OpenPorts;
+            var netBiosTask = options.NetBios ? SafeNetBios.QueryAsync(transport, ip, options.ProbeTimeout, ct) : Task.FromResult<NetBiosInfo?>(null);
+            // Nacheinander statt gleichzeitig: Alte Management-Boards vertragen parallele TLS-Sitzungen schlecht.
+            (string? Server, string? Title) web = (null, null);
+            if (open.Contains(443)) web = await ProbeWebAsync(target.Address, https: true, ct).ConfigureAwait(false);
+            if (web == (null, null) && open.Contains(80)) web = await ProbeWebAsync(target.Address, https: false, ct).ConfigureAwait(false);
+            var tls = open.Contains(443) ? await SafeProbe.ReadCertificateAsync(transport, ip, 443, WebTimeout, ct).ConfigureAwait(false) : null;
+            var netBios = await netBiosTask.ConfigureAwait(false);
+            AddFacts(target, netBios, tls, web);
+            // Nach Ping und Port-Prüfung steht ein Gerät im selben Netz in der Nachbartabelle; sonst nennt es Windows per NetBIOS.
+            if (SafeNeighbors.MacFor(transport, ip, own) is { } neighbor)
+            {
+                target.Fingerprints[TargetFacts.Mac] = neighbor.Mac;
+                target.Fingerprints[TargetFacts.MacSource] = neighbor.Source;
+            }
+            else if (netBios?.Mac is { } mac)
+            {
+                target.Fingerprints[TargetFacts.Mac] = mac;
+                target.Fingerprints[TargetFacts.MacSource] = "NetBIOS";
+            }
+        }
+        catch (Exception ex) when (ex is not ScopeViolationException && (ex is not OperationCanceledException || !ct.IsCancellationRequested))
+        {
+            // Nur Anzeige: ohne diese Angaben weiter.
+        }
+    }
+
+    /// <summary>Zeitlimit für Webserver und Zertifikat: langsame Management-Boards brauchen für den Handshake länger als für einen Port-Check.</summary>
+    private static readonly TimeSpan WebTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>Merkmale nur zur Anzeige (siehe <see cref="TargetFacts"/>): keine Wirkung auf Einstufung oder Verbindungsnamen.</summary>
+    internal static void AddFacts(Target target, NetBiosInfo? netBios, TlsCertificateInfo? tls, (string? Server, string? Title) web)
+    {
+        void Set(string key, string? value)
+        {
+            if (TargetFacts.Clean(value) is { } clean) target.Fingerprints[key] = clean;
+        }
+        Set(TargetFacts.NetBiosName, netBios?.Name);
+        Set(TargetFacts.NetBiosGroup, netBios?.Group);
+        Set(TargetFacts.TlsSubject, tls?.Subject);
+        Set(TargetFacts.TlsIssuer, tls?.Issuer);
+        if (tls is not null) Set(TargetFacts.TlsNotAfter, tls.NotAfter.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        Set(TargetFacts.HttpServer, web.Server);
+        Set(TargetFacts.HttpTitle, web.Title);
+    }
+
+    /// <summary>Server-Kennung und Titel der Startseite (ohne Anmeldung, wie die übrige Erkennung).</summary>
+    /// <param name="port">Nur für Tests (Testserver); sonst 443 bzw. 80.</param>
+    internal async Task<(string? Server, string? Title)> ProbeWebAsync(string address, bool https, CancellationToken ct, int? port = null)
+    {
+        try
+        {
+            using var http = new SafeHttp(transport.ForDiscovery(WebTimeout));
+            var uri = new UriBuilder(https ? "https" : "http", address, port ?? (https ? 443 : 80), "/").Uri;
+            var (_, server, body) = await http.ProbeAsync(uri, ct).ConfigureAwait(false);
+            return (server, PageTitle(body));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            return (null, null); // kein Webserver oder keine Antwort
+        }
+    }
+
+    /// <summary>Inhalt von &lt;title&gt; (dekodiert, gekürzt), sonst null.</summary>
+    internal static string? PageTitle(string? html)
+    {
+        if (html is null) return null;
+        try
+        {
+            var m = Regex.Match(html, @"<title[^>]*>(.*?)</title\s*>", RegexOptions.IgnoreCase | RegexOptions.Singleline, TimeSpan.FromMilliseconds(200));
+            return m.Success ? TargetFacts.Clean(WebUtility.HtmlDecode(m.Groups[1].Value), 100) : null;
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return null;
+        }
     }
 
     private async Task ProbeRedfishAsync(Target target, CancellationToken ct)
@@ -199,20 +301,4 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
 
     private void Report(RunEventLevel level, string message, string? target = null, string? collector = null, int? done = null, int? total = null) =>
         progress.Report(new RunEvent(DateTimeOffset.Now, level, message, target, collector, done, total));
-
-    private sealed class ByteComparer : IComparer<byte[]>
-    {
-        public static readonly ByteComparer Instance = new();
-
-        public int Compare(byte[]? x, byte[]? y)
-        {
-            if (x is null || y is null) return Comparer<object>.Default.Compare(x, y);
-            for (var i = 0; i < Math.Min(x.Length, y.Length); i++)
-            {
-                var c = x[i].CompareTo(y[i]);
-                if (c != 0) return c;
-            }
-            return x.Length.CompareTo(y.Length);
-        }
-    }
 }

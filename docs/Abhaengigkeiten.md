@@ -13,6 +13,12 @@ Alle Versionen zentral in `Directory.Packages.props`, festgenagelt per `packages
 | PresentationFramework.Fluent (Teil der WPF-Laufzeit, kein NuGet-Paket) | 10.0 | MIT | Fluent-Dunkelthema als Grundlage des Leitstand-Designs; liegt im Paket wie die übrige Laufzeit |
 | xunit.v3 | 4.0.3 | Apache-2.0 | Tests (nur Entwicklung) |
 
+Eingebaute Daten (im ausgelieferten Paket):
+
+| Daten | Quelle | Lizenz | Zweck |
+|---|---|---|---|
+| Herstellerliste für MAC-Adressen `src/ItDoku.Core/Net/mac-vendors.tsv` | IEEE Registration Authority, öffentliche Listen MA-L, MA-M, MA-S (standards-oui.ieee.org); daraus nur Präfix und Firmenname, Stand in der Kopfzeile; erneuern mit `build/update-oui.ps1` (nur Entwicklungsrechner) | keine Lizenzangabe der IEEE; öffentlich und frei abrufbar, in vielen Werkzeugen mitgeliefert (z. B. Wireshark, nmap) | Hersteller der Netzwerkkarte in Geräteliste und Dokument; nur aus der Programmdatei gelesen, kein Download beim Kunden |
+
 Testdaten (nur im Testprojekt, nicht im ausgelieferten Paket):
 
 | Daten | Quelle | Lizenz | Zweck |
