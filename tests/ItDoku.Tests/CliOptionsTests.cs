@@ -18,7 +18,7 @@ public sealed partial class CliOptionsTests
     }
 
     [Theory]
-    [InlineData("run", "Run(Options o, CancellationToken ct)")]
+    [InlineData("run", "Run(Options o, List<CredentialProfile> profiles, CancellationToken ct)")]
     [InlineData("report", "Report(Options o)")]
     [InlineData("preflight", "Preflight(Options o)")]
     public void Every_option_a_command_reads_is_allowed(string command, string method)

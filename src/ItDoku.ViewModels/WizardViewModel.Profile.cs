@@ -287,28 +287,7 @@ public sealed partial class WizardViewModel
             var (before, after) = await Task.Run(() =>
             {
                 var customerDir = RunStore.CustomerDirectory(output, customer);
-                var before = _profiles.Update(output, customer, p =>
-                {
-                    p.Ranges = now.Ranges;
-                    p.Exclusions = now.Exclusions;
-                    p.ManualTargets = now.ManualTargets;
-                    p.UseDiscovery = now.UseDiscovery;
-                    p.NetworkDevices = now.NetworkDevices;
-                    p.Parallelism = now.Parallelism;
-                    p.ConnectionTimeoutSeconds = now.ConnectionTimeoutSeconds;
-                    p.CollectorTimeoutMinutes = now.CollectorTimeoutMinutes;
-                    p.Ups = now.Ups;
-                    p.Map = now.Map;
-                    p.DevicePlatforms = now.DevicePlatforms;
-                    p.Deselected = now.Deselected;
-                    // Bekannt bleibt bekannt: Ein Lauf mit kleinerer Auswahl soll beim nächsten Mal nicht alles als neu zeigen.
-                    p.KnownTargets = p.KnownTargets.Union(now.KnownTargets, StringComparer.OrdinalIgnoreCase).ToList();
-                    p.Credentials = now.Credentials;
-                    var runs = RunLocator.WithFolderRuns(p.Runs, customerDir, customer).Where(e => !RunLocator.Same(e, runId, started)).ToList();
-                    runs.Insert(0, new RunEntry(runId, started, RunLocator.StoredPath(customerDir, runDirectory)));
-                    p.Runs = runs;
-                    p.Saved = DateTimeOffset.Now;
-                });
+                var before = _profiles.Update(output, customer, p => CustomerProfiles.RecordRun(p, now, runId, started, customerDir, runDirectory));
                 return (before, _profiles.Load(output, customer));
             });
             if (after is not null && IsCurrent(output, customer)) SetProfile(after, output, customer);

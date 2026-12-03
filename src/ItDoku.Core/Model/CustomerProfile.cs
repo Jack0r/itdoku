@@ -140,6 +140,34 @@ public static class CustomerProfiles
         }
     }
 
+    /// <summary>
+    /// Übernimmt die Angaben eines eben gestarteten Laufs ins Profil (Assistent und Befehlszeile, innerhalb von <see cref="Update"/>):
+    /// alles aus <paramref name="now"/>, bekannte Adressen bleiben bekannt, der Lauf kommt vorn in die Laufliste.
+    /// </summary>
+    public static void RecordRun(CustomerProfile p, CustomerProfile now, Guid runId, DateTimeOffset started, string customerDirectory, string runDirectory)
+    {
+        p.Ranges = now.Ranges;
+        p.Exclusions = now.Exclusions;
+        p.ManualTargets = now.ManualTargets;
+        p.UseDiscovery = now.UseDiscovery;
+        p.NetworkDevices = now.NetworkDevices;
+        p.Parallelism = now.Parallelism;
+        p.ConnectionTimeoutSeconds = now.ConnectionTimeoutSeconds;
+        p.CollectorTimeoutMinutes = now.CollectorTimeoutMinutes;
+        p.Ups = now.Ups;
+        p.Map = now.Map;
+        p.DevicePlatforms = now.DevicePlatforms;
+        p.Deselected = now.Deselected;
+        // Bekannt bleibt bekannt: Ein Lauf mit kleinerer Auswahl soll beim nächsten Mal nicht alles als neu zeigen.
+        p.KnownTargets = p.KnownTargets.Union(now.KnownTargets, StringComparer.OrdinalIgnoreCase).ToList();
+        p.Credentials = now.Credentials;
+        var runs = RunLocator.WithFolderRuns(p.Runs, customerDirectory, now.Customer)
+            .Where(e => !RunLocator.Same(e, runId, started)).ToList();
+        runs.Insert(0, new RunEntry(runId, started, RunLocator.StoredPath(customerDirectory, runDirectory)));
+        p.Runs = runs;
+        p.Saved = DateTimeOffset.Now;
+    }
+
     private static CustomerProfile? Read(string path)
     {
         if (!File.Exists(path)) return null;

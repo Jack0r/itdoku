@@ -494,7 +494,10 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
 
     /// <summary>Angaben eines neuen Zugangsprofils ohne Geheimnis (aus dem Formular oder aus dem Tresor).</summary>
     private sealed record CredentialSpec(string Name, CredentialKind Kind, string User, CredentialPurpose Purpose, string? KeyFile,
-        SnmpAuthProtocol SnmpAuth, SnmpPrivProtocol SnmpPriv);
+        SnmpAuthProtocol SnmpAuth, SnmpPrivProtocol SnmpPriv)
+    {
+        public SavedCredential ToSaved() => new(Name, Kind, User, Purpose, SnmpAuth, SnmpPriv, KeyFile, null);
+    }
 
     /// <summary>
     /// Prüft ein neues Profil (Pflichtfelder, Katalog, markierte Geräte) und baut es mit eigenen, schreibgeschützten Kopien der
@@ -514,15 +517,10 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
                 return "Keine Geräte markiert. Bitte in der Liste die Geräte markieren (Klick, mit Strg oder Umschalt mehrere), für die das Profil gelten soll.";
             restrictTo = marked.Select(t => t.Address).ToHashSet(StringComparer.OrdinalIgnoreCase);
         }
-        var candidate = new CredentialProfile
-        {
-            Name = name, Kind = kind, UserName = user.Length == 0 ? null : user, Purpose = purpose,
-            KeyFile = spec.KeyFile, SnmpAuth = spec.SnmpAuth, SnmpPriv = spec.SnmpPriv,
-            // Firewalls und WLAN-Controller: Schlüssel bzw. Kennwort prüft der Katalog wie beim Verbinden (nur lesend, der Aufrufer gibt es frei).
-            Secret = purpose is CredentialPurpose.Firewall or CredentialPurpose.Wlan ? password : null,
-            RestrictTo = restrictTo,
-        };
-        var problem = CredentialProblem(kind, name, user, password, privacy) ?? CollectorCatalog.ProfileProblem(candidate);
+        var saved = spec.ToSaved();
+        var candidate = CredentialFactory.Candidate(saved, password, restrictTo);
+        var problem = CredentialFactory.SecretProblem(kind, name, user, password, privacy, Credentials.Select(c => c.Profile).ToList())
+                      ?? CollectorCatalog.ProfileProblem(candidate);
         // Nur für markierte Geräte, aber an keinem davon verwendbar (Art oder Zweck passt nicht): lieber gleich sagen, was dort fehlt.
         if (problem is null && restrictTo is not null)
         {
@@ -535,66 +533,8 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
             restrictTo = fitting.Select(t => t.Address).ToHashSet(StringComparer.OrdinalIgnoreCase);
         }
         if (problem is not null) return problem;
-        var secret = password.Copy();
-        secret.MakeReadOnly();
-        SecureString? enableSecret = null;
-        if (purpose == CredentialPurpose.Network && enable is { Length: > 0 })
-        {
-            enableSecret = enable.Copy();
-            enableSecret.MakeReadOnly();
-        }
-        SecureString? privacySecret = null;
-        if (kind == CredentialKind.SnmpV3)
-        {
-            privacySecret = privacy!.Copy();
-            privacySecret.MakeReadOnly();
-        }
-        item = new CredentialItem(new CredentialProfile
-        {
-            Name = name, Kind = kind, UserName = candidate.UserName, Secret = secret, PrivacySecret = privacySecret, Purpose = purpose,
-            SnmpAuth = candidate.SnmpAuth, SnmpPriv = candidate.SnmpPriv, KeyFile = candidate.KeyFile, EnableSecret = enableSecret,
-            RestrictTo = restrictTo,
-        }, fromVault);
+        item = new CredentialItem(CredentialFactory.Build(saved, password, privacy, enable, restrictTo), fromVault);
         return null;
-    }
-
-    /// <summary>Pflichtfelder und Geheimnisse je Art; Benutzer und Verfahren prüft danach der Katalog.</summary>
-    private string? CredentialProblem(CredentialKind kind, string name, string user, SecureString password, SecureString? privacy)
-    {
-        var duplicateName = Credentials.Any(c => string.Equals(c.Profile.Name, name, StringComparison.OrdinalIgnoreCase))
-            ? $"Ein Profil '{name}' gibt es schon." + (kind == CredentialKind.SnmpCommunity ? " Bitte einen Profilnamen angeben." : "")
-            : null;
-        switch (kind)
-        {
-            case CredentialKind.ApiToken:
-                return user.Length == 0 ? $"Token-ID fehlt (z. B. {ProxmoxTokens.Example})."
-                    : password.Length == 0 ? "Secret fehlt."
-                    : !ProxmoxTokens.IsValidSecret(password) ? ProxmoxTokens.SecretProblem
-                    : duplicateName
-                    ?? ProxmoxTokens.DuplicateProblem(Credentials.Where(c => c.Profile.Kind == CredentialKind.ApiToken).Select(c => c.Profile.UserName), user);
-            case CredentialKind.SnmpV3:
-                return user.Length == 0 ? "SNMPv3-Benutzer fehlt."
-                    : password.Length == 0 ? "Auth-Passphrase fehlt."
-                    : privacy is null || privacy.Length == 0 ? "Privacy-Passphrase fehlt."
-                    : !SnmpProfiles.IsValidPassphrase(password) || !SnmpProfiles.IsValidPassphrase(privacy) ? SnmpProfiles.PassphraseProblem
-                    : duplicateName;
-            case CredentialKind.SshKey:
-                // Die Passphrase darf leer sein (Schlüssel ohne Passphrase); Datei und Zweck prüft der Katalog.
-                return user.Length == 0 ? "SSH-Benutzer fehlt." : duplicateName;
-            case CredentialKind.ApiKey:
-                return password.Length == 0 ? "API-Schlüssel fehlt."
-                    : duplicateName is not null ? duplicateName + " Bitte einen Profilnamen angeben."
-                    : null;
-            case CredentialKind.SnmpCommunity:
-                return password.Length == 0 ? "Community fehlt."
-                    // Der Profilname steht in Protokoll, Rohdaten und Dokument.
-                    : CredentialProfile.SecretEquals(password, name) ? "Profilname ist gleich der Community. Bitte einen anderen Namen wählen."
-                    : duplicateName;
-            default:
-                return user.Length == 0 ? "Benutzername fehlt (z. B. FIRMA\\admin oder admin@firma.local)."
-                    : password.Length == 0 ? "Kennwort fehlt."
-                    : duplicateName;
-        }
     }
 
     [RelayCommand]

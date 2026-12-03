@@ -8,6 +8,7 @@ Portable, rein lesende IT-Dokumentation für Kundenumgebungen. Architektur und E
 - Paket bauen: `powershell -File build/publish.ps1` → `publish/ITDoku` (self-contained, Ordner, mit `SHA256SUMS.txt`)
 - Spurentest (nach Änderungen an Start/PowerShell-Hosting): `powershell -File build/test-traces.ps1` nicht aus pwsh starten (cmd, Git Bash oder Windows PowerShell); Gegenproben `-SelfTest` (Datei) und `-SelfTestRegistry` (Registry) müssen Exit 1 liefern
 - Vorabprüfung: `itdoku-cli preflight [Ausgabeordner]`
+- Kundenlauf der Befehlszeile (nach Änderungen an `run --kunde`): `powershell -File build/test-cli-kunde.ps1` (nach `dotnet build -c Release`, liest localhost)
 
 ## Unverhandelbare Regeln
 - **Nur lesen.** Netzwerkzugriffe ausschließlich über `ItDoku.Transports` (SafeHttp, SafeSnmp, SafeSsh, SafeCim, SafePsRemoting). Collectors greifen nie direkt auf `HttpClient`, Sockets, SSH.NET, SharpSnmpLib, CIM oder PowerShell zu; ein Architekturtest prüft das.

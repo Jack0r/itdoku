@@ -35,7 +35,7 @@ internal static class CliMain
             return command switch
             {
                 "preflight" => Preflight(opts),
-                "run" => await Run(opts, cts.Token),
+                "run" => await RunAndForget(opts, cts.Token),
                 "forget" => Forget(opts),
                 "compare" => Compare(opts, cts.Token),
                 _ => Report(opts),
@@ -62,7 +62,7 @@ internal static class CliMain
     private static readonly Dictionary<string, string[]> AllowedOptions = new(StringComparer.Ordinal)
     {
         ["preflight"] = ["output"],
-        ["run"] = ["customer", "range", "exclude", "target", "user", "purpose", "storage-device", "token", "snmp-user", "snmp-auth", "snmp-priv", "snmp-community", "output", "rvtools", "ups-runtime", "ups-load", "ups-battery-age", "uplink-macs", "mitschnitt", "ssh-key", "linux-sudo", "network-device", "enable", "firewall-device", "firewall-key", "wlan-device", "wlan-key"],
+        ["run"] = ["customer", "kunde", "rueckfrage", "range", "exclude", "target", "user", "purpose", "storage-device", "token", "snmp-user", "snmp-auth", "snmp-priv", "snmp-community", "output", "rvtools", "ups-runtime", "ups-load", "ups-battery-age", "uplink-macs", "mitschnitt", "ssh-key", "linux-sudo", "network-device", "enable", "firewall-device", "firewall-key", "wlan-device", "wlan-key"],
         ["report"] = ["run", "customer"],
         ["forget"] = ["customer", "output", "target"],
         ["compare"] = ["run", "old"],
@@ -123,22 +123,46 @@ internal static class CliMain
         return entries;
     }
 
-    private static async Task<int> Run(Options o, CancellationToken ct)
+    /// <summary>Geheimnisse nicht länger im Speicher als der Lauf, auch nach einem Fehler oder Abbruch.</summary>
+    private static async Task<int> RunAndForget(Options o, CancellationToken ct)
     {
+        var profiles = new List<CredentialProfile>();
+        try
+        {
+            return await Run(o, profiles, ct);
+        }
+        finally
+        {
+            foreach (var p in profiles) p.DisposeSecrets();
+        }
+    }
+
+    private static async Task<int> Run(Options o, List<CredentialProfile> profiles, CancellationToken ct)
+    {
+        // --kunde: Projektangaben aus dem Kundenprofil (kunde.json); vor jeder Abfrage geladen, damit ein Fehler gleich auffällt.
+        var saved = o.Single("kunde") is { } kunde ? LoadProfile(o, kunde) : null;
+        var confirm = o.Single("rueckfrage") switch
+        {
+            null or "ja" => true,
+            "nein" => false,
+            _ => throw new ArgumentException("--rueckfrage: erlaubt sind ja, nein"),
+        };
+        if (saved is null && o.Single("rueckfrage") is not null) throw new ArgumentException("--rueckfrage gilt nur mit --kunde");
+        var overrides = new ProfileOverrides(Number(o, "ups-runtime"), Number(o, "ups-load"), Number(o, "ups-battery-age"), Number(o, "uplink-macs"));
         var project = new ProjectDefinition
         {
-            Customer = o.Single("customer") ?? throw new ArgumentException("--customer fehlt"),
+            Customer = saved?.Customer ?? o.Single("customer") ?? throw new ArgumentException("--customer (oder --kunde) fehlt"),
             Ranges = o.Many("range"),
             Exclusions = o.Many("exclude"),
             OutputDirectory = o.Single("output") ?? RunPlanning.DefaultOutputDirectory,
             RvToolsFiles = o.Many("rvtools").Select(FullPath).ToList(),
             Ups = new UpsThresholds
             {
-                RuntimeMinutes = Number(o, "ups-runtime") ?? UpsThresholds.DefaultRuntimeMinutes,
-                LoadPercent = Number(o, "ups-load") ?? UpsThresholds.DefaultLoadPercent,
-                BatteryAgeYears = Number(o, "ups-battery-age") ?? UpsThresholds.DefaultBatteryAgeYears,
+                RuntimeMinutes = overrides.UpsRuntimeMinutes ?? UpsThresholds.DefaultRuntimeMinutes,
+                LoadPercent = overrides.UpsLoadPercent ?? UpsThresholds.DefaultLoadPercent,
+                BatteryAgeYears = overrides.UpsBatteryAgeYears ?? UpsThresholds.DefaultBatteryAgeYears,
             },
-            Map = new NetworkMapSettings { UplinkMacs = Number(o, "uplink-macs") ?? NetworkMapSettings.DefaultUplinkMacs },
+            Map = new NetworkMapSettings { UplinkMacs = overrides.UplinkMacs ?? NetworkMapSettings.DefaultUplinkMacs },
             SnmpCapture = o.Single("mitschnitt") switch
             {
                 null => SnmpCaptureMode.Off,
@@ -156,7 +180,12 @@ internal static class CliMain
             NetworkDevices = [.. DeviceOption(o, "network-device"), .. DeviceOption(o, "storage-device"), .. DeviceOption(o, "firewall-device"), .. DeviceOption(o, "wlan-device")],
         };
         var explicitTargets = o.Many("target");
-        var problems = RunPlanning.Validate(project, explicitTargets);
+        if (saved is not null) project = ProfileRun.Project(saved, project, overrides);
+        // Mit Profil: dessen Systeme von Hand plus --target (die Suche bleibt, wie im Profil vorgesehen).
+        var manualTargets = saved is null ? explicitTargets : ProfileRun.ManualTargets(saved, explicitTargets);
+        // Vor Validate, das für einen reinen localhost-Lauf 127.0.0.1 als Zielbereich ergänzt (siehe ProfileRun.Discover).
+        var enteredRanges = project.Ranges.ToList();
+        var problems = RunPlanning.Validate(project, manualTargets);
         if (problems.Count > 0)
             throw new ArgumentException(string.Join(" ", problems));
 
@@ -225,12 +254,14 @@ internal static class CliMain
             throw new ArgumentException("--snmp-user bzw. --snmp-community doppelt angegeben");
         if (snmpCommunities.Count > 0)
             Console.Error.WriteLine("Hinweis: SNMPv2c überträgt Community und gelesene Daten unverschlüsselt; wo möglich --snmp-user (SNMPv3) verwenden.");
-        // Eine eingetragene Firewall bzw. ein Controller ohne passendes Profil fehlte sonst still im Dokument.
-        foreach (var hint in RunPlanning.ListingsWithoutProfile(project.NetworkDevices, apiKeys.Select(k => k.Platform).ToList(),
-                     o.Single("user") is null ? null : purpose, o.Single("user")))
-            Console.Error.WriteLine("Hinweis: " + hint);
+        // Eine eingetragene Firewall bzw. ein Controller ohne passendes Profil fehlte sonst still im Dokument. Mit Kundenprofil
+        // kommen weitere Zugangsprofile aus Tresor und Vorlagen; der Hinweis wäre dort oft falsch.
+        if (saved is null)
+            foreach (var hint in RunPlanning.ListingsWithoutProfile(project.NetworkDevices, apiKeys.Select(k => k.Platform).ToList(),
+                         o.Single("user") is null ? null : purpose, o.Single("user")))
+                Console.Error.WriteLine("Hinweis: " + hint);
         // Proxmox wird nur über die Suche erkannt (Kennung auf Port 8006); feste Ziele werden nicht abgetastet.
-        if (tokenIds.Count > 0 && explicitTargets.Count > 0)
+        if (saved is null && tokenIds.Count > 0 && explicitTargets.Count > 0)
             Console.Error.WriteLine("Hinweis: Mit --target wird Proxmox nicht erkannt; für Proxmox die Server über --range angeben.");
         if (project.SnmpCapture == SnmpCaptureMode.VendorTree)
             Console.Error.WriteLine("Achtung: --mitschnitt hersteller liest den ganzen Herstellerbaum jedes SNMP-Geräts, auch Objekte, die ITDoku sonst "
@@ -240,7 +271,9 @@ internal static class CliMain
             Console.Error.WriteLine("Hinweis: --linux-sudo ja: Das Linux-Skript ruft einzelne Lesebefehle mit „sudo -n“ auf. Steht das Konto nicht in "
                                     + "sudoers, meldet sudo jeden Versuch im Auth-Log und per Mail an root; nur nach Absprache mit dem Kunden.");
 
-        var profiles = new List<CredentialProfile>();
+        // Was die Datei vorgibt, steht hier vor jeder Kennwortabfrage: kunde.json liegt auf dem Stick und kann verändert sein.
+        var discover = saved is not null && ProfileRun.Discover(saved, enteredRanges, o.Many("range"));
+        if (saved is not null) ShowPlan(saved, project, enteredRanges, manualTargets, discover, confirm);
         if (o.Single("user") is { } user)
         {
             Console.Write(keyFile is null ? $"Kennwort für {user}: " : $"Passphrase des Schlüssels für {user} (leer, wenn keine): ");
@@ -316,21 +349,247 @@ internal static class CliMain
             }
             profiles.Add(new CredentialProfile { Name = "SNMP " + label, Kind = CredentialKind.SnmpCommunity, Secret = community });
         }
+        // Nach den Profilen der Befehlszeile: Ein gleichnamiges von dort gilt für diesen Lauf statt Tresor oder Vorlage.
+        if (saved is not null)
+        {
+            ProfileCredentials(saved, project, profiles);
+            // Erst jetzt sind alle Profile bekannt (Befehlszeile, Tresor, Vorlagen).
+            foreach (var hint in ProfileRun.UnreadListings(project.NetworkDevices, profiles))
+                Console.Error.WriteLine("Hinweis: " + Shown(hint));
+        }
 
         var progress = new ConsoleProgress();
         using var session = new RunSession(project, progress);
         Console.WriteLine($"Laufordner: {session.Store.Directory}");
 
-        // Nur RVTools-Import (kein Bereich, kein Ziel): keine Suche, keine Verbindung.
-        IReadOnlyList<Target> targets = explicitTargets.Count > 0 ? RunPlanning.ManualTargets(explicitTargets)
-            : project.Ranges.Count == 0 ? []
-            : await session.DiscoverAsync(new DiscoveryOptions(), ct);
+        IReadOnlyList<Target> targets;
+        IReadOnlyCollection<string>? deselected = null;
+        IReadOnlyList<NetworkDeviceEntry>? devices = null;
+        if (saved is null)
+        {
+            // Nur RVTools-Import (kein Bereich, kein Ziel): keine Suche, keine Verbindung.
+            targets = explicitTargets.Count > 0 ? RunPlanning.ManualTargets(explicitTargets)
+                : project.Ranges.Count == 0 ? []
+                : await session.DiscoverAsync(new DiscoveryOptions(), ct);
+        }
+        else
+        {
+            var discovered = discover ? await session.DiscoverAsync(new DiscoveryOptions(), ct) : [];
+            var skipped = ProfileRun.Deselected(saved, manualTargets, project);
+            targets = ProfileRun.Targets(discovered, manualTargets, skipped);
+            // Nur gefundene: Wie im Assistenten sind abgewählt die Geräte, die gefunden, aber bewusst nicht gelesen wurden.
+            deselected = skipped.Where(a => discovered.Any(t => DeviceList.SameAddress(t.Address, a))).ToList();
+            devices = ProfileRun.Devices(project, saved, targets);
+            var known = ProfileRun.Known(discovered, manualTargets, project);
+            if (deselected.Count > 0) Console.WriteLine($"Laut Kundenprofil abgewählt (nicht gelesen): {Shown(string.Join(", ", deselected))}");
+            if (ProfileRun.NewAddresses(saved, known) is { Count: > 0 } fresh) Console.WriteLine($"Neu (nicht im Kundenprofil): {Shown(string.Join(", ", fresh))}");
+            SaveProfile(saved, project, enteredRanges, manualTargets, discover, known, profiles, session);
+        }
 
-        var outputs = await session.CollectAsync(targets, profiles, ct);
+        var outputs = await session.CollectAsync(targets, profiles, ct, deselected, devices);
         var files = ReportWriter.WriteAll(session.Store.Directory, project.Customer, session.Started);
         Console.WriteLine($"Word: {files.Word}");
         Console.WriteLine($"HTML: {files.Html}");
         return outputs.Any(r => r.Status == CollectStatus.Failed) ? 3 : 0;
+    }
+
+    private static CustomerProfile LoadProfile(Options o, string customer)
+    {
+        if (o.Single("customer") is not null)
+            throw new ArgumentException("--kunde und --customer nicht zusammen: --kunde nimmt den Kunden aus dem Kundenprofil");
+        var output = o.Single("output") ?? RunPlanning.DefaultOutputDirectory;
+        var profile = CustomerProfiles.Load(output, customer)
+                      ?? throw new ArgumentException($"Kein Kundenprofil für „{customer}“ in {Path.GetFullPath(output)}: Das Profil legt der Assistent beim ersten Lauf an; ohne Profil --customer verwenden");
+        // Unbekannte Felder einer neueren Version gingen beim Zurückschreiben verloren; lieber gar nicht erst laufen.
+        if (profile.Version > CustomerProfile.CurrentVersion)
+            throw new IOException($"Das Kundenprofil stammt von einer neueren ITDoku-Version (Aufbau {profile.Version}); bitte diese verwenden.");
+        return profile;
+    }
+
+    /// <summary>
+    /// Zeigt vollständig, was aus dem Profil kommt und wohin Zugangsdaten gehen können, und fragt vor jeder Kennworteingabe nach
+    /// (abschaltbar mit --rueckfrage nein, etwa für Skripte, die den Inhalt selbst prüfen). Im Assistenten steht all das sichtbar
+    /// in den Feldern; hier soll eine veränderte kunde.json nicht unbemerkt Geräte unterschieben.
+    /// </summary>
+    private static void ShowPlan(CustomerProfile saved, ProjectDefinition project, IReadOnlyCollection<string> ranges,
+        IReadOnlyCollection<string> manualTargets, bool discover, bool confirm)
+    {
+        static string List(IEnumerable<string> items) => items.Any() ? Shown(string.Join(", ", items)) : "–";
+        Console.WriteLine($"Kundenprofil: {Shown(saved.Customer)}");
+        Console.WriteLine($"  Zielbereiche:     {List(ranges)}" + (ranges.Count == 0 ? "" : discover ? " (wird durchsucht)" : " (nur Zielbereich, keine Suche)"));
+        Console.WriteLine($"  Ausnahmen:        {List(project.Exclusions)}");
+        Console.WriteLine($"  Systeme von Hand: {List(manualTargets)}");
+        Console.WriteLine($"  Geräteliste:      {List(project.NetworkDevices.Select(e => $"{e.Address}={e.Platform}"))}");
+        Console.WriteLine($"  Plattform je Gerät (aus dem Assistenten): {List(saved.DevicePlatforms.Where(e => DeviceList.Ids.Contains(e.Platform.Trim(), StringComparer.OrdinalIgnoreCase)).Select(e => $"{e.Address}={e.Platform}"))}");
+        Console.WriteLine($"  Abgewählt:        {List(saved.Deselected)}");
+        Console.WriteLine($"  Vorlagen:         {List(saved.Credentials.Select(c => $"{c.Name} [{Describe(c)}]"))}");
+        if (!confirm) return;
+        Console.Write("Mit diesen Angaben fortfahren (Zugangsdaten gehen an Geräte in diesen Bereichen)? [j/N] ");
+        var answer = Console.ReadLine()?.Trim();
+        if (!string.Equals(answer, "j", StringComparison.OrdinalIgnoreCase) && !string.Equals(answer, "ja", StringComparison.OrdinalIgnoreCase))
+            throw new OperationCanceledException();
+    }
+
+    /// <summary>Art, Zweck, Benutzer, Schlüsseldatei und Bindung einer Vorlage, damit niemand ein Kennwort für den falschen Zweck eingibt.</summary>
+    private static string Describe(SavedCredential c)
+    {
+        var parts = new List<string> { KindText(c.Kind) };
+        if (c.Kind is CredentialKind.UserPassword or CredentialKind.SshKey) parts.Add("Zweck " + PurposeText(c.Purpose));
+        if (c.UserName is { Length: > 0 } u && c.Kind is not (CredentialKind.SnmpCommunity or CredentialKind.ApiKey)) parts.Add(u);
+        if (c.Kind == CredentialKind.ApiKey && c.UserName is { Length: > 0 } platform) parts.Add("für " + platform);
+        if (c.KeyFile is { Length: > 0 } key) parts.Add("Schlüssel " + key);
+        if (c.RestrictTo is { Count: > 0 } only) parts.Add("nur " + string.Join(", ", only));
+        return string.Join(", ", parts);
+    }
+
+    private static string KindText(CredentialKind kind) => kind switch
+    {
+        CredentialKind.ApiToken => "Proxmox-Token", CredentialKind.SnmpV3 => "SNMPv3", CredentialKind.SnmpCommunity => "SNMP-Community",
+        CredentialKind.SshKey => "SSH-Schlüssel", CredentialKind.ApiKey => "API-Schlüssel", _ => "Benutzer und Kennwort",
+    };
+
+    private static string PurposeText(CredentialPurpose purpose) => purpose switch
+    {
+        CredentialPurpose.Windows => "Windows", CredentialPurpose.Bmc => "BMC", CredentialPurpose.Virtualization => "Virtualisierung",
+        CredentialPurpose.Linux => "Linux", CredentialPurpose.Network => "Netzwerk", CredentialPurpose.Storage => "Speicher",
+        CredentialPurpose.Firewall => "Firewall", CredentialPurpose.Wlan => "WLAN", _ => "alle",
+    };
+
+    /// <summary>Text aus kunde.json für die Konsole: ohne Steuerzeichen, damit kein Name eine eigene Abfrage vortäuschen kann.</summary>
+    private static string Shown(string? text) =>
+        string.Concat((text ?? "").Select(c => char.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format
+            or System.Globalization.UnicodeCategory.LineSeparator or System.Globalization.UnicodeCategory.ParagraphSeparator ? '?' : c));
+
+    /// <summary>
+    /// Zugangsprofile aus dem Tresor (Hauptkennwort wird abgefragt; leer: ohne Tresor) und für die übrigen Vorlagen des Profils
+    /// das Geheimnis abfragen. Der Tresor wird nur gelesen, nie geschrieben; Sitzung und Einträge gleich wieder freigegeben.
+    /// Gerätegebundene Vorlagen werden nicht verwendet (siehe <see cref="ProfileRun.Templates"/>).
+    /// </summary>
+    private static void ProfileCredentials(CustomerProfile saved, ProjectDefinition project, List<CredentialProfile> profiles)
+    {
+        var (usable, boundTemplates) = ProfileRun.Templates(saved.Credentials);
+        var bound = boundTemplates.Select(b => b.Name).ToList();
+        if (CustomerVaults.Exists(project.OutputDirectory, project.Customer))
+        {
+            Console.Write("Hauptkennwort des Tresors (leer: ohne Tresor): ");
+            using var master = ReadSecret();
+            if (master.Length > 0)
+            {
+                // Ein falsches Hauptkennwort ist ein Fehler (VaultUnlockException): kein stilles Weiter ohne die Profile.
+                var (session, entries) = CustomerVaults.Open(project.OutputDirectory, project.Customer, master);
+                try
+                {
+                    session.Dispose();
+                    var (use, vaultBound) = ProfileRun.FromVault(entries, profiles.Select(p => p.Name));
+                    bound.AddRange(vaultBound.Where(n => !bound.Contains(n, StringComparer.OrdinalIgnoreCase)));
+                    using var empty = new SecureString();
+                    foreach (var e in use)
+                    {
+                        if (CredentialFactory.TryCreate(e.Credential, e.Secret ?? empty, e.Privacy, e.Enable, profiles, out var profile) is { } problem)
+                        {
+                            Console.Error.WriteLine($"Hinweis: Profil „{Shown(e.Credential.Name)}“ aus dem Tresor nicht verwendet: {Shown(problem)}");
+                            continue;
+                        }
+                        profiles.Add(profile!);
+                        Console.WriteLine($"Aus dem Tresor: {Shown(e.Credential.Name)} [{Describe(e.Credential)}]");
+                    }
+                }
+                finally
+                {
+                    foreach (var e in entries) e.Dispose();
+                }
+            }
+        }
+        foreach (var t in ProfileRun.ToPrompt(usable, profiles.Select(p => p.Name)))
+            if (PromptTemplate(t, profiles) is { } profile) profiles.Add(profile);
+        if (bound.Count > 0)
+            Console.Error.WriteLine("Hinweis: Nur für bestimmte Geräte gespeichert und darum nicht verwendet (unter derselben Adresse kann inzwischen "
+                                    + $"ein anderes Gerät stehen; im Assistenten die Geräte markieren oder --user angeben): {Shown(string.Join(", ", bound))}");
+    }
+
+    /// <summary>Geheimnis für eine Vorlage abfragen; null, wenn der Techniker sie auslässt (leer bzw. bei SSH-Schlüsseln Esc).</summary>
+    private static CredentialProfile? PromptTemplate(SavedCredential t, IReadOnlyCollection<CredentialProfile> existing)
+    {
+        // Vorab (Schlüsseldatei, Zweck): Wer ein Kennwort eintippt, soll nicht erst danach hören, dass die Vorlage nicht geht.
+        // Firewalls und WLAN-Controller prüft der Katalog nur mit Geheimnis, dort erst nach der Eingabe.
+        if (t.Purpose is not (CredentialPurpose.Firewall or CredentialPurpose.Wlan))
+        {
+            using var none = new SecureString();
+            if (CollectorCatalog.ProfileProblem(CredentialFactory.Candidate(t, none, null)) is { } early)
+            {
+                Console.Error.WriteLine($"Hinweis: Vorlage „{Shown(t.Name)}“ nicht verwendet: {Shown(early)}");
+                return null;
+            }
+        }
+        var ssh = t.Kind == CredentialKind.SshKey;
+        var label = t.Kind switch
+        {
+            CredentialKind.ApiToken => "Secret", CredentialKind.SnmpV3 => "Auth-Passphrase", CredentialKind.SnmpCommunity => "Community",
+            CredentialKind.SshKey => "Passphrase des Schlüssels", CredentialKind.ApiKey => "API-Schlüssel", _ => "Kennwort",
+        };
+        // Ein Schlüssel ohne Passphrase ist gültig: Dort lässt erst Esc die Vorlage aus.
+        // Art und Zweck sichtbar: Ein in der Datei veränderter Zweck schickte das Kennwort sonst an ganz andere Geräte.
+        Console.Write($"{label} für Vorlage „{Shown(t.Name)}“ [{Shown(Describe(t))}] ({(ssh ? "leer, wenn keine; Esc: auslassen" : "leer oder Esc: auslassen")}): ");
+        var secret = ReadSecret(allowSkip: true);
+        if (secret is null || (!ssh && secret.Length == 0))
+        {
+            secret?.Dispose();
+            Console.WriteLine($"  Vorlage „{Shown(t.Name)}“ ausgelassen.");
+            return null;
+        }
+        SecureString? privacy = null, enable = null;
+        try
+        {
+            if (t.Kind == CredentialKind.SnmpV3)
+            {
+                Console.Write($"Privacy-Passphrase für Vorlage „{Shown(t.Name)}“ (Esc: auslassen): ");
+                privacy = ReadSecret(allowSkip: true);
+                if (privacy is null)
+                {
+                    Console.WriteLine($"  Vorlage „{Shown(t.Name)}“ ausgelassen.");
+                    return null;
+                }
+            }
+            if (t.Purpose == CredentialPurpose.Network && t.Kind is CredentialKind.UserPassword or CredentialKind.SshKey)
+            {
+                Console.Write("enable-Kennwort (Cisco IOS; leer, wenn keins): ");
+                enable = ReadSecret();
+            }
+            // Wie bei einem Eintrag aus dem Tresor: Hinweis und weiter, statt alle schon eingegebenen Geheimnisse zu verwerfen.
+            if (CredentialFactory.TryCreate(t, secret, privacy, enable, existing, out var profile) is { } problem)
+            {
+                Console.Error.WriteLine($"Hinweis: Vorlage „{Shown(t.Name)}“ nicht verwendet: {Shown(problem)}");
+                return null;
+            }
+            return profile;
+        }
+        finally
+        {
+            secret.Dispose();
+            privacy?.Dispose();
+            enable?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Wie im Assistenten beim Laufstart: Projektangaben samt Ergänzungen der Befehlszeile, Vorlagen und den Lauf ins Kundenprofil.
+    /// Ein Fehler hier hält den Lauf nicht auf.
+    /// </summary>
+    private static void SaveProfile(CustomerProfile saved, ProjectDefinition project, IReadOnlyCollection<string> ranges, IReadOnlyCollection<string> manualTargets,
+        bool discover, IReadOnlyCollection<string> known, IReadOnlyList<CredentialProfile> profiles, RunSession session)
+    {
+        try
+        {
+            var now = ProfileRun.Snapshot(saved, project, ranges, manualTargets, discover, known, profiles);
+            var customerDir = RunStore.CustomerDirectory(project.OutputDirectory, project.Customer);
+            var before = CustomerProfiles.Update(project.OutputDirectory, project.Customer,
+                p => CustomerProfiles.RecordRun(p, now, session.RunId, session.Started, customerDir, session.Store.Directory));
+            Console.WriteLine(ProfileChanges.Describe(before, now));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            Console.Error.WriteLine("Hinweis: Kundenprofil nicht gespeichert: " + ex.Message);
+        }
     }
 
     private static int Report(Options o)
@@ -395,13 +654,22 @@ internal static class CliMain
         }
     }
 
-    private static System.Security.SecureString ReadSecret()
+    private static SecureString ReadSecret() => ReadSecret(allowSkip: false)!;
+
+    /// <param name="allowSkip">Esc bricht die Eingabe ab (null), z. B. um eine Vorlage auszulassen.</param>
+    private static SecureString? ReadSecret(bool allowSkip)
     {
-        var s = new System.Security.SecureString();
+        var s = new SecureString();
         while (true)
         {
             var key = Console.ReadKey(intercept: true);
             if (key.Key == ConsoleKey.Enter) break;
+            if (allowSkip && key.Key == ConsoleKey.Escape)
+            {
+                s.Dispose();
+                Console.WriteLine();
+                return null;
+            }
             if (key.Key == ConsoleKey.Backspace && s.Length > 0) s.RemoveAt(s.Length - 1);
             else if (!char.IsControl(key.KeyChar)) s.AppendChar(key.KeyChar);
         }
@@ -436,6 +704,18 @@ internal static class CliMain
                            [--ups-runtime <Minuten>] [--ups-load <Prozent>] [--ups-battery-age <Jahre>]
                            [--uplink-macs <Anzahl>] [--mitschnitt gelesen|hersteller]
                 Systeme suchen (oder nur --target abfragen), auslesen und Dokumente erzeugen.
+            itdoku-cli run --kunde <Name> [--output <Ordner>] [--rueckfrage ja|nein] [weitere Optionen von run außer --customer]
+                Wiederholungslauf aus dem Kundenprofil (kunde.json im Kundenordner; legt der Assistent beim ersten Lauf
+                eines Kunden an, ein Lauf mit --customer nicht). Aus dem Profil kommen Bereiche, Ausnahmen, Systeme von
+                Hand, Geräteliste, Einstellungen, Abwahl und je Gerät gewählte Plattformen. --range, --exclude, --target
+                und die Geräte-Optionen ergänzen sie, Schwellen überschreiben sie; alles wird ins Profil übernommen.
+                Gesucht wird, wenn das Profil es vorsieht oder --range angegeben ist, dann in allen Bereichen (--target
+                schaltet die Suche hier nicht ab). Vor jeder Kennworteingabe zeigt ITDoku, was aus dem Profil kommt, und
+                fragt nach (--rueckfrage nein: ohne Nachfrage). Zugangsdaten: Gibt es einen Tresor, wird sein
+                Hauptkennwort abgefragt (leer: ohne Tresor; er wird nur gelesen); für die übrigen Vorlagen wird das
+                Geheimnis abgefragt (leer oder Esc: auslassen; bei SSH-Schlüsseln leer = ohne Passphrase). Vorlagen nur
+                für bestimmte Geräte werden nicht verwendet. Beim Start wird das Profil wie im Assistenten aktualisiert
+                (Angaben dieses Laufs, Vorlagen ergänzt, Laufliste).
                 Ohne --user wird das angemeldete Konto verwendet (Kerberos). --purpose: wo das Profil
                 versucht wird (Standard alle; bmc = nur Management-Boards, Konto ohne Domäne;
                 virtualisierung (oder vsphere) = nur vCenter und ESXi; linux = nur Linux per SSH; netzwerk = nur
