@@ -6,7 +6,7 @@ Portable, rein lesende IT-Dokumentation für Kundenumgebungen. Architektur und E
 - Bauen: `dotnet build ItDoku.slnx`
 - Tests: `dotnet test --solution ItDoku.slnx` (Microsoft Testing Platform, xUnit v3)
 - Paket bauen: `powershell -File build/publish.ps1` → `publish/ITDoku` (self-contained, Ordner, mit `SHA256SUMS.txt`)
-- Spurentest (nach Änderungen an Start/PowerShell-Hosting): `powershell -File build/test-traces.ps1` und Gegenprobe mit `-SelfTest` (muss Exit 1 liefern)
+- Spurentest (nach Änderungen an Start/PowerShell-Hosting): `powershell -File build/test-traces.ps1` nicht aus pwsh starten (cmd, Git Bash oder Windows PowerShell); Gegenproben `-SelfTest` (Datei) und `-SelfTestRegistry` (Registry) müssen Exit 1 liefern
 - Vorabprüfung: `itdoku-cli preflight [Ausgabeordner]`
 
 ## Unverhandelbare Regeln
