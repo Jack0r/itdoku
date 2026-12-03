@@ -25,8 +25,9 @@ public sealed partial class XamlBindingTests
     [GeneratedRegex(@"^\{Binding(?<args>.*)\}$", RegexOptions.Singleline)]
     private static partial Regex BindingExpression();
 
-    private sealed class Checker(XDocument doc, string file)
+    private sealed class Checker(XDocument doc, string file, Type? rootType = null)
     {
+        private readonly Type _root = rootType ?? typeof(WizardViewModel);
         public List<string> Problems { get; } = [];
         public int Checked { get; private set; }
         private readonly Dictionary<string, Type> _namedItemTypes = [];
@@ -40,12 +41,12 @@ public sealed partial class XamlBindingTests
                 if (cvs.Attribute(X + "Key")?.Value is { } key && ParseBinding(cvs.Attribute("Source")?.Value) is { Path: { } path })
                 {
                     _viewSources[key] = path;
-                    _viewSourceItemType = ElementType(typeof(WizardViewModel).GetProperty(path)?.PropertyType);
+                    _viewSourceItemType = ElementType(_root.GetProperty(path)?.PropertyType);
                 }
             // Zweimal: Ein Element kann sich auf eine Liste beziehen, die erst später im Dokument steht (ElementName).
-            Walk(doc.Root!, typeof(WizardViewModel));
+            Walk(doc.Root!, _root);
             _report = true;
-            Walk(doc.Root!, typeof(WizardViewModel));
+            Walk(doc.Root!, _root);
         }
 
         private void Walk(XElement element, Type? context)
@@ -135,7 +136,7 @@ public sealed partial class XamlBindingTests
             {
                 // Befehle aus einer Zeile heraus: DataContext.X der umgebenden Liste ist das ViewModel.
                 if (binding.Path.StartsWith("DataContext.", StringComparison.Ordinal))
-                    Check(typeof(WizardViewModel), binding.Path["DataContext.".Length..], element);
+                    Check(_root, binding.Path["DataContext.".Length..], element);
                 return;
             }
             if (context is null) return;
@@ -234,9 +235,9 @@ public sealed partial class XamlBindingTests
         return Path.Combine(dir.FullName, "src", "ItDoku.App");
     }
 
-    private static Checker CheckXaml(string xaml, string file)
+    private static Checker CheckXaml(string xaml, string file, Type? rootType = null)
     {
-        var checker = new Checker(XDocument.Parse(xaml, LoadOptions.SetLineInfo), file);
+        var checker = new Checker(XDocument.Parse(xaml, LoadOptions.SetLineInfo), file, rootType);
         checker.Run();
         return checker;
     }
@@ -258,6 +259,17 @@ public sealed partial class XamlBindingTests
         Assert.Empty(problems);
         // Der Test prüft wirklich etwas (sonst bestünde er auch, wenn der Kontext nie erkannt würde).
         Assert.True(total > 150, $"nur {total} Bindungen geprüft");
+    }
+
+    [Fact]
+    public void Bindings_of_the_company_template_window_exist_on_its_view_model()
+    {
+        var file = Path.Combine(AppDirectory(), "CompanyTemplateWindow.xaml");
+        var checker = CheckXaml(File.ReadAllText(file), Path.GetFileName(file), typeof(CompanyTemplateViewModel));
+        Assert.Empty(checker.Problems);
+        Assert.True(checker.Checked > 15, $"nur {checker.Checked} Bindungen geprüft");
+        // Gegenprobe: Gegen das ViewModel des Assistenten geprüft, fehlen die Felder des Fensters.
+        Assert.NotEmpty(CheckXaml(File.ReadAllText(file), Path.GetFileName(file)).Problems);
     }
 
     private const string Head = """

@@ -105,6 +105,12 @@ public sealed partial class WizardViewModelTests
             Confirmations.Add(message);
             return ConfirmAnswer;
         }
+        public List<CompanyTemplateViewModel> CompanyTemplates { get; } = [];
+        public bool EditCompanyTemplate(CompanyTemplateViewModel template)
+        {
+            CompanyTemplates.Add(template);
+            return false;
+        }
     }
 
     private static (WizardViewModel Vm, FakeEngine Engine, FakeShell Shell) Create()

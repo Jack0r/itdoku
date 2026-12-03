@@ -31,8 +31,13 @@ public sealed class CompanyTemplate
     /// <summary>Dateiname des Firmenlogos im selben Ordner (nur <see cref="CompanyTemplates.LogoNames"/>); null: keins.</summary>
     public string? Logo { get; set; }
 
+    /// <summary>Nur je Kunde: bewusst kein Vertraulichkeitsvermerk, auch wenn die Firmenvorlage einen hat. null: nein.</summary>
+    public bool? NoConfidentiality { get; set; }
+    /// <summary>Nur je Kunde: bewusst kein Firmenlogo, auch wenn die Firmenvorlage eins hat. null: nein.</summary>
+    public bool? NoLogo { get; set; }
+
     [JsonIgnore]
-    public bool IsEmpty => Fields.All(f => string.IsNullOrWhiteSpace(f.Get(this))) && Logo is null;
+    public bool IsEmpty => Fields.All(f => string.IsNullOrWhiteSpace(f.Get(this))) && Logo is null && NoConfidentiality is null && NoLogo is null;
 
     /// <summary>Alle Textfelder mit Bezeichnung und Höchstlänge: eine Stelle für Grenzen, Zusammenführen und Oberfläche.</summary>
     public static readonly IReadOnlyList<(string Label, int Max, Func<CompanyTemplate, string?> Get, Action<CompanyTemplate, string?> Set)> Fields =
@@ -54,6 +59,8 @@ public sealed class CompanyTemplate
         var merged = new CompanyTemplate();
         foreach (var f in Fields)
             f.Set(merged, Filled(customer is null ? null : f.Get(customer)) ?? Filled(global is null ? null : f.Get(global)));
+        // Leeren geht nur beim Vermerk (und beim Logo, siehe ReportWriter): Die übrigen Angaben fehlen kaum je gewollt.
+        if (customer?.NoConfidentiality == true) merged.Confidentiality = null;
         return merged;
     }
 
@@ -87,6 +94,9 @@ public sealed class CompanyTemplate
         foreach (var f in Fields) f.Set(this, Filled(f.Get(this)?.Trim()));
         AccentColor = NormalizeColor(AccentColor) ?? AccentColor;
         if (Logo is not null && !CompanyTemplates.LogoNames.Contains(Logo)) Logo = null;
+        // Nur „ja“ wird gespeichert; „nein“ ist dasselbe wie nicht gesetzt.
+        if (NoConfidentiality != true) NoConfidentiality = null;
+        if (NoLogo != true) NoLogo = null;
     }
 
     /// <summary>Überschreibung je Kunde bereinigt; null, wenn sie nichts enthält (eine Stelle für Lesen und Speichern der Redaktion).</summary>
@@ -166,6 +176,8 @@ public static class CompanyTemplates
             if (template.Version > CompanyTemplate.CurrentVersion)
                 throw new IOException($"{PathIn(outputRoot)} stammt von einer neueren ITDoku-Version (Aufbau {template.Version}): nicht überschrieben.");
             change(template);
+            // Die Häkchen gelten nur je Kunde; in der globalen Datei hätten sie keine Wirkung.
+            (template.NoConfidentiality, template.NoLogo) = (null, null);
             template.Normalize();
             if (template.Problems() is { Count: > 0 } problems)
                 throw new InvalidDataException("Firmenvorlage nicht gespeichert: " + string.Join(" ", problems));
@@ -182,7 +194,9 @@ public static class CompanyTemplates
     /// Übernimmt ein Firmenlogo (PNG oder JPEG, am Dateikopf geprüft, höchstens 2 MB) in den Ordner und liefert den Dateinamen
     /// für <see cref="CompanyTemplate.Logo"/>; das andere Format wird entfernt.
     /// </summary>
-    public static string ImportLogo(string directory, byte[] content)
+    /// <param name="removeOthers">false: Das andere Format bleibt, bis der Aufrufer den neuen Namen eingetragen hat (dann
+    /// <see cref="RemoveLogos"/> mit keep); sonst zeigte ein gescheitertes Eintragen auf eine gelöschte Datei.</param>
+    public static string ImportLogo(string directory, byte[] content, bool removeOthers = true)
     {
         var name = LogoName(content) ?? throw new InvalidDataException("Das Logo muss ein PNG- oder JPEG-Bild sein.");
         if (content.Length > CustomerRedactions.MaxLogoBytes)
@@ -190,7 +204,7 @@ public static class CompanyTemplates
         if (LocalPaths.IsLink(directory)) throw new IOException($"{directory} ist eine Verknüpfung: Logo nicht gespeichert.");
         AtomicFile.CreateDirectory(directory);
         AtomicFile.Write(Path.Combine(directory, name), content);
-        RemoveLogos(directory, keep: name);
+        if (removeOthers) RemoveLogos(directory, keep: name);
         return name;
     }
 
@@ -200,6 +214,8 @@ public static class CompanyTemplates
     /// <summary>Nur gewöhnliche Dateien; eine Verknüpfung unter dem Namen wird nie angefasst.</summary>
     private static void Remove(string directory, IEnumerable<string> names)
     {
+        // Unabhängig von der Reihenfolge der Aufrufer: in einem verknüpften Ordner nie etwas löschen.
+        if (LocalPaths.IsLink(directory)) return;
         foreach (var name in names)
         {
             var path = Path.Combine(directory, name);

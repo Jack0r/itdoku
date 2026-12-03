@@ -142,7 +142,8 @@ public static class ReportWriter
         var global = outputRoot is null ? null : CompanyTemplates.LoadFrom(outputRoot);
         var own = redaction?.Company;
         if (global is null && own is null) return null;
-        var logo = CompanyTemplates.ReadLogo(customerDirectory, own) ?? (outputRoot is null ? null : CompanyTemplates.ReadLogo(outputRoot, global));
+        var logo = own?.NoLogo == true ? null
+            : CompanyTemplates.ReadLogo(customerDirectory, own) ?? (outputRoot is null ? null : CompanyTemplates.ReadLogo(outputRoot, global));
         return new DocumentStyle(CompanyTemplate.Merge(global, own), logo);
     }
 

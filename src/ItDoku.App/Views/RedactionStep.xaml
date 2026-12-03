@@ -70,6 +70,51 @@
                 </StackPanel>
             </Border>
 
+            <Border Style="{StaticResource Card}" AutomationProperties.AutomationId="RedactionCompany" DataContext="{Binding RedactionCompany}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource CardTitle}" Text="Firmenangaben für diesen Kunden" />
+                    <TextBlock Style="{StaticResource Hint}" Text="Überschreibt die Firmenvorlage nur für diesen Kunden (z. B. ein anderer Standort oder eine andere Farbe). Leere Felder übernehmen die Firmenvorlage." />
+                    <TextBlock Style="{StaticResource HintWarning}" Text="{Binding GlobalProblem}" Visibility="{Binding GlobalProblem, Converter={StaticResource TextVisible}}" />
+                    <TextBlock Style="{StaticResource Label}" Text="Firmenname" />
+                    <TextBox AutomationProperties.AutomationId="RedactionCompanyName" AutomationProperties.Name="Firmenname für diesen Kunden" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,2" />
+                    <TextBlock Style="{StaticResource Hint}" Text="{Binding NameHint}" Margin="0,0,0,8" />
+                    <TextBlock Style="{StaticResource Label}" Text="Anschrift" />
+                    <TextBox AutomationProperties.Name="Anschrift für diesen Kunden" Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="52" Margin="0,4,0,2" />
+                    <TextBlock Style="{StaticResource Hint}" Text="{Binding AddressHint}" Margin="0,0,0,8" />
+                    <TextBlock Style="{StaticResource Label}" Text="Telefon" />
+                    <TextBox AutomationProperties.Name="Telefon für diesen Kunden" Text="{Binding Phone, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,2" />
+                    <TextBlock Style="{StaticResource Hint}" Text="{Binding PhoneHint}" Margin="0,0,0,8" />
+                    <TextBlock Style="{StaticResource Label}" Text="E-Mail" />
+                    <TextBox AutomationProperties.Name="E-Mail für diesen Kunden" Text="{Binding Email, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,2" />
+                    <TextBlock Style="{StaticResource Hint}" Text="{Binding EmailHint}" Margin="0,0,0,8" />
+                    <TextBlock Style="{StaticResource Label}" Text="Web" />
+                    <TextBox AutomationProperties.Name="Web für diesen Kunden" Text="{Binding Web, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,2" />
+                    <TextBlock Style="{StaticResource Hint}" Text="{Binding WebHint}" Margin="0,0,0,8" />
+                    <TextBlock Style="{StaticResource Label}" Text="Akzentfarbe" />
+                    <DockPanel Margin="0,4,0,2">
+                        <Border DockPanel.Dock="Right" Width="28" Height="28" CornerRadius="4" Margin="8,0,0,0" BorderBrush="{StaticResource LsStroke}" BorderThickness="1"
+                                Background="{Binding UsedColor, TargetNullValue=Transparent}" ToolTip="Verwendete Farbe" AutomationProperties.Name="Verwendete Farbe" />
+                        <Border DockPanel.Dock="Right" Width="28" Height="28" CornerRadius="4" Margin="8,0,0,0" BorderBrush="{StaticResource LsStroke}" BorderThickness="1"
+                                Background="{Binding ColorPreview, TargetNullValue=Transparent}" ToolTip="Eingegebene Farbe" AutomationProperties.Name="Eingegebene Farbe" />
+                        <TextBox AutomationProperties.AutomationId="RedactionCompanyColor" AutomationProperties.Name="Akzentfarbe für diesen Kunden" Text="{Binding AccentColor, UpdateSourceTrigger=PropertyChanged}"
+                                 FontFamily="{StaticResource Mono}" MaxWidth="160" HorizontalAlignment="Left" Margin="0" />
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource Hint}" Text="{Binding ColorNote}" Margin="0,2,0,8" />
+                    <TextBlock Style="{StaticResource Label}" Text="Vertraulichkeitsvermerk" />
+                    <TextBox AutomationProperties.Name="Vertraulichkeitsvermerk für diesen Kunden" Text="{Binding Confidentiality, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding ConfidentialityEnabled}" Margin="0,4,0,2" />
+                    <TextBlock Style="{StaticResource Hint}" Text="{Binding ConfidentialityHint}" Margin="0,0,0,8" />
+                    <CheckBox AutomationProperties.AutomationId="RedactionNoConfidentiality" Content="Kein Vertraulichkeitsvermerk für diesen Kunden" IsChecked="{Binding NoConfidentiality}" Margin="0,0,0,6" />
+                    <CheckBox AutomationProperties.AutomationId="RedactionNoCompanyLogo" Content="Kein Firmenlogo für diesen Kunden" IsChecked="{Binding NoLogo}" Margin="0,0,0,10" />
+                    <TextBlock Style="{StaticResource Label}" Text="Eigenes Firmenlogo" />
+                    <TextBlock AutomationProperties.AutomationId="CompanyLogoStatus" Text="{Binding DataContext.CompanyLogoStatus, RelativeSource={RelativeSource AncestorType=UserControl}}" TextWrapping="Wrap" Margin="0,4,0,8" />
+                    <WrapPanel>
+                        <Button Content="Firmenlogo wählen …" Command="{Binding DataContext.ChooseCompanyLogoCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" Margin="0,0,8,6" />
+                        <Button Content="Firmenlogo entfernen" Command="{Binding DataContext.RemoveCompanyLogoCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" Margin="0,0,8,6" />
+                    </WrapPanel>
+                    <TextBlock Style="{StaticResource Hint}" Text="Wird mit „Speichern und neu erzeugen“ übernommen." Margin="0,0,0,0" />
+                </StackPanel>
+            </Border>
+
             <Border Style="{StaticResource Card}" AutomationProperties.AutomationId="RedactionChapters">
                 <StackPanel>
                     <TextBlock Style="{StaticResource CardTitle}" Text="Kapitel" />

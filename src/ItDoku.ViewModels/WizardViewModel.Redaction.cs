@@ -19,19 +19,27 @@ public sealed partial class WizardViewModel
     private string _redactionOutput = "";
     private string? _redactionLogoName;
     private byte[]? _pendingLogo;
+    private string? _companyLogoName;
+    private byte[]? _pendingCompanyLogo;
+    /// <summary>„Firmenlogo entfernen“ gewählt: Nur dann löscht Speichern firmenlogo.* im Kundenordner.</summary>
+    private bool _removeCompanyLogo;
+    private bool _companyHooked;
 
     public ObservableCollection<RedactionChapterItem> RedactionChapters { get; } = [];
     public ObservableCollection<RedactionDeviceItem> RedactionDevices { get; } = [];
     public RedactionContactItem CustomerContact { get; } = new(ContactSide.Customer);
     public RedactionContactItem ProviderContact { get; } = new(ContactSide.Provider);
+    public CustomerCompanyItem RedactionCompany { get; } = new();
 
     [ObservableProperty] public partial string RedactionIntroduction { get; set; } = "";
     [ObservableProperty] public partial string RedactionStatus { get; set; } = "";
     [ObservableProperty] public partial string RedactionRunLabel { get; set; } = "";
     [ObservableProperty] public partial string LogoStatus { get; set; } = "Kein Logo.";
+    [ObservableProperty] public partial string CompanyLogoStatus { get; set; } = "";
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SaveRedactionCommand), nameof(CloseRedactionCommand), nameof(ChooseLogoCommand), nameof(RemoveLogoCommand),
+        nameof(ChooseCompanyLogoCommand), nameof(RemoveCompanyLogoCommand),
         nameof(RecalculateFindingsCommand), nameof(AddManualFindingCommand), nameof(RemoveManualFindingCommand))]
     public partial bool RedactionBusy { get; set; }
 
@@ -69,6 +77,7 @@ public sealed partial class WizardViewModel
     private void CloseRedaction()
     {
         _pendingLogo = null;
+        (_pendingCompanyLogo, _removeCompanyLogo) = (null, false);
         Step = _redactionReturn;
     }
 
@@ -90,6 +99,7 @@ public sealed partial class WizardViewModel
             _redactionReturn = returnTo;
             RedactionStandalone = returnTo != WizardStep.Result;
             _pendingLogo = null;
+            (_pendingCompanyLogo, _removeCompanyLogo) = (null, false);
             RedactionRunDirectory = runDirectory;
             RedactionRunLabel = $"{loaded.Run.Customer}, Lauf vom {loaded.Run.Started.ToLocalTime():dd.MM.yyyy HH:mm}";
             _redactionOutputs = loaded.Outputs;
@@ -111,7 +121,8 @@ public sealed partial class WizardViewModel
 
     private sealed record RedactionChoices(RunInfo Run, CustomerRedaction Redaction, IReadOnlyList<ChapterChoice> Chapters,
         IReadOnlyList<DeviceChoice> Devices, IReadOnlyList<HiddenDevice> Unmatched,
-        IReadOnlyList<CollectorOutput> Outputs, IReadOnlyList<Target> Targets, IReadOnlyList<FindingSuggestion> Suggestions);
+        IReadOnlyList<CollectorOutput> Outputs, IReadOnlyList<Target> Targets, IReadOnlyList<FindingSuggestion> Suggestions,
+        CompanyTemplate? GlobalCompany, string? GlobalCompanyProblem);
 
     /// <summary>Liest Rohdaten und Redaktion (nicht im UI-Thread): Kapitel und Geräte so, wie sie dieser Lauf enthält.</summary>
     private static RedactionChoices ReadRedactionChoices(string outputRoot, string runDirectory)
@@ -120,10 +131,22 @@ public sealed partial class WizardViewModel
         var redaction = CustomerRedactions.Load(outputRoot, run.Customer) ?? new CustomerRedaction { Customer = run.Customer };
         var outputs = RunStore.ReadRaw(runDirectory);
         var targets = RunStore.ReadTargets(runDirectory);
+        // Nur für die Hinweise der Kundenkarte: Eine unlesbare Firmenvorlage sperrt die Redaktion nicht.
+        CompanyTemplate? global = null;
+        string? globalProblem = null;
+        try
+        {
+            global = CompanyTemplates.LoadFrom(outputRoot);
+        }
+        catch (IOException ex)
+        {
+            globalProblem = "Firmenvorlage nicht lesbar: " + ex.Message
+                            + " Bis sie repariert ist, nimmt das Dokument die zuletzt verwendete Vorlage dieses Laufs; die Angaben hier wirken erst danach.";
+        }
         var plain = DocumentBuilder.Build(run.Customer, outputs, run.Started, targets, ItDoku.Report.Compare.CompareWriter.ReadIndex(runDirectory));
         return new RedactionChoices(run, redaction, DocumentRedaction.ChapterChoices(plain),
             DocumentRedaction.DeviceChoices(redaction, targets, outputs), DocumentRedaction.Unmatched(redaction, targets, outputs),
-            outputs, targets, DocumentRedaction.SuggestFindings(redaction, targets, outputs));
+            outputs, targets, DocumentRedaction.SuggestFindings(redaction, targets, outputs), global, globalProblem);
     }
 
     private void Fill(RedactionChoices c)
@@ -154,6 +177,18 @@ public sealed partial class WizardViewModel
         ProviderContact.Load(r.Contacts.FirstOrDefault(x => x.Side == ContactSide.Provider));
         _redactionLogoName = r.Logo;
         LogoStatus = r.Logo is null ? "Kein Logo." : $"Logo gespeichert ({r.Logo}).";
+        RedactionCompany.Load(r.Company, c.GlobalCompany, c.GlobalCompanyProblem);
+        if (!_companyHooked)
+        {
+            // Das Häkchen „Kein Firmenlogo“ ändert, was der Logo-Status sagen muss.
+            RedactionCompany.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(CustomerCompanyItem.NoLogo)) CompanyLogoStatus = CompanyLogoText();
+            };
+            _companyHooked = true;
+        }
+        _companyLogoName = r.Company?.Logo;
+        CompanyLogoStatus = CompanyLogoText();
         FillFindings(r, c.Suggestions);
     }
 
@@ -161,32 +196,9 @@ public sealed partial class WizardViewModel
     private void ChooseLogo()
     {
         if (_shell.PickImageFile() is not { } path) return;
-        // Wie beim Ausgabeordner: Eine Datei im Netzwerk zu lesen wäre eine Anmeldung ohne Zielbereich-Prüfung.
-        if (!LocalPaths.IsLocal(path))
-        {
-            LogoStatus = "Das Logo muss auf diesem Rechner oder dem Stick liegen, nicht im Netzwerk.";
-            return;
-        }
-        try
-        {
-            var info = new FileInfo(path);
-            if (CustomerRedactions.ReadAtMost(path, CustomerRedactions.MaxLogoBytes) is not { } bytes)
-            {
-                LogoStatus = $"Das Logo ist größer als {CustomerRedactions.MaxLogoBytes / 1024 / 1024} MB.";
-                return;
-            }
-            if (CustomerRedactions.LogoName(bytes) is null)
-            {
-                LogoStatus = "Das Logo muss ein PNG- oder JPEG-Bild sein.";
-                return;
-            }
-            _pendingLogo = bytes;
-            LogoStatus = $"Neues Logo gewählt ({info.Name}); wird beim Speichern übernommen.";
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            LogoStatus = "Logo nicht lesbar: " + ex.Message;
-        }
+        var (bytes, message) = LogoFile.Read(path);
+        LogoStatus = message;
+        if (bytes is not null) _pendingLogo = bytes;
     }
 
     [RelayCommand(CanExecute = nameof(CanLeaveRedaction))]
@@ -196,6 +208,33 @@ public sealed partial class WizardViewModel
         _redactionLogoName = null;
         LogoStatus = "Kein Logo (wird beim Speichern entfernt).";
     }
+
+    [RelayCommand(CanExecute = nameof(CanLeaveRedaction))]
+    private void ChooseCompanyLogo()
+    {
+        if (_shell.PickImageFile() is not { } path) return;
+        var (bytes, message) = LogoFile.Read(path);
+        CompanyLogoStatus = message;
+        if (bytes is not null) (_pendingCompanyLogo, _removeCompanyLogo) = (bytes, false);
+        if (bytes is not null && RedactionCompany.NoLogo) CompanyLogoStatus += " Solange „Kein Firmenlogo“ angehakt ist, erscheint es nicht.";
+    }
+
+    [RelayCommand(CanExecute = nameof(CanLeaveRedaction))]
+    private void RemoveCompanyLogo()
+    {
+        _pendingCompanyLogo = null;
+        _removeCompanyLogo = _companyLogoName is not null;
+        _companyLogoName = null;
+        CompanyLogoStatus = CompanyLogoText() + (_removeCompanyLogo ? " Das bisherige wird beim Speichern entfernt." : "");
+    }
+
+    /// <summary>Stand des Firmenlogos für diesen Kunden; eine Stelle für Laden, Entfernen, Häkchen und Speichern.</summary>
+    private string CompanyLogoText() =>
+        RedactionCompany.NoLogo ? "Kein Firmenlogo für diesen Kunden (Häkchen)." + (_companyLogoName is { } kept ? $" Das eigene ({kept}) bleibt gespeichert." : "")
+        : _companyLogoName is { } name ? $"Eigenes Firmenlogo gespeichert ({name})."
+        : RedactionCompany.GlobalUnknown ? "Kein eigenes Firmenlogo: Es gilt das der Firmenvorlage (derzeit nicht lesbar)."
+        : RedactionCompany.GlobalHasLogo ? "Kein eigenes Firmenlogo: Es gilt das der Firmenvorlage."
+        : "Kein eigenes Firmenlogo; auch die Firmenvorlage hat keins.";
 
     private bool CanSaveRedaction() => RedactionRunDirectory is not null && !RedactionBusy;
 
@@ -219,11 +258,12 @@ public sealed partial class WizardViewModel
         var introduction = RedactionIntroduction;
         var (shownFindings, findingChoices) = FindingChoices();
         var manual = ManualFindings.Select(m => m.ToSaved()).OfType<ManualFinding>().ToList();
+        var company = RedactionCompany.ToOverride();
         // Auch die Grenzen aller Eingaben vor der Rückfrage prüfen (die Datei prüft sie beim Speichern noch einmal).
         var typed = new CustomerRedaction
         {
             Introduction = introduction, Chapters = chapters, HiddenDevices = hidden, Contacts = shownContacts,
-            Findings = findingChoices, ManualFindings = manual,
+            Findings = findingChoices, ManualFindings = manual, Company = company,
         };
         if (typed.LimitProblems() is { Count: > 0 } tooLong)
         {
@@ -240,9 +280,13 @@ public sealed partial class WizardViewModel
         List<FindingChoice> mergedFindings = [];
         var pending = _pendingLogo;
         var logoName = _redactionLogoName;
+        var pendingCompany = _pendingCompanyLogo;
+        var companyLogoName = _companyLogoName;
+        var removeCompanyLogo = _removeCompanyLogo;
+        var customerDir = RunStore.CustomerDirectory(output, run.Customer);
         RedactionBusy = true;
         RedactionStatus = "Speichere und erzeuge das Dokument neu …";
-        string? logoProblem = null;
+        (string? Logo, string? Company, string? CompanyImported) logoProblem = default;
         try
         {
             // Erst die Redaktion (sie prüft fremden Kunden, neuere Version, Verknüpfung), dann das Logo: Lehnt sie ab, bleibt
@@ -261,18 +305,45 @@ public sealed partial class WizardViewModel
                     r.Findings = mergedFindings = MergeFindings(r.Findings, shownFindings, findingChoices);
                     r.ManualFindings = manual;
                     r.Thresholds = thresholds;
+                    // Stand der Oberfläche; ein neues Logo wird erst nach dem Import eingetragen.
+                    company.Logo = companyLogoName;
+                    r.Company = company;
                 });
-                if (pending is null) return null;
+                string? logoError = null, companyError = null, imported = null;
+                if (pending is not null)
+                {
+                    try
+                    {
+                        var name = CustomerRedactions.ImportLogo(output, run.Customer, pending);
+                        CustomerRedactions.Update(output, run.Customer, r => r.Logo = name);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                    {
+                        logoError = ex.Message;
+                    }
+                }
                 try
                 {
-                    var name = CustomerRedactions.ImportLogo(output, run.Customer, pending);
-                    CustomerRedactions.Update(output, run.Customer, r => r.Logo = name);
-                    return null;
+                    // Ein eigenes Firmenlogo liegt als firmenlogo.png/.jpg im Kundenordner; erst eintragen, wenn es übernommen ist.
+                    // Das andere Format erst löschen, wenn der neue Name eingetragen ist; gelöscht wird nur nach „entfernen“.
+                    if (pendingCompany is not null)
+                    {
+                        var name = CompanyTemplates.ImportLogo(customerDir, pendingCompany, removeOthers: false);
+                        CustomerRedactions.Update(output, run.Customer, r => (r.Company ??= new CompanyTemplate()).Logo = name);
+                        imported = name;
+                        CompanyTemplates.RemoveLogos(customerDir, keep: name);
+                    }
+                    else if (removeCompanyLogo)
+                    {
+                        CompanyTemplates.RemoveLogos(customerDir);
+                    }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
                 {
-                    return ex.Message;
+                    // Eingetragen, nur das Aufräumen scheiterte: Das neue Logo gilt, die Meldung sagt es.
+                    companyError = ex.Message;
                 }
+                return (logoError, companyError, imported);
             });
         }
         catch (Exception ex)
@@ -293,7 +364,8 @@ public sealed partial class WizardViewModel
         {
             FindingsStatus = "Vorschläge nicht neu berechnet: " + ex.Message;
         }
-        if (logoProblem is null)
+        // Je Logo getrennt: Nur das nicht übernommene bleibt vorgemerkt.
+        if (logoProblem.Logo is null)
         {
             _pendingLogo = null;
             if (pending is not null) _redactionLogoName = CustomerRedactions.LogoName(pending);
@@ -301,9 +373,22 @@ public sealed partial class WizardViewModel
         }
         else
         {
-            LogoStatus = "Logo nicht übernommen: " + logoProblem;
+            LogoStatus = "Logo nicht übernommen: " + logoProblem.Logo;
         }
-        var logoPrefix = logoProblem is null ? "" : "Logo nicht übernommen (" + logoProblem + "). ";
+        // Eingetragen gilt das neue Firmenlogo, auch wenn danach nur das Löschen der alten Datei scheiterte.
+        var companyDone = logoProblem.Company is null || logoProblem.CompanyImported is not null;
+        if (companyDone)
+        {
+            (_pendingCompanyLogo, _removeCompanyLogo) = (null, false);
+            if (logoProblem.CompanyImported is { } imported) _companyLogoName = imported;
+            CompanyLogoStatus = CompanyLogoText();
+        }
+        var companyNote = logoProblem.Company is not { } companyError ? ""
+            : companyDone ? "Alte Firmenlogo-Datei nicht gelöscht: " + companyError
+            : "Firmenlogo nicht übernommen: " + companyError;
+        if (companyNote.Length > 0) CompanyLogoStatus = companyNote;
+        var logoPrefix = (logoProblem.Logo is null ? "" : "Logo nicht übernommen (" + logoProblem.Logo + "). ")
+                         + (companyNote.Length == 0 ? "" : companyNote + ". ");
         try
         {
             var files = await Task.Run(() => ReportWriter.WriteWithCustomerRedaction(dir, run.Customer, run.Started, writeDrawIo: false,

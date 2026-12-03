@@ -14,6 +14,11 @@ public sealed class DocumentModel
     public byte[]? Logo { get; set; }
     /// <summary>Wirksame Firmenvorlage (Angaben, Akzentfarbe, Firmenlogo); ohne Vorlage die bisherigen Farben.</summary>
     public DocumentStyle Style { get; set; } = DocumentStyle.Default;
+    /// <summary>
+    /// Kompakt (Änderungsbericht): in Word ohne Deckblatt und Inhaltsverzeichnis, Kapitel ohne Seitenumbruch; Kopf- und Fußzeile,
+    /// Farben und Vermerk wie im Hauptdokument.
+    /// </summary>
+    public bool Compact { get; set; }
 
     /// <summary>Alle Karten im Dokument, in Lesereihenfolge (für die draw.io-Datei).</summary>
     public IReadOnlyList<MapDrawing> Figures()

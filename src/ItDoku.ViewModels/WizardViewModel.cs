@@ -212,6 +212,21 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         if (_shell.PickFolder(OutputDirectory) is { } folder) OutputDirectory = folder;
     }
 
+    /// <summary>Firmenvorlage (firma.json) des Ausgabeordners bearbeiten; gilt für alle künftigen Dokumente dieses Ordners.</summary>
+    [RelayCommand]
+    private void EditCompanyTemplate()
+    {
+        var output = OutputDirectory.Trim();
+        // Wie beim Kundenprofil: Ein Netzwerkordner wäre eine Anmeldung ohne Zielbereich-Prüfung.
+        if (output.Length == 0 || !LocalPaths.IsLocal(output))
+        {
+            Error = "Firmenvorlage: Zuerst einen lokalen Ausgabeordner wählen (nicht im Netzwerk).";
+            return;
+        }
+        Error = null;
+        _shell.EditCompanyTemplate(new CompanyTemplateViewModel(output, _shell));
+    }
+
     /// <summary>RVTools-Exporte, die zusätzlich übernommen werden (vollständige Pfade).</summary>
     public ObservableCollection<string> RvToolsFiles { get; } = [];
 

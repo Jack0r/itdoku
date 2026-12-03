@@ -441,7 +441,7 @@ public sealed class CompanyTemplateTests : IDisposable
     [Fact]
     public void Redaction_is_saved_as_version_1_without_and_version_2_with_company()
     {
-        Assert.Equal(2, CustomerRedaction.CurrentVersion);
+        Assert.Equal(3, CustomerRedaction.CurrentVersion);
         // Ohne Firmenangaben bleibt die Datei für ältere ITDoku-Versionen lesbar und änderbar.
         CustomerRedactions.Update(_root, Customer, r => r.Introduction = "ZZZ QA Einleitung");
         Assert.Equal(1, CustomerRedactions.Load(_root, Customer)!.Version);
@@ -567,5 +567,153 @@ public sealed class CompanyTemplateTests : IDisposable
         File.WriteAllText(RedactionPath, $$"""{ "Version": {{CustomerRedaction.CurrentVersion}}, "Customer": "{{Customer}}" }""");
         CustomerRedactions.Update(_root, Customer, r => r.Company = new CompanyTemplate { Name = "ZZZ QA" });
         Assert.Equal("ZZZ QA", CustomerRedactions.Load(_root, Customer)!.Company!.Name);
+    }
+
+    // ---------- Häkchen je Kunde: kein Vermerk, kein Firmenlogo ----------
+
+    [Fact]
+    public void Merge_clears_the_confidentiality_note_only_with_the_customer_checkbox()
+    {
+        var global = new CompanyTemplate { Name = "ZZZ QA Firma global", Confidentiality = "ZZZ QA global vertraulich" };
+
+        // Häkchen beim Kunden: kein Vermerk, weder der globale noch ein eigener; übrige Felder wie gewohnt.
+        var merged = CompanyTemplate.Merge(global, new CompanyTemplate { NoConfidentiality = true });
+        Assert.Null(merged.Confidentiality);
+        Assert.Equal("ZZZ QA Firma global", merged.Name);
+        merged = CompanyTemplate.Merge(global, new CompanyTemplate { NoConfidentiality = true, Confidentiality = "ZZZ QA eigener Vermerk" });
+        Assert.Null(merged.Confidentiality);
+        Assert.Null(CompanyTemplate.Merge(null, new CompanyTemplate { NoConfidentiality = true, Confidentiality = "ZZZ QA eigener Vermerk" }).Confidentiality);
+
+        // Gegenproben: ohne Häkchen (null oder false) bleibt der Vermerk.
+        Assert.Equal("ZZZ QA global vertraulich", CompanyTemplate.Merge(global, new CompanyTemplate { NoConfidentiality = false }).Confidentiality);
+        Assert.Equal("ZZZ QA global vertraulich", CompanyTemplate.Merge(global, new CompanyTemplate()).Confidentiality);
+        Assert.Equal("ZZZ QA eigener Vermerk",
+            CompanyTemplate.Merge(global, new CompanyTemplate { Confidentiality = "ZZZ QA eigener Vermerk" }).Confidentiality);
+        // Die Häkchen gelten nur je Kunde: in der globalen Vorlage gesetzt, ändern sie nichts.
+        global.NoConfidentiality = true;
+        Assert.Equal("ZZZ QA global vertraulich", CompanyTemplate.Merge(global, null).Confidentiality);
+        Assert.Equal("ZZZ QA global vertraulich", CompanyTemplate.Merge(global, new CompanyTemplate { Name = "ZZZ QA Kunde" }).Confidentiality);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void A_company_override_with_only_a_checkbox_is_kept(bool noConfidentiality, bool noLogo)
+    {
+        CustomerRedactions.Update(_root, Customer, r => r.Company = new CompanyTemplate
+        {
+            NoConfidentiality = noConfidentiality ? true : null, NoLogo = noLogo ? true : null,
+        });
+        var read = CustomerRedactions.Load(_root, Customer)!;
+        Assert.NotNull(read.Company);
+        // Aufbau 3: Ein ITDoku, das die Häkchen nicht kennt, überschreibt die Datei nicht (es verlöre sie).
+        Assert.Equal(3, read.Version);
+        Assert.Equal(noConfidentiality ? true : null, read.Company!.NoConfidentiality);
+        Assert.Equal(noLogo ? true : null, read.Company.NoLogo);
+    }
+
+    [Fact]
+    public void A_false_checkbox_is_the_same_as_none_and_is_not_stored()
+    {
+        // Nur „false“: keine Überschreibung, Version 1, kein Eintrag in der Datei.
+        CustomerRedactions.Update(_root, Customer, r => r.Company = new CompanyTemplate { NoConfidentiality = false, NoLogo = false });
+        var read = CustomerRedactions.Load(_root, Customer)!;
+        Assert.Null(read.Company);
+        Assert.Equal(1, read.Version);
+        Assert.DoesNotContain("NoLogo", File.ReadAllText(RedactionPath), StringComparison.Ordinal);
+        Assert.DoesNotContain("NoConfidentiality", File.ReadAllText(RedactionPath), StringComparison.Ordinal);
+
+        // Mit einem Wert daneben: der Wert bleibt, „false“ wird zu null.
+        CustomerRedactions.Update(_root, Customer, r => r.Company = new CompanyTemplate { Name = "ZZZ QA Firma Kunde", NoLogo = false });
+        read = CustomerRedactions.Load(_root, Customer)!;
+        Assert.Equal("ZZZ QA Firma Kunde", read.Company!.Name);
+        Assert.Null(read.Company.NoLogo);
+        Assert.DoesNotContain("NoLogo", File.ReadAllText(RedactionPath), StringComparison.Ordinal);
+
+        // Von Hand „false“ eingetragen: gilt als nicht gesetzt, eine sonst leere Überschreibung fällt weg.
+        File.WriteAllText(RedactionPath, $$"""{ "Version": 2, "Customer": "{{Customer}}", "Company": { "NoLogo": false, "NoConfidentiality": false } }""");
+        Assert.Null(CustomerRedactions.Load(_root, Customer)!.Company);
+        // Gegenprobe: von Hand „true“ bleibt.
+        File.WriteAllText(RedactionPath, $$"""{ "Version": 2, "Customer": "{{Customer}}", "Company": { "NoLogo": true } }""");
+        Assert.True(CustomerRedactions.Load(_root, Customer)!.Company!.NoLogo);
+    }
+
+    [Fact]
+    public void IsEmpty_counts_the_checkboxes()
+    {
+        Assert.True(new CompanyTemplate().IsEmpty);
+        Assert.False(new CompanyTemplate { NoConfidentiality = true }.IsEmpty);
+        Assert.False(new CompanyTemplate { NoLogo = true }.IsEmpty);
+        // false ist vor dem Bereinigen noch ein Wert; nach dem Speichern (siehe oben) ist es keiner mehr.
+        Assert.False(new CompanyTemplate { NoLogo = false }.IsEmpty);
+    }
+
+    [Fact]
+    public void Redaction_version_follows_the_checkboxes()
+    {
+        CustomerRedactions.Update(_root, Customer, r => r.Company = new CompanyTemplate { Name = "ZZZ QA Firma Kunde", NoLogo = true });
+        Assert.Equal(3, CustomerRedactions.Load(_root, Customer)!.Version);
+        // Gegenprobe: Häkchen weg, Firmenangaben bleiben → wieder Aufbau 2; ganz ohne → 1.
+        CustomerRedactions.Update(_root, Customer, r => r.Company!.NoLogo = null);
+        Assert.Equal(2, CustomerRedactions.Load(_root, Customer)!.Version);
+        CustomerRedactions.Update(_root, Customer, r => r.Company!.NoConfidentiality = true);
+        Assert.Equal(3, CustomerRedactions.Load(_root, Customer)!.Version);
+        CustomerRedactions.Update(_root, Customer, r => r.Company = null);
+        Assert.Equal(1, CustomerRedactions.Load(_root, Customer)!.Version);
+    }
+
+    [Fact]
+    public void The_global_template_never_stores_the_customer_checkboxes()
+    {
+        CompanyTemplates.Update(_root, t => { t.Name = "ZZZ QA Firma"; t.NoLogo = true; t.NoConfidentiality = true; });
+        var text = File.ReadAllText(FirmaPath);
+        Assert.DoesNotContain("NoLogo", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("NoConfidentiality", text, StringComparison.Ordinal);
+        // Von Hand eingetragen: Ein späteres Speichern entfernt sie.
+        File.WriteAllText(FirmaPath, """{ "Version": 1, "Name": "ZZZ QA Firma", "NoLogo": true, "NoConfidentiality": true }""");
+        Assert.True(CompanyTemplates.LoadFrom(_root)!.NoLogo);
+        CompanyTemplates.Update(_root, t => t.Phone = "0000 111");
+        var read = CompanyTemplates.LoadFrom(_root)!;
+        Assert.Null(read.NoLogo);
+        Assert.Null(read.NoConfidentiality);
+        Assert.Equal("ZZZ QA Firma", read.Name);
+    }
+
+    [Fact]
+    public void ImportLogo_can_keep_the_other_format_until_the_caller_registered_the_new_one()
+    {
+        CompanyTemplates.ImportLogo(_root, Png);
+        Assert.Equal("firmenlogo.jpg", CompanyTemplates.ImportLogo(_root, TestImages.Jpeg, removeOthers: false));
+        Assert.True(File.Exists(Path.Combine(_root, "firmenlogo.png")));
+        Assert.True(File.Exists(Path.Combine(_root, "firmenlogo.jpg")));
+        CompanyTemplates.RemoveLogos(_root, keep: "firmenlogo.jpg");
+        Assert.False(File.Exists(Path.Combine(_root, "firmenlogo.png")));
+        Assert.True(File.Exists(Path.Combine(_root, "firmenlogo.jpg")));
+        // Gegenprobe: Standard entfernt das andere Format sofort.
+        CompanyTemplates.ImportLogo(_root, Png);
+        Assert.False(File.Exists(Path.Combine(_root, "firmenlogo.jpg")));
+    }
+
+    [Fact]
+    public void RemoveLogos_deletes_nothing_in_a_linked_folder()
+    {
+        var real = Path.Combine(_root, "echt");
+        Directory.CreateDirectory(real);
+        File.WriteAllBytes(Path.Combine(real, "firmenlogo.png"), Png);
+        var linked = Path.Combine(_root, "verknuepft");
+        TestJunction.Create(linked, real);
+        try
+        {
+            CompanyTemplates.RemoveLogos(linked);
+            Assert.True(File.Exists(Path.Combine(real, "firmenlogo.png")));
+            // Gegenprobe: im echten Ordner wird gelöscht.
+            CompanyTemplates.RemoveLogos(real);
+            Assert.False(File.Exists(Path.Combine(real, "firmenlogo.png")));
+        }
+        finally
+        {
+            Directory.Delete(linked);
+        }
     }
 }

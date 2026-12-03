@@ -94,10 +94,13 @@
                         <TextBlock Style="{StaticResource Hint}" Text="Ohne Zielbereich und Systeme liest ITDoku nur den Import." />
                         <TextBlock Style="{StaticResource Label}" Text="Ausgabeordner" />
                         <DockPanel Margin="0,4,0,4">
+                            <Button DockPanel.Dock="Right" Content="Firmenvorlage …" Command="{Binding EditCompanyTemplateCommand}" VerticalAlignment="Top"
+                                    AutomationProperties.AutomationId="EditCompanyTemplate"
+                                    ToolTip="Firmenname, Anschrift, Akzentfarbe, Vertraulichkeitsvermerk und Firmenlogo für alle Dokumente dieses Ausgabeordners" />
                             <Button DockPanel.Dock="Right" Content="Wählen …" Command="{Binding PickOutputDirectoryCommand}" VerticalAlignment="Top" />
                             <TextBox AutomationProperties.AutomationId="OutputDirectory" AutomationProperties.Name="Ausgabeordner" Text="{Binding OutputDirectory, UpdateSourceTrigger=PropertyChanged}" Margin="0" />
                         </DockPanel>
-                        <TextBlock Style="{StaticResource Hint}" Text="Am besten auf einem verschlüsselten USB-Stick." />
+                        <TextBlock Style="{StaticResource Hint}" Text="Am besten auf einem verschlüsselten USB-Stick. Die Firmenvorlage (Ihr Firmenname, Farbe, Logo) liegt dort als firma.json und gilt für alle Kunden." />
                     </StackPanel>
                 </Border>
             </Grid>

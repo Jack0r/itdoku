@@ -198,6 +198,87 @@ public sealed partial class CompanyDocumentTests : IDisposable
         Assert.DoesNotContain('\u0007', word.MainDocumentPart.FooterParts.Single().Footer!.InnerText);
     }
 
+    // ---------- Kompakt (Änderungsbericht) ----------
+
+    private static bool HasToc(Body body) =>
+        body.Descendants<FieldCode>().Any(c => c.Text.Contains("TOC", StringComparison.Ordinal));
+
+    private static bool HasCoverSpacing(Body body) =>
+        body.Elements<Paragraph>().Any(p => p.ParagraphProperties?.SpacingBetweenLines?.Before?.Value is "2400" or "3600");
+
+    private static bool Heading1BreaksPage(WordprocessingDocument word) =>
+        word.MainDocumentPart!.StyleDefinitionsPart!.Styles!.Elements<Style>().Single(s => s.StyleId == "Heading1")
+            .StyleParagraphProperties!.GetFirstChild<PageBreakBefore>()?.Val?.Value ?? false;
+
+    [Fact]
+    public void Compact_word_has_no_cover_no_toc_and_no_page_break_before_chapters()
+    {
+        var style = new DocumentStyle(Full(), FirmLogo);
+        var doc = Doc(style, CustomerLogo);
+        doc.Compact = true;
+        using var word = Open(Word(doc));
+        var errors = ValidationErrors(word);
+        Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors.Take(6)));
+        var main = word.MainDocumentPart!;
+        var body = main.Document!.Body!;
+
+        var section = body.Elements<SectionProperties>().Single();
+        Assert.Null(section.GetFirstChild<TitlePage>());
+        Assert.False(HasToc(body));
+        Assert.False(HasCoverSpacing(body));
+        Assert.False(Heading1BreaksPage(word));
+        Assert.DoesNotContain(body.Descendants<ParagraphStyleId>(), s => s.Val == "CoverCompany" || s.Val == "CoverDetail");
+        // Ohne Inhaltsverzeichnis keine Rückfrage „Felder aktualisieren“ beim Öffnen.
+        Assert.Null(main.DocumentSettingsPart!.Settings!.GetFirstChild<UpdateFieldsOnOpen>());
+
+        // Titel, Kunde und Stand stehen oben; Kopf- und Fußzeile (mit Vermerk) und Farben wie im Hauptdokument.
+        var first = Assert.IsType<Paragraph>(body.ChildElements.First());
+        Assert.Equal("Title", first.ParagraphProperties?.ParagraphStyleId?.Val?.Value);
+        Assert.Equal(doc.Title, first.InnerText);
+        Assert.Contains($"Kunde: {Customer} · Stand: {Date.ToLocalTime():dd.MM.yyyy}", body.Elements<Paragraph>().Select(p => p.InnerText));
+        var header = Assert.Single(main.HeaderParts);
+        var footer = Assert.Single(main.FooterParts);
+        Assert.Equal(main.GetIdOfPart(header), section.Elements<HeaderReference>().Single().Id!.Value);
+        Assert.Equal(main.GetIdOfPart(footer), section.Elements<FooterReference>().Single().Id!.Value);
+        Assert.Equal("ZZZ QA Systemhaus GmbH · " + Customer, header.Header!.InnerText);
+        Assert.StartsWith("Vertraulich – nur für ZZZ QA", footer.Footer!.InnerText, StringComparison.Ordinal);
+        Assert.Equal(style.Colors.Title, StyleColor(word, "Title"));
+        Assert.Equal(style.Colors.Title, StyleColor(word, "Heading1"));
+        // Kapitel gibt es weiterhin (nur ohne Seitenumbruch).
+        Assert.Contains(body.Descendants<ParagraphStyleId>(), s => s.Val == "Heading1");
+    }
+
+    [Fact]
+    public void Not_compact_word_keeps_cover_toc_and_page_breaks()
+    {
+        // Gegenprobe zum kompakten Dokument: dasselbe Modell ohne Compact (Standard) wie bisher.
+        var doc = Doc(new DocumentStyle(Full(), FirmLogo), CustomerLogo);
+        Assert.False(doc.Compact);
+        using var word = Open(Word(doc));
+        var errors = ValidationErrors(word);
+        Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors.Take(6)));
+        var body = word.MainDocumentPart!.Document!.Body!;
+        Assert.NotNull(body.Elements<SectionProperties>().Single().GetFirstChild<TitlePage>());
+        Assert.True(HasToc(body));
+        Assert.True(HasCoverSpacing(body));
+        Assert.True(Heading1BreaksPage(word));
+        Assert.Contains(body.Descendants<ParagraphStyleId>(), s => s.Val == "CoverCompany");
+        Assert.True(word.MainDocumentPart!.DocumentSettingsPart!.Settings!.GetFirstChild<UpdateFieldsOnOpen>()!.Val!.Value);
+
+        // Auch ohne Vorlage: kompakt gültig und ohne Deckblatt, nicht kompakt mit.
+        var plain = Doc();
+        plain.Compact = true;
+        using (var compact = Open(Word(plain)))
+        {
+            var e = ValidationErrors(compact);
+            Assert.True(e.Count == 0, string.Join(Environment.NewLine, e.Take(6)));
+            Assert.Null(compact.MainDocumentPart!.Document!.Body!.Elements<SectionProperties>().Single().GetFirstChild<TitlePage>());
+            Assert.False(HasToc(compact.MainDocumentPart.Document.Body));
+        }
+        using (var full = Open(Word(Doc())))
+            Assert.NotNull(full.MainDocumentPart!.Document!.Body!.Elements<SectionProperties>().Single().GetFirstChild<TitlePage>());
+    }
+
     // ---------- HTML ----------
 
     [Fact]

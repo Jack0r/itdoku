@@ -28,15 +28,24 @@ public static class WordRenderer
         using var word = WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document);
         var main = word.AddMainDocumentPart();
         var colors = doc.Style.Colors;
-        AddStyles(main, colors);
-        // Felder (Inhaltsverzeichnis, Seitenzahlen) beim Öffnen aktualisieren lassen.
+        AddStyles(main, colors, doc.Compact);
+        // Inhaltsverzeichnis beim Öffnen aktualisieren lassen. Kompakt gibt es keins: Seitenzahlen in Kopf- und Fußzeile
+        // rechnet Word selbst, die Rückfrage beim Öffnen entfällt dann.
         var settings = main.AddNewPart<DocumentSettingsPart>();
-        settings.Settings = new Settings(new UpdateFieldsOnOpen { Val = true });
+        settings.Settings = doc.Compact ? new Settings() : new Settings(new UpdateFieldsOnOpen { Val = true });
 
         var body = new Body();
-        foreach (var element in Cover(main, doc)) body.Append(element);
-        body.Append(TableOfContents());
-        // Kein eigener Seitenumbruch: Überschrift 1 beginnt ohnehin auf einer neuen Seite.
+        if (doc.Compact)
+        {
+            body.Append(Para(doc.Title, "Title"));
+            body.Append(Para($"Kunde: {doc.Customer} · Stand: {doc.Date.ToLocalTime():dd.MM.yyyy}"));
+        }
+        else
+        {
+            foreach (var element in Cover(main, doc)) body.Append(element);
+            body.Append(TableOfContents());
+            // Kein eigener Seitenumbruch: Überschrift 1 beginnt ohnehin auf einer neuen Seite.
+        }
 
         var pictures = 0;
         foreach (var s in doc.Sections) RenderSection(main, body, s, 1, ref pictures, colors);
@@ -46,13 +55,14 @@ public static class WordRenderer
         var footer = main.AddNewPart<FooterPart>();
         footer.Footer = new Footer(FooterParagraph(doc.Style.Company));
         // Schema-Reihenfolge: Kopf- und Fußzeilenverweise zuerst, titlePg nach den Seitenrändern. Das Deckblatt (erste Seite)
-        // bleibt ohne Kopf- und Fußzeile.
-        body.Append(new SectionProperties(
+        // bleibt ohne Kopf- und Fußzeile; kompakt gibt es keins, dort stehen sie auf jeder Seite.
+        var section = new SectionProperties(
             new HeaderReference { Type = HeaderFooterValues.Default, Id = main.GetIdOfPart(header) },
             new FooterReference { Type = HeaderFooterValues.Default, Id = main.GetIdOfPart(footer) },
             new PageSize { Width = PageWidth, Height = 16838 }, // A4
-            new PageMargin { Top = Margin, Bottom = Margin, Left = Margin, Right = Margin, Header = 708, Footer = 708, Gutter = 0 },
-            new TitlePage()));
+            new PageMargin { Top = Margin, Bottom = Margin, Left = Margin, Right = Margin, Header = 708, Footer = 708, Gutter = 0 });
+        if (!doc.Compact) section.Append(new TitlePage());
+        body.Append(section);
         main.Document = new Document(body);
         main.Document.Save();
     }
@@ -102,7 +112,7 @@ public static class WordRenderer
                 new TableCell(new TableCellProperties(new TableCellWidth { Width = "2500", Type = TableWidthUnitValues.Pct }), right)));
     }
 
-    /// <summary>Kopfzeile ab Seite 2: Firmenname und Kunde, mit einer Linie in der Akzentfarbe.</summary>
+    /// <summary>Kopfzeile ab Seite 2 (kompakt auf jeder Seite): Firmenname und Kunde, mit einer Linie in der Akzentfarbe.</summary>
     private static Paragraph HeaderParagraph(DocumentModel doc, AccentColors colors)
     {
         var text = doc.Style.Company.Name is { } name ? $"{name} · {doc.Customer}" : doc.Customer;
@@ -358,7 +368,7 @@ public static class WordRenderer
         return sb.ToString();
     }
 
-    private static void AddStyles(MainDocumentPart main, AccentColors colors)
+    private static void AddStyles(MainDocumentPart main, AccentColors colors, bool compact)
     {
         var part = main.AddNewPart<StyleDefinitionsPart>();
         var styles = new Styles();
@@ -370,7 +380,8 @@ public static class WordRenderer
             new ParagraphPropertiesDefault(new ParagraphPropertiesBaseStyle(new SpacingBetweenLines { After = "120", Line = "264", LineRule = LineSpacingRuleValues.Auto }))));
         styles.Append(ParaStyle("Normal", "Normal", null, null, isDefault: true));
         styles.Append(ParaStyle("Title", "Title", "Normal", new RunProperties(new Bold(), new Color { Val = colors.Title }, new FontSize { Val = "48" })));
-        styles.Append(Heading(1, "32", colors.Title));
+        // Kompakt beginnt ein Kapitel ohne neue Seite: Der Änderungsbericht ist meist kurz.
+        styles.Append(Heading(1, "32", colors.Title, pageBreak: !compact));
         styles.Append(Heading(2, "26", colors.Heading));
         styles.Append(Heading(3, "22", colors.Heading));
         styles.Append(ParaStyle("CoverCompany", "Firmenname (Deckblatt)", "Normal", new RunProperties(new Bold(), new Color { Val = colors.Title }), spacingAfter: "0"));
@@ -398,13 +409,13 @@ public static class WordRenderer
         part.Styles = styles;
     }
 
-    private static Style Heading(int level, string size, string color)
+    private static Style Heading(int level, string size, string color, bool pageBreak = false)
     {
         var style = ParaStyle($"Heading{level}", $"heading {level}", "Normal", next: "Normal", run:
             new RunProperties(new Bold(), new Color { Val = color }, new FontSize { Val = size }));
         style.StyleParagraphProperties = new StyleParagraphProperties(
             new KeepNext(),
-            new PageBreakBefore { Val = level == 1 });
+            new PageBreakBefore { Val = level == 1 && pageBreak });
         // Schema-Reihenfolge: pBdr nach pageBreakBefore, vor spacing. Linie unter Überschrift 1 in der Akzentfarbe.
         if (level == 1)
             style.StyleParagraphProperties.Append(new ParagraphBorders(new BottomBorder { Val = BorderValues.Single, Size = 8, Space = 1, Color = color }));

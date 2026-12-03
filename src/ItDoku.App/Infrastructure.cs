@@ -52,6 +52,8 @@ internal sealed class WpfShell(Window owner) : IShell
             Title = "Logo wählen",
             Filter = "Bild (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg",
             AddToRecent = false,
+            // Eine .lnk nicht schon im Dialog auflösen (ihr Ziel könnte im Netzwerk liegen); sie scheitert danach am Bildformat.
+            DereferenceLinks = false,
             CheckFileExists = true,
         };
         return dialog.ShowDialog(owner) == true ? dialog.FileName : null;
@@ -59,6 +61,9 @@ internal sealed class WpfShell(Window owner) : IShell
 
     public bool Confirm(string message) =>
         MessageBox.Show(owner, message, "ITDoku", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+
+    public bool EditCompanyTemplate(CompanyTemplateViewModel template) =>
+        new CompanyTemplateWindow(template) { Owner = owner }.ShowDialog() == true;
 }
 
 /// <summary>Sichtbar, wenn der aktuelle Schritt dem Parameter entspricht.</summary>

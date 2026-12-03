@@ -11,8 +11,11 @@ namespace ItDoku.Core.Model;
 public sealed class CustomerRedaction
 {
     public const string FileName = "redaktion.json";
-    /// <summary>2: mit Firmenangaben je Kunde (<see cref="Company"/>); ein älteres ITDoku überschreibt die Datei dann nicht. Ohne sie bleibt 1.</summary>
-    public const int CurrentVersion = 2;
+    /// <summary>
+    /// 2: mit Firmenangaben je Kunde (<see cref="Company"/>); 3: zusätzlich mit „kein Vermerk“ oder „kein Firmenlogo“. Ein älteres
+    /// ITDoku überschreibt die Datei dann nicht (es kennte die Angaben nicht und verlöre sie). Ohne sie bleibt 1 bzw. 2.
+    /// </summary>
+    public const int CurrentVersion = 3;
 
     public int Version { get; set; } = CurrentVersion;
     public string Customer { get; set; } = "";
@@ -277,7 +280,12 @@ public static class CustomerRedactions
             if (redaction.LimitProblems() is { Count: > 0 } problems)
                 throw new InvalidDataException("Ungültige Redaktion: " + string.Join(" ", problems));
             // Aufbau 2 nur mit Firmenangaben: Nur dann verlöre ein älteres ITDoku beim Speichern etwas und darf nicht überschreiben.
-            redaction.Version = redaction.Company is null ? 1 : CustomerRedaction.CurrentVersion;
+            redaction.Version = redaction.Company switch
+            {
+                null => 1,
+                { NoConfidentiality: true } or { NoLogo: true } => 3,
+                _ => 2,
+            };
             redaction.Saved = DateTimeOffset.Now;
             var json = redaction.ToJson();
             // Nie eine Datei schreiben, die das Lesen danach ablehnt: Die Redaktion wäre dann gesperrt.

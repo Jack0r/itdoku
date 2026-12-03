@@ -324,6 +324,134 @@ public sealed partial class CompanyDocumentTests
             Assert.Equal("1F3864", StyleColor(word, "Title"));
     }
 
+    // ---------- Häkchen je Kunde ----------
+
+    [Fact]
+    public void LoadStyle_drops_every_firm_logo_when_the_customer_checks_no_logo()
+    {
+        GlobalAndOverride();
+        var own = CompanyTemplates.ImportLogo(CustomerDir, CustomerFirmLogo);
+        var redaction = new CustomerRedaction
+        {
+            Customer = Customer, Company = new CompanyTemplate { Name = "ZZZ QA Firma Kunde", Logo = own, NoLogo = true },
+        };
+        var style = ReportWriter.LoadStyle(CustomerDir, redaction)!;
+        Assert.Null(style.CompanyLogo);
+        // Die übrigen Angaben gelten weiter.
+        Assert.Equal("ZZZ QA Firma Kunde", style.Company.Name);
+        Assert.Equal("0000 111111", style.Company.Phone);
+
+        // Auch ohne eigenes Logo: das globale fällt weg.
+        redaction.Company = new CompanyTemplate { NoLogo = true };
+        Assert.Null(ReportWriter.LoadStyle(CustomerDir, redaction)!.CompanyLogo);
+
+        // Gegenproben: ohne Häkchen das eigene, ohne eigenes das globale.
+        redaction.Company = new CompanyTemplate { Name = "ZZZ QA Firma Kunde", Logo = own };
+        Assert.Equal(CustomerFirmLogo, ReportWriter.LoadStyle(CustomerDir, redaction)!.CompanyLogo);
+        redaction.Company = new CompanyTemplate { Name = "ZZZ QA Firma Kunde" };
+        Assert.Equal(FirmLogo, ReportWriter.LoadStyle(CustomerDir, redaction)!.CompanyLogo);
+    }
+
+    [Fact]
+    public void A_no_logo_flag_in_the_global_template_is_ignored()
+    {
+        // Nur je Kunde: von Hand in firma.json eingetragen, unterdrückt es nichts.
+        GlobalAndOverride();
+        var firma = File.ReadAllText(CompanyTemplates.PathIn(_root));
+        File.WriteAllText(CompanyTemplates.PathIn(_root), firma.Replace("\"Name\":", "\"NoLogo\": true, \"Name\":", StringComparison.Ordinal));
+        Assert.True(CompanyTemplates.LoadFrom(_root)!.NoLogo);
+        var style = ReportWriter.LoadStyle(CustomerDir, new CustomerRedaction { Customer = Customer })!;
+        Assert.Equal(FirmLogo, style.CompanyLogo);
+    }
+
+    [Fact]
+    public void No_logo_removes_only_the_firm_logo_from_document_and_copy()
+    {
+        GlobalAndOverride();
+        CustomerRedactions.Update(_root, Customer, r =>
+        {
+            r.Logo = CustomerRedactions.ImportLogo(_root, Customer, CustomerLogo);
+            r.Company!.NoLogo = true;
+        });
+        var run = NewRun(Date);
+        var files = ReportWriter.WriteWithCustomerRedaction(run, Customer, Date);
+        Assert.Null(files.RedactionNote);
+        var raw = File.ReadAllText(files.Html);
+        Assert.DoesNotContain("class=\"logo company\"", raw, StringComparison.Ordinal);
+        Assert.DoesNotContain(Convert.ToBase64String(FirmLogo), raw, StringComparison.Ordinal);
+        Assert.Null(CompanyTemplates.ReadCopyLogo(run));
+        Assert.Contains("ZZZ QA Firma Kunde", Text(files.Html), StringComparison.Ordinal);
+        // Das Kundenlogo bleibt: Das Häkchen betrifft nur das Firmenlogo.
+        Assert.Contains("class=\"logo\" alt=\"Logo\"", raw, StringComparison.Ordinal);
+        using (var word = WordprocessingDocument.Open(files.Word, false))
+        {
+            var ids = word.MainDocumentPart!.Document!.Body!.Descendants<DocumentFormat.OpenXml.Drawing.Wordprocessing.DocProperties>()
+                .Select(p => p.Id!.Value).ToList();
+            Assert.DoesNotContain(9001U, ids);
+            Assert.Contains(9000U, ids);
+        }
+        // Ein späteres Neuschreiben aus der Kopie bleibt ohne Firmenlogo.
+        Assert.DoesNotContain("class=\"logo company\"", File.ReadAllText(ReportWriter.WriteAll(run, Customer, Date).Html), StringComparison.Ordinal);
+
+        // Gegenprobe: Häkchen weg, das globale Firmenlogo ist wieder da.
+        CustomerRedactions.Update(_root, Customer, r => r.Company!.NoLogo = null);
+        files = ReportWriter.WriteWithCustomerRedaction(run, Customer, Date);
+        Assert.Contains("class=\"logo company\"", File.ReadAllText(files.Html), StringComparison.Ordinal);
+        Assert.Equal(FirmLogo, CompanyTemplates.ReadCopyLogo(run));
+    }
+
+    [Fact]
+    public void No_confidentiality_removes_the_note_from_word_and_html()
+    {
+        GlobalAndOverride();
+        CustomerRedactions.Update(_root, Customer, r => r.Company!.NoConfidentiality = true);
+        var run = NewRun(Date);
+        var files = ReportWriter.WriteWithCustomerRedaction(run, Customer, Date);
+        Assert.DoesNotContain("ZZZ QA global vertraulich", Text(files.Html), StringComparison.Ordinal);
+        using (var word = WordprocessingDocument.Open(files.Word, false))
+            Assert.DoesNotContain("ZZZ QA global vertraulich", word.MainDocumentPart!.FooterParts.Single().Footer!.InnerText, StringComparison.Ordinal);
+        Assert.Null(CompanyTemplates.LoadCopy(run)!.Confidentiality);
+        // Übrige Angaben bleiben.
+        Assert.Contains("Telefon: 0000 111111", Text(files.Html), StringComparison.Ordinal);
+
+        // Gegenprobe: ohne Häkchen steht der Vermerk in Word und HTML.
+        CustomerRedactions.Update(_root, Customer, r => r.Company!.NoConfidentiality = false);
+        files = ReportWriter.WriteWithCustomerRedaction(run, Customer, Date);
+        Assert.Contains("ZZZ QA global vertraulich", Text(files.Html), StringComparison.Ordinal);
+        using (var word = WordprocessingDocument.Open(files.Word, false))
+            Assert.StartsWith("ZZZ QA global vertraulich", word.MainDocumentPart!.FooterParts.Single().Footer!.InnerText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Only_the_comparison_report_is_compact()
+    {
+        GlobalAndOverride();
+        var old = NewRun(Date.AddDays(-7));
+        var run = NewRun(Date);
+        var main = ReportWriter.WriteWithCustomerRedaction(run, Customer, Date);
+        var compare = CompareWriter.Write(old, run, TestContext.Current.CancellationToken);
+
+        using (var word = WordprocessingDocument.Open(compare.Word, false))
+        {
+            var errors = ValidationErrors(word);
+            Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors.Take(6)));
+            var body = word.MainDocumentPart!.Document!.Body!;
+            Assert.Null(body.Elements<DocumentFormat.OpenXml.Wordprocessing.SectionProperties>().Single()
+                .GetFirstChild<DocumentFormat.OpenXml.Wordprocessing.TitlePage>());
+            Assert.False(HasToc(body));
+            Assert.False(Heading1BreaksPage(word));
+        }
+        // Gegenprobe: das Hauptdokument desselben Laufs hat Deckblatt und Inhaltsverzeichnis.
+        using (var word = WordprocessingDocument.Open(main.Word, false))
+        {
+            var body = word.MainDocumentPart!.Document!.Body!;
+            Assert.NotNull(body.Elements<DocumentFormat.OpenXml.Wordprocessing.SectionProperties>().Single()
+                .GetFirstChild<DocumentFormat.OpenXml.Wordprocessing.TitlePage>());
+            Assert.True(HasToc(body));
+            Assert.True(Heading1BreaksPage(word));
+        }
+    }
+
     // ---------- Beispieldateien zum Ansehen (nur auf Wunsch) ----------
 
     /// <summary>

@@ -68,4 +68,6 @@ public interface IShell
     string? PickImageFile();
     /// <summary>Rückfrage mit Ja/Nein; true nur bei „Ja“.</summary>
     bool Confirm(string message);
+    /// <summary>Fenster „Firmenvorlage“ modal zeigen; true, wenn gespeichert wurde.</summary>
+    bool EditCompanyTemplate(CompanyTemplateViewModel template);
 }
