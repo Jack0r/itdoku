@@ -21,6 +21,8 @@
                                TextWrapping="Wrap" Margin="0,8,0,0" />
                     <TextBlock AutomationProperties.AutomationId="ProfileSaveNote" Style="{StaticResource Hint}" Text="{Binding ProfileSaveNote}" Margin="0,6,0,0"
                                Visibility="{Binding ProfileSaveNote, Converter={StaticResource TextVisible}}" />
+                    <TextBlock AutomationProperties.AutomationId="VaultSaveNote" Style="{StaticResource Hint}" Text="{Binding VaultSaveNote}" Margin="0,6,0,0"
+                               Visibility="{Binding VaultSaveNote, Converter={StaticResource TextVisible}}" />
                 </StackPanel>
             </Border>
             <Border Style="{StaticResource Card}" AutomationProperties.AutomationId="ResultFixes" Visibility="{Binding HasFixes, Converter={StaticResource BoolVisible}}">

@@ -174,6 +174,32 @@ try {
     Save-Shot '3c-markiert'
 
     if ($Run) {
+        # Tresor (echte Verschluesselung): anlegen und ein BMC-Profil mit Haekchen hinzufuegen. BMC, weil es nie an den
+        # eigenen Rechner geht und den Lauf damit nicht veraendert.
+        $vaultPassword = 'ZZZ-QA-Hauptkennwort-1'
+        $vaultCheckName = 'Profil ZZZQA-bmc im Tresor speichern'
+        $vc = (Wait-Until { Find-ById 'VaultCreate' } 'Tresor anlegen').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+        $vc.Expand()
+        Set-Field 'VaultNewPassword' $vaultPassword
+        Set-Field 'VaultRepeatPassword' $vaultPassword
+        Invoke-Button 'Tresor anlegen'
+        Wait-Until { (Find-ById 'VaultStatus').Current.Name -like 'Tresor angelegt*' } 'Tresor angelegt' | Out-Null
+        $items[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        $purpose = Wait-Until { Find-ById 'CredentialPurpose' } 'Auswahl Verwenden fuer'
+        $pp = $purpose.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+        $pp.Expand()
+        $bmc = Wait-Until { $purpose.FindFirst($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, 'Nur Management-Boards (BMC)'))) } 'Zweck BMC'
+        $bmc.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        $pp.Collapse()
+        Set-Field 'CredentialUser' 'ZZZQA-bmc'
+        (Find-ById 'CredentialSecret').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('ZZZ-tresor-geheim')
+        Invoke-Button "Profil hinzuf$([char]0xFC)gen"
+        $vaultCheck = Wait-Until { Find-ByName $vaultCheckName $Types::CheckBox } 'Haekchen Im Tresor speichern'
+        $vaultCheck.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+        Wait-Until { $vaultCheck.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On' } 'Haekchen gesetzt' | Out-Null
+        (Find-ById 'CredentialsScroll').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern).SetScrollPercent(-1, 0)
+        Save-Shot '3d-tresor'
+
         Invoke-Button 'Auslesen starten'
         Wait-Until { $x = Find-ById 'EventList'; $x -and -not $x.Current.IsOffscreen } 'Schritt Auslesen' | Out-Null
         Save-Shot '4-auslesen'
@@ -203,6 +229,15 @@ try {
         if ($profileText -like '*ZZZ-nicht-lesbar*') { throw 'kunde.json enthaelt das Kennwort' }
         if ($profileText -notlike '*127.0.0.1*') { throw 'Positivkontrolle: Zielbereich fehlt in kunde.json' }
         '  kunde.json ohne Kennwort (Zielbereich vorhanden)'
+        $vaultFile = Join-Path $runDir 'ZZZ QA Oberflaeche\kunde-tresor.json'
+        if (-not (Test-Path $vaultFile)) { throw 'kunde-tresor.json fehlt nach dem Lauf' }
+        $vaultText = Get-Content -Raw $vaultFile
+        if ($vaultText -notlike '*itdoku-tresor*') { throw 'Positivkontrolle: Kopf des Tresors fehlt' }
+        foreach ($needle in 'ZZZ-tresor-geheim', 'ZZZQA-bmc', $vaultPassword) {
+            if ($vaultText -like "*$needle*") { throw "kunde-tresor.json enthaelt Klartext ($needle)" }
+        }
+        if ($profileText -like '*ZZZ-tresor-geheim*') { throw 'kunde.json enthaelt das Tresor-Geheimnis' }
+        '  kunde-tresor.json verschluesselt (kein Klartext, Kopf vorhanden)'
         Invoke-Button 'Neuer Lauf'
         Invoke-Button 'Profil laden'
         # Die Karte (Border) ist kein UI-Automation-Element: auf die Tabelle darin warten und sie ins Bild blaettern.
@@ -210,12 +245,32 @@ try {
         $scroll = (Find-ById 'ProjectScroll').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
         Wait-Until { $scroll.SetScrollPercent(-1, 100); -not $runsGrid.Current.IsOffscreen } 'Laufliste sichtbar' | Out-Null
         Save-Shot '6-kundenprofil'
+
+        # Naechster Lauf: falsches Hauptkennwort oeffnet nichts, das richtige bringt das Profil mit Geheimnis zurueck.
+        Invoke-Button 'Weiter'
+        Wait-Until { Find-ByName 'Betriebssystem' $Types::Text } 'Vorabpruefung (zweiter Lauf)' | Out-Null
+        Invoke-Button 'Weiter'
+        Wait-Until { Find-ById 'VaultPassword' } 'Tresor vorhanden' | Out-Null
+        $openName = "Tresor $([char]0xF6)ffnen"
+        Set-Field 'VaultPassword' 'ZZZ-falsches-Kennwort'
+        Invoke-Button $openName
+        Wait-Until { (Find-ById 'VaultStatus').Current.Name -like '*falsch*' } 'falsches Hauptkennwort abgelehnt' | Out-Null
+        if (Find-ByName $vaultCheckName $Types::CheckBox) { throw 'Profil trotz falschem Hauptkennwort uebernommen' }
+        Set-Field 'VaultPassword' $vaultPassword
+        Invoke-Button $openName
+        Wait-Until { Find-ByName $vaultCheckName $Types::CheckBox } 'Profil aus dem Tresor' | Out-Null
+        '  Tresor: falsches Hauptkennwort abgelehnt, richtiges bringt das Profil zurueck'
+        Save-Shot '7-tresor-offen'
     }
 }
 finally {
     if (-not $p.HasExited) {
         try { $script:win.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() } catch { }
-        if (-not $p.WaitForExit(15000)) { taskkill /PID $p.Id /T /F | Out-Null }
+        if (-not $p.WaitForExit(15000)) {
+            taskkill /PID $p.Id /T /F | Out-Null
+            # Erst nach dem Prozessende gibt Windows die offenen Dateien (z. B. audit.jsonl) frei.
+            $p.WaitForExit(15000) | Out-Null
+        }
     }
     if (Test-Path $runDir) { Remove-Item -Recurse -Force $runDir }
 }

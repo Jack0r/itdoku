@@ -60,9 +60,11 @@ public static class CollectorCatalog
             if (profile.Purpose is not (CredentialPurpose.Linux or CredentialPurpose.Network or CredentialPurpose.Storage))
                 return "SSH-Schlüssel gehen nur an Linux, Netzwerkgeräte oder Speichersysteme (Zweck „Nur Linux“, „Nur Netzwerkgeräte“ bzw. „Nur Speichersysteme“).";
             if (string.IsNullOrWhiteSpace(profile.UserName)) return "Benutzer für den SSH-Schlüssel fehlt.";
-            // Wie bei RVTools: Schon das Prüfen einer Datei im Netz wäre eine Anmeldung ohne Zielbereich-Prüfung.
-            if (profile.KeyFile is not null && RunPlanning.IsNetworkPath(profile.KeyFile))
-                return "SSH-Schlüsseldatei liegt im Netzwerk (Freigabe oder Netzlaufwerk). Bitte zuerst lokal oder auf den Stick kopieren.";
+            // Wie bei RVTools: Schon das Prüfen einer Datei im Netz wäre eine Anmeldung ohne Zielbereich-Prüfung. Auch eine
+            // Verknüpfung auf dem Weg (Junction, symbolischer Link) kann auf eine Freigabe zeigen; seit dem Tresor wird der Pfad
+            // auch ohne Zutun des Technikers geprüft (beim Öffnen).
+            if (profile.KeyFile is not null && !LocalPaths.IsLocal(profile.KeyFile))
+                return "SSH-Schlüsseldatei liegt im Netzwerk oder hinter einer Verknüpfung (Freigabe, Netzlaufwerk, Junction). Bitte zuerst lokal oder auf den Stick kopieren.";
             if (profile.KeyFile is null || !File.Exists(profile.KeyFile)) return $"SSH-Schlüsseldatei nicht gefunden: {profile.KeyFile}";
             return null;
         }

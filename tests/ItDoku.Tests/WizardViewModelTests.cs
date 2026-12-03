@@ -109,7 +109,7 @@ public sealed partial class WizardViewModelTests
     {
         var engine = new FakeEngine();
         var shell = new FakeShell();
-        var vm = new WizardViewModel(engine, shell, a => new SyncProgress<RunEvent>(a), t => new SyncProgress<Target>(t), new FakeProfiles())
+        var vm = new WizardViewModel(engine, shell, a => new SyncProgress<RunEvent>(a), t => new SyncProgress<Target>(t), new FakeProfiles(), new FakeVaults())
         {
             Customer = "ZZZ QA Kunde",
             RangesText = "10.0.0.0/24",

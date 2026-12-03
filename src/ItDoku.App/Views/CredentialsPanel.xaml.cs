@@ -15,6 +15,48 @@ public partial class CredentialsPanel : UserControl
         PasswordInput.Clear();
         PrivacyInput.Clear();
         EnableInput.Clear();
+        VaultNewInput.Clear();
+        VaultRepeatInput.Clear();
+        VaultOpenInput.Clear();
+        VaultChangeInput.Clear();
+        VaultChangeRepeatInput.Clear();
+    }
+
+    // Hauptkennwörter wie die übrigen Kennwörter nur als SecureString; die Felder werden in jedem Fall geleert.
+
+    private async void OnCreateVault(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not WizardViewModel vm) return;
+        using var password = VaultNewInput.SecurePassword;
+        using var repeat = VaultRepeatInput.SecurePassword;
+        VaultNewInput.Clear();
+        VaultRepeatInput.Clear();
+        await vm.CreateVaultAsync(password, repeat);
+    }
+
+    private async void OnOpenVault(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not WizardViewModel vm) return;
+        using var password = VaultOpenInput.SecurePassword;
+        VaultOpenInput.Clear();
+        await vm.OpenVaultAsync(password);
+    }
+
+    private async void OnChangeVaultPassword(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not WizardViewModel vm) return;
+        using var password = VaultChangeInput.SecurePassword;
+        using var repeat = VaultChangeRepeatInput.SecurePassword;
+        VaultChangeInput.Clear();
+        VaultChangeRepeatInput.Clear();
+        await vm.ChangeVaultPasswordAsync(password, repeat);
+    }
+
+    private void OnVaultKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        OnOpenVault(sender, e);
     }
 
     /// <summary>

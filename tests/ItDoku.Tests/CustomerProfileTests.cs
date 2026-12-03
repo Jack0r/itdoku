@@ -315,16 +315,7 @@ public sealed class CustomerProfileTests : IDisposable
         var real = MakeRun(Path.Combine(_dir, "echt", "2026-04-06_090000"), Customer, Start1, id);
         var junction = Path.Combine(_dir, "verknuepft");
         // Junctions gehen ohne Administratorrechte (anders als symbolische Links).
-        using (var mklink = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe")
-               {
-                   ArgumentList = { "/c", "mklink", "/J", junction, Path.Combine(_dir, "echt") },
-                   UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
-               })!)
-        {
-            mklink.StandardOutput.ReadToEnd();
-            mklink.WaitForExit();
-            Assert.Equal(0, mklink.ExitCode);
-        }
+        TestJunction.Create(junction, Path.Combine(_dir, "echt"));
         var through = Path.Combine(junction, "2026-04-06_090000");
         var entry = new RunEntry(id, Start1, through);
         Assert.True(File.Exists(Path.Combine(through, "run.json"))); // erreichbar …
@@ -342,16 +333,7 @@ public sealed class CustomerProfileTests : IDisposable
         Directory.CreateDirectory(target);
         File.WriteAllText(Path.Combine(target, CustomerProfile.FileName), "{ \"Customer\": \"ZZZ QA Kunde\" }");
         Directory.CreateDirectory(Output);
-        using (var mklink = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe")
-               {
-                   ArgumentList = { "/c", "mklink", "/J", CustomerDir, target },
-                   UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
-               })!)
-        {
-            mklink.StandardOutput.ReadToEnd();
-            mklink.WaitForExit();
-            Assert.Equal(0, mklink.ExitCode);
-        }
+        TestJunction.Create(CustomerDir, target);
         Assert.Throws<IOException>(() => CustomerProfiles.Load(Output, Customer));
         Assert.Throws<IOException>(() => CustomerProfiles.Update(Output, Customer, p => p.Ranges = ["192.0.2.0/24"]));
         Assert.Empty(CustomerProfiles.Customers(Output));

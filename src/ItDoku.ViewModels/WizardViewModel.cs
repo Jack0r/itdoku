@@ -39,12 +39,14 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     /// <param name="progressFactory">Standard: <see cref="Progress{T}"/> (meldet im UI-Thread, in dem der Schritt gestartet wurde).</param>
     /// <param name="targetProgressFactory">Ebenso für Suchtreffer, die sofort in die Liste kommen.</param>
     /// <param name="profiles">Kundenprofile; Standard: kunde.json im Kundenordner.</param>
+    /// <param name="vaults">Tresore der Kunden; Standard: kunde-tresor.json im Kundenordner.</param>
     public WizardViewModel(IRunEngine engine, IShell shell, Func<Action<RunEvent>, IProgress<RunEvent>>? progressFactory = null,
-        Func<Action<Target>, IProgress<Target>>? targetProgressFactory = null, ICustomerProfiles? profiles = null)
+        Func<Action<Target>, IProgress<Target>>? targetProgressFactory = null, ICustomerProfiles? profiles = null, ICustomerVaults? vaults = null)
     {
         _engine = engine;
         _shell = shell;
         _profiles = profiles ?? new FileCustomerProfiles();
+        _vaults = vaults ?? new FileCustomerVaults();
         _progressFactory = progressFactory ?? (a => new Progress<RunEvent>(a));
         _targetProgressFactory = targetProgressFactory ?? (a => new Progress<Target>(a));
         // Ein neues oder entferntes Profil ändert, welche Geräte gelesen werden können.
@@ -77,7 +79,8 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial string? Error { get; set; }
 
-    private bool CanGoNext() => !IsBusy && Step is not (WizardStep.Run or WizardStep.Result);
+    // Auch während der Tresor öffnet: Sonst startete ein Lauf ohne dessen Profile, die danach mitten in den Lauf kämen.
+    private bool CanGoNext() => !IsBusy && !VaultBusy && Step is not (WizardStep.Run or WizardStep.Result);
 
     [RelayCommand(CanExecute = nameof(CanGoNext))]
     private async Task NextAsync()
@@ -111,7 +114,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         }
     }
 
-    private bool CanGoBack() => !IsBusy && Step is WizardStep.Preflight or WizardStep.Targets;
+    private bool CanGoBack() => !IsBusy && !VaultBusy && Step is WizardStep.Preflight or WizardStep.Targets;
 
     [RelayCommand(CanExecute = nameof(CanGoBack))]
     private void Back()
@@ -221,12 +224,14 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     {
         ClearKnownPeers();
         ForgetProfileIfOther();
+        ForgetVaultIfOther();
     }
 
     partial void OnOutputDirectoryChanged(string value)
     {
         ClearKnownPeers();
         ForgetProfileIfOther();
+        ForgetVaultIfOther();
         _ = RefreshCustomersAsync();
     }
 
@@ -451,30 +456,68 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     {
         Error = null;
         var kind = NewKind.Value;
-        // Tokens gibt es nur bei Proxmox, SNMP nur an Netzwerkgeräten: Der Zweck steht damit fest, die Auswahl gilt nicht.
-        var purpose = NewEffectivePurpose;
-        IReadOnlySet<string>? restrictTo = null;
-        var marked = Targets.Where(t => t.IsMarked).ToList();
-        if (NewOnlyMarked)
-        {
-            if (marked.Count == 0)
-            {
-                Error = "Keine Geräte markiert. Bitte in der Liste die Geräte markieren (Klick, mit Strg oder Umschalt mehrere), für die das Profil gelten soll.";
-                return false;
-            }
-            restrictTo = marked.Select(t => t.Address).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        }
-        var skipped = new List<string>();
-        var name = NewProfileName.Trim();
         // Ein API-Schlüssel hat keinen Benutzer; das Feld trägt die Plattform, an die er gehen darf.
         var user = kind switch { CredentialKind.SnmpCommunity => "", CredentialKind.ApiKey => NewKeyPlatform.Id, _ => NewUserName.Trim() };
+        var name = NewProfileName.Trim();
         if (name.Length == 0) name = kind switch { CredentialKind.SnmpCommunity => "SNMP-Community", CredentialKind.ApiKey => $"{NewKeyPlatform.Family} (API-Schlüssel)", _ => user };
+        // Tokens gibt es nur bei Proxmox, SNMP nur an Netzwerkgeräten: Der Zweck steht damit fest, die Auswahl gilt nicht.
+        var spec = new CredentialSpec(name, kind, user, NewEffectivePurpose,
+            kind == CredentialKind.SshKey ? NewKeyFile.Trim().Trim('"') : null,
+            kind == CredentialKind.SnmpV3 ? NewSnmpAuth.Value : SnmpAuthProtocol.None,
+            kind == CredentialKind.SnmpV3 ? NewSnmpPriv.Value : SnmpPrivProtocol.None);
+        if (TryCreateCredential(spec, NewOnlyMarked, password, privacy, enable, out var item, out var skipped) is { } problem)
+        {
+            Error = problem;
+            return false;
+        }
+        Credentials.Add(item!);
+        ResetCredentialForm();
+        if (skipped.Count > 0) Error = "Profil hinzugefügt, aber " + NotForText(skipped);
+        // Zweck bewusst stehen lassen: Wer mehrere BMC-Konten einträgt, soll keines versehentlich auf „Alle“ stehen haben.
+        return true;
+    }
+
+    /// <summary>Nach dem Hinzufügen; „Nur markierte“ gilt für dieses eine Profil, das nächste soll nicht unbemerkt eingeschränkt sein.</summary>
+    private void ResetCredentialForm()
+    {
+        NewProfileName = "";
+        NewUserName = "";
+        NewKeyFile = "";
+        NewOnlyMarked = false;
+    }
+
+    private static string NotForText(IEnumerable<string> skipped) => $"gilt nicht für {string.Join(", ", skipped)}: Art oder Zweck passen dort nicht.";
+
+    /// <summary>Datei- und Pfadprobleme (Stick abgezogen, kein Zugriff, Netzwerkpfad): als Hinweis zeigen statt abzubrechen.</summary>
+    private static bool IsFileProblem(Exception ex) =>
+        ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException;
+
+    /// <summary>Angaben eines neuen Zugangsprofils ohne Geheimnis (aus dem Formular oder aus dem Tresor).</summary>
+    private sealed record CredentialSpec(string Name, CredentialKind Kind, string User, CredentialPurpose Purpose, string? KeyFile,
+        SnmpAuthProtocol SnmpAuth, SnmpPrivProtocol SnmpPriv);
+
+    /// <summary>
+    /// Prüft ein neues Profil (Pflichtfelder, Katalog, markierte Geräte) und baut es mit eigenen, schreibgeschützten Kopien der
+    /// Geheimnisse; die übergebenen gibt der Aufrufer frei. Eine Stelle für Formular und Tresor. Liefert den Fehlertext oder null.
+    /// </summary>
+    private string? TryCreateCredential(CredentialSpec spec, bool onlyMarked, SecureString password, SecureString? privacy, SecureString? enable,
+        out CredentialItem? item, out List<string> skipped, bool fromVault = false)
+    {
+        item = null;
+        skipped = [];
+        var (name, kind, user, purpose) = (spec.Name, spec.Kind, spec.User, spec.Purpose);
+        IReadOnlySet<string>? restrictTo = null;
+        var marked = Targets.Where(t => t.IsMarked).ToList();
+        if (onlyMarked)
+        {
+            if (marked.Count == 0)
+                return "Keine Geräte markiert. Bitte in der Liste die Geräte markieren (Klick, mit Strg oder Umschalt mehrere), für die das Profil gelten soll.";
+            restrictTo = marked.Select(t => t.Address).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
         var candidate = new CredentialProfile
         {
             Name = name, Kind = kind, UserName = user.Length == 0 ? null : user, Purpose = purpose,
-            KeyFile = kind == CredentialKind.SshKey ? NewKeyFile.Trim().Trim('"') : null,
-            SnmpAuth = kind == CredentialKind.SnmpV3 ? NewSnmpAuth.Value : SnmpAuthProtocol.None,
-            SnmpPriv = kind == CredentialKind.SnmpV3 ? NewSnmpPriv.Value : SnmpPrivProtocol.None,
+            KeyFile = spec.KeyFile, SnmpAuth = spec.SnmpAuth, SnmpPriv = spec.SnmpPriv,
             // Firewalls und WLAN-Controller: Schlüssel bzw. Kennwort prüft der Katalog wie beim Verbinden (nur lesend, der Aufrufer gibt es frei).
             Secret = purpose is CredentialPurpose.Firewall or CredentialPurpose.Wlan ? password : null,
             RestrictTo = restrictTo,
@@ -491,11 +534,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
             skipped = marked.Except(fitting).Select(m => m.Address).ToList();
             restrictTo = fitting.Select(t => t.Address).ToHashSet(StringComparer.OrdinalIgnoreCase);
         }
-        if (problem is not null)
-        {
-            Error = problem;
-            return false;
-        }
+        if (problem is not null) return problem;
         var secret = password.Copy();
         secret.MakeReadOnly();
         SecureString? enableSecret = null;
@@ -510,21 +549,13 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
             privacySecret = privacy!.Copy();
             privacySecret.MakeReadOnly();
         }
-        Credentials.Add(new CredentialItem(new CredentialProfile
+        item = new CredentialItem(new CredentialProfile
         {
             Name = name, Kind = kind, UserName = candidate.UserName, Secret = secret, PrivacySecret = privacySecret, Purpose = purpose,
             SnmpAuth = candidate.SnmpAuth, SnmpPriv = candidate.SnmpPriv, KeyFile = candidate.KeyFile, EnableSecret = enableSecret,
             RestrictTo = restrictTo,
-        }));
-        NewProfileName = "";
-        NewUserName = "";
-        NewKeyFile = "";
-        // „Nur markierte“ gilt für dieses eine Profil; das nächste soll nicht unbemerkt eingeschränkt sein.
-        NewOnlyMarked = false;
-        if (skipped.Count > 0)
-            Error = $"Profil hinzugefügt, gilt aber nicht für {string.Join(", ", skipped)}: Art oder Zweck passen dort nicht.";
-        // Zweck bewusst stehen lassen: Wer mehrere BMC-Konten einträgt, soll keines versehentlich auf „Alle“ stehen haben.
-        return true;
+        }, fromVault);
+        return null;
     }
 
     /// <summary>Pflichtfelder und Geheimnisse je Art; Benutzer und Verfahren prüft danach der Katalog.</summary>
@@ -587,6 +618,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     private async Task PrepareTargetsAsync()
     {
         if (!TryEnsureRun()) return;
+        await RefreshVaultAsync();
         foreach (var t in RunPlanning.ManualTargets(RunPlanning.SplitList(ManualTargetsText)))
             AddOrUpdateTarget(t, manual: true);
         // Einträge unter „Erweitert“ (Adresse=Plattform) stehen auch ohne Suchtreffer in der Liste.
@@ -801,6 +833,15 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
             // Das Profil ist eine Hilfe für später: Ein unerwarteter Fehler darf den Lauf nicht verhindern.
             ProfileSaveNote = $"Kundenprofil nicht gespeichert ({ex.GetType().Name}): {ex.Message}";
         }
+        try
+        {
+            await SaveVaultAsync();
+        }
+        catch (Exception ex)
+        {
+            // Wie beim Profil: Der Tresor darf den Lauf nicht verhindern.
+            VaultSaveNote = $"Tresor nicht gespeichert ({ex.GetType().Name}): {ex.Message}";
+        }
         string? problem = null;
         var cancelled = false;
         IReadOnlyList<CollectorOutput>? outputs = null;
@@ -1010,6 +1051,12 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
             c.Profile.DisposeSecrets();
         }
         Credentials.Clear();
+        // Mit den Profilen auch den Tresor: Der Schlüssel bleibt nicht länger im Speicher als nötig; für den nächsten Lauf neu öffnen.
+        // Vorlagen nur aus dem Tresor gehen mit: Ohne geladenes Profil räumte sie sonst kein späterer Kundenwechsel mehr weg.
+        if (_vaultFor is not null) DropVaultOnlyTemplates();
+        CloseVaultSession();
+        _vaultFor = null;
+        VaultStatus = "";
         NewOnlyMarked = false;
         ClearTargets();
         Events.Clear();
@@ -1031,6 +1078,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         // sudo kann beim Kunden Sicherheits-Mails auslösen: ebenfalls nur für den Lauf, für den es gewählt wurde.
         LinuxSudo = false;
         ProfileSaveNote = "";
+        VaultSaveNote = "";
         CredentialTemplateNote = "";
         Step = WizardStep.Project;
         // Der eben beendete Lauf steht jetzt in der Liste des Profils.
@@ -1075,9 +1123,11 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        _disposed = true;
         _cts?.Cancel();
         DisposeCts();
         CloseRun();
+        CloseVaultSession();
         foreach (var c in Credentials)
         {
             c.Profile.DisposeSecrets();
@@ -1086,9 +1136,13 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
 }
 
 /// <summary>Ein Zugangsprofil in der Liste (ohne Kennwort-Anzeige).</summary>
-public sealed class CredentialItem(CredentialProfile profile)
+public sealed partial class CredentialItem(CredentialProfile profile, bool fromVault = false) : ObservableObject
 {
     public CredentialProfile Profile { get; } = profile;
+    /// <summary>Kam aus dem Tresor: Ohne Häkchen <see cref="SaveInVault"/> wird es beim Laufstart dort entfernt.</summary>
+    public bool FromVault { get; internal set; } = fromVault;
+    /// <summary>Beim Laufstart (verschlüsselt) im Tresor des Kunden speichern; Standard aus, aus dem Tresor geholte an.</summary>
+    [ObservableProperty] public partial bool SaveInVault { get; set; } = fromVault;
     public string Name => Profile.Name;
     public string UserName => Profile.UserName ?? "";
     public string Scope => Profile.RestrictTo is not { } only ? "alle passenden Geräte"

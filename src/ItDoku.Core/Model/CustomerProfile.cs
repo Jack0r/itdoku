@@ -135,18 +135,7 @@ public static class CustomerProfiles
             profile.Customer = before?.Customer ?? customer;
             profile.Version = CustomerProfile.CurrentVersion;
             Directory.CreateDirectory(dir);
-            // Eigener Name je Schreibvorgang (wie beim TLS- und SSH-Speicher): Zwei ITDoku auf demselben Stick treffen sich nicht,
-            // und ein vorab angelegter Link unter einem festen Namen läuft ins Leere.
-            var temp = $"{path}.{Guid.NewGuid():N}.tmp";
-            try
-            {
-                File.WriteAllText(temp, profile.ToJson(), new UTF8Encoding(false));
-                File.Move(temp, path, overwrite: true);
-            }
-            finally
-            {
-                if (File.Exists(temp)) File.Delete(temp);
-            }
+            AtomicFile.Write(path, new UTF8Encoding(false).GetBytes(profile.ToJson()));
             return before;
         }
     }

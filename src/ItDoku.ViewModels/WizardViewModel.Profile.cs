@@ -49,7 +49,7 @@ public sealed partial class WizardViewModel
             // Nicht bei jedem Tastendruck eine Freigabe ansprechen (Anmeldung, auch mit halb getipptem Namen); laden geht per Knopf.
             names = output.Length == 0 || !LocalPaths.IsLocal(output) ? [] : await Task.Run(() => _profiles.Customers(output));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception ex) when (IsFileProblem(ex))
         {
             names = [];
         }
@@ -77,7 +77,7 @@ public sealed partial class WizardViewModel
         {
             profile = await Task.Run(() => _profiles.Load(output, customer));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception ex) when (IsFileProblem(ex))
         {
             ProfileStatus = "Kundenprofil nicht lesbar: " + ex.Message;
             return;
@@ -138,6 +138,8 @@ public sealed partial class WizardViewModel
         _profileKey = (output, customer);
         SavedCredentials.Clear();
         foreach (var c in profile.Credentials) SavedCredentials.Add(new SavedCredentialItem(c));
+        // Ein offener Tresor bleibt offen: Seine Fassung der Vorlage (mit Geheimnis) gilt weiter.
+        foreach (var e in _vaultEntries.Values) ShowAsTemplate(e.Credential, inVault: true);
         RunLocations.Clear();
         foreach (var l in profile.RunLocations) RunLocations.Add(l);
         OnPropertyChanged(nameof(HasProfile));
@@ -223,6 +225,7 @@ public sealed partial class WizardViewModel
         }
         if (c.Kind == CredentialKind.ApiKey)
             NewKeyPlatform = KeyPlatforms.FirstOrDefault(p => string.Equals(p.Id, c.UserName, StringComparison.OrdinalIgnoreCase)) ?? NewKeyPlatform;
+        if (TryApplyFromVault(item)) return;
         var secret = c.Kind switch
         {
             CredentialKind.SnmpCommunity => "die Community",
@@ -313,7 +316,7 @@ public sealed partial class WizardViewModel
             // Ein eben angelegter Kunde soll gleich in der Auswahl stehen.
             if (before is null) _ = RefreshCustomersAsync();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception ex) when (IsFileProblem(ex))
         {
             ProfileSaveNote = "Kundenprofil nicht gespeichert: " + ex.Message;
         }
@@ -342,7 +345,7 @@ public sealed partial class WizardViewModel
                     : new ProfileRunItem(e, e.Path, false))
                 .ToList());
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception ex) when (IsFileProblem(ex))
         {
             if (generation == _profileRunsGeneration) ProfileStatus = "Läufe nicht lesbar: " + ex.Message;
             return;
@@ -427,7 +430,7 @@ public sealed partial class WizardViewModel
                 .Select(e => (Entry: e, Dir: RunLocator.Search(customerDir, key.Customer, e, locations)))
                 .Where(x => x.Dir is not null).ToList());
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception ex) when (IsFileProblem(ex))
         {
             ProfileStatus = "Suche nicht möglich: " + ex.Message;
             return;
@@ -517,7 +520,7 @@ public sealed partial class WizardViewModel
             if (after is not null) SetProfile(after, key.Output, key.Customer);
             ProfileStatus = done;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception ex) when (IsFileProblem(ex))
         {
             ProfileStatus = "Kundenprofil nicht gespeichert: " + ex.Message;
             return;

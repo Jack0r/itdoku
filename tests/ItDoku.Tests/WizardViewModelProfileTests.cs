@@ -45,11 +45,11 @@ public sealed partial class WizardViewModelTests
     // Lokal (der Schutz vor Netzwerkpfaden lehnt ein nicht vorhandenes Laufwerk ab), angelegt wird nichts: Die Profile sind gefälscht.
     private static readonly string FakeOutput = Path.Combine(Path.GetTempPath(), "ZZZ QA Ausgabe (nur Fake)");
 
-    private static (WizardViewModel Vm, FakeEngine Engine, FakeShell Shell) CreateWith(ICustomerProfiles profiles, string? output = null)
+    private static (WizardViewModel Vm, FakeEngine Engine, FakeShell Shell) CreateWith(ICustomerProfiles profiles, string? output = null, ICustomerVaults? vaults = null)
     {
         var engine = new FakeEngine();
         var shell = new FakeShell();
-        var vm = new WizardViewModel(engine, shell, a => new SyncProgress<RunEvent>(a), t => new SyncProgress<Target>(t), profiles)
+        var vm = new WizardViewModel(engine, shell, a => new SyncProgress<RunEvent>(a), t => new SyncProgress<Target>(t), profiles, vaults ?? new FakeVaults())
         {
             Customer = "ZZZ QA Kunde",
             RangesText = "10.0.0.0/24",
