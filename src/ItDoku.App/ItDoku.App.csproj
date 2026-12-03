@@ -2,8 +2,6 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
-    <!-- Paket wird für win-x64 veröffentlicht: RID-Pakete (PowerShell, MMI) in der Lock-Datei festhalten -->
-    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <UseWPF>true</UseWPF>
     <AssemblyName>ITDoku</AssemblyName>
     <!-- Eigenes Main (Program.cs): ProcessHardening muss vor WPF und PowerShell laufen. -->

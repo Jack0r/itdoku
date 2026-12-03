@@ -12,4 +12,10 @@
     <Version>0.1.0</Version>
     <NeutralLanguage>de-DE</NeutralLanguage>
   </PropertyGroup>
+  <!-- Das Paket wird für win-x64 veröffentlicht (build/publish.ps1). Alle Projekte, die darin landen, halten die
+       RID-Pakete (PowerShell, MMI) in ihrer Lock-Datei fest; sonst schreibt erst der Paketbau sie in die Lock-Dateien
+       der Bibliotheken und Build und Paketbau wechseln die Dateien hin und her. Das Testprojekt wird nie veröffentlicht. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' != 'ItDoku.Tests'">
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+  </PropertyGroup>
 </Project>
