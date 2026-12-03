@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using ItDoku.Core.Model;
 
@@ -148,11 +147,11 @@ public static class CompareWriter
         var word = Path.Combine(newDirectory, baseName + ".docx");
         var html = Path.Combine(newDirectory, baseName + ".html");
         WordRenderer.Render(doc, word);
-        File.WriteAllText(html, HtmlRenderer.Render(doc), new UTF8Encoding(false));
+        AtomicFile.WriteText(html, HtmlRenderer.Render(doc));
 
         var entries = ReadIndex(newDirectory).Where(e => !string.Equals(e.OldFolder, old.Side.Folder, StringComparison.OrdinalIgnoreCase)).ToList();
         entries.Add(new ComparisonEntry(old.Side.Folder, old.Side.Started, Path.GetFileName(word), Path.GetFileName(html)));
-        File.WriteAllText(Path.Combine(newDirectory, IndexFile), JsonSerializer.Serialize(entries.OrderBy(e => e.OldStarted).ToList(), RunStore.Json), Encoding.UTF8);
+        AtomicFile.WriteText(Path.Combine(newDirectory, IndexFile), JsonSerializer.Serialize(entries.OrderBy(e => e.OldStarted).ToList(), RunStore.Json));
 
         return new CompareFiles(word, html, comparison, UpdateMain(newDirectory, @new.Side));
     }

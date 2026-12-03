@@ -1,4 +1,3 @@
-using System.Text;
 using ItDoku.Core.Model;
 
 namespace ItDoku.Report;
@@ -6,7 +5,10 @@ namespace ItDoku.Report;
 /// <summary>DrawIo: Netzwerkkarte zum Bearbeiten in draw.io; null, wenn das Dokument keine Karte hat.</summary>
 public sealed record ReportFiles(string Word, string Html, string? DrawIo = null);
 
-/// <summary>Erzeugt alle Dokumente eines Laufs aus dessen Rohdaten.</summary>
+/// <summary>
+/// Erzeugt alle Dokumente eines Laufs aus dessen Rohdaten. Geschrieben wird nur über <see cref="AtomicFile"/>: Der Laufordner
+/// besteht schon (Neuschreiben, Laufvergleich), ein dort vorab angelegter Link darf nicht nach außen umleiten.
+/// </summary>
 public static class ReportWriter
 {
     /// <param name="writeDrawIo">false: eine vorhandene Netzwerkkarte bleibt unangetastet (sie wird oft von Hand in draw.io nachbearbeitet).</param>
@@ -19,14 +21,16 @@ public static class ReportWriter
         WriteStorageOutputs(runDirectory, outputs);
         // Erst HTML, dann Word: Scheitert Word (Datei geöffnet), ist die HTML-Datei nicht älter als die Word-Datei, und der
         // Laufvergleich hält das Dokument nicht für „von Hand bearbeitet“.
-        File.WriteAllText(html, HtmlRenderer.Render(doc), new UTF8Encoding(false));
+        AtomicFile.WriteText(html, HtmlRenderer.Render(doc));
         WordRenderer.Render(doc, word);
+        // Gleiche Schreibzeit: Die Word-Erzeugung (große Dokumente, langsamer Stick) darf nicht als „von Hand bearbeitet“ gelten.
+        File.SetLastWriteTimeUtc(html, File.GetLastWriteTimeUtc(word));
         string? drawIo = null;
         if (doc.Figures() is { Count: > 0 } figures)
         {
             drawIo = Path.Combine(runDirectory, $"Netzwerkkarte_{RunStore.SafeName(customer)}_{date.ToLocalTime():yyyy-MM-dd}.drawio");
             if (writeDrawIo || !File.Exists(drawIo))
-                File.WriteAllText(drawIo, DrawIoWriter.Write(figures), new UTF8Encoding(false));
+                AtomicFile.WriteText(drawIo, DrawIoWriter.Write(figures));
         }
         return new ReportFiles(word, html, drawIo);
     }
@@ -63,8 +67,8 @@ public static class ReportWriter
     {
         var list = files.ToList();
         if (list.Count == 0) return;
-        Directory.CreateDirectory(folder);
+        AtomicFile.CreateDirectory(folder);
         foreach (var (name, text) in list)
-            File.WriteAllText(Path.Combine(folder, name), text, new UTF8Encoding(false));
+            AtomicFile.WriteText(Path.Combine(folder, name), text);
     }
 }

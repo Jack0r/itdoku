@@ -460,6 +460,24 @@ public sealed partial class NetworkMapTests : IDisposable
     }
 
     [Fact]
+    public void Drawio_is_not_written_through_a_hard_link()
+    {
+        Directory.CreateDirectory(_dir);
+        using var store = RunStore.Create(_dir, "ZZZ QA Kunde", DateTimeOffset.Now);
+        foreach (var o in Scenario()) store.WriteRaw(o);
+        var date = new DateTimeOffset(2026, 3, 15, 10, 0, 0, TimeSpan.FromHours(1));
+        var drawIo = ReportWriter.WriteAll(store.Directory, "ZZZ QA Kunde", date).DrawIo!;
+        var outside = Path.Combine(_dir, "fremd.drawio");
+        File.WriteAllText(outside, "ZZZ QA außerhalb");
+        File.Delete(drawIo);
+        TestJunction.HardLink(drawIo, outside);
+        ReportWriter.WriteAll(store.Directory, "ZZZ QA Kunde", date);
+        Assert.Equal("ZZZ QA außerhalb", File.ReadAllText(outside));
+        // Positivkontrolle: Die Karte im Laufordner ist neu geschrieben.
+        Assert.StartsWith("<", File.ReadAllText(drawIo), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void No_map_chapter_and_no_drawio_without_links()
     {
         var doc = DocumentBuilder.Build("ZZZ QA", [Scenario()[2]], DateTimeOffset.Now);

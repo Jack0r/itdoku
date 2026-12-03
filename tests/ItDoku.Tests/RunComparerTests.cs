@@ -814,6 +814,31 @@ public sealed class RunComparerTests : IDisposable
     private static string Html(string path) => System.Net.WebUtility.HtmlDecode(File.ReadAllText(path));
 
     [Fact]
+    public void WriterDoesNotWriteTheIndexThroughAHardLink()
+    {
+        var oldDir = WriteRun("2026-03-02_090000", OldStart, OldRun());
+        var newDir = WriteRun("2026-03-09_090000", NewStart, ChangedRun());
+        var outside = Path.Combine(_dir, "fremd.json");
+        File.WriteAllText(outside, "ZZZ QA außerhalb");
+        TestJunction.HardLink(Path.Combine(newDir, CompareWriter.IndexFile), outside);
+
+        var files = CompareWriter.Write(oldDir, newDir, ct: Ct);
+
+        Assert.Equal("ZZZ QA außerhalb", File.ReadAllText(outside));
+        // Positivkontrolle: Der Index im Laufordner ist geschrieben und nennt den Bericht.
+        Assert.Single(CompareWriter.ReadIndex(newDir));
+
+        // Ebenso der Änderungsbericht selbst (HTML; Word geht über denselben Weg wie das Hauptdokument).
+        var htmlOutside = Path.Combine(_dir, "fremd.html");
+        File.WriteAllText(htmlOutside, "ZZZ QA außerhalb");
+        File.Delete(files.Html);
+        TestJunction.HardLink(files.Html, htmlOutside);
+        CompareWriter.Write(oldDir, newDir, ct: Ct);
+        Assert.Equal("ZZZ QA außerhalb", File.ReadAllText(htmlOutside));
+        Assert.Contains("zzzqa-admin2 in Domain Admins", Html(files.Html));
+    }
+
+    [Fact]
     public void WriterCreatesReportAndHintInMainDocument()
     {
         // Ordnernamen absichtlich umgekehrt zur Startzeit: Die Auswahl richtet sich nach run.json, nicht nach dem Namen.
@@ -905,6 +930,7 @@ public sealed class RunComparerTests : IDisposable
         using (new FileStream(main.Word, FileMode.Open, FileAccess.Read, FileShare.Read))
             files = CompareWriter.Write(oldDir, newDir, ct: Ct);
         Assert.Contains("geöffnet", files.MainNote);
+        Assert.Empty(Directory.GetFiles(newDir, "*.tmp"));
         Assert.Contains("zzzqa-admin2 in Domain Admins", Html(files.Html));
         Assert.Single(CompareWriter.ReadIndex(newDir));
         // Gegenprobe: geschlossen, dann wird es neu geschrieben.

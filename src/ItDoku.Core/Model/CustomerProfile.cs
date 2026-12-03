@@ -135,7 +135,7 @@ public static class CustomerProfiles
             profile.Customer = before?.Customer ?? customer;
             profile.Version = CustomerProfile.CurrentVersion;
             Directory.CreateDirectory(dir);
-            AtomicFile.Write(path, new UTF8Encoding(false).GetBytes(profile.ToJson()));
+            AtomicFile.WriteText(path, profile.ToJson());
             return before;
         }
     }

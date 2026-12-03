@@ -591,6 +591,40 @@ public sealed class NetCliTests
     }
 
     [Fact]
+    public void Report_does_not_write_configs_into_a_folder_that_is_a_junction()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "itdoku-test-" + Guid.NewGuid().ToString("N"));
+        var outside = Path.Combine(dir, "fremd");
+        try
+        {
+            Directory.CreateDirectory(outside);
+            using var store = RunStore.Create(dir, "ZZZ QA Kunde", Now);
+            store.WriteRaw(Output("192.0.2.10", CiscoData()));
+            // Ein vorab angelegter Ordner „Konfigurationen“, der woandershin zeigt: lieber nichts als außerhalb schreiben.
+            TestJunction.Create(Path.Combine(store.Directory, DocumentBuilder.ConfigFolder), outside);
+            Assert.Throws<IOException>(() => ReportWriter.WriteAll(store.Directory, "ZZZ QA Kunde", Now));
+            Assert.Empty(Directory.GetFileSystemEntries(outside));
+            // Positivkontrolle: Ohne die Junction landen die Konfigurationen im Laufordner.
+            Directory.Delete(Path.Combine(store.Directory, DocumentBuilder.ConfigFolder));
+            ReportWriter.WriteAll(store.Directory, "ZZZ QA Kunde", Now);
+            var config = Path.Combine(store.Directory, DocumentBuilder.ConfigFolder, "zzzqa-sw01_192.0.2.10.txt");
+            Assert.True(File.Exists(config));
+            // Eine einzelne Konfigurationsdatei als Hardlink nach außen: ersetzt, nicht durchgeschrieben.
+            var outsideFile = Path.Combine(outside, "fremd.txt");
+            File.WriteAllText(outsideFile, "ZZZ QA außerhalb");
+            File.Delete(config);
+            TestJunction.HardLink(config, outsideFile);
+            ReportWriter.WriteAll(store.Directory, "ZZZ QA Kunde", Now);
+            Assert.Equal("ZZZ QA außerhalb", File.ReadAllText(outsideFile));
+            Assert.Contains("hostname zzzqa-sw01", File.ReadAllText(config), StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
     public void A_cli_only_switch_is_on_the_map_with_its_lldp_neighbor()
     {
         var g = NetworkMap.Build([Output("192.0.2.10", CiscoData())]);

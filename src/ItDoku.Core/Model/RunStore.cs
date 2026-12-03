@@ -35,10 +35,16 @@ public sealed class RunStore : IDisposable
 
     public static RunStore Create(string outputRoot, string customer, DateTimeOffset start)
     {
-        var dir = Path.Combine(CustomerDirectory(outputRoot, customer), start.ToString("yyyy-MM-dd_HHmmss"));
+        var customerDir = CustomerDirectory(outputRoot, customer);
+        // Wie beim Lesen des Kundenprofils: Ein Kundenordner als Verknüpfung kann auf eine Freigabe zeigen, und Rohdaten,
+        // Protokoll und gespeicherte Schlüssel landeten dort.
+        if (LocalPaths.IsLink(customerDir)) throw new IOException($"{customerDir} ist eine Verknüpfung: dort wird kein Lauf abgelegt.");
+        var dir = Path.Combine(customerDir, start.ToString("yyyy-MM-dd_HHmmss"));
         // Zwei Läufe in derselben Sekunde dürfen sich nicht gegenseitig überschreiben.
         var candidate = dir;
         for (var i = 2; System.IO.Directory.Exists(candidate); i++) candidate = $"{dir}_{i}";
+        // Erst nach dem Anlegen prüfen: Eine Junction, die jemand zwischen Exists und Anlegen unter den Namen legt, fällt so auf.
+        AtomicFile.CreateDirectory(candidate);
         return new RunStore(candidate);
     }
 

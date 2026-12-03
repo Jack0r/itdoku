@@ -3,6 +3,7 @@ using System.Text;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
+using ItDoku.Core.Model;
 using A = DocumentFormat.OpenXml.Drawing;
 using DW = DocumentFormat.OpenXml.Drawing.Wordprocessing;
 using PIC = DocumentFormat.OpenXml.Drawing.Pictures;
@@ -19,9 +20,12 @@ public static class WordRenderer
 {
     private const string Font = "Calibri";
 
-    public static void Render(DocumentModel doc, string path)
+    /// <summary>Über <see cref="AtomicFile"/> (ein Link unter dem Zielnamen wird ersetzt).</summary>
+    public static void Render(DocumentModel doc, string path) => AtomicFile.Write(path, stream => Render(doc, stream));
+
+    private static void Render(DocumentModel doc, Stream stream)
     {
-        using var word = WordprocessingDocument.Create(path, WordprocessingDocumentType.Document);
+        using var word = WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document);
         var main = word.AddMainDocumentPart();
         AddStyles(main);
         // Felder (Inhaltsverzeichnis) beim Öffnen aktualisieren lassen.
