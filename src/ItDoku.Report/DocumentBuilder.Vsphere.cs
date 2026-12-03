@@ -7,16 +7,17 @@ namespace ItDoku.Report;
 /// <summary>Kapitel Virtualisierung, aus vCenter, direkt gelesenen ESXi-Hosts und RVTools-Exporten.</summary>
 public static partial class DocumentBuilder
 {
-    private static Section? VsphereSection(IReadOnlyList<CollectorOutput> outputs, IReadOnlyList<CollectorOutput> windows, DateTimeOffset date)
+    /// <summary>
+    /// Welche vSphere-Quellen gelten (eine Stelle für Kapitel und Befunde): Live gelesen geht vor dem Export derselben Umgebung
+    /// (der Export ist älter und kann veraltet sein); von mehreren Exporten derselben Umgebung (auch unter anderem Namen, z. B.
+    /// Adresse statt DNS-Name) gilt der neueste.
+    /// </summary>
+    internal static (List<CollectorOutput> Read, List<(CollectorOutput Export, string Reason)> Replaced) VsphereSources(IEnumerable<CollectorOutput> outputs)
     {
         var all = outputs.Where(o => o.Collector is "vcenter" or "esxi" or "rvtools").ToList();
-        if (all.Count == 0) return null;
-        var section = new Section("Virtualisierung (VMware vSphere)");
         // Gelesen heißt: Das Inventar kam an (die Dienstbeschreibung allein steht schon nach der Anmeldung da).
         var live = all.Where(o => o.Collector != "rvtools" && o.Data["vsphere"]?["hosts"] is not null).ToList();
         var exports = all.Where(o => o.Collector == "rvtools" && o.Data["vsphere"]?["hosts"] is not null).ToList();
-        // Live gelesen geht vor dem Export derselben Umgebung (der Export ist älter und kann veraltet sein);
-        // von mehreren Exporten derselben Umgebung (auch unter anderem Namen, z. B. Adresse statt DNS-Name) gilt der neueste.
         var replaced = new List<(CollectorOutput Export, string Reason)>();
         var keptExports = new List<CollectorOutput>();
         foreach (var e in exports.OrderByDescending(e => e.CollectedAt))
@@ -30,6 +31,15 @@ public static partial class DocumentBuilder
             .OrderBy(o => o.Collector switch { "vcenter" => 0, "esxi" => 1, _ => 2 })
             .ThenBy(o => o.HostName ?? o.Target, StringComparer.OrdinalIgnoreCase)
             .ToList();
+        return (read, replaced);
+    }
+
+    private static Section? VsphereSection(IReadOnlyList<CollectorOutput> outputs, IReadOnlyList<CollectorOutput> windows, DateTimeOffset date)
+    {
+        var all = outputs.Where(o => o.Collector is "vcenter" or "esxi" or "rvtools").ToList();
+        if (all.Count == 0) return null;
+        var section = new Section("Virtualisierung (VMware vSphere)");
+        var (read, replaced) = VsphereSources(all);
         var vcenters = read.Count(o => o.Collector == "vcenter");
         var esxi = read.Count(o => o.Collector == "esxi");
         var imported = read.Count(o => o.Collector == "rvtools");

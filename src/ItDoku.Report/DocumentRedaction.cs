@@ -47,8 +47,17 @@ public static class DocumentRedaction
         return (keptOutputs, keptTargets, outputs.Count - keptOutputs.Count);
     }
 
-    /// <summary>Kapitel, Einleitung, Ansprechpartner und Logo am fertigen Modell; ein Logo, das kein PNG oder JPEG ist, bleibt weg.</summary>
-    internal static void Apply(DocumentModel doc, RedactionInput input)
+    /// <summary>
+    /// Befundvorschläge eines Laufs mit den Schwellen des Kunden; ausgeblendete Geräte liefern keine eigenen (Umgebungs-Abfragen
+    /// können sie nennen). Eine Stelle für Dokument
+    /// und Oberfläche.
+    /// </summary>
+    public static IReadOnlyList<FindingSuggestion> SuggestFindings(CustomerRedaction redaction, IReadOnlyList<Target> targets, IReadOnlyList<CollectorOutput> outputs) =>
+        DocumentBuilder.SuggestFindings(HideDevices(redaction, targets, outputs).Outputs, redaction.Thresholds);
+
+    /// <summary>Kapitel, Einleitung, Ansprechpartner, Befunde und Logo am fertigen Modell; ein Logo, das kein PNG oder JPEG ist, bleibt weg.</summary>
+    /// <param name="suggestions">Vorschläge dieses Laufs (aus den schon gefilterten Rohdaten); übernommen werden nur angenommene.</param>
+    internal static void Apply(DocumentModel doc, RedactionInput input, IReadOnlyList<FindingSuggestion> suggestions)
     {
         var r = input.Redaction;
         doc.Sections.RemoveAll(s => s.Id is { } id && r.Chapter(id)?.Hidden == true);
@@ -67,6 +76,7 @@ public static class DocumentRedaction
             front.Add(s);
         }
         if (ContactsSection(r.Contacts) is { } contacts) front.Add(contacts);
+        if (FindingsSection(r, suggestions) is { } findings) front.Add(findings);
         doc.Sections.InsertRange(0, front);
         doc.Logo = input.Logo is { } logo && CustomerRedactions.LogoName(logo) is not null ? logo : null;
     }
@@ -140,6 +150,29 @@ public static class DocumentRedaction
     {
         Label = d.DisplayName, Serials = [.. d.Serials], Macs = [.. d.Macs], Names = [.. d.Names], Addresses = [.. d.Addresses],
     };
+
+    /// <summary>Übernommene Vorschläge (mit eigener Priorität und Empfehlung) und eigene Befunde, nach Priorität.</summary>
+    private static Section? FindingsSection(CustomerRedaction r, IReadOnlyList<FindingSuggestion> suggestions)
+    {
+        // Ein ausgeblendetes Kapitel nimmt seine Befunde mit: Sie würden sonst Namen daraus wieder ins Dokument bringen.
+        var rows = suggestions
+            .Where(s => r.Chapter(s.Chapter)?.Hidden != true)
+            .Select(s => (Suggestion: s, Choice: r.Finding(s.Key)))
+            .Where(x => x.Choice?.Decision == FindingDecision.Accepted)
+            .Select(x => (Priority: x.Choice!.Priority ?? x.Suggestion.Priority, x.Suggestion.Text,
+                Recommendation: string.IsNullOrWhiteSpace(x.Choice.Recommendation) ? x.Suggestion.Recommendation : DocumentBuilder.Flatten(x.Choice.Recommendation)))
+            // Tabellenzellen kennen keine Zeilenumbrüche: mehrzeilige Eingaben zu einer Zeile.
+            .Concat(r.ManualFindings.Select(m => (m.Priority,
+                Text: string.IsNullOrWhiteSpace(m.Subject) ? DocumentBuilder.Flatten(m.Text) : $"{DocumentBuilder.Flatten(m.Subject)}: {DocumentBuilder.Flatten(m.Text)}",
+                Recommendation: DocumentBuilder.Flatten(m.Recommendation))))
+            .OrderBy(x => x.Priority).ToList();
+        if (rows.Count == 0) return null;
+        var s = new Section("Befunde und Empfehlungen") { Id = DocumentBuilder.Chapters.Findings };
+        s.Table(["Priorität", "Befund", "Empfehlung"],
+            rows.Select(x => (IReadOnlyList<string>)[DocumentBuilder.PriorityText(x.Priority), x.Text, x.Recommendation]),
+            "Stand dieses Laufs. Die Werte (Alter, freier Platz, Ablauf) gelten zum Zeitpunkt der Abfrage.");
+        return s;
+    }
 
     private static Section? ContactsSection(IReadOnlyList<RedactionContact> contacts)
     {

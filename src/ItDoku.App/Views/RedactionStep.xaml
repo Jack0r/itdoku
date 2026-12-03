@@ -103,7 +103,7 @@
                 <StackPanel>
                     <TextBlock Style="{StaticResource CardTitle}" Text="Geräte" />
                     <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap"
-                               Text="Ein ausgeblendetes Gerät verliert seinen eigenen Abschnitt, seine Zeilen in den Übersichten, seinen Knoten auf der Karte und seine Konfigurationsdateien neben dem Dokument. Listen anderer Systeme (vCenter-Hosts, Domänencontroller, Clusterknoten, LLDP-Nachbarn) können es weiter nennen; Kapitel für die ganze Umgebung (Active Directory, vSphere, Veeam, WLAN, Proxmox) bleiben, auch wenn sie über dieses Gerät gelesen wurden. Die Rohdaten im Laufordner und der Änderungsbericht bleiben unverändert. Wiedererkannt wird wie im Laufvergleich (Seriennummer, MAC, Name, Adresse), auch nach einer neuen Adresse; unter derselben Adresse mit anderem Namen gilt ein Gerät als ein anderes." />
+                               Text="Ein ausgeblendetes Gerät verliert seinen eigenen Abschnitt, seine Zeilen in den Übersichten, seinen Knoten auf der Karte und seine Konfigurationsdateien neben dem Dokument. Listen anderer Systeme (vCenter-Hosts, Domänencontroller, Clusterknoten, LLDP-Nachbarn) können es weiter nennen; Kapitel für die ganze Umgebung (Active Directory, vSphere, Veeam, WLAN, Proxmox) bleiben, auch wenn sie über dieses Gerät gelesen wurden. Die Rohdaten im Laufordner bleiben unverändert; ein neuer Änderungsbericht zu diesem Lauf lässt ausgeblendete Geräte weg. Wiedererkannt wird wie im Laufvergleich (Seriennummer, MAC, Name, Adresse), auch nach einer neuen Adresse; unter derselben Adresse mit anderem Namen gilt ein Gerät als ein anderes." />
                     <DataGrid AutomationProperties.AutomationId="RedactionDevicesGrid" AutomationProperties.Name="Geräte" ItemsSource="{Binding RedactionDevices}"
                               AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" MaxHeight="320" Margin="0,6,0,0">
                         <DataGrid.Columns>
@@ -120,6 +120,118 @@
                             <DataGridTextColumn Header="" Binding="{Binding Note, Mode=OneWay}" Width="150" IsReadOnly="True" />
                         </DataGrid.Columns>
                     </DataGrid>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" AutomationProperties.AutomationId="RedactionFindings">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource CardTitle}" Text="Befunde" />
+                    <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap"
+                               Text="Vorschläge aus den Daten dieses Laufs. Ins Kapitel „Befunde und Empfehlungen“ kommen nur übernommene und eigene Befunde. Die Entscheidung gilt auch für spätere Läufe; verworfene Vorschläge bleiben verworfen. „neu“: noch nicht entschieden." />
+                    <DataGrid AutomationProperties.AutomationId="RedactionFindingsGrid" AutomationProperties.Name="Befundvorschläge" ItemsSource="{Binding RedactionFindings}"
+                              AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" IsReadOnly="True" SelectionUnit="FullRow"
+                              MaxHeight="420" Margin="0,6,0,0">
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="Zustand" Width="Auto">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <ComboBox ItemsSource="{x:Static vm:FindingStateOption.Options}" SelectedValuePath="Value" DisplayMemberPath="Label"
+                                                  SelectedValue="{Binding State, UpdateSourceTrigger=PropertyChanged}" MinWidth="110"
+                                                  AutomationProperties.Name="{Binding Text, StringFormat=Zustand {0}}" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Priorität" Width="Auto">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <ComboBox ItemsSource="{x:Static vm:FindingPriorityOption.Options}" SelectedValuePath="Value" DisplayMemberPath="Label"
+                                                  SelectedValue="{Binding Priority, UpdateSourceTrigger=PropertyChanged}" MinWidth="90"
+                                                  AutomationProperties.Name="{Binding Text, StringFormat=Priorität {0}}" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Befund" Width="*">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="0,2">
+                                            <TextBlock Text="neu" FontWeight="SemiBold" Foreground="{StaticResource LsAccentText}"
+                                                       Visibility="{Binding IsNew, Converter={StaticResource BoolVisible}}" />
+                                            <TextBlock Text="{Binding Text, Mode=OneWay}" TextWrapping="Wrap" />
+                                            <TextBlock Text="Kapitel ausgeblendet: steht nicht im Dokument." Style="{StaticResource Hint}"
+                                                       Visibility="{Binding ChapterHidden, Converter={StaticResource BoolVisible}}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Empfehlung" Width="*">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBox Text="{Binding Recommendation, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinWidth="0"
+                                                 AutomationProperties.Name="{Binding Text, StringFormat=Empfehlung {0}}" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <TextBlock AutomationProperties.AutomationId="FindingsStatus" Style="{StaticResource Hint}" Text="{Binding FindingsStatus}" Margin="0,4,0,0" />
+
+                    <TextBlock Style="{StaticResource Label}" Text="Eigene Befunde" Margin="0,12,0,0" />
+                    <ItemsControl ItemsSource="{Binding ManualFindings}" Margin="0,4,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="160" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox ItemsSource="{x:Static vm:FindingPriorityOption.Options}" SelectedValuePath="Value" DisplayMemberPath="Label"
+                                              SelectedValue="{Binding Priority}" MinWidth="90" AutomationProperties.Name="Priorität eigener Befund" Margin="0,0,6,0" />
+                                    <TextBox Grid.Column="1" Text="{Binding Subject, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Betrifft eigener Befund"
+                                             ToolTip="Betrifft (Gerät, Bereich)" Margin="0,0,6,0" />
+                                    <TextBox Grid.Column="2" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True"
+                                             AutomationProperties.Name="Text eigener Befund" Margin="0,0,6,0" />
+                                    <TextBox Grid.Column="3" Text="{Binding Recommendation, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True"
+                                             AutomationProperties.Name="Empfehlung eigener Befund" Margin="0,0,6,0" />
+                                    <Button Grid.Column="4" Content="Entfernen" AutomationProperties.Name="Eigenen Befund entfernen"
+                                            Command="{Binding DataContext.RemoveManualFindingCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                            CommandParameter="{Binding}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Style="{StaticResource Hint}" Text="Spalten: Priorität, betrifft, Befund, Empfehlung. Eigene Befunde ohne Text stehen nicht im Dokument." />
+                    <WrapPanel Margin="0,4,0,0">
+                        <Button Content="Eigenen Befund hinzufügen" Command="{Binding AddManualFindingCommand}" Margin="0,0,8,6" />
+                    </WrapPanel>
+
+                    <Expander Header="Schwellen" AutomationProperties.Name="Schwellen" Margin="0,8,0,0">
+                        <StackPanel Margin="0,6,0,0">
+                            <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Text="Gelten für alle Läufe dieses Kunden. Leer: Standardwert. Alter: Befund ab dieser Zahl Tage bzw. Jahre; Ablauf: Befund, wenn höchstens so viele Tage bleiben (abgelaufen immer); freier Platz: Befund unter diesem Wert. Die Hinweise in den Kapiteln bleiben bei den Standardwerten." />
+                            <ItemsControl ItemsSource="{Binding RedactionThresholds}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,0,0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="300" />
+                                                <ColumnDefinition Width="80" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Label}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                            <TextBox Grid.Column="1" Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{Binding Label}" />
+                                            <TextBlock Grid.Column="2" Style="{StaticResource Hint}" Text="{Binding Hint}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <WrapPanel Margin="0,4,0,0">
+                                <Button Content="Vorschläge neu berechnen" Command="{Binding RecalculateFindingsCommand}" Margin="0,0,8,6" />
+                            </WrapPanel>
+                            <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Text="Berechnet mit diesen Schwellen und den oben gewählten Geräten. Gespeichert wird erst mit „Speichern und neu erzeugen“." />
+                        </StackPanel>
+                    </Expander>
                 </StackPanel>
             </Border>
 

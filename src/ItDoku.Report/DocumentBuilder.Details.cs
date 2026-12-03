@@ -142,7 +142,7 @@ public static partial class DocumentBuilder
     }
 
     /// <summary>Zeilenumbrüche und Mehrfach-Leerzeichen zusammenfassen, damit die Tabelle lesbar bleibt; der Text selbst bleibt vollständig.</summary>
-    private static string Flatten(string? text) => text is null ? "" : Whitespace().Replace(text, " ").Trim();
+    internal static string Flatten(string? text) => text is null ? "" : Whitespace().Replace(text, " ").Trim();
 
     [System.Text.RegularExpressions.GeneratedRegex(@"\s+")]
     private static partial System.Text.RegularExpressions.Regex Whitespace();

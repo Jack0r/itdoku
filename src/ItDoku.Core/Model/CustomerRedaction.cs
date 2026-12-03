@@ -26,6 +26,15 @@ public sealed class CustomerRedaction
     /// <summary>Dateiname des Logos im Kundenordner (nur <see cref="CustomerRedactions.LogoNames"/>); null: kein Logo.</summary>
     public string? Logo { get; set; }
 
+    /// <summary>Entscheidungen zu Befundvorschlägen je Schlüssel (übernommen oder verworfen); offene stehen nicht darin.</summary>
+    public List<FindingChoice> Findings { get; set; } = [];
+    /// <summary>Befunde, die der Techniker selbst einträgt (ohne Regel).</summary>
+    public List<ManualFinding> ManualFindings { get; set; } = [];
+    /// <summary>Schwellen der Befundregeln für diesen Kunden; leer: Standard.</summary>
+    public FindingThresholds Thresholds { get; set; } = new();
+
+    public FindingChoice? Finding(string key) => Findings.FirstOrDefault(f => string.Equals(f.Key, key, StringComparison.OrdinalIgnoreCase));
+
     public ChapterRedaction? Chapter(string id) => Chapters.FirstOrDefault(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase));
 
     public string ToJson() => JsonSerializer.Serialize(this, RunStore.Json);
@@ -55,6 +64,82 @@ public sealed class HiddenDevice
 }
 
 public enum ContactSide { Customer, Provider }
+
+public enum FindingPriority { High, Medium, Low }
+
+public enum FindingDecision { Accepted, Rejected }
+
+/// <summary>Entscheidung zu einem Vorschlag; gilt über Läufe hinweg, weil der Schlüssel nur Regel, Gerät und Objekt enthält.</summary>
+public sealed class FindingChoice
+{
+    public string Key { get; set; } = "";
+    public FindingDecision Decision { get; set; }
+    /// <summary>Eigene Priorität; null: die der Regel.</summary>
+    public FindingPriority? Priority { get; set; }
+    /// <summary>Eigene Empfehlung; null: die der Regel.</summary>
+    public string? Recommendation { get; set; }
+}
+
+public sealed class ManualFinding
+{
+    public FindingPriority Priority { get; set; } = FindingPriority.Medium;
+    public string Text { get; set; } = "";
+    public string? Subject { get; set; }
+    public string? Recommendation { get; set; }
+}
+
+/// <summary>
+/// Schwellen der Befundregeln je Kunde; null: Standard. Die Standards entsprechen den Hinweisen, die das Dokument schon gibt
+/// (10 % frei; USV-Batteriealter aus dem Lauf), sonst üblichen Werten.
+/// </summary>
+public sealed class FindingThresholds
+{
+    public const int DefaultSnapshotDays = 30;
+    public const int DefaultCertificateDays = 30;
+    public const int DefaultLicenseDays = 60;
+    public const int DefaultFreePercent = 10;
+    public const int DefaultConfigBackupDays = 7;
+    public const int DefaultKrbtgtDays = 180;
+    public const int DefaultHotfixDays = 60;
+    public const int DefaultDefenderDays = 7;
+
+    public int? SnapshotDays { get; set; }
+    /// <summary>null: die USV-Schwelle des Laufs (wie der Hinweis im USV-Kapitel).</summary>
+    public int? UpsBatteryYears { get; set; }
+    public int? CertificateDays { get; set; }
+    public int? LicenseDays { get; set; }
+    public int? FreePercent { get; set; }
+    public int? ConfigBackupDays { get; set; }
+    public int? KrbtgtDays { get; set; }
+    public int? HotfixDays { get; set; }
+    public int? DefenderDays { get; set; }
+
+    /// <summary>Alle Schwellen mit Grenzen: eine Stelle für Prüfung, Bereinigung und Oberfläche.</summary>
+    /// <remarks>Default null: beim USV-Batteriealter die Schwelle des Laufs.</remarks>
+    public static readonly IReadOnlyList<(string Label, string Unit, int? Default, int Min, int Max, Func<FindingThresholds, int?> Get, Action<FindingThresholds, int?> Set)> Fields =
+    [
+        ("Snapshot-Alter", "Tage", DefaultSnapshotDays, 1, 3650, t => t.SnapshotDays, (t, v) => t.SnapshotDays = v),
+        ("USV-Batteriealter", "Jahre", null, 1, 15, t => t.UpsBatteryYears, (t, v) => t.UpsBatteryYears = v),
+        ("Zertifikatsablauf", "Tage", DefaultCertificateDays, 1, 3650, t => t.CertificateDays, (t, v) => t.CertificateDays = v),
+        ("Lizenzablauf", "Tage", DefaultLicenseDays, 1, 3650, t => t.LicenseDays, (t, v) => t.LicenseDays = v),
+        ("Freier Platz", "%", DefaultFreePercent, 1, 99, t => t.FreePercent, (t, v) => t.FreePercent = v),
+        ("Konfigurationssicherung", "Tage", DefaultConfigBackupDays, 1, 3650, t => t.ConfigBackupDays, (t, v) => t.ConfigBackupDays = v),
+        ("krbtgt-Kennwort", "Tage", DefaultKrbtgtDays, 1, 3650, t => t.KrbtgtDays, (t, v) => t.KrbtgtDays = v),
+        ("Windows-Updates", "Tage", DefaultHotfixDays, 1, 3650, t => t.HotfixDays, (t, v) => t.HotfixDays = v),
+        ("Defender-Signaturen", "Tage", DefaultDefenderDays, 1, 3650, t => t.DefenderDays, (t, v) => t.DefenderDays = v),
+    ];
+
+    /// <summary>Fehler als Text; leer: gültig.</summary>
+    public IEnumerable<string> Validate() =>
+        Fields.Where(f => f.Get(this) is { } v && (v < f.Min || v > f.Max)).Select(f => $"{f.Label}: {f.Min} bis {f.Max} {f.Unit}.");
+
+    /// <summary>Werte außerhalb der Grenzen gelten als Standard.</summary>
+    public void Sanitize()
+    {
+        foreach (var f in Fields)
+            if (f.Get(this) is { } v && (v < f.Min || v > f.Max)) f.Set(this, null);
+    }
+}
 
 public sealed class RedactionContact
 {
@@ -229,5 +314,15 @@ public static class CustomerRedactions
         // Ohne ein einziges Merkmal ließe sich der Eintrag nie zuordnen.
         r.HiddenDevices.RemoveAll(d => d.Serials.Count + d.Macs.Count + d.Names.Count + d.Addresses.Count == 0);
         r.Contacts = (r.Contacts ?? []).Where(c => c is not null && !string.IsNullOrWhiteSpace(c.Name)).ToList();
+        // Von Hand eingetragene Werte: unbekannte Entscheidungen fallen weg, unbekannte Prioritäten gelten als die der Regel,
+        // doppelte Schlüssel zählen einmal (der erste, wie beim Nachschlagen).
+        r.Findings = (r.Findings ?? []).Where(f => f is not null && !string.IsNullOrWhiteSpace(f.Key) && Enum.IsDefined(f.Decision))
+            .DistinctBy(f => f.Key, StringComparer.OrdinalIgnoreCase).ToList();
+        foreach (var f in r.Findings.Where(f => f.Priority is { } p && !Enum.IsDefined(p))) f.Priority = null;
+        r.ManualFindings = (r.ManualFindings ?? []).Where(f => f is not null && !string.IsNullOrWhiteSpace(f.Text)).ToList();
+        foreach (var m in r.ManualFindings.Where(m => !Enum.IsDefined(m.Priority))) m.Priority = FindingPriority.Medium;
+        r.Thresholds ??= new FindingThresholds();
+        // Ungültige Schwellen (von Hand eingetragen) gelten als Standard, statt Regeln still abzuschalten.
+        r.Thresholds.Sanitize();
     }
 }

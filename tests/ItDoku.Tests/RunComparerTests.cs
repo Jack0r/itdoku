@@ -959,4 +959,46 @@ public sealed class RunComparerTests : IDisposable
         File.Delete(files.Html);
         Assert.Empty(CompareWriter.ReadIndex(newDir));
     }
+
+    // ---------- Redaktion ----------
+
+    [Fact]
+    public void HiddenDevicesAreLeftOutOnBothSidesByTheRedactionOfTheNewerRun()
+    {
+        var oldDir = WriteRun("2026-03-02_090000", OldStart, OldRun());
+        var newDir = WriteRun("2026-03-09_090000", NewStart, ChangedRun());
+        // Positivkontrolle ohne Redaktion: DC01 geändert, APP01 nicht mehr gefunden.
+        var plain = CompareWriter.Write(oldDir, newDir, ct: Ct).Comparison;
+        Assert.Contains(plain.Changes, x => x is { Area: CompareArea.Devices, Item: "ZZZQA-DC01" });
+        Assert.Contains(plain.Changes, x => x is { Kind: ChangeKind.Removed, Item: "ZZZQA-APP01" });
+
+        // DC01 ausgeblendet (gibt es in beiden Läufen), APP01 ausgeblendet (gibt es nur im älteren): beide fehlen im Bericht.
+        var redaction = new CustomerRedaction
+        {
+            Customer = "ZZZQA Kunde",
+            HiddenDevices =
+            [
+                new HiddenDevice { Label = "ZZZQA-DC01", Serials = ["ZZZQA-SN-0001"] },
+                new HiddenDevice { Label = "ZZZQA-APP01", Serials = ["ZZZQA-SN-0002"] },
+            ],
+        };
+        ReportWriter.WriteAll(newDir, "ZZZQA Kunde", NewStart, redaction: new RedactionInput(redaction));
+        var files = CompareWriter.Write(oldDir, newDir, ct: Ct);
+        Assert.DoesNotContain(files.Comparison.Changes, x => x.Item.Contains("DC01", StringComparison.OrdinalIgnoreCase)
+                                                          || x.Item.Contains("APP01", StringComparison.OrdinalIgnoreCase));
+        var html = Html(files.Html);
+        Assert.DoesNotContain("ZZZQA-APP01", html, StringComparison.OrdinalIgnoreCase);
+        // Die Umgebungs-Abfrage über den ausgeblendeten DC (AD) und andere Geräte bleiben.
+        Assert.Contains(files.Comparison.Changes, x => x.Area == CompareArea.ActiveDirectory);
+        Assert.Contains(files.Comparison.Changes, x => x.Area == CompareArea.Firewall);
+
+        // Eine unlesbare Kopie im Laufordner: lieber kein Bericht als einer mit Ausgeblendetem.
+        File.WriteAllText(Path.Combine(newDir, CustomerRedaction.FileName), "{ kaputt");
+        var ex = Assert.Throws<IOException>(() => CompareWriter.Write(oldDir, newDir, ct: Ct));
+        Assert.Contains("Redaktion", ex.Message, StringComparison.Ordinal);
+        // Die Redaktion des älteren Laufs zählt nicht: Ohne Kopie im neueren ist der Bericht ungefiltert.
+        File.Delete(Path.Combine(newDir, CustomerRedaction.FileName));
+        ReportWriter.WriteAll(oldDir, "ZZZQA Kunde", OldStart, redaction: new RedactionInput(redaction));
+        Assert.Contains(CompareWriter.Write(oldDir, newDir, ct: Ct).Comparison.Changes, x => x is { Kind: ChangeKind.Removed, Item: "ZZZQA-APP01" });
+    }
 }

@@ -31,7 +31,8 @@ public sealed partial class WizardViewModel
     [ObservableProperty] public partial string LogoStatus { get; set; } = "Kein Logo.";
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(SaveRedactionCommand), nameof(CloseRedactionCommand), nameof(ChooseLogoCommand), nameof(RemoveLogoCommand))]
+    [NotifyCanExecuteChangedFor(nameof(SaveRedactionCommand), nameof(CloseRedactionCommand), nameof(ChooseLogoCommand), nameof(RemoveLogoCommand),
+        nameof(RecalculateFindingsCommand), nameof(AddManualFindingCommand), nameof(RemoveManualFindingCommand))]
     public partial bool RedactionBusy { get; set; }
 
     /// <summary>Laufordner, dessen Dokument die Redaktion neu schreibt.</summary>
@@ -90,6 +91,8 @@ public sealed partial class WizardViewModel
             _pendingLogo = null;
             RedactionRunDirectory = runDirectory;
             RedactionRunLabel = $"{loaded.Run.Customer}, Lauf vom {loaded.Run.Started.ToLocalTime():dd.MM.yyyy HH:mm}";
+            _redactionOutputs = loaded.Outputs;
+            _redactionTargets = loaded.Targets;
             Fill(loaded);
             RedactionStatus = "";
             Step = WizardStep.Redaction;
@@ -106,7 +109,8 @@ public sealed partial class WizardViewModel
     }
 
     private sealed record RedactionChoices(RunInfo Run, CustomerRedaction Redaction, IReadOnlyList<ChapterChoice> Chapters,
-        IReadOnlyList<DeviceChoice> Devices, IReadOnlyList<HiddenDevice> Unmatched);
+        IReadOnlyList<DeviceChoice> Devices, IReadOnlyList<HiddenDevice> Unmatched,
+        IReadOnlyList<CollectorOutput> Outputs, IReadOnlyList<Target> Targets, IReadOnlyList<FindingSuggestion> Suggestions);
 
     /// <summary>Liest Rohdaten und Redaktion (nicht im UI-Thread): Kapitel und Geräte so, wie sie dieser Lauf enthält.</summary>
     private static RedactionChoices ReadRedactionChoices(string outputRoot, string runDirectory)
@@ -117,7 +121,8 @@ public sealed partial class WizardViewModel
         var targets = RunStore.ReadTargets(runDirectory);
         var plain = DocumentBuilder.Build(run.Customer, outputs, run.Started, targets, ItDoku.Report.Compare.CompareWriter.ReadIndex(runDirectory));
         return new RedactionChoices(run, redaction, DocumentRedaction.ChapterChoices(plain),
-            DocumentRedaction.DeviceChoices(redaction, targets, outputs), DocumentRedaction.Unmatched(redaction, targets, outputs));
+            DocumentRedaction.DeviceChoices(redaction, targets, outputs), DocumentRedaction.Unmatched(redaction, targets, outputs),
+            outputs, targets, DocumentRedaction.SuggestFindings(redaction, targets, outputs));
     }
 
     private void Fill(RedactionChoices c)
@@ -128,10 +133,15 @@ public sealed partial class WizardViewModel
         foreach (var ch in c.Chapters)
         {
             var saved = r.Chapter(ch.Id);
-            RedactionChapters.Add(new RedactionChapterItem(ch.Id, ch.Title)
+            var item = new RedactionChapterItem(ch.Id, ch.Title)
             {
                 Hidden = saved?.Hidden ?? false, Introduction = saved?.Introduction ?? "", Assessment = saved?.Assessment ?? "",
-            });
+            };
+            item.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(RedactionChapterItem.Hidden)) MarkHiddenChapters();
+            };
+            RedactionChapters.Add(item);
         }
         // Gespeicherte Kapitel, die dieser Lauf nicht hat, bleiben unverändert erhalten (siehe SaveRedaction).
         RedactionDevices.Clear();
@@ -143,6 +153,7 @@ public sealed partial class WizardViewModel
         ProviderContact.Load(r.Contacts.FirstOrDefault(x => x.Side == ContactSide.Provider));
         _redactionLogoName = r.Logo;
         LogoStatus = r.Logo is null ? "Kein Logo." : $"Logo gespeichert ({r.Logo}).";
+        FillFindings(r, c.Suggestions);
     }
 
     [RelayCommand(CanExecute = nameof(CanLeaveRedaction))]
@@ -194,6 +205,13 @@ public sealed partial class WizardViewModel
         var run = _redactionRun!;
         var dir = RedactionRunDirectory!;
         var output = _redactionOutput;
+        // Erst die Eingaben prüfen, dann nach dem Überschreiben fragen: sonst bestätigt man und bekommt doch „nicht gespeichert“.
+        var (thresholds, thresholdProblem) = ReadThresholds();
+        if (thresholds is null)
+        {
+            RedactionStatus = "Nicht gespeichert: " + thresholdProblem;
+            return;
+        }
         // Von Hand in Word nachgearbeitet: Neu erzeugen überschreibt das, also nur nach ausdrücklicher Bestätigung.
         if (ReportWriter.MainDocumentEdited(dir, run.Customer, run.Started)
             && !_shell.Confirm("Das Word-Dokument dieses Laufs wurde nach dem Erzeugen bearbeitet. Neu erzeugen überschreibt diese Änderungen. Fortfahren?"))
@@ -205,6 +223,9 @@ public sealed partial class WizardViewModel
         var hidden = RedactionDevices.Where(d => d.Hidden).Select(d => d.Facts).ToList();
         var shownContacts = new[] { CustomerContact.ToSaved(), ProviderContact.ToSaved() }.OfType<RedactionContact>().ToList();
         var introduction = RedactionIntroduction;
+        var (shownFindings, findingChoices) = FindingChoices();
+        var manual = ManualFindings.Select(m => m.ToSaved()).OfType<ManualFinding>().ToList();
+        List<FindingChoice> mergedFindings = [];
         var pending = _pendingLogo;
         var logoName = _redactionLogoName;
         RedactionBusy = true;
@@ -225,6 +246,9 @@ public sealed partial class WizardViewModel
                     r.Contacts = [.. shownContacts, .. HiddenContacts(r.Contacts)];
                     r.Introduction = string.IsNullOrWhiteSpace(introduction) ? null : introduction.Trim();
                     if (pending is null) r.Logo = logoName;
+                    r.Findings = mergedFindings = MergeFindings(r.Findings, shownFindings, findingChoices);
+                    r.ManualFindings = manual;
+                    r.Thresholds = thresholds;
                 });
                 if (pending is null) return null;
                 try
@@ -244,6 +268,18 @@ public sealed partial class WizardViewModel
             RedactionStatus = "Nicht gespeichert: " + ex.Message;
             RedactionBusy = false;
             return;
+        }
+        FindingsSaved(mergedFindings);
+        // Die Liste mit den gespeicherten Schwellen und Geräten neu berechnen: Sie soll zeigen, was das Dokument jetzt nutzt.
+        var savedForSuggestions = new CustomerRedaction { HiddenDevices = hidden, Thresholds = thresholds };
+        var (runOutputs, runTargets) = (_redactionOutputs, _redactionTargets);
+        try
+        {
+            ShowSuggestions(await Task.Run(() => DocumentRedaction.SuggestFindings(savedForSuggestions, runTargets, runOutputs)), keepFromList: true);
+        }
+        catch (Exception ex)
+        {
+            FindingsStatus = "Vorschläge nicht neu berechnet: " + ex.Message;
         }
         if (logoProblem is null)
         {

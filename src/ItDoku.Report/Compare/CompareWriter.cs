@@ -139,6 +139,22 @@ public static class CompareWriter
         if (old.Side.Started >= @new.Side.Started)
             throw new ArgumentException($"Der frühere Lauf ({old.Side.Folder}) ist nicht älter als der neue ({@new.Side.Folder}).");
 
+        // Ausgeblendete Geräte fehlen auch im Änderungsbericht, auf beiden Seiten nach der Redaktion des neueren Laufs (die Kopie
+        // im Laufordner: dieselbe, mit der sein Dokument entstand). Ist sie unlesbar, lieber kein Bericht als einer mit Ausgeblendetem.
+        CustomerRedaction? redaction;
+        try
+        {
+            redaction = CustomerRedactions.LoadFrom(newDirectory, @new.Side.Customer);
+        }
+        catch (IOException ex)
+        {
+            throw new IOException($"Die Redaktion im Laufordner {@new.Side.Folder} ließ sich nicht lesen ({ex.Message}); ohne sie würde der Änderungsbericht ausgeblendete Geräte zeigen.", ex);
+        }
+        if (redaction is not null)
+        {
+            old = Hide(old, redaction);
+            @new = Hide(@new, redaction);
+        }
         var comparison = RunComparer.Compare(old, @new, ct);
         ct.ThrowIfCancellationRequested();
         var doc = ComparisonReport.Build(comparison);
@@ -154,6 +170,12 @@ public static class CompareWriter
         AtomicFile.WriteText(Path.Combine(newDirectory, IndexFile), JsonSerializer.Serialize(entries.OrderBy(e => e.OldStarted).ToList(), RunStore.Json));
 
         return new CompareFiles(word, html, comparison, UpdateMain(newDirectory, @new.Side));
+    }
+
+    private static RunData Hide(RunData data, CustomerRedaction redaction)
+    {
+        var (outputs, targets, _) = DocumentRedaction.HideDevices(redaction, data.Targets, data.Outputs);
+        return data with { Outputs = outputs, Targets = targets };
     }
 
     /// <summary>Änderungsberichte, die zu diesem Lauf erstellt wurden (für den Hinweis im Hauptdokument); leer, wenn keine oder unlesbar.</summary>

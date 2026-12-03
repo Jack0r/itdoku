@@ -83,10 +83,12 @@ try {
     Check ($r.Text -notmatch 'Kundenprofil nicht gespeichert') 'Profil ohne Fehler gespeichert'
     $marker = 'ZZZQA-Redaktion-Einleitung'
     Check ((Get-Content $html.FullName -Raw -Encoding UTF8) -notmatch $marker) 'ohne Redaktion keine eigene Einleitung (Gegenprobe)'
+    $findingMarker = 'ZZZQA-Eigener-Befund'
+    Check ((Get-Content $html.FullName -Raw -Encoding UTF8) -notmatch 'Befunde und Empfehlungen') 'ohne Redaktion kein Kapitel Befunde (Gegenprobe)'
 
     # Redaktion des Kunden: Der naechste Lauf muss sie uebernehmen und eine Kopie in den Laufordner legen.
-    $redaction = [ordered]@{ Version = 1; Customer = $customer; Introduction = $marker }
-    [IO.File]::WriteAllText((Join-Path $customerDir 'redaktion.json'), ($redaction | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
+    $redaction = [ordered]@{ Version = 1; Customer = $customer; Introduction = $marker; ManualFindings = @([ordered]@{ Priority = 'High'; Text = $findingMarker }) }
+    [IO.File]::WriteAllText((Join-Path $customerDir 'redaktion.json'), ($redaction | ConvertTo-Json -Depth 4), (New-Object Text.UTF8Encoding($false)))
 
     Write-Host 'Zweiter Lauf ohne Rueckfrage (--rueckfrage nein), mit Redaktion:'
     $before = @(Run-Folders | ForEach-Object Name)
@@ -99,6 +101,7 @@ try {
     if ($second.Count -eq 1) {
         $html2 = Get-ChildItem $second[0].FullName -Filter '*.html' -File | Select-Object -First 1
         Check ($null -ne $html2 -and (Get-Content $html2.FullName -Raw -Encoding UTF8) -match $marker) 'Redaktion im Dokument (eigene Einleitung)'
+        Check ($null -ne $html2 -and (Get-Content $html2.FullName -Raw -Encoding UTF8) -match "Befunde und Empfehlungen[\s\S]*$findingMarker") 'eigener Befund im Kapitel Befunde'
         Check (Test-Path (Join-Path $second[0].FullName 'redaktion.json')) 'Kopie der Redaktion im Laufordner'
         Check ($r.Text -notmatch 'Hinweis:') 'kein Hinweis auf eine unlesbare Redaktion'
     }

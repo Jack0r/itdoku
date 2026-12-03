@@ -10,9 +10,10 @@ namespace ItDoku.Report;
 public static partial class DocumentBuilder
 {
     /// <summary>Ab weniger freiem Platz weist das Dokument auf Volumes und Repositories hin (Cluster und Veeam).</summary>
-    internal const decimal LowFreePercent = 10;
+    /// <remarks>Derselbe Wert ist der Standard der Befundregel „freier Platz“; die Kapitelhinweise folgen einer eigenen Schwelle des Kunden nicht.</remarks>
+    internal const decimal LowFreePercent = FindingThresholds.DefaultFreePercent;
 
-    internal static bool IsLow(decimal? free, decimal? size) => free is { } f && size is > 0 && f * 100 / size.Value < LowFreePercent;
+    internal static bool IsLow(decimal? free, decimal? size, decimal percent = LowFreePercent) => free is { } f && size is > 0 && f * 100 / size.Value < percent;
 
     /// <param name="targets">Geräte des Laufs (targets.json) für das Kapitel „Abgefragte Geräte“; leer: kein Kapitel.</param>
     /// <param name="comparisons">Zu diesem Lauf erstellte Änderungsberichte (vergleiche.json); leer: kein Hinweis.</param>
@@ -60,7 +61,9 @@ public static partial class DocumentBuilder
                           + "sie stehen nicht im Dokument, aber weiter im Laufordner.");
         Add(Chapters.Protocol, protocol);
 
-        if (redaction is not null) DocumentRedaction.Apply(doc, redaction);
+        // Vorschläge aus den schon gefilterten Rohdaten: Ausgeblendete Geräte liefern keine eigenen Befunde (Umgebungs-Abfragen wie
+        // AD oder vCenter können sie weiter nennen, wie im Kapitel). Befunde ausgeblendeter Kapitel lässt Apply weg.
+        if (redaction is not null) DocumentRedaction.Apply(doc, redaction, SuggestFindings(outputs, redaction.Redaction.Thresholds));
         return doc;
     }
 
@@ -87,6 +90,7 @@ public static partial class DocumentBuilder
         public const string Snmp = "netzwerk-snmp";
         public const string Ups = "usv";
         public const string Storage = "speicher-snmp";
+        public const string Findings = "befunde";
         public const string Devices = "geraete";
         public const string Changes = "aenderungen";
         public const string Protocol = "abfrageprotokoll";
@@ -278,10 +282,17 @@ public static partial class DocumentBuilder
 
     private static string StatusText(CollectStatus s) => CollectSummary.StatusText(s);
 
+    private static List<string?> ThirdPartyAntivirus(JsonNode? av) =>
+        Rows(av, "securityCenter").Select(p => Str(p, "displayName")).Where(n => n is not null && !n.Contains("Defender", StringComparison.OrdinalIgnoreCase)).ToList();
+
+    /// <summary>Defender-Daten, wenn Defender der eingeschaltete Virenschutz ist (kein anderes Produkt gemeldet); sonst null.</summary>
+    internal static JsonNode? ActiveDefender(JsonNode? av) =>
+        av?["defender"] is { } d && Bool(d, "AntivirusEnabled") == true && ThirdPartyAntivirus(av).Count == 0 ? d : null;
+
     private static string AntivirusShort(JsonNode? av)
     {
         var defender = av?["defender"];
-        var third = Rows(av, "securityCenter").Select(p => Str(p, "displayName")).Where(n => n is not null && !n.Contains("Defender", StringComparison.OrdinalIgnoreCase)).ToList();
+        var third = ThirdPartyAntivirus(av);
         if (third.Count > 0) return string.Join(", ", third!);
         if (defender is null) return "unbekannt";
         return Bool(defender, "AntivirusEnabled") == true && Bool(defender, "RealTimeProtectionEnabled") == true
