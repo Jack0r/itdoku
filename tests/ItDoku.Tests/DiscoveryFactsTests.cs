@@ -58,6 +58,8 @@ public sealed class DiscoveryFactsTests
         Assert.StartsWith("INSTITUTO DE GEST", MacVendors.Vendor("8C-1F-64-9A-60-01"));
         // 28 Bit
         Assert.Equal("Shinko Technos co.,ltd.", MacVendors.Vendor("00-55-DA-00-00-01"));
+        // Alte IAB-Blöcke (36 Bit unter 00-50-C2): Hersteller statt „unbekannt“.
+        Assert.Equal("T.L.S. Corp.", MacVendors.Vendor("00-50-C2-00-00-01"));
     }
 
     [Fact]
