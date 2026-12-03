@@ -1,3 +1,4 @@
+using System.Net;
 using ItDoku.Collectors.Discovery;
 using ItDoku.Collectors.Snmp;
 using ItDoku.Collectors.Vsphere;
@@ -18,6 +19,9 @@ public sealed class RunSession : IDisposable
 {
     private readonly JsonlAuditSink _auditFile;
     private readonly IProgress<RunEvent> _progress;
+    /// <summary>DNS-Server des Kunden, die gefragt werden dürfen (im Zielbereich); die übrigen meldet der Lauf am Anfang.</summary>
+    private readonly IReadOnlyList<IPAddress> _dnsServers = [];
+    private readonly IReadOnlyList<string> _dnsProblems = [];
 
     public ProjectDefinition Project { get; }
     public RunStore Store { get; }
@@ -46,6 +50,7 @@ public sealed class RunSession : IDisposable
                 SshHostKeys = new SshHostKeyStore(SshHostKeyStore.PathIn(RunStore.CustomerDirectory(project.OutputDirectory, project.Customer))),
                 TlsCertificates = new TlsCertificateStore(TlsCertificateStore.PathIn(RunStore.CustomerDirectory(project.OutputDirectory, project.Customer))),
             };
+            (_dnsServers, _dnsProblems) = DnsNames.Usable(scope, project.DnsServers);
             Store.WriteJson("project.json", project);
             Store.WriteJson("run.json", new RunInfo(project.Customer, Started, RunId));
         }
@@ -61,11 +66,14 @@ public sealed class RunSession : IDisposable
     /// <param name="found">Jedes gefundene System sofort (Liste im Assistenten wächst während der Suche).</param>
     public async Task<IReadOnlyList<Target>> DiscoverAsync(DiscoveryOptions? options, CancellationToken ct, IProgress<Target>? found = null)
     {
+        ReportDnsProblems();
         var service = new DiscoveryService(Transport, new LoggingProgress(_progress, Store));
         var ranges = Project.Ranges.Select(IpRange.Parse).ToArray();
+        options ??= new DiscoveryOptions();
+        if (options.DnsServers.Count == 0 && _dnsServers.Count > 0) options = options.WithDnsServers(_dnsServers);
         // Eine frühere, vollständige Suche in diesem Laufordner gilt nicht mehr, sobald neu gesucht wird.
         File.Delete(Path.Combine(Store.Directory, SearchRecord.FileName));
-        var targets = await service.DiscoverAsync(ranges, options ?? new DiscoveryOptions(), ct, found).ConfigureAwait(false);
+        var targets = await service.DiscoverAsync(ranges, options, ct, found).ConfigureAwait(false);
         Store.WriteJson("targets.json", targets);
         // Nur eine zu Ende gelaufene Suche: Danach ist „nicht gefunden“ eine Aussage (für den Laufvergleich).
         if (!ct.IsCancellationRequested)
@@ -89,6 +97,7 @@ public sealed class RunSession : IDisposable
             Store.WriteJson("project.json", Project.WithNetworkDevices(entries));
         }
         targets = DeviceList.Apply(targets, entries, deselected);
+        targets = await ResolveNamesAsync(targets, ct).ConfigureAwait(false);
         Store.WriteJson("targets.json", targets);
         // Abgewählt heißt gefunden, aber bewusst nicht gelesen: Der Laufvergleich meldet sie als „nicht vergleichbar“, nicht als entfernt.
         if (deselected is { Count: > 0 }) Store.WriteJson(DeselectedTargets.FileName, deselected.ToArray());
@@ -196,6 +205,51 @@ public sealed class RunSession : IDisposable
         }
         return [.. kept.Values];
     }
+
+    private bool _dnsProblemsReported;
+
+    /// <summary>
+    /// Einmal je Lauf: angegebene DNS-Server, die nicht gefragt werden (kein IP, außerhalb des Bereichs). Assistent und Befehlszeile
+    /// lehnen solche Angaben schon ab (RunPlanning.Validate); das hier sichert andere Aufrufer ab.
+    /// </summary>
+    private void ReportDnsProblems()
+    {
+        if (_dnsProblemsReported) return;
+        _dnsProblemsReported = true;
+        foreach (var p in _dnsProblems) Report(RunEventLevel.Warning, "DNS", p, "dns");
+    }
+
+    /// <summary>
+    /// DNS-Namen für Ziele ohne Suche (von Hand, aus dem Kundenprofil, Netzwerkgeräte-Liste), nur zur Anzeige: Wer eine IP einträgt,
+    /// verbindet weiter über sie. Nur Ziele im Bereich (eine Abfrage nennt die Adresse dem DNS-Server). Schreibt in Kopien: Die
+    /// übergebenen Ziele gehören dem Aufrufer (Assistent), und der Lauf läuft in einem anderen Thread.
+    /// </summary>
+    private async Task<IReadOnlyList<Target>> ResolveNamesAsync(IReadOnlyList<Target> targets, CancellationToken ct)
+    {
+        ReportDnsProblems();
+        var names = new DnsNames(Transport, _dnsServers, DnsNames.QueryTimeout);
+        var open = targets.Select((t, i) => (Target: t, Index: i))
+            .Where(x => !x.Target.Excluded && !x.Target.Fingerprints.ContainsKey(TargetFacts.DnsCheck)
+                        && IPAddress.TryParse(x.Target.Address, out var ip) && Transport.Scope.Check(ip).Allowed)
+            .ToList();
+        if (!names.Active || open.Count == 0) return targets;
+        Report(RunEventLevel.Info, "DNS", $"DNS-Namen für {open.Count} {(open.Count == 1 ? "System" : "Systeme")} ermitteln …", "dns");
+        var results = new DnsNames.Result?[open.Count];
+        await Parallel.ForEachAsync(Enumerable.Range(0, open.Count), new ParallelOptions { MaxDegreeOfParallelism = DnsParallelism, CancellationToken = ct },
+            async (k, token) => results[k] = await names.LookupAsync(IPAddress.Parse(open[k].Target.Address), token, connect: false).ConfigureAwait(false)).ConfigureAwait(false);
+        var list = targets.ToList();
+        for (var k = 0; k < open.Count; k++)
+        {
+            if (results[k] is not { } r) continue;
+            var copy = DeviceList.Copy(open[k].Target);
+            DnsNames.Apply(copy, r);
+            list[open[k].Index] = copy;
+        }
+        return list;
+    }
+
+    /// <summary>Gleichzeitige Namensabfragen: genug für einige Hundert Systeme in Sekunden, ohne den DNS-Server zu fluten.</summary>
+    private const int DnsParallelism = 8;
 
     private void Report(RunEventLevel level, string target, string message, string collector = RvToolsImport.CollectorName)
     {

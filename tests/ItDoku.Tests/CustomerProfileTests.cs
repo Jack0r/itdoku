@@ -126,7 +126,8 @@ public sealed class CustomerProfileTests : IDisposable
     public void Profile_of_a_newer_version_is_not_overwritten()
     {
         Directory.CreateDirectory(CustomerDir);
-        const string newer = "{ \"Version\": 2, \"Customer\": \"ZZZ QA Kunde\", \"Tresor\": { \"Datei\": \"tresor.bin\" } }";
+        // Immer eine Version über der aktuellen: Mit jedem neuen Feld steigt CurrentVersion (2: DNS-Server).
+        var newer = $"{{ \"Version\": {CustomerProfile.CurrentVersion + 1}, \"Customer\": \"ZZZ QA Kunde\", \"Tresor\": {{ \"Datei\": \"tresor.bin\" }} }}";
         File.WriteAllText(ProfilePath, newer);
         Assert.NotNull(CustomerProfiles.Load(Output, Customer)); // Anzeigen geht
         Assert.Throws<IOException>(() => CustomerProfiles.Update(Output, Customer, p => p.Ranges = ["192.0.2.0/24"]));

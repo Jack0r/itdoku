@@ -39,6 +39,11 @@ public sealed class ProjectDefinition
     /// Linux-Server mit OpenSSH melden und kein SNMP haben (Aruba-CX, Dell OS10); sonst erkennt ITDoku sie selbst.
     /// </summary>
     public List<NetworkDeviceEntry> NetworkDevices { get; set; } = [];
+    /// <summary>
+    /// DNS-Server des Kunden (IP-Adressen im Zielbereich) für Namen per Rückwärtsauflösung. Leer: wie bisher der
+    /// Windows-Resolver, und nur, wenn der Rechner private DNS-Server nutzt.
+    /// </summary>
+    public List<string> DnsServers { get; set; } = [];
 
     /// <summary>Flache Kopie mit anderer Geräteliste (für project.json eines Laufs, ohne das Projekt des Aufrufers zu ändern).</summary>
     public ProjectDefinition WithNetworkDevices(IEnumerable<NetworkDeviceEntry> devices)

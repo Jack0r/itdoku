@@ -20,10 +20,10 @@ namespace ItDoku.Collectors.Discovery;
 public sealed class DiscoveryOptions
 {
     /// <summary>
-    /// Geprüfte Ports. 22 SSH, 80/443 Web/Redfish, 88/389 Domänencontroller (Kerberos, LDAP), 135/445 Windows,
+    /// Geprüfte Ports. 22 SSH, 53 DNS (Vorschlag als DNS-Server des Kunden), 80/443 Web/Redfish, 88/389 Domänencontroller (Kerberos, LDAP), 135/445 Windows,
     /// 161 ist UDP (SNMP, über Profile), 623 IPMI ist UDP, 5985/5986 WinRM, 8006 Proxmox, 9392 Veeam (Konsole), 9419 Veeam (REST-API ab v12), 902 ESXi.
     /// </summary>
-    public IReadOnlyList<int> TcpPorts { get; init; } = [22, 80, 88, 135, 389, 443, 445, 902, 5985, 5986, 8006, 9392, 9419];
+    public IReadOnlyList<int> TcpPorts { get; init; } = [22, 53, 80, 88, 135, 389, 443, 445, 902, 5985, 5986, 8006, 9392, 9419];
     public TimeSpan ProbeTimeout { get; init; } = TimeSpan.FromMilliseconds(1500);
     /// <summary>Gleichzeitig geprüfte Hosts (begrenzt die Last und EDR-Auffälligkeit).</summary>
     public int Parallelism { get; init; } = 32;
@@ -31,6 +31,17 @@ public sealed class DiscoveryOptions
     public int MaxHosts { get; init; } = 4096;
     public bool UsePing { get; init; } = true;
     public bool ReverseDns { get; init; } = true;
+    /// <summary>DNS-Server des Kunden (schon geprüft, siehe <see cref="DnsNames.Usable"/>); leer: Windows-Resolver bei privatem DNS.</summary>
+    public IReadOnlyList<IPAddress> DnsServers { get; init; } = [];
+    /// <summary>Nur für Tests (Antwortgeber auf localhost).</summary>
+    internal int DnsPort { get; init; } = 53;
+
+    /// <summary>Gleiche Einstellungen mit den DNS-Servern des Projekts.</summary>
+    internal DiscoveryOptions WithDnsServers(IReadOnlyList<IPAddress> servers) => new()
+    {
+        TcpPorts = TcpPorts, ProbeTimeout = ProbeTimeout, Parallelism = Parallelism, MaxHosts = MaxHosts, UsePing = UsePing,
+        ReverseDns = ReverseDns, NetBios = NetBios, DnsServers = servers, DnsPort = DnsPort,
+    };
     /// <summary>NetBIOS-Name abfragen (UDP 137, jedes erreichbare Gerät).</summary>
     public bool NetBios { get; init; } = true;
 }
@@ -63,9 +74,11 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
         if (hosts.Length > options.MaxHosts)
             throw new InvalidOperationException($"Mehr als {options.MaxHosts} Adressen (Limit). Bereiche verkleinern.");
 
-        var useDns = options.ReverseDns && SafeDns.DnsIsPrivate();
-        if (options.ReverseDns && !useDns)
-            Report(RunEventLevel.Warning, $"DNS-Rückwärtsauflösung abgeschaltet: Der Rechner nutzt öffentliche DNS-Server ({string.Join(", ", SafeDns.PublicDnsServers())}).");
+        var names = options.ReverseDns ? new DnsNames(transport, options.DnsServers, DnsNames.QueryTimeout, options.DnsPort) : null;
+        if (names is { Active: false })
+            Report(RunEventLevel.Warning, $"DNS-Rückwärtsauflösung abgeschaltet: Der Rechner nutzt DNS-Server außerhalb des internen Netzes ({string.Join(", ", SafeDns.PublicDnsServers())}; "
+                                          + "auch lokale Weiterleiter wie 127.0.0.1 leiten meist ins Internet weiter), und es gibt keinen nutzbaren DNS-Server des Kunden.");
+        if (names is { Active: false }) names = null;
 
         Report(RunEventLevel.Info, $"Suche in {hosts.Length} Adressen ({string.Join(", ", rangeList.Select(r => r.Text))})");
         // Einmal je Suche: Die Liste der eigenen Netzwerkkarten zu lesen ist unter Windows teuer.
@@ -74,7 +87,7 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
         var done = 0;
         await Parallel.ForEachAsync(hosts, new ParallelOptions { MaxDegreeOfParallelism = options.Parallelism, CancellationToken = ct }, async (ip, token) =>
         {
-            var target = await ProbeHostAsync(ip, options, useDns, own, token).ConfigureAwait(false);
+            var target = await ProbeHostAsync(ip, options, names, own, token).ConfigureAwait(false);
             var n = Interlocked.Increment(ref done);
             if (target is not null)
             {
@@ -93,7 +106,7 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
         return result;
     }
 
-    internal async Task<Target?> ProbeHostAsync(IPAddress ip, DiscoveryOptions options, bool useDns, IReadOnlyDictionary<IPAddress, string> own, CancellationToken ct)
+    internal async Task<Target?> ProbeHostAsync(IPAddress ip, DiscoveryOptions options, DnsNames? names, IReadOnlyDictionary<IPAddress, string> own, CancellationToken ct)
     {
         var pingTask = options.UsePing ? SafeProbe.PingAsync(transport, ip, options.ProbeTimeout, ct) : Task.FromResult<SafeProbe.PingResult?>(null);
         var portTasks = options.TcpPorts.Select(async p => (Port: p, Open: await SafeProbe.TcpOpenAsync(transport, ip, p, options.ProbeTimeout, ct).ConfigureAwait(false))).ToArray();
@@ -109,9 +122,19 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
             if (ping.Ttl is { } ttl) target.Fingerprints[TargetFacts.PingTtl] = ttl.ToString(CultureInfo.InvariantCulture);
         }
 
-        var dnsTask = useDns ? SafeDns.ReverseLookupAsync(ip, ct) : Task.FromResult<string?>(null);
-        await AddDisplayFactsAsync(target, ip, options, own, ct).ConfigureAwait(false);
-        target.HostName = await dnsTask.ConfigureAwait(false);
+        var dnsTask = names is null ? Task.FromResult<DnsNames.Result?>(null) : names.LookupAsync(ip, ct);
+        try
+        {
+            await AddDisplayFactsAsync(target, ip, options, own, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Die DNS-Abfrage läuft noch: ihren Fehler beobachten, sonst meldet ihn die Laufzeit später als unbeobachtet.
+            _ = dnsTask.ContinueWith(t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            throw;
+        }
+        // Erst nach den übrigen Merkmalen eintragen: Beide schreiben in dieselben Merkmale.
+        if (await dnsTask.ConfigureAwait(false) is { } dns) DnsNames.Apply(target, dns);
 
         if (open.Contains(22))
         {

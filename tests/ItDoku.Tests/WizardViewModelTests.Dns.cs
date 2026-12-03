@@ -1,0 +1,157 @@
+using System.Net;
+using System.Text.Json;
+using ItDoku.Core.Model;
+using ItDoku.ViewModels;
+
+namespace ItDoku.Tests;
+
+/// <summary>
+/// DNS-Server des Kunden im Assistenten: Vorschläge ohne DNS-Abfrage (DNS-Server des Rechners ersetzt), Übernehmen, Laufprüfung,
+/// Profil laden und speichern. Testdaten anonymisiert (ZZZ QA, 10.0.0.x).
+/// </summary>
+public sealed partial class WizardViewModelTests
+{
+    private static Target Dc(string address) =>
+        new() { Address = address, HostName = "zzzqa-dc01.example.invalid", OpenPorts = [88, 135, 389, 445], Kind = TargetKind.Windows };
+
+    [Fact]
+    public async Task Dns_suggestions_without_devices_come_from_this_computer()
+    {
+        var (vm, _, _) = Create();
+        vm.LocalDnsServers = () => [IPAddress.Parse("10.0.0.1"), IPAddress.Parse("192.168.178.1")];
+        await vm.SuggestDnsServersCommand.ExecuteAsync(null);
+        Assert.Equal(["10.0.0.1", "192.168.178.1"], vm.DnsSuggestions.Select(s => s.Address));
+        Assert.All(vm.DnsSuggestions, s => Assert.Equal("DNS-Server dieses Rechners", s.Reason));
+        Assert.False(vm.DnsSuggestions[0].HasProblem);
+        Assert.True(vm.DnsSuggestions[1].HasProblem); // außerhalb von 10.0.0.0/24
+        Assert.Contains("Bereich ergänzen", vm.DnsSuggestions[1].Problem);
+        Assert.Contains("Domänencontroller zuerst", vm.DnsSuggestStatus);
+
+        // Gegenprobe: ohne Server am Rechner, ohne Suche und ohne früheren Lauf keine Vorschläge, mit Hinweis.
+        vm.LocalDnsServers = () => [];
+        await vm.SuggestDnsServersCommand.ExecuteAsync(null);
+        Assert.Empty(vm.DnsSuggestions);
+        Assert.StartsWith("Keine Vorschläge. Nach einer Gerätesuche", vm.DnsSuggestStatus);
+    }
+
+    [Fact]
+    public async Task Dns_suggestions_put_found_domain_controllers_first()
+    {
+        var (vm, engine, _) = Create();
+        vm.LocalDnsServers = () => [IPAddress.Parse("10.0.0.1")];
+        engine.Discover = _ => Task.FromResult<IReadOnlyList<Target>>([WindowsServer("10.0.0.10"), Dc("10.0.0.20")]);
+        await GoToTargets(vm);
+        await vm.SuggestDnsServersCommand.ExecuteAsync(null);
+        Assert.Equal(["10.0.0.20", "10.0.0.1"], vm.DnsSuggestions.Select(s => s.Address));
+        Assert.StartsWith("Domänencontroller zzzqa-dc01.example.invalid", vm.DnsSuggestions[0].Reason);
+    }
+
+    [Fact]
+    public async Task Dns_suggestions_read_the_latest_run_of_the_customer()
+    {
+        using var tmp = new TempDir();
+        var output = Path.Combine(tmp.Path, "Ausgabe");
+        var customerDir = RunStore.CustomerDirectory(output, "ZZZ QA Kunde");
+        var older = MakeRun(Path.Combine(customerDir, "2026-05-04_090000"), RunA, Guid.NewGuid());
+        var newer = MakeRun(Path.Combine(customerDir, "2026-05-11_090000"), RunB, Guid.NewGuid());
+        File.WriteAllText(Path.Combine(older, "targets.json"), JsonSerializer.Serialize(new[] { Dc("10.0.0.30") }, RunStore.Json));
+        File.WriteAllText(Path.Combine(newer, "targets.json"), JsonSerializer.Serialize(new[] { Dc("10.0.0.20") }, RunStore.Json));
+        CustomerProfiles.Update(output, "ZZZ QA Kunde", p => p.Ranges = ["10.0.0.0/24"]);
+        var (vm, _, _) = CreateWith(new FileCustomerProfiles(), output);
+        vm.LocalDnsServers = () => [];
+        await vm.LoadProfileCommand.ExecuteAsync(null);
+        Assert.Equal(2, vm.ProfileRuns.Count(r => r.Found));
+
+        await vm.SuggestDnsServersCommand.ExecuteAsync(null);
+        // Nur der jüngste Lauf: der DC des älteren steht nicht da.
+        Assert.Equal(["10.0.0.20"], vm.DnsSuggestions.Select(s => s.Address));
+    }
+
+    [Fact]
+    public async Task Adding_a_suggestion_appends_it_once_and_removes_it_from_the_list()
+    {
+        var (vm, _, _) = Create();
+        vm.LocalDnsServers = () => [IPAddress.Parse("10.0.0.1"), IPAddress.Parse("10.0.0.2")];
+        vm.DnsServersText = "10.0.0.3";
+        await vm.SuggestDnsServersCommand.ExecuteAsync(null);
+        var first = vm.DnsSuggestions[0];
+        vm.AddDnsServerCommand.Execute(first);
+        Assert.Equal("10.0.0.3" + Environment.NewLine + "10.0.0.1", vm.DnsServersText);
+        Assert.DoesNotContain(first, vm.DnsSuggestions);
+        Assert.Single(vm.DnsSuggestions);
+
+        // Schon eingetragen: nicht doppelt. null: nichts.
+        vm.AddDnsServerCommand.Execute(first);
+        Assert.Equal("10.0.0.3" + Environment.NewLine + "10.0.0.1", vm.DnsServersText);
+        vm.AddDnsServerCommand.Execute(null);
+        Assert.Single(vm.DnsSuggestions);
+
+        // Eingetragene werden beim nächsten Vorschlagen nicht wieder genannt.
+        await vm.SuggestDnsServersCommand.ExecuteAsync(null);
+        Assert.Equal(["10.0.0.2"], vm.DnsSuggestions.Select(s => s.Address));
+    }
+
+    [Fact]
+    public async Task Dns_suggestions_are_cleared_on_other_customer_output_or_new_run()
+    {
+        var (vm, _, _) = Create();
+        vm.LocalDnsServers = () => [IPAddress.Parse("10.0.0.1")];
+        async Task Suggest()
+        {
+            await vm.SuggestDnsServersCommand.ExecuteAsync(null);
+            Assert.Single(vm.DnsSuggestions); // Positivkontrolle vor jedem Wechsel
+            Assert.NotEqual("", vm.DnsSuggestStatus);
+        }
+
+        await Suggest();
+        vm.Customer = "ZZZ QA Anderer";
+        Assert.Empty(vm.DnsSuggestions);
+        Assert.Equal("", vm.DnsSuggestStatus);
+
+        await Suggest();
+        vm.OutputDirectory = @"X:\Andere Ausgabe";
+        Assert.Empty(vm.DnsSuggestions);
+        Assert.Equal("", vm.DnsSuggestStatus);
+
+        await Suggest();
+        vm.NewRunCommand.Execute(null);
+        Assert.Empty(vm.DnsSuggestions);
+        Assert.Equal("", vm.DnsSuggestStatus);
+    }
+
+    [Fact]
+    public async Task Dns_servers_go_into_the_run_and_invalid_ones_stop_on_the_first_step()
+    {
+        var (vm, engine, _) = Create();
+        vm.DnsServersText = "zzzqa-dc01.example.invalid";
+        await vm.NextCommand.ExecuteAsync(null);
+        Assert.Equal(WizardStep.Project, vm.Step);
+        Assert.Contains("bitte als IP-Adresse", vm.Error);
+        Assert.Equal(0, engine.Starts);
+
+        // Gegenprobe: IP im Bereich geht weiter und steht im Projekt des Laufs.
+        vm.DnsServersText = "10.0.0.3" + Environment.NewLine + "10.0.0.2";
+        await GoToTargets(vm);
+        Assert.Equal(["10.0.0.3", "10.0.0.2"], engine.LastRun!.Project.DnsServers);
+    }
+
+    [Fact]
+    public async Task Dns_servers_are_loaded_from_and_saved_into_the_profile()
+    {
+        var profiles = new FakeProfiles();
+        profiles.Put(FakeOutput, new CustomerProfile { Customer = "ZZZ QA Kunde", Ranges = ["10.0.0.0/24"], DnsServers = ["10.0.0.2", "10.0.0.3"] });
+        var (vm, _, _) = CreateWith(profiles);
+        Assert.Equal("", vm.DnsServersText); // Gegenprobe: erst auf Knopfdruck
+        await vm.LoadProfileCommand.ExecuteAsync(null);
+        Assert.Equal("10.0.0.2" + Environment.NewLine + "10.0.0.3", vm.DnsServersText);
+        Assert.Contains("2 DNS-Server", vm.ProfileStatus);
+
+        vm.DnsServersText = "10.0.0.4";
+        vm.ManualTargetsText = "10.0.0.5";
+        vm.UseDiscovery = false;
+        await GoToTargets(vm);
+        await vm.NextCommand.ExecuteAsync(null);
+        Assert.Equal(WizardStep.Result, vm.Step);
+        Assert.Equal(["10.0.0.4"], profiles.Load(FakeOutput, "ZZZ QA Kunde")!.DnsServers);
+    }
+}

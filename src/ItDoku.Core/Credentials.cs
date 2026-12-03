@@ -168,8 +168,8 @@ public sealed class CredentialProfile
     /// Nur an diese Adressen (im Assistenten markierte Geräte); null = an alle passenden Ziele wie bisher. Schränkt nur ein:
     /// Art, Zweck und alle übrigen Regeln gelten zusätzlich. Unveränderlich, weil laufende Abfragen das Profil lesen, während
     /// die Oberfläche bedienbar bleibt. Adressen ohne Leerraum, Groß-/Kleinschreibung egal (wie DeviceList.SameAddress).
-    /// Verglichen wird die Adresse des Ziels. Windows, AD und Veeam verbinden aber über dessen DNS-Namen (Target.ConnectName,
-    /// aus der Rückwärtsauflösung der Suche); zeigt der Name auf einen anderen Rechner, geht das Profil dorthin (wie bisher).
+    /// Verglichen wird die Adresse des Ziels. Windows, AD und Veeam verbinden aber über dessen DNS-Namen (Target.ConnectName, aus
+    /// der Rückwärtsauflösung der Suche, nur wenn Windows den Namen auf genau diese eine Adresse auflöst; siehe DnsNames).
     /// </summary>
     public IReadOnlySet<string>? RestrictTo
     {

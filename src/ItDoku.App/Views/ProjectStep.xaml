@@ -40,6 +40,33 @@
                                  Text="{Binding ExclusionsText, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" MinHeight="52" VerticalScrollBarVisibility="Auto" Margin="0,4,0,4" />
                         <TextBlock Style="{StaticResource Hint}" Text="Adressen oder Bereiche, die nie abgefragt werden." />
                         <CheckBox Content="Systeme in den Zielbereichen suchen (Ping und Port-Prüfung)" IsChecked="{Binding UseDiscovery}" />
+                        <TextBlock Style="{StaticResource Label}" Text="DNS-Server des Kunden (optional)" Margin="0,12,0,0" />
+                        <DockPanel Margin="0,4,0,4">
+                            <Button DockPanel.Dock="Right" AutomationProperties.AutomationId="SuggestDns" Content="Vorschlagen" Command="{Binding SuggestDnsServersCommand}"
+                                    Margin="8,0,0,0" VerticalAlignment="Top" />
+                            <TextBox AutomationProperties.AutomationId="DnsServers" AutomationProperties.Name="DNS-Server des Kunden" FontFamily="{StaticResource Mono}"
+                                     Text="{Binding DnsServersText, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" MinHeight="52" VerticalScrollBarVisibility="Auto" />
+                        </DockPanel>
+                        <TextBlock Style="{StaticResource Hint}" Text="IP-Adressen im Zielbereich, eine je Zeile, in dieser Reihenfolge gefragt; in AD-Domänen die Domänencontroller. Leer: Namen über die DNS-Server dieses Rechners, nur wenn sie privat sind." />
+                        <TextBlock Style="{StaticResource Hint}" AutomationProperties.AutomationId="DnsSuggestStatus" Text="{Binding DnsSuggestStatus}"
+                                   Visibility="{Binding DnsSuggestStatus, Converter={StaticResource TextVisible}}" />
+                        <ItemsControl AutomationProperties.AutomationId="DnsSuggestions" ItemsSource="{Binding DnsSuggestions}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="0,4,0,0">
+                                        <Button DockPanel.Dock="Right" Content="Übernehmen" MinWidth="0" Margin="8,0,0,0" VerticalAlignment="Top"
+                                                AutomationProperties.Name="{Binding Address, StringFormat='DNS-Server {0} übernehmen'}"
+                                                Command="{Binding DataContext.AddDnsServerCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                CommandParameter="{Binding}" />
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource MonoText}" Text="{Binding Address}" />
+                                            <TextBlock Style="{StaticResource Hint}" Text="{Binding Reason}" />
+                                            <TextBlock Style="{StaticResource HintWarning}" Text="{Binding Problem}" Visibility="{Binding HasProblem, Converter={StaticResource BoolVisible}}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                     </StackPanel>
                 </Border>
 

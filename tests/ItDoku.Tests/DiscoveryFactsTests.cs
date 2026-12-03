@@ -560,7 +560,7 @@ public sealed class DiscoveryFactsTests
             var discovery = new DiscoveryService(new TransportSettings(ScopePolicy.Parse(["127.0.0.1"]), audit), new SyncProgress<RunEvent>(_ => { }));
             var own = new Dictionary<IPAddress, string> { [IPAddress.Loopback] = DocMac };
             var withNetBios = new DiscoveryOptions { TcpPorts = [open], UsePing = true, ReverseDns = false };
-            var t = await discovery.ProbeHostAsync(IPAddress.Loopback, withNetBios, false, own, Ct);
+            var t = await discovery.ProbeHostAsync(IPAddress.Loopback, withNetBios, null, own, Ct);
             Assert.NotNull(t);
             Assert.NotNull(t.Fingerprint(TargetFacts.PingMs));
             Assert.NotNull(t.Fingerprint(TargetFacts.PingTtl));
@@ -571,7 +571,7 @@ public sealed class DiscoveryFactsTests
 
             // Gegenprobe: ohne Ping keine Pingzeit, ohne NetBIOS-Abfrage nennt das Audit sie nicht
             var noPing = new DiscoveryOptions { TcpPorts = [open], UsePing = false, ReverseDns = false, NetBios = false };
-            var t2 = await discovery.ProbeHostAsync(IPAddress.Loopback, noPing, false, new Dictionary<IPAddress, string>(), Ct);
+            var t2 = await discovery.ProbeHostAsync(IPAddress.Loopback, noPing, null, new Dictionary<IPAddress, string>(), Ct);
             Assert.NotNull(t2);
             Assert.Null(t2.Fingerprint(TargetFacts.PingMs));
             Assert.Null(t2.Fingerprint(TargetFacts.Mac)); // Loopback steht in keiner Nachbartabelle

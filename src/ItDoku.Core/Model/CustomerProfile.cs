@@ -11,8 +11,11 @@ namespace ItDoku.Core.Model;
 public sealed class CustomerProfile
 {
     public const string FileName = "kunde.json";
-    /// <summary>Aufbau der Datei; ein späteres ITDoku erkennt daran ältere Profile.</summary>
-    public const int CurrentVersion = 1;
+    /// <summary>
+    /// Aufbau der Datei; ein späteres ITDoku erkennt daran ältere Profile. Steigt mit jedem neuen Feld: Ein älteres ITDoku würde es
+    /// beim Zurückschreiben still verlieren und lehnt das Profil deshalb ab. 2: DNS-Server des Kunden.
+    /// </summary>
+    public const int CurrentVersion = 2;
 
     public int Version { get; set; } = CurrentVersion;
     public string Customer { get; set; } = "";
@@ -25,6 +28,8 @@ public sealed class CustomerProfile
     public bool UseDiscovery { get; set; } = true;
     /// <summary>Liste „Adresse=Plattform“ unter „Erweitert“.</summary>
     public List<NetworkDeviceEntry> NetworkDevices { get; set; } = [];
+    /// <summary>DNS-Server des Kunden (IP-Adressen) für die Namen der Geräte; leer: Windows-Resolver wie bisher.</summary>
+    public List<string> DnsServers { get; set; } = [];
 
     public int Parallelism { get; set; } = ProjectDefinition.DefaultParallelism;
     public int ConnectionTimeoutSeconds { get; set; } = new ProjectDefinition().ConnectionTimeoutSeconds;
@@ -151,6 +156,7 @@ public static class CustomerProfiles
         p.ManualTargets = now.ManualTargets;
         p.UseDiscovery = now.UseDiscovery;
         p.NetworkDevices = now.NetworkDevices;
+        p.DnsServers = now.DnsServers;
         p.Parallelism = now.Parallelism;
         p.ConnectionTimeoutSeconds = now.ConnectionTimeoutSeconds;
         p.CollectorTimeoutMinutes = now.CollectorTimeoutMinutes;
@@ -199,6 +205,7 @@ public static class CustomerProfiles
         p.Deselected = Clean(p.Deselected);
         p.KnownTargets = Clean(p.KnownTargets);
         p.RunLocations = Clean(p.RunLocations);
+        p.DnsServers = Clean(p.DnsServers);
         p.NetworkDevices = p.NetworkDevices?.Where(e => e is { Address: not null, Platform: not null }).ToList() ?? [];
         p.DevicePlatforms = p.DevicePlatforms?.Where(e => e is { Address: not null, Platform: not null }).ToList() ?? [];
         p.Credentials = p.Credentials?.Where(c => c is { Name: not null }).ToList() ?? [];
@@ -227,6 +234,7 @@ public static class ProfileChanges
         Check("Systeme von Hand", before.ManualTargets, now.ManualTargets);
         Check("Suche", before.UseDiscovery, now.UseDiscovery);
         Check("Liste der Netzwerkgeräte", before.NetworkDevices, now.NetworkDevices);
+        Check("DNS-Server", before.DnsServers, now.DnsServers);
         Check("Einstellungen", Settings(before), Settings(now));
         Check("Plattformen", Sorted(before.DevicePlatforms), Sorted(now.DevicePlatforms));
         Check("abgewählte Geräte", Sorted(before.Deselected), Sorted(now.Deselected));

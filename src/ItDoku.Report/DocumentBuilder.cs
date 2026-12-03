@@ -63,7 +63,7 @@ public static partial class DocumentBuilder
 
         // Vorschläge aus den schon gefilterten Rohdaten: Ausgeblendete Geräte liefern keine eigenen Befunde (Umgebungs-Abfragen wie
         // AD oder vCenter können sie weiter nennen, wie im Kapitel). Befunde ausgeblendeter Kapitel lässt Apply weg.
-        if (redaction is not null) DocumentRedaction.Apply(doc, redaction, SuggestFindings(outputs, redaction.Redaction.Thresholds));
+        if (redaction is not null) DocumentRedaction.Apply(doc, redaction, SuggestFindings(outputs, redaction.Redaction.Thresholds, targets));
         return doc;
     }
 

@@ -238,6 +238,9 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
 
     private void ClearKnownPeers()
     {
+        // Vorschläge gehören zum Kunden (DCs aus dessen Läufen).
+        DnsSuggestions.Clear();
+        DnsSuggestStatus = "";
         if (KnownPeerItems.Count == 0) return;
         KnownPeerItems.Clear();
         KnownPeersStatus = "Kunde oder Ausgabeordner geändert: bitte neu anzeigen.";
@@ -305,6 +308,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
             SnmpCapture = SnmpCapture.Value,
             LinuxSudo = LinuxSudo,
             NetworkDevices = RunPlanning.ParseNetworkDevices(NetworkDevicesText),
+            DnsServers = RunPlanning.SplitList(DnsServersText),
             RvToolsFiles = [.. RvToolsFiles],
         };
         var manual = RunPlanning.SplitList(ManualTargetsText);
@@ -993,6 +997,8 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     private void NewRun()
     {
         CloseRun();
+        DnsSuggestions.Clear();
+        DnsSuggestStatus = "";
         foreach (var c in Credentials)
         {
             c.Profile.DisposeSecrets();

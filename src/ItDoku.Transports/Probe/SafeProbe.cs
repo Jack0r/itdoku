@@ -137,31 +137,132 @@ public static class SafeProbe
 /// </summary>
 public static class SafeDns
 {
-    public static IReadOnlyList<IPAddress> PublicDnsServers() =>
-        NetworkInterface.GetAllNetworkInterfaces()
-            .Where(n => n.OperationalStatus == OperationalStatus.Up)
-            .SelectMany(n => n.GetIPProperties().DnsAddresses)
-            .Where(a => !ScopePolicy.IsPrivate(a))
-            .Distinct()
-            .ToArray();
-
-    public static bool DnsIsPrivate() => PublicDnsServers().Count == 0;
-
-    public static async Task<string?> ReverseLookupAsync(IPAddress ip, CancellationToken ct)
+    /// <summary>DNS-Server des Rechners, die nicht im internen Netz liegen (siehe <see cref="DnsIsPrivate"/>); für Meldungen.</summary>
+    public static IReadOnlyList<IPAddress> PublicDnsServers()
     {
+        try
+        {
+            return NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == OperationalStatus.Up)
+                .SelectMany(n => n.GetIPProperties().DnsAddresses)
+                .Where(a => !IsInternalDnsServer(a))
+                .Distinct()
+                .ToArray();
+        }
+        catch (NetworkInformationException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// Fragt ITDoku den Windows-Resolver? Nur, wenn jeder DNS-Server des Rechners im internen Netz liegt (RFC 1918, ULA): Ein
+    /// lokaler Weiterleiter (127.x, ::1, etwa ein VPN- oder Filter-Client), Link-Local oder CGNAT (100.64/10, z. B. Tailscale)
+    /// leitet meist ins Internet weiter. Nennt Windows die Netzwerkkarten nicht, wird ebenfalls nichts gefragt.
+    /// </summary>
+    public static bool DnsIsPrivate()
+    {
+        // Je Abfrage gefragt, aber das Lesen aller Netzwerkkarten ist teuer (Suche: mehrere Abfragen je Adresse); kurz gemerkt.
+        if (_privateCache is { } cached && Environment.TickCount64 - cached.At < CacheMs) return cached.Private;
+        bool result;
+        try
+        {
+            result = NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == OperationalStatus.Up)
+                .SelectMany(n => n.GetIPProperties().DnsAddresses)
+                .All(IsInternalDnsServer);
+        }
+        catch (NetworkInformationException)
+        {
+            result = false;
+        }
+        _privateCache = new PrivateCheck(Environment.TickCount64, result);
+        return result;
+    }
+
+    private const long CacheMs = 30_000;
+    private sealed record PrivateCheck(long At, bool Private);
+    private static volatile PrivateCheck? _privateCache;
+
+    /// <summary>Interne Adresse im engen Sinn: 10/8, 172.16/12, 192.168/16, fc00::/7.</summary>
+    public static bool IsInternalDnsServer(IPAddress ip)
+    {
+        var b = IpRange.Normalize(ip).GetAddressBytes();
+        return b.Length == 4
+            ? b[0] == 10 || b[0] == 172 && (b[1] & 0xF0) == 16 || b[0] == 192 && b[1] == 168
+            : (b[0] & 0xFE) == 0xFC;
+    }
+
+    /// <summary>
+    /// Private DNS-Server der aktiven Netzwerkkarten, als Vorschlag für die DNS-Server des Kunden (liest nur die Einstellung).
+    /// Leer, wenn Windows die Netzwerkkarten nicht nennt: Es ist nur ein Vorschlag.
+    /// </summary>
+    public static IReadOnlyList<IPAddress> PrivateDnsServers()
+    {
+        try
+        {
+            return NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == OperationalStatus.Up)
+                .SelectMany(n => n.GetIPProperties().DnsAddresses)
+                .Where(IsInternalDnsServer)
+                .Select(IpRange.Normalize)
+                .Distinct()
+                .ToArray();
+        }
+        catch (NetworkInformationException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// Rückwärtsauflösung über Windows mit Art des Ergebnisses (für die Gegenprüfung und den Befund „ohne PTR“). Bei öffentlichem
+    /// DNS wird nicht gefragt (<see cref="DnsOutcome.Refused"/>).
+    /// </summary>
+    public static async Task<DnsAnswer> ReverseAsync(IPAddress ip, CancellationToken ct)
+    {
+        if (!DnsIsPrivate()) return DnsAnswer.Of(DnsOutcome.Refused);
         try
         {
             var entry = await Dns.GetHostEntryAsync(ip.ToString(), ct).ConfigureAwait(false);
             // Ungültige PTR-Namen (Leerzeichen, Doppelpunkt …) verwerfen: Sie würden später als Verbindungsname dienen.
-            return string.IsNullOrWhiteSpace(entry.HostName) || entry.HostName == ip.ToString() || !ScopedResolver.IsPlainHostName(entry.HostName)
-                ? null
-                : entry.HostName.ToLowerInvariant();
+            return string.IsNullOrWhiteSpace(entry.HostName) || IPAddress.TryParse(entry.HostName, out _) || !ScopedResolver.IsPlainHostName(entry.HostName)
+                ? DnsAnswer.Of(DnsOutcome.NoData)
+                : new DnsAnswer(DnsOutcome.Answer, [entry.HostName.ToLowerInvariant()], []);
         }
-        catch (SocketException)
+        catch (SocketException ex)
         {
-            return null;
+            return DnsAnswer.Of(Outcome(ex));
         }
     }
+
+    /// <summary>
+    /// Vorwärtsauflösung über Windows: Unter diesen Adressen verbinden WinRM, DCOM und LDAP später. Bei öffentlichem DNS wird
+    /// nicht gefragt: Interne Namen gingen sonst ins Internet.
+    /// </summary>
+    public static async Task<DnsAnswer> ForwardAsync(string name, CancellationToken ct)
+    {
+        if (!SafeDnsClient.IsQueryName(name)) return DnsAnswer.Of(DnsOutcome.Invalid);
+        if (!DnsIsPrivate()) return DnsAnswer.Of(DnsOutcome.Refused);
+        try
+        {
+            var addresses = await Dns.GetHostAddressesAsync(name, ct).ConfigureAwait(false);
+            return addresses.Length == 0 ? DnsAnswer.Of(DnsOutcome.NoData)
+                : new DnsAnswer(DnsOutcome.Answer, [], addresses.Select(IpRange.Normalize).Distinct().ToList());
+        }
+        catch (SocketException ex)
+        {
+            return DnsAnswer.Of(Outcome(ex));
+        }
+    }
+
+    /// <summary>„Host nicht gefunden“ und „keine Daten“ sind verbindliche Antworten; alles andere heißt „nicht beantwortet“.</summary>
+    private static DnsOutcome Outcome(SocketException ex) => ex.SocketErrorCode switch
+    {
+        SocketError.HostNotFound => DnsOutcome.NameError,
+        SocketError.NoData => DnsOutcome.NoData,
+        _ => DnsOutcome.ServerFailure,
+    };
 }
 
 /// <summary>Angezeigte Angaben eines TLS-Zertifikats (gekürzt, ohne Steuerzeichen: Text vom Gerät).</summary>

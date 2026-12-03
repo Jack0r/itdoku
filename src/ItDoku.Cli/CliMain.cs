@@ -62,7 +62,7 @@ internal static class CliMain
     private static readonly Dictionary<string, string[]> AllowedOptions = new(StringComparer.Ordinal)
     {
         ["preflight"] = ["output"],
-        ["run"] = ["customer", "kunde", "rueckfrage", "range", "exclude", "target", "user", "purpose", "storage-device", "token", "snmp-user", "snmp-auth", "snmp-priv", "snmp-community", "output", "rvtools", "ups-runtime", "ups-load", "ups-battery-age", "uplink-macs", "mitschnitt", "ssh-key", "linux-sudo", "network-device", "enable", "firewall-device", "firewall-key", "wlan-device", "wlan-key"],
+        ["run"] = ["customer", "kunde", "rueckfrage", "range", "exclude", "target", "user", "purpose", "storage-device", "token", "snmp-user", "snmp-auth", "snmp-priv", "snmp-community", "output", "rvtools", "ups-runtime", "ups-load", "ups-battery-age", "uplink-macs", "mitschnitt", "ssh-key", "linux-sudo", "network-device", "enable", "firewall-device", "firewall-key", "wlan-device", "wlan-key", "dns"],
         ["report"] = ["run", "customer"],
         ["forget"] = ["customer", "output", "target"],
         ["compare"] = ["run", "old"],
@@ -154,6 +154,7 @@ internal static class CliMain
             Customer = saved?.Customer ?? o.Single("customer") ?? throw new ArgumentException("--customer (oder --kunde) fehlt"),
             Ranges = o.Many("range"),
             Exclusions = o.Many("exclude"),
+            DnsServers = o.Many("dns"),
             OutputDirectory = o.Single("output") ?? RunPlanning.DefaultOutputDirectory,
             RvToolsFiles = o.Many("rvtools").Select(FullPath).ToList(),
             Ups = new UpsThresholds
@@ -421,6 +422,7 @@ internal static class CliMain
         Console.WriteLine($"  Ausnahmen:        {List(project.Exclusions)}");
         Console.WriteLine($"  Systeme von Hand: {List(manualTargets)}");
         Console.WriteLine($"  Geräteliste:      {List(project.NetworkDevices.Select(e => $"{e.Address}={e.Platform}"))}");
+        Console.WriteLine($"  DNS-Server:       {List(project.DnsServers)}");
         Console.WriteLine($"  Plattform je Gerät (aus dem Assistenten): {List(saved.DevicePlatforms.Where(e => DeviceList.Ids.Contains(e.Platform.Trim(), StringComparer.OrdinalIgnoreCase)).Select(e => $"{e.Address}={e.Platform}"))}");
         Console.WriteLine($"  Abgewählt:        {List(saved.Deselected)}");
         Console.WriteLine($"  Vorlagen:         {List(saved.Credentials.Select(c => $"{c.Name} [{Describe(c)}]"))}");
@@ -704,12 +706,12 @@ internal static class CliMain
                            [--snmp-user <Benutzer> … [--snmp-auth sha256|sha384|sha512|sha1|md5]
                             [--snmp-priv aes128|aes192|aes256|des]] [--snmp-community <Bezeichnung> …]
                            [--ups-runtime <Minuten>] [--ups-load <Prozent>] [--ups-battery-age <Jahre>]
-                           [--uplink-macs <Anzahl>] [--mitschnitt gelesen|hersteller]
+                           [--uplink-macs <Anzahl>] [--mitschnitt gelesen|hersteller] [--dns <IP> …]
                 Systeme suchen (oder nur --target abfragen), auslesen und Dokumente erzeugen.
             itdoku-cli run --kunde <Name> [--output <Ordner>] [--rueckfrage ja|nein] [weitere Optionen von run außer --customer]
                 Wiederholungslauf aus dem Kundenprofil (kunde.json im Kundenordner; legt der Assistent beim ersten Lauf
                 eines Kunden an, ein Lauf mit --customer nicht). Aus dem Profil kommen Bereiche, Ausnahmen, Systeme von
-                Hand, Geräteliste, Einstellungen, Abwahl und je Gerät gewählte Plattformen. --range, --exclude, --target
+                Hand, Geräteliste, DNS-Server, Einstellungen, Abwahl und je Gerät gewählte Plattformen. --range, --exclude, --target
                 und die Geräte-Optionen ergänzen sie, Schwellen überschreiben sie; alles wird ins Profil übernommen.
                 Gesucht wird, wenn das Profil es vorsieht oder --range angegeben ist, dann in allen Bereichen (--target
                 schaltet die Suche hier nicht ab). Vor jeder Kennworteingabe zeigt ITDoku, was aus dem Profil kommt, und
@@ -757,6 +759,9 @@ internal static class CliMain
                 die Community wird abgefragt; unverschlüsselt.
                 SNMP-Profile gehen nur an Netzwerkgeräte und nicht erkannte Systeme, v3 vor v2c.
                 --rvtools: RVTools-Export übernehmen; ohne --range und --target nur der Import.
+                --dns: DNS-Server des Kunden (IP-Adresse im Zielbereich) für die Namen der Geräte, mehrfach möglich, in
+                dieser Reihenfolge gefragt; mit --kunde ersetzt es die Server des Profils. Ohne: Windows-Resolver, aber nur,
+                wenn dieser Rechner private DNS-Server nutzt.
                 --ups-runtime <Minuten> (Standard {UpsThresholds.DefaultRuntimeMinutes}), --ups-load <Prozent> ({UpsThresholds.DefaultLoadPercent}), --ups-battery-age <Jahre> ({UpsThresholds.DefaultBatteryAgeYears}):
                 ab wann das Dokument bei USVs auf knappe Laufzeit, hohe Last oder alte Batterien hinweist.
                 --uplink-macs <Anzahl> (Standard {NetworkMapSettings.DefaultUplinkMacs}): Netzwerkkarte; ein Port ohne LLDP/CDP-Nachbarn mit so

@@ -26,7 +26,9 @@ public static partial class DocumentBuilder
     };
 
     /// <param name="outputs">Rohdaten ohne ausgeblendete Geräte (siehe <see cref="DocumentRedaction.SuggestFindings"/>).</param>
-    public static IReadOnlyList<FindingSuggestion> SuggestFindings(IReadOnlyList<CollectorOutput> outputs, FindingThresholds thresholds)
+    /// <param name="targets">Geräte ohne ausgeblendete (für die DNS-Regeln); null: ohne diese Regeln.</param>
+    public static IReadOnlyList<FindingSuggestion> SuggestFindings(IReadOnlyList<CollectorOutput> outputs, FindingThresholds thresholds,
+        IReadOnlyList<Target>? targets = null)
     {
         var found = new Dictionary<string, FindingSuggestion>(StringComparer.OrdinalIgnoreCase);
         var t = thresholds;
@@ -258,9 +260,49 @@ public static partial class DocumentBuilder
                 }
             }
         }
+
+        // PTR nur für Server: Bei Arbeitsplätzen, Druckern und Netzwerkgeräten fehlt er oft gewollt. Nur nach verbindlicher
+        // Antwort (kein PTR bzw. Name zeigt woandershin); eine ausgebliebene Antwort ist kein Befund.
+        chapter = Chapters.Devices;
+        foreach (var d in targets ?? [])
+        {
+            // Nur mit Antwort eines DNS-Servers des Kunden: Über Windows sind „kein PTR“ und „veralteter PTR“ nicht zu unterscheiden.
+            if (d.Excluded || d.Fingerprint(TargetFacts.DnsServer) is null or TargetFacts.DnsWindows || !IsServer(d, outputs)) continue;
+            // Ein PTR-Eintrag gehört zur Adresse, nicht zum Gerät (und die MAC fehlt je nach Netz): Schlüssel ist die Adresse.
+            var subject = d.Address;
+            var what = $"{TargetFacts.KindLabel(d.Kind)} {d.Address}" + (d.HostName is { } h ? $" ({h})" : "");
+            switch (d.Fingerprint(TargetFacts.DnsCheck))
+            {
+                case TargetFacts.DnsMissing:
+                    Add("dns-ptr-fehlt", subject, "", FindingPriority.Low, $"{what}: kein PTR-Eintrag im DNS ({DnsSource(d)}).",
+                        "PTR-Eintrag in der Reverse-Zone anlegen oder die dynamische DNS-Registrierung prüfen: Protokolle, Überwachung und manche Anwendungen erwarten ihn.");
+                    break;
+                case TargetFacts.DnsDiffers:
+                    Add("dns-ptr-abweichend", subject, "", FindingPriority.Low,
+                        $"{what}: Der PTR-Eintrag nennt {d.Fingerprint(TargetFacts.DnsName)}, dieser Name zeigt aber nicht auf {d.Address} ({DnsSource(d)}).",
+                        "Veralteten PTR- bzw. A-Eintrag bereinigen und das Aufräumen veralteter Einträge (Scavenging) prüfen.");
+                    break;
+            }
+        }
+
         return found.Values.OrderBy(f => f.Priority).ThenBy(f => f.Subject, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(f => f.Text, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
+
+    private static string DnsSource(Target d) => $"gefragt bei {d.Fingerprint(TargetFacts.DnsServer)}";
+
+    /// <summary>
+    /// Server für die DNS-Regeln: Linux, Hypervisor, Storage; Windows nur als Server-Ausgabe (laut Abfrage) oder mit Kerberos und LDAP
+    /// (Domänencontroller). Ein Windows ohne Abfrage gilt nicht als Server (könnte ein Arbeitsplatz sein).
+    /// </summary>
+    private static bool IsServer(Target d, IReadOnlyList<CollectorOutput> outputs) => d.Kind switch
+    {
+        TargetKind.Linux or TargetKind.Hypervisor or TargetKind.Storage => true,
+        TargetKind.Windows => (d.OpenPorts.Contains(88) && d.OpenPorts.Contains(389))
+                              || outputs.Any(o => o.Collector == "windows" && string.Equals(o.Target, d.Address, StringComparison.OrdinalIgnoreCase)
+                                                  && Num(o.Data["os"], "ProductType") is 2 or 3),
+        _ => false,
+    };
 
     /// <summary>Zertifikat am Fingerabdruck; ohne ihn Speicher, Subject und sortierte DNS-Namen (Reihenfolge zählt nicht).</summary>
     private static string CertificateKey(JsonNode cert) =>

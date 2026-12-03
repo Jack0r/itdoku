@@ -99,7 +99,7 @@ public static class DeviceList
     /// <summary>Gleiche Adresse (Leerraum und Groß-/Kleinschreibung egal), wie überall bei Listen und SNMP-Kennungen.</summary>
     public static bool SameAddress(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
 
-    private static Target Copy(Target t) => new()
+    internal static Target Copy(Target t) => new()
     {
         Address = t.Address, HostName = t.HostName, Kind = t.Kind, Excluded = t.Excluded,
         OpenPorts = new SortedSet<int>(t.OpenPorts),

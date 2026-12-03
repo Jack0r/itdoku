@@ -59,14 +59,21 @@ try {
     Check ($r.Exit -eq 1 -and $r.Text -match 'neueren ITDoku-Version') 'Profil einer neueren Version abgelehnt'
     Check ((Get-Content (Join-Path $customerDir 'kunde.json') -Raw) -match '"Version":\s*99') 'Profil der neueren Version unveraendert'
     Write-Profile 1
+    $r = Run-Cli @('run', '--kunde', $customer, '--output', $output, '--dns', '10.0.0.53')
+    Check ($r.Exit -eq 1 -and $r.Text -match 'Bereich erg') '--dns ausserhalb des Zielbereichs abgelehnt'
+    $r = Run-Cli @('run', '--kunde', $customer, '--output', $output, '--dns', 'dns.example.invalid')
+    Check ($r.Exit -eq 1 -and $r.Text -match 'IP-Adresse') '--dns als Name abgelehnt'
+    Check ((Run-Folders).Count -eq 0) 'kein Laufordner nach abgelehntem --dns'
     $r = Run-Cli @('run', '--kunde', $customer, '--output', $output) 'n'
     Check ($r.Exit -eq 2 -and $r.Text -match 'localhost') 'Rueckfrage zeigt die Systeme, "n" bricht ab (Exit 2)'
     Check ((Run-Folders).Count -eq 0) 'kein Laufordner angelegt'
 
     Write-Host 'Lauf aus dem Profil (localhost, Suche im Profil an, Rueckfrage mit "j"):'
     Write-Profile 1 $true
-    $r = Run-Cli @('run', '--kunde', $customer, '--output', $output) 'j'
+    # 127.0.0.1 liegt im ergaenzten Bereich; gefragt wird nichts, weil das einzige Ziel ein Name ist (localhost).
+    $r = Run-Cli @('run', '--kunde', $customer, '--output', $output, '--dns', '127.0.0.1') 'j'
     Check ($r.Exit -in 0, 3) "Lauf beendet (Exit $($r.Exit))"
+    Check ($r.Text -match 'DNS-Server:\s+.*127\.0\.0\.1') 'Rueckfrage nennt den DNS-Server'
     $runs = Run-Folders
     Check ($runs.Count -eq 1) 'genau ein Laufordner'
     # Windows PowerShell 5.1 gibt ein JSON-Array als ein Objekt weiter; erst die Pipeline rollt es aus.
@@ -78,6 +85,8 @@ try {
     Check (@($saved.KnownTargets) -contains 'localhost' -and @($saved.KnownTargets) -contains '10.0.0.7') 'localhost bekannt, bisher Bekanntes bleibt'
     Check (@($saved.Deselected) -contains '10.0.0.7') 'Abwahl aus dem Assistenten bleibt'
     Check ($null -ne $saved.Saved) 'Speicherzeit gesetzt'
+    Check ($saved.Version -eq 2) 'Profil als Version 2 geschrieben'
+    Check (@($saved.DnsServers).Count -eq 1 -and $saved.DnsServers[0] -eq '127.0.0.1') '--dns ins Profil uebernommen'
     $html = Get-ChildItem $runs[0].FullName -Filter '*.html' -File | Select-Object -First 1
     Check ($null -ne $html) 'Dokument (HTML) erzeugt'
     Check ($r.Text -notmatch 'Kundenprofil nicht gespeichert') 'Profil ohne Fehler gespeichert'

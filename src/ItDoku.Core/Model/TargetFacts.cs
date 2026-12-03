@@ -31,6 +31,23 @@ public static class TargetFacts
     public const string HttpServer = "http.server";
     /// <summary>Titel der Startseite.</summary>
     public const string HttpTitle = "http.title";
+    /// <summary>Name laut PTR-Eintrag (Rückwärtsauflösung); nur Anzeige, Verbindungsname ist <see cref="Target.HostName"/>.</summary>
+    public const string DnsName = "dns.name";
+    /// <summary>Wer gefragt wurde: IP des DNS-Servers des Kunden oder <see cref="DnsWindows"/>.</summary>
+    public const string DnsServer = "dns.server";
+    /// <summary>Ergebnis: <see cref="DnsOk"/>, <see cref="DnsDiffers"/>, <see cref="DnsMissing"/>, <see cref="DnsUnverified"/>, <see cref="DnsNoAnswer"/>.</summary>
+    public const string DnsCheck = "dns.check";
+    public const string DnsWindows = "Windows";
+    /// <summary>Der Name zeigt wieder auf diese Adresse.</summary>
+    public const string DnsOk = "ok";
+    /// <summary>Der Name zeigt verbindlich nicht (oder gar nicht) auf diese Adresse: PTR vermutlich veraltet.</summary>
+    public const string DnsDiffers = "abweichend";
+    /// <summary>Verbindlich kein PTR-Eintrag.</summary>
+    public const string DnsMissing = "ohne PTR";
+    /// <summary>PTR vorhanden, Gegenprüfung nicht beantwortet.</summary>
+    public const string DnsUnverified = "ungeprüft";
+    /// <summary>Der DNS-Server hat nicht (verbindlich) geantwortet.</summary>
+    public const string DnsNoAnswer = "keine Antwort";
 
     public static string? MacOf(Target t) => t.Fingerprint(Mac);
 
@@ -41,7 +58,20 @@ public static class TargetFacts
     /// Angezeigter Name: DNS-Name, sonst NetBIOS-Name mit Kennzeichnung (den wählt das Gerät selbst, er ist ungeprüft);
     /// nur zur Anzeige, nie zum Verbinden.
     /// </summary>
-    public static string? NameOf(Target t) => t.HostName ?? (t.Fingerprint(NetBiosName) is { } nb ? nb + " (NetBIOS)" : null);
+    public static string? NameOf(Target t) => t.HostName
+        ?? (t.Fingerprint(DnsName) is { } dns
+            ? dns + (t.Fingerprint(DnsCheck) switch { DnsOk => " (DNS)", DnsDiffers => " (PTR veraltet?)", _ => " (DNS, ungeprüft)" })
+            : null)
+        ?? (t.Fingerprint(NetBiosName) is { } nb ? nb + " (NetBIOS)" : null);
+
+    /// <summary>Hinweis zum DNS-Namen für Liste und Dokument; null, wenn nichts auffällt oder nicht gefragt wurde.</summary>
+    public static string? DnsNote(Target t) => t.Fingerprint(DnsCheck) switch
+    {
+        DnsDiffers => $"PTR veraltet? ({t.Fingerprint(DnsName)} zeigt nicht auf {t.Address})",
+        DnsMissing => "kein PTR-Eintrag",
+        DnsUnverified => "DNS-Name nicht gegengeprüft",
+        _ => null,
+    };
 
     /// <summary>Pingzeit als Text („&lt;1 ms“, „12 ms“), sonst leer.</summary>
     public static string PingText(Target t) => t.Fingerprint(PingMs) switch
@@ -55,6 +85,7 @@ public static class TargetFacts
     public static string Summary(Target t)
     {
         var parts = new List<string>();
+        if (DnsNote(t) is { } dns) parts.Add(dns);
         if (t.Fingerprint(PingTtl) is { } ttl) parts.Add("TTL " + ttl);
         if (t.Fingerprint(NetBiosName) is { } nb)
             parts.Add("NetBIOS " + nb + (t.Fingerprint(NetBiosGroup) is { } g ? $" ({g})" : ""));

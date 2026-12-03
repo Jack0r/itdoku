@@ -26,6 +26,8 @@ public static class ProfileRun
         Ranges = Merge(profile.Ranges, cli.Ranges),
         Exclusions = Merge(profile.Exclusions, cli.Exclusions),
         NetworkDevices = [.. cli.NetworkDevices, .. profile.NetworkDevices.Where(e => !cli.NetworkDevices.Any(c => SameSlot(c, e)))],
+        // --dns ersetzt die Server des Profils (Reihenfolge = Reihenfolge der Abfrage), statt sie zu ergänzen.
+        DnsServers = cli.DnsServers.Count > 0 ? [.. cli.DnsServers] : [.. profile.DnsServers],
         Parallelism = profile.Parallelism,
         ConnectionTimeoutSeconds = profile.ConnectionTimeoutSeconds,
         CollectorTimeoutMinutes = profile.CollectorTimeoutMinutes,
@@ -197,6 +199,7 @@ public static class ProfileRun
         ManualTargets = [.. manualTargets],
         UseDiscovery = profile.UseDiscovery || discover,
         NetworkDevices = [.. project.NetworkDevices],
+        DnsServers = [.. project.DnsServers],
         Parallelism = project.Parallelism,
         ConnectionTimeoutSeconds = project.ConnectionTimeoutSeconds,
         CollectorTimeoutMinutes = project.CollectorTimeoutMinutes,

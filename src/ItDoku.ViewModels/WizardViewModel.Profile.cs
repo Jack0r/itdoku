@@ -106,6 +106,7 @@ public sealed partial class WizardViewModel
         var parts = new List<string> { Count(p.Ranges.Count, "Zielbereich", "Zielbereiche"), Count(p.Exclusions.Count, "Ausnahme", "Ausnahmen") };
         if (p.ManualTargets.Count > 0) parts.Add(Count(p.ManualTargets.Count, "System von Hand", "Systeme von Hand"));
         if (p.NetworkDevices.Count > 0) parts.Add(Count(p.NetworkDevices.Count, "Eintrag unter „Erweitert“", "Einträge unter „Erweitert“"));
+        if (p.DnsServers.Count > 0) parts.Add(Count(p.DnsServers.Count, "DNS-Server", "DNS-Server"));
         var text = "Übernommen: " + string.Join(", ", parts) + ".";
         var suggested = new List<string>();
         if (p.DevicePlatforms.Count > 0) suggested.Add(Count(p.DevicePlatforms.Count, "Plattform", "Plattformen"));
@@ -123,6 +124,7 @@ public sealed partial class WizardViewModel
         ManualTargetsText = string.Join(Environment.NewLine, p.ManualTargets);
         UseDiscovery = p.UseDiscovery;
         NetworkDevicesText = string.Join(Environment.NewLine, p.NetworkDevices.Select(e => $"{e.Address}={e.Platform}"));
+        DnsServersText = string.Join(Environment.NewLine, p.DnsServers);
         Parallelism = p.Parallelism;
         ConnectionTimeoutSeconds = p.ConnectionTimeoutSeconds;
         CollectorTimeoutMinutes = p.CollectorTimeoutMinutes;
@@ -269,6 +271,7 @@ public sealed partial class WizardViewModel
             ManualTargets = RunPlanning.SplitList(ManualTargetsText),
             UseDiscovery = UseDiscovery,
             NetworkDevices = [.. project.NetworkDevices],
+            DnsServers = [.. project.DnsServers],
             Parallelism = project.Parallelism,
             ConnectionTimeoutSeconds = project.ConnectionTimeoutSeconds,
             CollectorTimeoutMinutes = project.CollectorTimeoutMinutes,

@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using ItDoku.Collectors.Discovery;
 using ItDoku.Core;
 using ItDoku.Core.Model;
 using ItDoku.Core.Scope;
@@ -27,6 +28,7 @@ public static class RunPlanning
         if (string.IsNullOrWhiteSpace(project.OutputDirectory))
             errors.Add("Ausgabeordner fehlt.");
 
+        var rangesValid = true;
         foreach (var text in project.Ranges.Concat(project.Exclusions))
         {
             try
@@ -36,6 +38,7 @@ public static class RunPlanning
             catch (FormatException ex)
             {
                 errors.Add(ex.Message);
+                rangesValid = false;
             }
         }
 
@@ -59,6 +62,10 @@ public static class RunPlanning
             else
                 project.Ranges.Add("127.0.0.1");
         }
+
+        // DNS-Server müssen IP-Adressen im Zielbereich sein; mit fehlerhaften Bereichen ließe sich das nicht prüfen.
+        if (project.DnsServers.Count > 0 && rangesValid && !importOnly)
+            errors.AddRange(DnsNames.Usable(ScopePolicy.Parse(project.Ranges, project.Exclusions, project.AllowPublicRanges), project.DnsServers).Problems);
 
         if (project.Parallelism is < 1 or > 64)
             errors.Add("Gleichzeitige Abfragen: 1 bis 64.");

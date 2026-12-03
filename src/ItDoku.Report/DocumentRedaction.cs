@@ -52,8 +52,11 @@ public static class DocumentRedaction
     /// können sie nennen). Eine Stelle für Dokument
     /// und Oberfläche.
     /// </summary>
-    public static IReadOnlyList<FindingSuggestion> SuggestFindings(CustomerRedaction redaction, IReadOnlyList<Target> targets, IReadOnlyList<CollectorOutput> outputs) =>
-        DocumentBuilder.SuggestFindings(HideDevices(redaction, targets, outputs).Outputs, redaction.Thresholds);
+    public static IReadOnlyList<FindingSuggestion> SuggestFindings(CustomerRedaction redaction, IReadOnlyList<Target> targets, IReadOnlyList<CollectorOutput> outputs)
+    {
+        var (kept, keptTargets, _) = HideDevices(redaction, targets, outputs);
+        return DocumentBuilder.SuggestFindings(kept, redaction.Thresholds, keptTargets);
+    }
 
     /// <summary>Kapitel, Einleitung, Ansprechpartner, Befunde und Logo am fertigen Modell; ein Logo, das kein PNG oder JPEG ist, bleibt weg.</summary>
     /// <param name="suggestions">Vorschläge dieses Laufs (aus den schon gefilterten Rohdaten); übernommen werden nur angenommene.</param>
