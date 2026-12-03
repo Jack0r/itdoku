@@ -78,7 +78,7 @@ public static partial class DocumentBuilder
         var systems = Rows(rf, "systems").ToList();
         var firstOfBmc = systems.Count == 0 || ReferenceEquals(systems[0], sys);
         var main = chassis.FirstOrDefault(c => Rows(c, "powerSupplies").Any() || Rows(c, "temperatures").Any()) ?? chassis.FirstOrDefault();
-        var placement = main?["placement"];
+        var placement = Field(main, "placement");
         s.KeyValues(
             ("Hersteller / Modell", SystemTitle(sys)),
             ("Seriennummer", Str(sys, "serialNumber")),

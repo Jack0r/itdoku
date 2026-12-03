@@ -48,7 +48,7 @@ public static partial class DocumentBuilder
     private static string Shorten(string text) => text.Length <= 300 ? text : text[..300] + "…";
 
     internal static string LinuxName(CollectorOutput o) =>
-        Str(o.Data["linux"]?["host"], "fqdn") ?? Str(o.Data["linux"]?["host"], "hostname") ?? o.HostName ?? o.Target;
+        Str(Field(o.Data["linux"], "host"), "fqdn") ?? Str(Field(o.Data["linux"], "host"), "hostname") ?? o.HostName ?? o.Target;
 
     private static string LinuxType(JsonNode l) => (Str(l["host"], "virtualization"), Bool(l["host"], "physical")) switch
     {

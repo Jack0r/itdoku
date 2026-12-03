@@ -50,7 +50,7 @@ internal static class FactGroups
         // Schlüssel ist die Adresse: Sie ist auch bekannt, wenn die Firewall nicht gelesen wurde (Seriennummer dann nicht).
         foreach (var o in outputs.Where(o => o.Collector == "firewall" && o.Status != CollectStatus.Covered))
         {
-            var rules = o.Data["firewall"]?["rules"] as JsonArray;
+            var rules = Field(o.Data["firewall"], "rules") as JsonArray;
             var title = $"{DocumentBuilder.FirewallName(o)} ({o.Target})";
             // Die Regelliste steht auch dann in den Rohdaten, wenn ihr Abschnitt scheiterte (leer oder halb) oder sie gekürzt
             // wurde: Dann ist sie nicht vergleichbar, sonst erschienen die fehlenden Regeln als „entfernt“.

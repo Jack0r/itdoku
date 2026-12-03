@@ -77,8 +77,8 @@ public sealed class StepStateConverter : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
     {
-        if (value is not WizardStep step || parameter is not string name || !Enum.TryParse<WizardStep>(name, out var p)) return "todo";
-        return step == p ? "current" : step > p ? "done" : "todo";
+        if (value is not StepView view || parameter is not string name || !Enum.TryParse<WizardStep>(name, out var p)) return "todo";
+        return view.StateOf(p);
     }
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;

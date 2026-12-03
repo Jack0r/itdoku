@@ -87,7 +87,8 @@ public sealed class RunStore : IDisposable
     public static IReadOnlyList<CollectorOutput> ReadRaw(string runDirectory)
     {
         var raw = Path.Combine(runDirectory, "raw");
-        if (!System.IO.Directory.Exists(raw)) return [];
+        // Der Ordner selbst als Verknüpfung würde beim Aufzählen verfolgt (übersprungen werden nur Einträge darin).
+        if (LocalPaths.IsLink(raw) || !System.IO.Directory.Exists(raw)) return [];
         // Verknüpfungen (Junctions, symbolische Links) nicht verfolgen: Rohdaten liegen nur im Laufordner selbst.
         var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
         return System.IO.Directory.EnumerateFiles(raw, "*.json", options)
@@ -125,7 +126,7 @@ public sealed class RunStore : IDisposable
     public static IReadOnlyList<Target> ReadTargets(string runDirectory)
     {
         var file = Path.Combine(runDirectory, "targets.json");
-        if (!File.Exists(file)) return [];
+        if (LocalPaths.IsLink(file) || !File.Exists(file)) return [];
         try
         {
             return JsonSerializer.Deserialize<List<Target>>(File.ReadAllText(file), Json)?.Where(t => t is not null).ToArray() ?? [];
@@ -173,7 +174,7 @@ public sealed record RunInfo(string Customer, DateTimeOffset Started, Guid? RunI
     {
         var path = Path.Combine(runDirectory, "run.json");
         // Eine run.json als Verknüpfung kann auf eine Freigabe zeigen: Lesen wäre eine Anmeldung dort.
-        if (!File.Exists(path) || LocalPaths.IsLink(path)) return null;
+        if (LocalPaths.IsLink(path) || !File.Exists(path)) return null;
         try
         {
             return System.Text.Json.JsonSerializer.Deserialize<RunInfo>(File.ReadAllText(path), RunStore.Json);

@@ -16,14 +16,14 @@ public static partial class DocumentBuilder
                 bitlocker.Select(b => (IReadOnlyList<string>)[Str(b, "DriveLetter") ?? Str(b, "DeviceID") ?? "", BitLockerProtection(Num(b, "ProtectionStatus")), BitLockerConversion(Num(b, "ConversionStatus"))]),
                 "BitLocker");
 
-        var smb = d?["smbServer"];
+        var smb = Obj(d, "smbServer");
         security.KeyValues(
             ("SMB1 (Server)", smb is null ? "nicht ermittelt" : Bool(smb, "EnableSMB1Protocol") == true ? "aktiv" : "aus"),
             ("SMB-Signierung erforderlich", smb is null ? "nicht ermittelt" : YesNo(Bool(smb, "RequireSecuritySignature"))));
 
-        var sec = d?["security"];
+        var sec = Obj(d, "security");
         if (sec is null) return;
-        var rdp = sec["rdp"];
+        var rdp = Field(sec, "rdp");
         var rdpDeny = Num(rdp, "policyDenyConnections") ?? Num(rdp, "denyConnections");
         var nla = Num(rdp, "policyNetworkLevelAuthentication") ?? Num(rdp, "networkLevelAuthentication");
         security.KeyValues(
@@ -43,7 +43,7 @@ public static partial class DocumentBuilder
 
     private static void AddUpdateSource(Section updates, JsonNode? d)
     {
-        var source = d?["security"]?["updateSource"];
+        var source = Field(Field(d, "security"), "updateSource");
         if (source is null) return;
         var wsus = Str(source, "wsusServer");
         updates.KeyValues(
@@ -53,7 +53,7 @@ public static partial class DocumentBuilder
 
     private static void AddScheduledTasks(Section s, JsonNode? d)
     {
-        if (d?["scheduledTasks"] is null) return;
+        if (Field(d, "scheduledTasks") is null) return;
         var tasks = Rows(d, "scheduledTasks").ToList();
         var t = s.Sub("Geplante Aufgaben");
         if (tasks.Count == 0)
@@ -149,7 +149,7 @@ public static partial class DocumentBuilder
 
     private static void AddRoleDetails(Section roles, JsonNode? d)
     {
-        var r = d?["roles"];
+        var r = Field(d, "roles");
         if (r is null) return;
         var zones = Rows(r, "dnsZones").ToList();
         if (zones.Count > 0)

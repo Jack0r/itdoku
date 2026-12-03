@@ -153,7 +153,7 @@ internal static partial class LogicalMap
             var first = members[0];
             var id = members.Select(o => $"snmp:{o.Target}").Min(StringComparer.Ordinal)!;
             var snmp = first.Data["snmp"];
-            var label = Str(snmp?["system"], "name") ?? first.HostName ?? first.Target;
+            var label = Str(Field(snmp, "system"), "name") ?? first.HostName ?? first.Target;
             var kind = members.Select(o => Str(o.Data["snmp"], "class")).FirstOrDefault(c => c is not null) switch
             {
                 "ups" => MapNodeKind.Ups,
@@ -170,12 +170,12 @@ internal static partial class LogicalMap
             foreach (var o in members)
             {
                 var data = o.Data["snmp"];
-                var ports = Rows(data, "ports").Where(p => Num(p, "ifIndex") is not null).GroupBy(p => (int)Num(p, "ifIndex")!.Value)
+                var ports = Rows(data, "ports").Where(p => Int(p, "ifIndex") is not null).GroupBy(p => Int(p, "ifIndex")!.Value)
                     .ToDictionary(g => g.Key, g => g.First());
                 foreach (var a in Rows(data, "addresses"))
                     if (Parse(Str(a, "address")) is { } ip && PrefixFromMask(Str(a, "mask")) is { } prefix && seen.Add((ip, prefix)))
                     {
-                        var iface = Num(a, "ifIndex") is { } i && ports.TryGetValue((int)i, out var port) ? Str(port, "name") : null;
+                        var iface = Int(a, "ifIndex") is { } i && ports.TryGetValue(i, out var port) ? Str(port, "name") : null;
                         list.Add(new Address(id, label, kind, SectionKeys.Output(first), ip, prefix, iface) { Forwarding = forwarding });
                     }
             }

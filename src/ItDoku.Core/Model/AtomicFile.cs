@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace ItDoku.Core.Model;
 
@@ -8,7 +9,7 @@ namespace ItDoku.Core.Model;
 /// Verzeichniseintrag. Ein vorab angelegter symbolischer Link oder Hardlink unter dem Zielnamen wird dabei selbst ersetzt,
 /// nie die Datei, auf die er zeigt.
 /// </summary>
-public static class AtomicFile
+public static partial class AtomicFile
 {
     private static readonly UTF8Encoding Utf8 = new(false);
 
@@ -54,6 +55,42 @@ public static class AtomicFile
             if (File.Exists(temp)) File.Delete(temp);
         }
     }
+
+    /// <summary>
+    /// Entfernt Zwischendateien, die ein harter Abbruch (Stick abgezogen, Prozess beendet) liegen ließ: nur Dateien mit dem Namen,
+    /// den <see cref="Write(string, Action{Stream}, bool)"/> vergibt, direkt im Ordner, keine Verknüpfungen, und erst nach
+    /// <see cref="StaleAfter"/>, damit ein gleichzeitig schreibendes zweites ITDoku seine Datei behält. Fehler bleiben folgenlos.
+    /// </summary>
+    public static void RemoveStaleTemps(string directory)
+    {
+        try
+        {
+            if (!Directory.Exists(directory) || LocalPaths.IsLink(directory)) return;
+            var options = new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
+            foreach (var file in new DirectoryInfo(directory).EnumerateFiles("*.tmp", options))
+            {
+                if (!TempName().IsMatch(file.Name) || DateTime.UtcNow - file.LastWriteTimeUtc < StaleAfter) continue;
+                try
+                {
+                    file.Delete();
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Gesperrt oder schreibgeschützt: beim nächsten Mal.
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            // Aufräumen ist Nebensache.
+        }
+    }
+
+    /// <summary>Ab diesem Alter gilt eine Zwischendatei als liegengeblieben (ein Schreibvorgang dauert Sekunden).</summary>
+    public static readonly TimeSpan StaleAfter = TimeSpan.FromHours(1);
+
+    [GeneratedRegex(@"\.[0-9a-f]{32}\.tmp$")]
+    private static partial Regex TempName();
 
     /// <summary>
     /// Legt einen Unterordner an, in den danach geschrieben wird. Ist er eine Verknüpfung (Junction, symbolischer Link), würde

@@ -15,6 +15,17 @@ namespace ItDoku.ViewModels;
 
 public enum WizardStep { Project, Preflight, Targets, Run, Result, Redaction }
 
+/// <summary>Was die Schrittanzeige zeigt: der aktuelle Schritt und ob die Redaktion ohne die Schritte davor geöffnet wurde.</summary>
+public sealed record StepView(WizardStep Step, bool RedactionStandalone)
+{
+    /// <summary>"current", "done" oder "todo" für einen Schritt der Anzeige.</summary>
+    public string StateOf(WizardStep step) =>
+        Step == step ? "current"
+        // Aus der Laufliste geöffnet: Projekt bis Ergebnis wurden in dieser Sitzung nicht durchlaufen.
+        : RedactionStandalone && Step == WizardStep.Redaction ? "todo"
+        : Step > step ? "done" : "todo";
+}
+
 /// <summary>
 /// Ablauf des Assistenten: Projekt → Vorabprüfung → Geräte (Suche, Plattform und Zugangsdaten je Gerät) → Lauf → Ergebnis.
 /// Kennwörter kommen nur als SecureString herein (aus PasswordBox.SecurePassword) und werden nie als string gehalten.
@@ -65,9 +76,16 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     // ---------- Ablauf ----------
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(StepNumber))]
+    [NotifyPropertyChangedFor(nameof(StepNumber), nameof(StepView))]
     [NotifyCanExecuteChangedFor(nameof(NextCommand), nameof(BackCommand), nameof(DiscoverCommand))]
     public partial WizardStep Step { get; set; }
+
+    /// <summary>Redaktion aus der Laufliste geöffnet (nicht aus dem Ergebnis eines eben gelaufenen Laufs).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StepView))]
+    public partial bool RedactionStandalone { get; set; }
+
+    public StepView StepView => new(Step, RedactionStandalone);
 
     public int StepNumber => (int)Step + 1;
 

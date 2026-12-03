@@ -595,9 +595,16 @@ internal static class CliMain
         }
     }
 
+    /// <summary>
+    /// Laufordner nur lokal und ohne Verknüpfung auf dem Weg (wie im Assistenten): Schon das Lesen einer Freigabe wäre eine Anmeldung
+    /// dort, und ITDoku schreibt das Dokument in den Ordner.
+    /// </summary>
+    private static string LocalRun(string dir, string option) =>
+        LocalPaths.IsLocal(dir) ? dir : throw new ArgumentException($"{option}: {dir} liegt im Netzwerk oder hinter einer Verknüpfung; bitte zuerst lokal kopieren.");
+
     private static int Report(Options o)
     {
-        var dir = o.Single("run") ?? throw new ArgumentException("--run <Laufordner> fehlt");
+        var dir = LocalRun(o.Single("run") ?? throw new ArgumentException("--run <Laufordner> fehlt"), "--run");
         // Kunde und Datum aus run.json; der Ordner kann umbenannt oder kopiert sein (Erstelldatum ändert sich beim Kopieren).
         var info = RunInfo.Read(dir);
         var customer = o.Single("customer") ?? info?.Customer
@@ -611,9 +618,9 @@ internal static class CliMain
 
     private static int Compare(Options o, CancellationToken ct)
     {
-        var dir = o.Single("run") ?? throw new ArgumentException("--run <Laufordner> fehlt");
+        var dir = LocalRun(o.Single("run") ?? throw new ArgumentException("--run <Laufordner> fehlt"), "--run");
         if (RunInfo.Read(dir) is null) throw new ArgumentException($"Keine lesbare run.json in {dir}: kein Laufordner von ITDoku?");
-        var old = o.Single("old") ?? ItDoku.Report.Compare.CompareWriter.EarlierRuns(dir).FirstOrDefault()?.Directory
+        var old = (o.Single("old") is { } given ? LocalRun(given, "--old") : null) ?? ItDoku.Report.Compare.CompareWriter.EarlierRuns(dir).FirstOrDefault()?.Directory
             ?? throw new ArgumentException("Kein früherer Lauf desselben Kunden neben diesem Laufordner: --old <Laufordner> angeben");
         var files = ItDoku.Report.Compare.CompareWriter.Write(old, dir, ct);
         Console.WriteLine($"Verglichen mit: {Path.GetFullPath(old)}");

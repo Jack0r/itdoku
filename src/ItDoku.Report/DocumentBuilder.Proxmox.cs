@@ -14,16 +14,16 @@ public static partial class DocumentBuilder
         var section = new Section("Virtualisierung (Proxmox VE)");
         // Derselbe Cluster kann zweimal Daten haben (ein Auftrag lief ins Zeitlimit, ein anderer las danach vollständig):
         // je Identität nur der beste Stand.
-        var read = all.Where(o => o.Data["proxmox"]?["nodes"] is not null)
+        var read = all.Where(o => Field(o.Data["proxmox"], "nodes") is not null)
             .GroupBy(o => Str(o.Data["proxmox"], "identity") ?? o.Target, StringComparer.OrdinalIgnoreCase)
             // Bei gleichem Stand der Blick eines Knotens mit Quorum (ein abgetrennter sieht die übrigen als offline).
             .Select(g => g.OrderBy(o => o.Status switch { CollectStatus.Ok => 0, CollectStatus.Partial => 1, _ => 2 })
-                .ThenBy(o => Bool(o.Data["proxmox"]?["cluster"], "quorate") == false ? 1 : 0).First())
+                .ThenBy(o => Bool(Field(o.Data["proxmox"], "cluster"), "quorate") == false ? 1 : 0).First())
             .OrderBy(o => SourceTitleProxmox(o), StringComparer.OrdinalIgnoreCase).ToList();
         // Gleich benannte Cluster (oder Einzelserver): Titel um die gelesene Adresse ergänzen.
         var duplicateTitles = read.GroupBy(o => SourceTitleProxmox(o), StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1)
             .Select(g => g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var clusters = read.Count(o => o.Data["proxmox"]?["cluster"] is JsonObject);
+        var clusters = read.Count(o => Field(o.Data["proxmox"], "cluster") is JsonObject);
         var single = read.Count - clusters;
         section.Paragraph(read.Count == 0
             ? "Proxmox VE konnte an keinem Server gelesen werden."
@@ -54,7 +54,7 @@ public static partial class DocumentBuilder
     }
 
     private static string SourceTitleProxmox(CollectorOutput o) =>
-        Str(o.Data["proxmox"]?["cluster"], "name") is { } cluster ? $"Cluster {cluster}" : "Proxmox " + (o.HostName ?? o.Target);
+        Str(Field(o.Data["proxmox"], "cluster"), "name") is { } cluster ? $"Cluster {cluster}" : "Proxmox " + (o.HostName ?? o.Target);
 
     private static void AddProxmoxSource(Section s, CollectorOutput o, IReadOnlyList<CollectorOutput> windows)
     {

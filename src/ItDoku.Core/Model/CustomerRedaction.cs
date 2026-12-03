@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 
 namespace ItDoku.Core.Model;
@@ -38,6 +39,79 @@ public sealed class CustomerRedaction
     public ChapterRedaction? Chapter(string id) => Chapters.FirstOrDefault(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase));
 
     public string ToJson() => JsonSerializer.Serialize(this, RunStore.Json);
+
+    /// <summary>
+    /// Überschrittene Grenzen (<see cref="RedactionLimits"/>) als Meldungen, je Feldart eine; leer, wenn alles passt. Längen
+    /// werden nur bei Eingaben geprüft: Schlüssel von Vorschlägen sowie Bezeichnung und Merkmale ausgeblendeter Geräte stammen
+    /// vom Gerät, ein überlanger Wert dort würde sonst jedes Speichern verhindern, ohne dass man etwas tun kann. Für sie gilt
+    /// nur die Größe der Datei.
+    /// </summary>
+    public IReadOnlyList<string> LimitProblems()
+    {
+        var problems = new List<string>();
+        var tooLong = new Dictionary<string, (int Count, int Max)>();
+        void Count(string what, int count, int max)
+        {
+            if (count > max) problems.Add($"{what}: {count} Einträge, höchstens {max}.");
+        }
+        void Text(string what, string? text, int max)
+        {
+            if (text is null || text.Length <= max) return;
+            tooLong[what] = (tooLong.GetValueOrDefault(what).Count + 1, max);
+        }
+        Text("Einleitung", Introduction, RedactionLimits.MaxLongText);
+        Count("Kapitel", Chapters.Count, RedactionLimits.MaxChapters);
+        foreach (var c in Chapters)
+        {
+            Text("Kennung eines Kapitels", c.Id, RedactionLimits.MaxShortText);
+            Text("Einleitung eines Kapitels", c.Introduction, RedactionLimits.MaxLongText);
+            Text("Bewertung eines Kapitels", c.Assessment, RedactionLimits.MaxLongText);
+        }
+        Count("Ausgeblendete Geräte", HiddenDevices.Count, RedactionLimits.MaxHiddenDevices);
+        if (HiddenDevices.Any(d => new[] { d.Serials, d.Macs, d.Names, d.Addresses }.Any(l => l.Count > RedactionLimits.MaxDeviceFacts)))
+            problems.Add($"Ein ausgeblendetes Gerät hat mehr als {RedactionLimits.MaxDeviceFacts} Merkmale einer Art.");
+        Count("Ansprechpartner", Contacts.Count, RedactionLimits.MaxContacts);
+        foreach (var c in Contacts)
+            foreach (var v in new[] { c.Name, c.Role, c.Phone, c.Email })
+                Text("Angabe eines Ansprechpartners", v, RedactionLimits.MaxShortText);
+        Text("Logo", Logo, RedactionLimits.MaxShortText);
+        Count("Entscheidungen zu Befundvorschlägen", Findings.Count, RedactionLimits.MaxFindingChoices);
+        foreach (var f in Findings)
+            Text("Empfehlung zu einem Befundvorschlag", f.Recommendation, RedactionLimits.MaxFindingText);
+        Count("Eigene Befunde", ManualFindings.Count, RedactionLimits.MaxManualFindings);
+        foreach (var m in ManualFindings)
+        {
+            Text("Text eines eigenen Befunds", m.Text, RedactionLimits.MaxFindingText);
+            Text("Betreff eines eigenen Befunds", m.Subject, RedactionLimits.MaxShortText);
+            Text("Empfehlung eines eigenen Befunds", m.Recommendation, RedactionLimits.MaxFindingText);
+        }
+        foreach (var (what, (count, max)) in tooLong)
+            problems.Add(count == 1 ? $"{what}: länger als {max} Zeichen, bitte kürzen." : $"{what}: {count}-mal länger als {max} Zeichen, bitte kürzen.");
+        return problems;
+    }
+}
+
+/// <summary>
+/// Grenzen der Redaktion: Die Datei ist von Hand bearbeitbar und wird in jedes Dokument übernommen; eine riesige oder
+/// beschädigte Datei soll Speicher und Dokument nicht sprengen. Großzügig gewählt, weit über normalem Gebrauch; bewusst keine
+/// Einstellung (Schutzgrenze wie die Größe des Logos).
+/// </summary>
+public static class RedactionLimits
+{
+    public const int MaxFileBytes = 8 * 1024 * 1024;
+    /// <summary>Einleitung des Dokuments, Einleitung und Bewertung je Kapitel.</summary>
+    public const int MaxLongText = 20_000;
+    /// <summary>Text und Empfehlung eines Befunds.</summary>
+    public const int MaxFindingText = 4_000;
+    /// <summary>Ansprechpartner, Betreff, Kennung eines Kapitels.</summary>
+    public const int MaxShortText = 500;
+    public const int MaxChapters = 100;
+    public const int MaxHiddenDevices = 5_000;
+    public const int MaxDeviceFacts = 100;
+    public const int MaxContacts = 50;
+    /// <summary>Eine Entscheidung braucht eingerückt etwa 150–300 Bytes: So bleibt die Datei unter <see cref="MaxFileBytes"/>.</summary>
+    public const int MaxFindingChoices = 20_000;
+    public const int MaxManualFindings = 1_000;
 }
 
 public sealed class ChapterRedaction
@@ -192,9 +266,16 @@ public static class CustomerRedactions
             redaction.Customer = name;
             redaction.Version = CustomerRedaction.CurrentVersion;
             redaction.Chapters = redaction.Chapters.Where(c => !c.IsEmpty).ToList();
+            if (redaction.LimitProblems() is { Count: > 0 } problems)
+                throw new InvalidDataException("Zu groß für die Redaktion: " + string.Join(" ", problems));
             redaction.Saved = DateTimeOffset.Now;
+            var json = redaction.ToJson();
+            // Nie eine Datei schreiben, die das Lesen danach ablehnt: Die Redaktion wäre dann gesperrt.
+            if (Encoding.UTF8.GetByteCount(json) > RedactionLimits.MaxFileBytes)
+                throw new InvalidDataException($"Zu groß für die Redaktion: Die Datei würde größer als {RedactionLimits.MaxFileBytes / 1024 / 1024} MB.");
             AtomicFile.CreateDirectory(dir);
-            AtomicFile.WriteText(PathIn(dir), redaction.ToJson());
+            AtomicFile.RemoveStaleTemps(dir);
+            AtomicFile.WriteText(PathIn(dir), json);
             return redaction;
         }
     }
@@ -235,7 +316,7 @@ public static class CustomerRedactions
         foreach (var other in LogoNames.Where(n => n != keep))
         {
             var path = Path.Combine(dir, other);
-            if (File.Exists(path) && !LocalPaths.IsLink(path)) File.Delete(path);
+            if (!LocalPaths.IsLink(path) && File.Exists(path)) File.Delete(path);
         }
     }
 
@@ -244,7 +325,7 @@ public static class CustomerRedactions
     {
         if (redaction.Logo is not { } name || !LogoNames.Contains(name)) return null;
         var path = Path.Combine(customerDirectory, name);
-        if (!File.Exists(path) || LocalPaths.IsLink(path)) return null;
+        if (LocalPaths.IsLink(path) || !File.Exists(path)) return null;
         try
         {
             var bytes = ReadAtMost(path, MaxLogoBytes);
@@ -263,11 +344,26 @@ public static class CustomerRedactions
     public static byte[]? ReadAtMost(string path, int max)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        var buffer = new byte[max + 1];
-        var total = 0;
+        // Puffer nach der aktuellen Größe, nicht nach der Grenze: sonst jedes Mal 8 MB für eine kleine Datei.
+        using var content = new MemoryStream((int)Math.Min(stream.Length, max) + 1);
+        var chunk = new byte[81_920];
         int read;
-        while (total < buffer.Length && (read = stream.Read(buffer, total, buffer.Length - total)) > 0) total += read;
-        return total > max ? null : buffer[..total];
+        while ((read = stream.Read(chunk, 0, chunk.Length)) > 0)
+        {
+            if (content.Length + read > max) return null;
+            content.Write(chunk, 0, read);
+        }
+        return content.ToArray();
+    }
+
+    /// <summary>
+    /// Text nach Byte-Order-Mark (UTF-8, UTF-16, UTF-32), sonst UTF-8: Von Hand mit Windows PowerShell 5.1 gespeicherte Dateien
+    /// sind UTF-16 und sollen lesbar bleiben.
+    /// </summary>
+    internal static string DecodeText(byte[] bytes)
+    {
+        using var reader = new StreamReader(new MemoryStream(bytes), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
     }
 
     /// <summary>Dateiname nach dem Dateikopf; null: weder PNG noch JPEG.</summary>
@@ -278,13 +374,18 @@ public static class CustomerRedactions
 
     private static CustomerRedaction? Read(string path)
     {
-        if (!File.Exists(path)) return null;
         if (LocalPaths.IsLink(path)) throw new IOException($"{path} ist eine Verknüpfung: nicht gelesen.");
+        if (!File.Exists(path)) return null;
         try
         {
-            var redaction = JsonSerializer.Deserialize<CustomerRedaction>(File.ReadAllText(path), RunStore.Json)
+            var bytes = ReadAtMost(path, RedactionLimits.MaxFileBytes)
+                        ?? throw new IOException($"{path} ist größer als {RedactionLimits.MaxFileBytes / 1024 / 1024} MB: nicht gelesen. Die Datei bleibt unverändert; bitte prüfen oder umbenennen.");
+            var redaction = JsonSerializer.Deserialize<CustomerRedaction>(DecodeText(bytes), RunStore.Json)
                             ?? throw new IOException($"{path} ist leer.");
             Normalize(redaction);
+            // Zu lange Texte nicht still kürzen: Beim nächsten Speichern gingen sie verloren.
+            if (redaction.LimitProblems() is { Count: > 0 } problems)
+                throw new IOException($"{path} überschreitet Grenzen: {string.Join(" ", problems)} Die Datei bleibt unverändert.");
             return redaction;
         }
         catch (JsonException ex)

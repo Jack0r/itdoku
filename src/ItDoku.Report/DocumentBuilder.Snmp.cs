@@ -80,7 +80,7 @@ public static partial class DocumentBuilder
             section.Note($"Über SNMPv2c gelesen (unverschlüsselt, Community im Klartext): {string.Join(", ", v2c)}. Empfehlung: SNMPv3 mit authPriv einrichten.");
     }
 
-    internal static string SnmpTitle(CollectorOutput o) => Str(o.Data["snmp"]?["system"], "name") ?? o.HostName ?? o.Target;
+    internal static string SnmpTitle(CollectorOutput o) => Str(Field(o.Data["snmp"], "system"), "name") ?? o.HostName ?? o.Target;
 
     private static void AddSnmpDevice(Section s, CollectorOutput o)
     {
@@ -114,9 +114,9 @@ public static partial class DocumentBuilder
             ("Abgefragt", DateTimeText(o.CollectedAt)));
 
         var ports = Rows(snmp, "ports").ToList();
-        var byIndex = ports.Where(p => Num(p, "ifIndex") is not null).GroupBy(p => (int)Num(p, "ifIndex")!.Value).ToDictionary(g => g.Key, g => g.First());
+        var byIndex = ports.Where(p => Int(p, "ifIndex") is not null).GroupBy(p => Int(p, "ifIndex")!.Value).ToDictionary(g => g.Key, g => g.First());
         string PortName(JsonNode? node, string key) =>
-            Num(node, key) is { } i && byIndex.TryGetValue((int)i, out var p) ? Str(p, "name") ?? i.ToString("0", De) : "";
+            Int(node, key) is { } i && byIndex.TryGetValue(i, out var p) ? Str(p, "name") ?? i.ToString("0", De) : "";
 
         AddIfFilled(s, "Herstellerwerte", sub =>
         {
@@ -136,7 +136,7 @@ public static partial class DocumentBuilder
                 string.Join(" / ", new[] { Str(e, "software"), Str(e, "firmware") }.Where(x => !string.IsNullOrEmpty(x)).Distinct()),
             ])));
 
-        var physical = ports.Where(p => Num(p, "type") is not { } t || PortTypes.Contains((int)t)).ToList();
+        var physical = ports.Where(p => Int(p, "type") is not { } t || PortTypes.Contains(t)).ToList();
         AddIfFilled(s, "Ports", sub =>
         {
             var up = physical.Count(p => Str(p, "oper") == "up");
@@ -227,7 +227,7 @@ public static partial class DocumentBuilder
         var parts = new List<string>();
         if (untagged.Count > 0) parts.Add("U " + Ranges(untagged));
         if (tagged.Count > 0) parts.Add("T " + Ranges(tagged));
-        if (Num(p, "pvid") is { } pvid && !untagged.Contains((int)pvid)) parts.Add("PVID " + pvid.ToString("0", De));
+        if (Int(p, "pvid") is { } pvid && !untagged.Contains(pvid)) parts.Add("PVID " + pvid.ToString("0", De));
         return string.Join(", ", parts);
     }
 

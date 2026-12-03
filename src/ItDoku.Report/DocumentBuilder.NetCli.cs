@@ -41,7 +41,11 @@ public static partial class DocumentBuilder
         return section;
     }
 
-    internal static string NetCliName(CollectorOutput o) => Str(o.Data["netcli"]?["system"], "hostname") ?? o.HostName ?? o.Target;
+    /// <summary>Geschwärzte Konfiguration aus den Rohdaten; null, wenn sie fehlt oder kein Text ist.</summary>
+    internal static string? ConfigText(CollectorOutput o) =>
+        Field(Field(o.Data["netcli"], "config"), "text") is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+
+    internal static string NetCliName(CollectorOutput o) => Str(Field(o.Data["netcli"], "system"), "hostname") ?? o.HostName ?? o.Target;
 
     /// <summary>Dateiname der geschwärzten Konfiguration (eine Stelle für Dokument und <see cref="ReportWriter"/>).</summary>
     /// <remarks>Der Name wird vorher gekürzt: Sonst schnitte die Längengrenze die Adresse ab, und zwei Geräte mit demselben

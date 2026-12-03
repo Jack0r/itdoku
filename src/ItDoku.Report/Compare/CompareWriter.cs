@@ -111,7 +111,7 @@ public static class CompareWriter
     private static (IReadOnlyList<Target> Targets, bool Known) ReadTargets(string runDirectory)
     {
         var path = Path.Combine(runDirectory, "targets.json");
-        if (!File.Exists(path)) return ([], false);
+        if (LocalPaths.IsLink(path) || !File.Exists(path)) return ([], false);
         try
         {
             return JsonSerializer.Deserialize<List<Target?>>(File.ReadAllText(path), RunStore.Json) is { } list
@@ -138,6 +138,8 @@ public static class CompareWriter
             throw new ArgumentException($"Die Läufe gehören zu verschiedenen Kunden ({old.Side.Customer} / {@new.Side.Customer}).");
         if (old.Side.Started >= @new.Side.Started)
             throw new ArgumentException($"Der frühere Lauf ({old.Side.Folder}) ist nicht älter als der neue ({@new.Side.Folder}).");
+        // Erst nach den Prüfungen: Ein abgelehnter Vergleich fasst den Laufordner nicht an.
+        AtomicFile.RemoveStaleTemps(newDirectory);
 
         // Ausgeblendete Geräte fehlen auch im Änderungsbericht, auf beiden Seiten nach der Redaktion des neueren Laufs (die Kopie
         // im Laufordner: dieselbe, mit der sein Dokument entstand). Ist sie unlesbar, lieber kein Bericht als einer mit Ausgeblendetem.
@@ -182,7 +184,7 @@ public static class CompareWriter
     public static IReadOnlyList<ComparisonEntry> ReadIndex(string runDirectory)
     {
         var path = Path.Combine(runDirectory, IndexFile);
-        if (!File.Exists(path)) return [];
+        if (LocalPaths.IsLink(path) || !File.Exists(path)) return [];
         try
         {
             // Nur Einträge, deren Bericht noch da ist; Dateinamen ohne Pfad (die Datei könnte sonst auf fremde Orte zeigen).

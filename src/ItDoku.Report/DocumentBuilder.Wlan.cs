@@ -45,7 +45,7 @@ public static partial class DocumentBuilder
         // Bei CLI und SNMP nur die Hinweise des WLAN-Teils (die übrigen stehen unter Netzwerkgeräte).
         var messages = all.Select(o => (Output: o, Texts: o.Errors.Concat(o.Warnings).ToList()))
             .Concat(read.Where(o => o.Collector != "wlan").Select(o => (Output: o,
-                Texts: (o.Data["wlan"]?["warnings"] as JsonArray ?? []).Select(n => n?.GetValue<string>()).OfType<string>().ToList())))
+                Texts: (Field(o.Data["wlan"], "warnings") as JsonArray ?? []).Select(n => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null).OfType<string>().ToList())))
             .Where(m => m.Texts.Count > 0).ToList();
         if (messages.Count > 0)
             section.Sub("Hinweise zur Abfrage").Table(["Controller", "Hinweis"],
@@ -66,7 +66,7 @@ public static partial class DocumentBuilder
         return Serials(a).Intersect(Serials(b), StringComparer.OrdinalIgnoreCase).Any();
     }
 
-    internal static string WlanName(CollectorOutput o) => Str(o.Data["wlan"]?["system"], "hostname") ?? o.HostName ?? o.Target;
+    internal static string WlanName(CollectorOutput o) => Str(Field(o.Data["wlan"], "system"), "hostname") ?? o.HostName ?? o.Target;
 
     private static Section WlanControllerSection(CollectorOutput o)
     {

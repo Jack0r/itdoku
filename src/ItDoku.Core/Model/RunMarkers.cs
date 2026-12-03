@@ -39,7 +39,8 @@ internal static class RunMarkers
     internal static T? ReadJson<T>(string runDirectory, string fileName) where T : class
     {
         var path = Path.Combine(runDirectory, fileName);
-        if (!File.Exists(path)) return null;
+        // Eine Verknüpfung kann auf eine Freigabe zeigen: Schon das Lesen wäre eine Anmeldung dort.
+        if (LocalPaths.IsLink(path) || !File.Exists(path)) return null;
         try
         {
             return JsonSerializer.Deserialize<T>(File.ReadAllText(path), RunStore.Json);

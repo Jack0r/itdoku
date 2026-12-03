@@ -264,8 +264,7 @@ public static class RunComparer
         static Dictionary<string, CollectorOutput> ByTarget(IEnumerable<CollectorOutput> outputs) =>
             outputs.Where(o => o.Collector == "netcli" && o.Status != CollectStatus.Covered)
                 .GroupBy(o => o.Target, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
-        static string? Config(CollectorOutput o) =>
-            o.Data["netcli"]?["config"]?["text"] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        static string? Config(CollectorOutput o) => DocumentBuilder.ConfigText(o);
         static bool? Privileged(CollectorOutput o) => Bool(o.Data["netcli"], "privileged");
 
         var oldBy = ByTarget(olds);

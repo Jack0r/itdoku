@@ -21,6 +21,7 @@ public static class ReportWriter
     /// </param>
     public static ReportFiles WriteAll(string runDirectory, string customer, DateTimeOffset date, bool writeDrawIo = true, RedactionInput? redaction = null)
     {
+        AtomicFile.RemoveStaleTemps(runDirectory);
         string? note = null;
         if (redaction is null)
         {
@@ -166,8 +167,9 @@ public static class ReportWriter
     /// </summary>
     private static void WriteConfigs(string runDirectory, IReadOnlyList<CollectorOutput> outputs)
     {
-        var configs = outputs.Where(o => o.Collector == "netcli" && o.Data["netcli"]?["config"]?["text"] is not null)
-            .Select(o => (DocumentBuilder.ConfigFileName(o), o.Data["netcli"]!["config"]!["text"]!.GetValue<string>()));
+        var configs = outputs.Where(o => o.Collector == "netcli")
+            .Select(o => (DocumentBuilder.ConfigFileName(o), Text: DocumentBuilder.ConfigText(o)))
+            .Where(x => x.Text is not null).Select(x => (x.Item1, x.Text!));
         WriteTextFiles(Path.Combine(runDirectory, DocumentBuilder.ConfigFolder), configs);
     }
 

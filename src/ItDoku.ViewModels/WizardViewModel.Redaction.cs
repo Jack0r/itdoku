@@ -88,6 +88,7 @@ public sealed partial class WizardViewModel
             _redactionOutput = output;
             _redactionRun = loaded.Run;
             _redactionReturn = returnTo;
+            RedactionStandalone = returnTo != WizardStep.Result;
             _pendingLogo = null;
             RedactionRunDirectory = runDirectory;
             RedactionRunLabel = $"{loaded.Run.Customer}, Lauf vom {loaded.Run.Started.ToLocalTime():dd.MM.yyyy HH:mm}";
@@ -212,6 +213,23 @@ public sealed partial class WizardViewModel
             RedactionStatus = "Nicht gespeichert: " + thresholdProblem;
             return;
         }
+        var chapters = RedactionChapters.Select(c => c.ToSaved()).ToList();
+        var hidden = RedactionDevices.Where(d => d.Hidden).Select(d => d.Facts).ToList();
+        var shownContacts = new[] { CustomerContact.ToSaved(), ProviderContact.ToSaved() }.OfType<RedactionContact>().ToList();
+        var introduction = RedactionIntroduction;
+        var (shownFindings, findingChoices) = FindingChoices();
+        var manual = ManualFindings.Select(m => m.ToSaved()).OfType<ManualFinding>().ToList();
+        // Auch die Grenzen aller Eingaben vor der Rückfrage prüfen (die Datei prüft sie beim Speichern noch einmal).
+        var typed = new CustomerRedaction
+        {
+            Introduction = introduction, Chapters = chapters, HiddenDevices = hidden, Contacts = shownContacts,
+            Findings = findingChoices, ManualFindings = manual,
+        };
+        if (typed.LimitProblems() is { Count: > 0 } tooLong)
+        {
+            RedactionStatus = "Nicht gespeichert: " + string.Join(" ", tooLong);
+            return;
+        }
         // Von Hand in Word nachgearbeitet: Neu erzeugen überschreibt das, also nur nach ausdrücklicher Bestätigung.
         if (ReportWriter.MainDocumentEdited(dir, run.Customer, run.Started)
             && !_shell.Confirm("Das Word-Dokument dieses Laufs wurde nach dem Erzeugen bearbeitet. Neu erzeugen überschreibt diese Änderungen. Fortfahren?"))
@@ -219,12 +237,6 @@ public sealed partial class WizardViewModel
             RedactionStatus = "Nicht neu erzeugt: Das bearbeitete Word-Dokument bleibt unverändert. Die Redaktion ist nicht gespeichert.";
             return;
         }
-        var chapters = RedactionChapters.Select(c => c.ToSaved()).ToList();
-        var hidden = RedactionDevices.Where(d => d.Hidden).Select(d => d.Facts).ToList();
-        var shownContacts = new[] { CustomerContact.ToSaved(), ProviderContact.ToSaved() }.OfType<RedactionContact>().ToList();
-        var introduction = RedactionIntroduction;
-        var (shownFindings, findingChoices) = FindingChoices();
-        var manual = ManualFindings.Select(m => m.ToSaved()).OfType<ManualFinding>().ToList();
         List<FindingChoice> mergedFindings = [];
         var pending = _pendingLogo;
         var logoName = _redactionLogoName;

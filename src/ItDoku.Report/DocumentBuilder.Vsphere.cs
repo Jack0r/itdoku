@@ -16,8 +16,8 @@ public static partial class DocumentBuilder
     {
         var all = outputs.Where(o => o.Collector is "vcenter" or "esxi" or "rvtools").ToList();
         // Gelesen heißt: Das Inventar kam an (die Dienstbeschreibung allein steht schon nach der Anmeldung da).
-        var live = all.Where(o => o.Collector != "rvtools" && o.Data["vsphere"]?["hosts"] is not null).ToList();
-        var exports = all.Where(o => o.Collector == "rvtools" && o.Data["vsphere"]?["hosts"] is not null).ToList();
+        var live = all.Where(o => o.Collector != "rvtools" && Field(o.Data["vsphere"], "hosts") is not null).ToList();
+        var exports = all.Where(o => o.Collector == "rvtools" && Field(o.Data["vsphere"], "hosts") is not null).ToList();
         var replaced = new List<(CollectorOutput Export, string Reason)>();
         var keptExports = new List<CollectorOutput>();
         foreach (var e in exports.OrderByDescending(e => e.CollectedAt))
@@ -78,7 +78,7 @@ public static partial class DocumentBuilder
         _ => $"{o.Target} (RVTools-Export vom {DateText(o.CollectedAt)})",
     };
 
-    private static string SourceFile(CollectorOutput o) => Str(o.Data["vsphere"]?["source"], "file") ?? "RVTools";
+    private static string SourceFile(CollectorOutput o) => Str(Field(o.Data["vsphere"], "source"), "file") ?? "RVTools";
 
     /// <summary>
     /// Zwei Quellen beschreiben dieselbe Umgebung: gleiche Instanz-UUID des vCenters, sonst gleicher Name
@@ -86,8 +86,8 @@ public static partial class DocumentBuilder
     /// </summary>
     private static bool SameVsphere(CollectorOutput a, CollectorOutput b)
     {
-        var ua = Str(a.Data["vsphere"]?["about"], "instanceUuid");
-        var ub = Str(b.Data["vsphere"]?["about"], "instanceUuid");
+        var ua = Str(Field(a.Data["vsphere"], "about"), "instanceUuid");
+        var ub = Str(Field(b.Data["vsphere"], "about"), "instanceUuid");
         if (!string.IsNullOrWhiteSpace(ua) && !string.IsNullOrWhiteSpace(ub)) return string.Equals(ua, ub, StringComparison.OrdinalIgnoreCase);
         return new[] { a.Target, a.HostName }.Any(x => x is not null && new[] { b.Target, b.HostName }.Any(y => y is not null && SameHostName(x, y)));
     }

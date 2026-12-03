@@ -140,6 +140,7 @@ public static class CustomerProfiles
             profile.Customer = before?.Customer ?? customer;
             profile.Version = CustomerProfile.CurrentVersion;
             Directory.CreateDirectory(dir);
+            AtomicFile.RemoveStaleTemps(dir);
             AtomicFile.WriteText(path, profile.ToJson());
             return before;
         }

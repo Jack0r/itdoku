@@ -51,7 +51,7 @@ public static partial class DocumentBuilder
                      + "Hyper-V-Präfix 00:15:5D als VM). Einseitige LLDP/CDP-Meldungen sind nicht bestätigt: Jedes Gerät kann beliebige "
                      + "Nachbardaten senden; „beidseitig“ heißt, beide gelesenen Geräte melden die Verbindung.");
 
-        var roots = outputs.Select(o => Str(o.Data["snmp"]?["stp"], "rootBridge")).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var roots = outputs.Select(o => Str(Field(o.Data["snmp"], "stp"), "rootBridge")).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (roots.Count > 1)
             section.Note($"Die Geräte melden {roots.Count} verschiedene STP-Root-Bridges ({string.Join(", ", roots.Order(StringComparer.Ordinal))}): "
                          + "getrennte Spanning-Tree-Bereiche oder Spanning Tree je VLAN (gelesen wird nur die Instanz der BRIDGE-MIB).");

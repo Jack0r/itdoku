@@ -13,7 +13,19 @@ public static partial class DocumentBuilder
     /// <remarks>Derselbe Wert ist der Standard der Befundregel „freier Platz“; die Kapitelhinweise folgen einer eigenen Schwelle des Kunden nicht.</remarks>
     internal const decimal LowFreePercent = FindingThresholds.DefaultFreePercent;
 
-    internal static bool IsLow(decimal? free, decimal? size, decimal percent = LowFreePercent) => free is { } f && size is > 0 && f * 100 / size.Value < percent;
+    internal static bool IsLow(decimal? free, decimal? size, decimal percent = LowFreePercent)
+    {
+        if (free is not { } f || size is not > 0) return false;
+        try
+        {
+            return f * 100 / size.Value < percent;
+        }
+        catch (OverflowException)
+        {
+            // Unsinnig große Werte aus beschädigten Rohdaten: kein Hinweis, statt das Kapitel scheitern zu lassen.
+            return false;
+        }
+    }
 
     /// <param name="targets">Geräte des Laufs (targets.json) für das Kapitel „Abgefragte Geräte“; leer: kein Kapitel.</param>
     /// <param name="comparisons">Zu diesem Lauf erstellte Änderungsberichte (vergleiche.json); leer: kein Hinweis.</param>
@@ -26,8 +38,20 @@ public static partial class DocumentBuilder
         if (redaction is not null)
             (outputs, targets, hidden) = DocumentRedaction.HideDevices(redaction.Redaction, targets ?? [], outputs);
 
-        void Add(string id, Section? section)
+        // Je Kapitel abgesichert: Unerwartete Rohdaten (beschädigte Datei, anderes Format eines Geräts) kosten nur dieses Kapitel.
+        void Add(string id, Func<Section?> build)
         {
+            Section? section;
+            try
+            {
+                section = build();
+            }
+            catch (Exception ex) when (IsDataProblem(ex))
+            {
+                section = new Section(FallbackTitles.GetValueOrDefault(id, id))
+                    .Note($"Dieses Kapitel konnte nicht erzeugt werden: Die Rohdaten haben ein unerwartetes Format ({ex.GetType().Name}). "
+                          + "Die Rohdaten im Laufordner bleiben unverändert.");
+            }
             if (section is null) return;
             section.Id = id;
             doc.Sections.Add(section);
@@ -36,36 +60,51 @@ public static partial class DocumentBuilder
         var windows = outputs.Where(o => o.Collector == "windows" && o.Data["os"] is not null)
             .OrderBy(o => Name(o), StringComparer.OrdinalIgnoreCase)
             .ToList();
-        if (windows.Count > 0) Add(Chapters.Windows, WindowsSection(windows));
-        Add(Chapters.Cluster, ClusterSection(windows));
-        Add(Chapters.ActiveDirectory, ActiveDirectorySection(outputs, date));
-        Add(Chapters.Hardware, HardwareSection(outputs, windows));
-        Add(Chapters.Vsphere, VsphereSection(outputs, windows, date));
-        Add(Chapters.Proxmox, ProxmoxSection(outputs, windows));
-        Add(Chapters.Linux, LinuxSection(outputs));
-        Add(Chapters.NetCli, NetCliSection(outputs));
-        Add(Chapters.StorageCli, StorageCliSection(outputs));
-        Add(Chapters.Firewall, FirewallSection(outputs));
-        Add(Chapters.Wlan, WlanSection(outputs));
-        Add(Chapters.Veeam, VeeamSection(outputs));
-        Add(Chapters.NetworkMap, NetworkMapSection(outputs));
-        Add(Chapters.Snmp, SnmpSection(outputs));
-        Add(Chapters.Ups, UpsSection(outputs));
-        Add(Chapters.Storage, StorageSection(outputs));
+        if (windows.Count > 0) Add(Chapters.Windows, () => WindowsSection(windows));
+        Add(Chapters.Cluster, () => ClusterSection(windows));
+        Add(Chapters.ActiveDirectory, () => ActiveDirectorySection(outputs, date));
+        Add(Chapters.Hardware, () => HardwareSection(outputs, windows));
+        Add(Chapters.Vsphere, () => VsphereSection(outputs, windows, date));
+        Add(Chapters.Proxmox, () => ProxmoxSection(outputs, windows));
+        Add(Chapters.Linux, () => LinuxSection(outputs));
+        Add(Chapters.NetCli, () => NetCliSection(outputs));
+        Add(Chapters.StorageCli, () => StorageCliSection(outputs));
+        Add(Chapters.Firewall, () => FirewallSection(outputs));
+        Add(Chapters.Wlan, () => WlanSection(outputs));
+        Add(Chapters.Veeam, () => VeeamSection(outputs));
+        Add(Chapters.NetworkMap, () => NetworkMapSection(outputs));
+        Add(Chapters.Snmp, () => SnmpSection(outputs));
+        Add(Chapters.Ups, () => UpsSection(outputs));
+        Add(Chapters.Storage, () => StorageSection(outputs));
 
-        Add(Chapters.Devices, DevicesSection(targets ?? []));
-        Add(Chapters.Changes, ComparisonsSection(comparisons ?? []));
-        var protocol = ProtocolSection(outputs);
-        if (hidden > 0)
-            protocol.Note($"{hidden} {(hidden == 1 ? "Abfrage gehört" : "Abfragen gehören")} zu Geräten, die in der Redaktion ausgeblendet sind; "
-                          + "sie stehen nicht im Dokument, aber weiter im Laufordner.");
-        Add(Chapters.Protocol, protocol);
+        Add(Chapters.Devices, () => DevicesSection(targets ?? []));
+        Add(Chapters.Changes, () => ComparisonsSection(comparisons ?? []));
+        Add(Chapters.Protocol, () =>
+        {
+            var protocol = ProtocolSection(outputs);
+            if (hidden > 0)
+                protocol.Note($"{hidden} {(hidden == 1 ? "Abfrage gehört" : "Abfragen gehören")} zu Geräten, die in der Redaktion ausgeblendet sind; "
+                              + "sie stehen nicht im Dokument, aber weiter im Laufordner.");
+            return protocol;
+        });
 
         // Vorschläge aus den schon gefilterten Rohdaten: Ausgeblendete Geräte liefern keine eigenen Befunde (Umgebungs-Abfragen wie
         // AD oder vCenter können sie weiter nennen, wie im Kapitel). Befunde ausgeblendeter Kapitel lässt Apply weg.
         if (redaction is not null) DocumentRedaction.Apply(doc, redaction, SuggestFindings(outputs, redaction.Redaction.Thresholds, targets));
         return doc;
     }
+
+    /// <summary>Titel für ein Kapitel, das wegen unerwarteter Rohdaten nicht erzeugt werden konnte.</summary>
+    private static readonly Dictionary<string, string> FallbackTitles = new()
+    {
+        [Chapters.Windows] = "Windows-Systeme", [Chapters.Cluster] = "Failover-Cluster", [Chapters.ActiveDirectory] = "Active Directory",
+        [Chapters.Hardware] = "Server-Hardware", [Chapters.Vsphere] = "Virtualisierung (VMware vSphere)", [Chapters.Proxmox] = "Virtualisierung (Proxmox VE)",
+        [Chapters.Linux] = "Linux-Systeme", [Chapters.NetCli] = "Netzwerkgeräte (SSH-CLI)", [Chapters.StorageCli] = "Speichersysteme",
+        [Chapters.Firewall] = "Firewalls", [Chapters.Wlan] = "WLAN-Controller", [Chapters.Veeam] = "Datensicherung (Veeam)",
+        [Chapters.NetworkMap] = "Netzwerkkarte", [Chapters.Snmp] = "Netzwerkgeräte (SNMP)", [Chapters.Ups] = "USV",
+        [Chapters.Storage] = "Speichersysteme (SNMP)", [Chapters.Devices] = DevicesTitle, [Chapters.Changes] = "Änderungen gegenüber früheren Läufen",
+        [Chapters.Protocol] = "Abfrageprotokoll",
+    };
 
     /// <summary>
     /// Feste Kennungen der Kapitel: Die Redaktion speichert sie, deshalb nie umbenennen (der Titel darf sich ändern).
@@ -166,7 +205,7 @@ public static partial class DocumentBuilder
             ]));
 
         var security = s.Sub("Sicherheit");
-        var av = d["antivirus"]?["defender"];
+        var av = Field(d["antivirus"], "defender");
         security.KeyValues(
             ("Virenschutz", AntivirusShort(d["antivirus"])),
             ("Defender Echtzeitschutz", YesNo(Bool(av, "RealTimeProtectionEnabled"))),
@@ -287,11 +326,11 @@ public static partial class DocumentBuilder
 
     /// <summary>Defender-Daten, wenn Defender der eingeschaltete Virenschutz ist (kein anderes Produkt gemeldet); sonst null.</summary>
     internal static JsonNode? ActiveDefender(JsonNode? av) =>
-        av?["defender"] is { } d && Bool(d, "AntivirusEnabled") == true && ThirdPartyAntivirus(av).Count == 0 ? d : null;
+        Obj(av, "defender") is { } d && Bool(d, "AntivirusEnabled") == true && ThirdPartyAntivirus(av).Count == 0 ? d : null;
 
     private static string AntivirusShort(JsonNode? av)
     {
-        var defender = av?["defender"];
+        var defender = Obj(av, "defender");
         var third = ThirdPartyAntivirus(av);
         if (third.Count > 0) return string.Join(", ", third!);
         if (defender is null) return "unbekannt";

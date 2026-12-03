@@ -152,19 +152,23 @@ internal static class DeviceFacts
         return Merge(parts);
     }
 
-    /// <summary>Hat eine Abfrage ihre Daten geliefert? Fehlgeschlagene Abfragen können einen halb gefüllten Knoten hinterlassen.</summary>
+    /// <summary>
+    /// Hat eine Abfrage ihre Daten geliefert? Fehlgeschlagene Abfragen können einen halb gefüllten Knoten hinterlassen. Nur ein
+    /// Objekt zählt: Ein Array oder Wert an dieser Stelle (beschädigte Rohdaten) gilt als nicht gelesen, statt die Redaktion und
+    /// damit das ganze Dokument scheitern zu lassen.
+    /// </summary>
     private static bool Delivered(CollectorOutput o) =>
         o.Status is CollectStatus.Ok or CollectStatus.Partial
         && (o.Collector switch
         {
-            "windows" => o.Data["os"] is not null,
-            "activedirectory" => o.Data["dc"] is not null,
-            _ => o.Data[o.Collector] is not null,
+            "windows" => o.Data["os"] is JsonObject,
+            "activedirectory" => o.Data["dc"] is JsonObject,
+            _ => o.Data[o.Collector] is JsonObject,
         });
 
     /// <summary>Liste vollständig: Abfrage ohne Fehler und Hinweise, Liste vorhanden und nicht gekürzt.</summary>
     private static bool Complete(CollectorOutput o, JsonNode? node, string list) =>
-        o.Status == CollectStatus.Ok && node?[list] is JsonArray && Bool(node, "truncated") != true;
+        o.Status == CollectStatus.Ok && Field(node, list) is JsonArray && Bool(node, "truncated") != true;
 
     /// <summary>Geräte einer Abfrage; nicht gelesene Abfragen liefern ein Gerät mit Adresse und Meldung.</summary>
     private static IEnumerable<Device> FromOutput(CollectorOutput o)
@@ -264,18 +268,18 @@ internal static class DeviceFacts
             case "linux":
             {
                 var d = Own();
-                d.Name(Str(node!["host"], "fqdn") ?? Str(node["host"], "hostname"), 1);
+                d.Name(Str(Field(node, "host"), "fqdn") ?? Str(Field(node, "host"), "hostname"), 1);
                 d.Name(o.HostName, 5);
                 Primary(d, 1);
-                d.Attribute("Distribution", c, Str(node["os"], "name"));
-                d.Attribute("Kernel", c, Str(node["os"], "kernel"));
-                if (UsableSerial(Str(node["hardware"], "serial"))) d.Serials.Add(Str(node["hardware"], "serial")!.Trim());
+                d.Attribute("Distribution", c, Str(Field(node, "os"), "name"));
+                d.Attribute("Kernel", c, Str(Field(node, "os"), "kernel"));
+                if (UsableSerial(Str(Field(node, "hardware"), "serial"))) d.Serials.Add(Str(Field(node, "hardware"), "serial")!.Trim());
                 yield return d;
                 break;
             }
             case "netcli" or "firewall" or "wlan" or "storagecli" or "storageapi":
             {
-                var sys = node!["system"];
+                var sys = Field(node, "system");
                 var d = Own();
                 d.Name(Str(sys, "hostname") ?? Str(sys, "name"), 2);
                 d.Name(o.HostName, 5);
@@ -289,12 +293,12 @@ internal static class DeviceFacts
             }
             case "snmp":
             {
-                var profile = node!["profile"];
-                var ups = node["ups"];
+                var profile = Field(node, "profile");
+                var ups = Field(node, "ups");
                 var chassis = Rows(node, "entities").Where(e => Str(e, "class") == "chassis").ToList();
                 var first = chassis.FirstOrDefault();
                 var d = Own();
-                d.Name(Str(node["system"], "name"), 4);
+                d.Name(Str(Field(node, "system"), "name"), 4);
                 d.Name(o.HostName, 5);
                 Primary(d, 4);
                 d.Attribute("Modell", c, Str(ups, "model") ?? Str(profile, "model") ?? Str(first, "model"));
@@ -307,7 +311,7 @@ internal static class DeviceFacts
             case "vsphere":
             {
                 var d = Own();
-                var about = node!["about"];
+                var about = Field(node, "about");
                 d.Name(o.HostName, 5);
                 Primary(d, 5);
                 d.Attribute(Str(about, "apiType") == "HostAgent" ? "ESXi-Version" : "vCenter-Version", c, VersionBuild(about));
@@ -332,7 +336,7 @@ internal static class DeviceFacts
                 var d = Own();
                 d.Name(o.HostName, 5);
                 Primary(d, 5);
-                d.Attribute("Proxmox-Version", c, Str(node!["about"], "version"));
+                d.Attribute("Proxmox-Version", c, Str(Field(node, "about"), "version"));
                 yield return d;
                 foreach (var n in Rows(node, "nodes"))
                 {

@@ -17,7 +17,7 @@ public static partial class DocumentBuilder
         if (read.Count == 0)
             section.Paragraph("Veeam Backup & Replication konnte auf keinem Server gelesen werden.");
         foreach (var o in read)
-            AddVeeamServer(section.Sub($"Veeam-Server {Str(o.Data["veeam"]?["server"], "name") ?? o.HostName ?? o.Target}"), o);
+            AddVeeamServer(section.Sub($"Veeam-Server {Str(Field(o.Data["veeam"], "server"), "name") ?? o.HostName ?? o.Target}"), o);
 
         var messages = all.Where(o => o.Errors.Count + o.Warnings.Count > 0).ToList();
         if (messages.Count > 0)

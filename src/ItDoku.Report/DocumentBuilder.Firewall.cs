@@ -41,7 +41,7 @@ public static partial class DocumentBuilder
         return section;
     }
 
-    internal static string FirewallName(CollectorOutput o) => Str(o.Data["firewall"]?["system"], "hostname") ?? o.HostName ?? o.Target;
+    internal static string FirewallName(CollectorOutput o) => Str(Field(o.Data["firewall"], "system"), "hostname") ?? o.HostName ?? o.Target;
 
     private static Section FirewallDeviceSection(CollectorOutput o)
     {
@@ -60,7 +60,7 @@ public static partial class DocumentBuilder
             ("DNS-Server", ListText(settings, "dns")),
             ("NTP-Server", ListText(settings, "ntp")),
             ("Protokollserver", ListText(settings, "syslog")),
-            ("SNMPv1/v2c", settings?["snmpV2c"] is JsonValue v2 && v2.TryGetValue<bool>(out var on) ? (on ? "konfiguriert" : "keine Community") : null),
+            ("SNMPv1/v2c", Field(settings, "snmpV2c") is JsonValue v2 && v2.TryGetValue<bool>(out var on) ? (on ? "konfiguriert" : "keine Community") : null),
             ("Fernzugriff", Str(settings, "remoteAccess")),
             ("Abgefragt", DateTimeText(o.CollectedAt)));
 

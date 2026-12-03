@@ -19,7 +19,7 @@ public static partial class DocumentBuilder
         var section = new Section("USV");
         section.Paragraph(read.Count == 1 ? "1 USV über SNMP gelesen." : $"{read.Count} USVs über SNMP gelesen.");
         AddV2cNote(section, read);
-        var thresholds = read.Select(o => o.Data["snmp"]?["ups"]?["thresholds"]).FirstOrDefault(t => t is not null);
+        var thresholds = read.Select(o => Field(Field(o.Data["snmp"], "ups"), "thresholds")).FirstOrDefault(t => t is not null);
         section.Note($"Hinweise nach den Schwellen des Projekts: Restlaufzeit unter {Threshold(thresholds, "runtimeMinutes", UpsThresholds.DefaultRuntimeMinutes)} Minuten, "
                      + $"Last ab {Threshold(thresholds, "loadPercent", UpsThresholds.DefaultLoadPercent)} %, Batteriealter ab "
                      + $"{Threshold(thresholds, "batteryAgeYears", UpsThresholds.DefaultBatteryAgeYears)} Jahren; dazu, was die USV selbst meldet.");
@@ -44,7 +44,7 @@ public static partial class DocumentBuilder
         DateOnly.TryParseExact(Str(node, key), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
             ? d.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) : null;
 
-    private static int Threshold(JsonNode? thresholds, string key, int fallback) => Num(thresholds, key) is { } n ? (int)n : fallback;
+    private static int Threshold(JsonNode? thresholds, string key, int fallback) => Int(thresholds, key) is { } n and >= 0 ? n : fallback;
 
     /// <summary>
     /// Hinweise zu einer USV: zuerst, was das Gerät selbst meldet, dann die Schwellen. Die Schwellen stehen in den
@@ -54,7 +54,7 @@ public static partial class DocumentBuilder
     internal static IReadOnlyList<string> UpsHints(JsonNode? ups)
     {
         var hints = Rows(ups, "deviceProblems").Select(p => $"Gerät meldet: {p}").ToList();
-        var t = ups?["thresholds"];
+        var t = Field(ups, "thresholds");
         var runtimeLimit = Threshold(t, "runtimeMinutes", UpsThresholds.DefaultRuntimeMinutes);
         var loadLimit = Threshold(t, "loadPercent", UpsThresholds.DefaultLoadPercent);
         var ageLimit = Threshold(t, "batteryAgeYears", UpsThresholds.DefaultBatteryAgeYears);
@@ -64,7 +64,7 @@ public static partial class DocumentBuilder
                       + "reicht womöglich nicht für ein geordnetes Herunterfahren.");
         if (Num(ups, "loadPercent") is { } load && load >= loadLimit)
             hints.Add($"Last {load.ToString("0", De)} % (Hinweis ab {loadLimit} %): wenig Reserve und kürzere Laufzeit.");
-        if (ups?["batteryAge"] is { } age && Num(age, "days") is { } days && days / DaysPerYear >= ageLimit)
+        if (Field(ups, "batteryAge") is { } age && Num(age, "days") is { } days && days / DaysPerYear >= ageLimit)
             hints.Add($"Batterie etwa {(days / DaysPerYear).ToString("0.0", De)} Jahre alt (Hinweis ab {ageLimit} Jahren; gerechnet ab {Str(age, "basis")}): "
                       + "Tausch prüfen.");
         return hints;
@@ -74,7 +74,7 @@ public static partial class DocumentBuilder
     {
         var snmp = o.Data["snmp"]!;
         var ups = snmp["ups"];
-        var age = ups?["batteryAge"];
+        var age = Field(ups, "batteryAge");
         var hints = UpsHints(ups);
         if (hints.Count > 0) s.Note(string.Join(" ", hints.Select(h => h.EndsWith('.') ? h : h + ".")));
 
@@ -109,7 +109,7 @@ public static partial class DocumentBuilder
             ("Batteriealter", age is not null && Num(age, "days") is { } d
                 ? $"{(d / DaysPerYear).ToString("0.0", De)} Jahre (ab {Str(age, "basis")}, {DayText(age, "date")})"
                 : null),
-            ("Letzter Selbsttest", string.Join(", ", new[] { Str(ups?["test"], "result"), UpsDate(ups?["test"], "dateOn", "date"), Str(ups?["test"], "detail") }
+            ("Letzter Selbsttest", string.Join(", ", new[] { Str(Field(ups, "test"), "result"), UpsDate(Field(ups, "test"), "dateOn", "date"), Str(Field(ups, "test"), "detail") }
                 .Where(x => !string.IsNullOrEmpty(x))) is { Length: > 0 } test ? test : null),
             ("Ausgangsfrequenz", Num(ups, "outputFrequencyHz") is { } hz ? $"{hz.ToString("0.#", De)} Hz" : null),
             ("Standort", Str(snmp["system"], "location")),

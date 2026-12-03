@@ -175,7 +175,7 @@ internal static class NetworkMap
                 links.Add(new MapLink(s.Id, Str(n, "localPort"), target, Str(n, "port"), cdp ? MapLinkSource.Cdp : MapLinkSource.Lldp)
                 {
                     Blocked = Str(port, "stp") is "blocking" or "broken",
-                    Lag = Num(port, "lag") is { } lag && ports.GetValueOrDefault((int)lag) is { } agg ? Str(agg, "name") : null,
+                    Lag = Int(port, "lag") is { } lag && ports.GetValueOrDefault(lag) is { } agg ? Str(agg, "name") : null,
                 });
             }
         }
@@ -188,9 +188,9 @@ internal static class NetworkMap
         {
             var ports = Ports(s.Snmp!);
             foreach (var e in Rows(s.Snmp, "macTable"))
-                if (Mac(Str(e, "mac")) is { } mac && Num(e, "ifIndex") is { } idx)
+                if (Mac(Str(e, "mac")) is { } mac && Int(e, "ifIndex") is { } idx)
                 {
-                    var key = (s.Id, Aggregate(ports, (int)idx));
+                    var key = (s.Id, Aggregate(ports, idx));
                     if (!portMacs.TryGetValue(key, out var set)) portMacs[key] = set = new(StringComparer.Ordinal);
                     set.Add(mac);
                 }
@@ -698,7 +698,7 @@ internal static class NetworkMap
         var reportedMac = Mac(reported);
         return Rows(snmp, "ports").Any(p => string.Equals(Str(p, "name"), actual, StringComparison.OrdinalIgnoreCase)
                                             && (new[] { Str(p, "description"), Str(p, "alias") }.Any(x => string.Equals(x, reported, StringComparison.OrdinalIgnoreCase))
-                                                || Num(p, "ifIndex") is { } i && ((int)i).ToString(CultureInfo.InvariantCulture) == reported
+                                                || Int(p, "ifIndex") is { } i && i.ToString(CultureInfo.InvariantCulture) == reported
                                                 || reportedMac is not null && Mac(Str(p, "mac")) == reportedMac));
     }
 
@@ -728,13 +728,13 @@ internal static class NetworkMap
     {
         var result = new Dictionary<int, JsonNode>();
         foreach (var p in Rows(snmp, "ports"))
-            if (Num(p, "ifIndex") is { } i) result.TryAdd((int)i, p);
+            if (Int(p, "ifIndex") is { } i) result.TryAdd(i, p);
         return result;
     }
 
     /// <summary>LAG-Mitglied → Aggregation (dort lernt die MAC-Tabelle meist).</summary>
     private static int Aggregate(Dictionary<int, JsonNode> ports, int ifIndex) =>
-        Num(ports.GetValueOrDefault(ifIndex), "lag") is { } agg ? (int)agg : ifIndex;
+        Int(ports.GetValueOrDefault(ifIndex), "lag") ?? ifIndex;
 
     private static string PortName(Dictionary<string, Device> devices, (string Device, int IfIndex) key) =>
         Str(Rows(devices[key.Device].Snmp, "ports").FirstOrDefault(p => Num(p, "ifIndex") == key.IfIndex), "name")

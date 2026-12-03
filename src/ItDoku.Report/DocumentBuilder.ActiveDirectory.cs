@@ -301,7 +301,7 @@ public static partial class DocumentBuilder
             .SelectMany(c => Rows(c, "gpoLinks")).Select(l => Str(l, "gpo") ?? "")
             .GroupBy(g => g, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
         // Ohne OUs oder Standorte wäre „nirgends verknüpft“ eine falsche Aussage.
-        var linksComplete = domain["organizationalUnits"] is not null && forest?["sites"] is not null;
+        var linksComplete = domain["organizationalUnits"] is not null && Field(forest, "sites") is not null;
         var unlinked = gpos.Count(g => !linked.ContainsKey(Str(g, "guid") ?? ""));
         gp.Paragraph(linksComplete
             ? $"{gpos.Count} Gruppenrichtlinienobjekte, davon {unlinked} nirgends verknüpft."
@@ -383,7 +383,7 @@ public static partial class DocumentBuilder
         cs.Table(["Computer", "Betriebssystem", "Letzte Anmeldung"],
             Rows(c, "inactive").Select(a => (IReadOnlyList<string>)[Str(a, "name") ?? "", Str(a, "operatingSystem") ?? "", Date(a, "lastLogon") is { } t ? DateText(t) : "nie"]),
             $"Aktivierte Computerkonten ohne Anmeldung seit {Str(c, "inactiveDays")} Tagen");
-        var schema = forest?["lapsSchema"];
+        var schema = Field(forest, "lapsSchema");
         if (laps == 0 && eligible > 0 && (Bool(schema, "windows") == true || Bool(schema, "legacy") == true))
             cs.Note("Das LAPS-Schema ist vorhanden, aber bei keinem Computer ist eine Ablaufzeit sichtbar. Entweder ist LAPS nicht ausgerollt, " +
                     "oder das verwendete Konto darf die Ablaufzeit nicht lesen.");
@@ -473,8 +473,8 @@ public static partial class DocumentBuilder
 
     internal static string TrustAttributes(decimal? a)
     {
-        if (a is null) return "";
-        var v = (long)a.Value;
+        if (a is not { } value || value != decimal.Truncate(value) || value is < long.MinValue or > long.MaxValue) return "";
+        var v = (long)value;
         var list = new List<string>();
         if ((v & 0x8) != 0) list.Add("Gesamtstruktur");
         if ((v & 0x20) != 0) list.Add("innerhalb der Gesamtstruktur");
