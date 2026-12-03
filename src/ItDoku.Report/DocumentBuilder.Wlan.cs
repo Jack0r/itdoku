@@ -66,7 +66,7 @@ public static partial class DocumentBuilder
         return Serials(a).Intersect(Serials(b), StringComparer.OrdinalIgnoreCase).Any();
     }
 
-    private static string WlanName(CollectorOutput o) => Str(o.Data["wlan"]?["system"], "hostname") ?? o.HostName ?? o.Target;
+    internal static string WlanName(CollectorOutput o) => Str(o.Data["wlan"]?["system"], "hostname") ?? o.HostName ?? o.Target;
 
     private static Section WlanControllerSection(CollectorOutput o)
     {

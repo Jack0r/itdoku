@@ -47,7 +47,7 @@ public static partial class DocumentBuilder
     /// <summary>Fehlertexte können vom Server stammen (Abbruchgrund der Verbindung): gekürzt.</summary>
     private static string Shorten(string text) => text.Length <= 300 ? text : text[..300] + "…";
 
-    private static string LinuxName(CollectorOutput o) =>
+    internal static string LinuxName(CollectorOutput o) =>
         Str(o.Data["linux"]?["host"], "fqdn") ?? Str(o.Data["linux"]?["host"], "hostname") ?? o.HostName ?? o.Target;
 
     private static string LinuxType(JsonNode l) => (Str(l["host"], "virtualization"), Bool(l["host"], "physical")) switch

@@ -89,7 +89,7 @@ internal static class PanOsReader
                 });
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("Regeln lesen", async () =>
+        await ctx.SectionAsync(ItDoku.Core.Model.FirewallSections.Rules, async () =>
         {
             var hits = new Dictionary<string, (long Hits, long LastHit)>(StringComparer.Ordinal);
             await ctx.SectionAsync("Trefferzähler lesen", async () =>

@@ -88,6 +88,21 @@ public sealed class CodeReviewTests : IDisposable
     }
 
     [Fact]
+    public void Raw_file_with_null_required_field_becomes_failed_entry()
+    {
+        // Gültiges JSON, aber null in Pflichtfeldern: würde sonst Bericht und Laufvergleich mit NullReferenceException abbrechen.
+        var raw = Path.Combine(_dir, "run", "raw", "srv");
+        Directory.CreateDirectory(raw);
+        File.WriteAllText(Path.Combine(raw, "windows.json"), """{"Collector":"windows","Target":"srv","Data":null}""");
+        File.WriteAllText(Path.Combine(raw, "firewall.json"), """{"Collector":"firewall","Target":null}""");
+        File.WriteAllText(Path.Combine(raw, "linux.json"), """{"Collector":"linux","Target":"srv","Data":{}}""");
+        var all = RunStore.ReadRaw(Path.Combine(_dir, "run"));
+        Assert.Contains(all, o => o is { Collector: "windows", Status: CollectStatus.Failed } && o.Data is not null);
+        Assert.Contains(all, o => o is { Collector: "firewall", Status: CollectStatus.Failed } && o.Target is not null);
+        Assert.Contains(all, o => o is { Collector: "linux", Status: CollectStatus.Ok }); // Gegenprobe
+    }
+
+    [Fact]
     public void Duplicate_targets_are_planned_once()
     {
         var collector = new LambdaCollector(_ => Task.CompletedTask);

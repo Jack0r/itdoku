@@ -37,6 +37,7 @@ internal static class CliMain
                 "preflight" => Preflight(opts),
                 "run" => await Run(opts, cts.Token),
                 "forget" => Forget(opts),
+                "compare" => Compare(opts, cts.Token),
                 _ => Report(opts),
             };
         }
@@ -64,6 +65,7 @@ internal static class CliMain
         ["run"] = ["customer", "range", "exclude", "target", "user", "purpose", "storage-device", "token", "snmp-user", "snmp-auth", "snmp-priv", "snmp-community", "output", "rvtools", "ups-runtime", "ups-load", "ups-battery-age", "uplink-macs", "mitschnitt", "ssh-key", "linux-sudo", "network-device", "enable", "firewall-device", "firewall-key", "wlan-device", "wlan-key"],
         ["report"] = ["run", "customer"],
         ["forget"] = ["customer", "output", "target"],
+        ["compare"] = ["run", "old"],
     };
 
     private static int Preflight(Options o)
@@ -344,6 +346,21 @@ internal static class CliMain
         return 0;
     }
 
+    private static int Compare(Options o, CancellationToken ct)
+    {
+        var dir = o.Single("run") ?? throw new ArgumentException("--run <Laufordner> fehlt");
+        if (RunInfo.Read(dir) is null) throw new ArgumentException($"Keine lesbare run.json in {dir}: kein Laufordner von ITDoku?");
+        var old = o.Single("old") ?? ItDoku.Report.Compare.CompareWriter.EarlierRuns(dir).FirstOrDefault()?.Directory
+            ?? throw new ArgumentException("Kein früherer Lauf desselben Kunden neben diesem Laufordner: --old <Laufordner> angeben");
+        var files = ItDoku.Report.Compare.CompareWriter.Write(old, dir, ct);
+        Console.WriteLine($"Verglichen mit: {Path.GetFullPath(old)}");
+        Console.WriteLine(files.Comparison.SummaryText + ".");
+        Console.WriteLine($"Word: {files.Word}");
+        Console.WriteLine($"HTML: {files.Html}");
+        if (files.MainNote is { } note) Console.WriteLine("Hinweis: " + note);
+        return 0;
+    }
+
     /// <summary>Proxmox-API-Token: geht nur an Proxmox, der Zweck steht damit fest.</summary>
     private static CredentialProfile TokenProfile(string tokenId, System.Security.SecureString? secret) => new()
     {
@@ -468,6 +485,10 @@ internal static class CliMain
                 nur mit Zustimmung des Kunden).
             itdoku-cli report --run <Laufordner> [--customer <Name>]
                 Dokumente aus vorhandenen Rohdaten neu erzeugen.
+            itdoku-cli compare --run <Laufordner> [--old <früherer Laufordner>]
+                Änderungsbericht (Word und HTML) zwischen zwei Läufen desselben Kunden im Ordner von --run anlegen.
+                Ohne --old: der vorherige Lauf im selben Kundenordner. Was in einem der Läufe nicht gelesen wurde,
+                gilt als „nicht vergleichbar“, nie als entfernt.
             itdoku-cli forget --customer <Name> [--output <Ordner>] [--target <Adresse[:Port]> …]
                 Gespeicherte TLS-Zertifikate und SSH-Host-Schlüssel des Kunden auflisten (ohne --target) oder
                 vergessen. Adresse:Port trifft ein Zertifikat, eine bloße Adresse alle Zertifikate dieser Adresse und

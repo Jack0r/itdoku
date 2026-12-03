@@ -41,7 +41,7 @@ public static partial class DocumentBuilder
         return section;
     }
 
-    private static string FirewallName(CollectorOutput o) => Str(o.Data["firewall"]?["system"], "hostname") ?? o.HostName ?? o.Target;
+    internal static string FirewallName(CollectorOutput o) => Str(o.Data["firewall"]?["system"], "hostname") ?? o.HostName ?? o.Target;
 
     private static Section FirewallDeviceSection(CollectorOutput o)
     {

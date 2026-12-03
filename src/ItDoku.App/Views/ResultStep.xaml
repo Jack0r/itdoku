@@ -37,6 +37,23 @@
                     <TextBlock Style="{StaticResource Hint}" Text="Dieselben Hinweise stehen im Dokument in der Spalte „Behebung“ des Abfrageprotokolls. Nach der Änderung einfach einen neuen Lauf starten." />
                 </StackPanel>
             </Border>
+            <Border Style="{StaticResource Card}" AutomationProperties.AutomationId="ResultCompare" Visibility="{Binding HasEarlierRuns, Converter={StaticResource BoolVisible}}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="Mit früherem Lauf vergleichen" Margin="0,0,0,8" />
+                    <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,0,0,8"
+                               Text="Legt einen eigenen Bericht „Änderungen“ (Word und HTML) in diesem Laufordner an: neue und verschwundene Geräte, geänderte Versionen, Active Directory, Firewall-Regeln und Konfigurationen. Was in einem der Läufe nicht gelesen wurde, gilt als nicht vergleichbar." />
+                    <WrapPanel>
+                        <ComboBox AutomationProperties.AutomationId="EarlierRun" AutomationProperties.Name="Früherer Lauf" ItemsSource="{Binding EarlierRuns}"
+                                  SelectedItem="{Binding SelectedEarlierRun}" DisplayMemberPath="Label" MinWidth="320" Margin="0,0,8,6" />
+                        <Button Style="{StaticResource PrimaryButton}" Content="Vergleichen" Command="{Binding CompareCommand}" Margin="0,0,8,6" />
+                    </WrapPanel>
+                    <TextBlock Text="{Binding CompareSummary}" TextWrapping="Wrap" LineHeight="20" Margin="0,6,0,6" />
+                    <WrapPanel>
+                        <Button Content="Änderungen in Word öffnen" Command="{Binding OpenChangesWordCommand}" Margin="0,0,8,6" />
+                        <Button Content="Änderungen als HTML öffnen" Command="{Binding OpenChangesHtmlCommand}" Margin="0,0,8,6" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
             <TextBlock Style="{StaticResource Hint}" Text="PDF für den Kunden: das Word-Dokument nach dem Feinschliff in Word über „Speichern unter → PDF“ ablegen." />
             <Border Style="{StaticResource CalloutWarning}">
                 <StackPanel>

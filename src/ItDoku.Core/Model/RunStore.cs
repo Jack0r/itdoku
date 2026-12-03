@@ -75,11 +75,16 @@ public sealed class RunStore : IDisposable
     /// Liest die Rohdaten eines Laufs, ohne dessen Log zu öffnen (der Lauf kann noch offen sein).
     /// Eine beschädigte Datei verhindert den Bericht nicht, sondern erscheint als fehlgeschlagene Abfrage.
     /// </summary>
+    /// <summary>Anfang der Meldung zu einer unlesbaren Rohdatei; ihr „Ziel“ ist dann nur der Ordnername.</summary>
+    public const string UnreadableRaw = "Rohdaten nicht lesbar";
+
     public static IReadOnlyList<CollectorOutput> ReadRaw(string runDirectory)
     {
         var raw = Path.Combine(runDirectory, "raw");
         if (!System.IO.Directory.Exists(raw)) return [];
-        return System.IO.Directory.EnumerateFiles(raw, "*.json", SearchOption.AllDirectories)
+        // Verknüpfungen (Junctions, symbolische Links) nicht verfolgen: Rohdaten liegen nur im Laufordner selbst.
+        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
+        return System.IO.Directory.EnumerateFiles(raw, "*.json", options)
             .Order(StringComparer.OrdinalIgnoreCase)
             .Select(f => ReadOne(raw, f))
             .ToArray();
@@ -89,8 +94,11 @@ public sealed class RunStore : IDisposable
     {
         try
         {
-            return JsonSerializer.Deserialize<CollectorOutput>(File.ReadAllText(file), Json)
-                   ?? throw new JsonException("leere Datei");
+            var o = JsonSerializer.Deserialize<CollectorOutput>(File.ReadAllText(file), Json) ?? throw new JsonException("leere Datei");
+            // „null“ in Pflichtfeldern übersteht das Einlesen; später griffe jeder Bericht ins Leere.
+            if (o.Collector is null || o.Target is null || o.Data is null || o.Warnings is null || o.Errors is null)
+                throw new JsonException("Pflichtfeld ist null");
+            return o;
         }
         catch (Exception ex) when (ex is JsonException or IOException or NotSupportedException)
         {
@@ -99,7 +107,7 @@ public sealed class RunStore : IDisposable
                 Collector = Path.GetFileNameWithoutExtension(file),
                 Target = Path.GetRelativePath(rawRoot, Path.GetDirectoryName(file)!),
                 Status = CollectStatus.Failed,
-                Errors = { $"Rohdaten nicht lesbar ({Path.GetRelativePath(rawRoot, file)}): {ex.Message}" },
+                Errors = { $"{UnreadableRaw} ({Path.GetRelativePath(rawRoot, file)}): {ex.Message}" },
             };
         }
     }
@@ -162,7 +170,8 @@ public sealed record RunInfo(string Customer, DateTimeOffset Started)
         {
             return System.Text.Json.JsonSerializer.Deserialize<RunInfo>(File.ReadAllText(path), RunStore.Json);
         }
-        catch (System.Text.Json.JsonException)
+        // Gesperrte oder unlesbare Nachbarordner dürfen die Auswahl früherer Läufe nicht abbrechen.
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
         {
             return null;
         }

@@ -450,7 +450,7 @@ public static partial class DocumentBuilder
         _ => $"{version:0}",
     };
 
-    private static string TrustDirection(decimal? d) => d switch
+    internal static string TrustDirection(decimal? d) => d switch
     {
         1 => "eingehend",
         2 => "ausgehend",
@@ -460,7 +460,7 @@ public static partial class DocumentBuilder
     };
 
     // trustType nach MS-ADTS: 1 Downlevel, 2 Uplevel (AD), 3 MIT, 4 DCE (ungenutzt), 5 Entra ID
-    private static string TrustType(decimal? t) => t switch
+    internal static string TrustType(decimal? t) => t switch
     {
         1 => "Windows NT (extern)",
         2 => "Active Directory",
@@ -471,7 +471,7 @@ public static partial class DocumentBuilder
         _ => $"Typ {t:0}",
     };
 
-    private static string TrustAttributes(decimal? a)
+    internal static string TrustAttributes(decimal? a)
     {
         if (a is null) return "";
         var v = (long)a.Value;
@@ -485,7 +485,7 @@ public static partial class DocumentBuilder
         return string.Join(", ", list);
     }
 
-    private static string GpoStatus(decimal? flags) => flags switch
+    internal static string GpoStatus(decimal? flags) => flags switch
     {
         0 => "aktiv",
         1 => "Benutzerteil deaktiviert",

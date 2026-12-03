@@ -9,24 +9,33 @@ public sealed record ReportFiles(string Word, string Html, string? DrawIo = null
 /// <summary>Erzeugt alle Dokumente eines Laufs aus dessen Rohdaten.</summary>
 public static class ReportWriter
 {
-    public static ReportFiles WriteAll(string runDirectory, string customer, DateTimeOffset date)
+    /// <param name="writeDrawIo">false: eine vorhandene Netzwerkkarte bleibt unangetastet (sie wird oft von Hand in draw.io nachbearbeitet).</param>
+    public static ReportFiles WriteAll(string runDirectory, string customer, DateTimeOffset date, bool writeDrawIo = true)
     {
         var outputs = RunStore.ReadRaw(runDirectory);
-        var doc = DocumentBuilder.Build(customer, outputs, date, RunStore.ReadTargets(runDirectory));
-        var baseName = $"IT-Dokumentation_{RunStore.SafeName(customer)}_{date.ToLocalTime():yyyy-MM-dd}";
-        var word = Path.Combine(runDirectory, baseName + ".docx");
-        var html = Path.Combine(runDirectory, baseName + ".html");
+        var doc = DocumentBuilder.Build(customer, outputs, date, RunStore.ReadTargets(runDirectory), Compare.CompareWriter.ReadIndex(runDirectory));
+        var (word, html) = MainFiles(runDirectory, customer, date);
         WriteConfigs(runDirectory, outputs);
         WriteStorageOutputs(runDirectory, outputs);
-        WordRenderer.Render(doc, word);
+        // Erst HTML, dann Word: Scheitert Word (Datei geöffnet), ist die HTML-Datei nicht älter als die Word-Datei, und der
+        // Laufvergleich hält das Dokument nicht für „von Hand bearbeitet“.
         File.WriteAllText(html, HtmlRenderer.Render(doc), new UTF8Encoding(false));
+        WordRenderer.Render(doc, word);
         string? drawIo = null;
         if (doc.Figures() is { Count: > 0 } figures)
         {
             drawIo = Path.Combine(runDirectory, $"Netzwerkkarte_{RunStore.SafeName(customer)}_{date.ToLocalTime():yyyy-MM-dd}.drawio");
-            File.WriteAllText(drawIo, DrawIoWriter.Write(figures), new UTF8Encoding(false));
+            if (writeDrawIo || !File.Exists(drawIo))
+                File.WriteAllText(drawIo, DrawIoWriter.Write(figures), new UTF8Encoding(false));
         }
         return new ReportFiles(word, html, drawIo);
+    }
+
+    /// <summary>Pfade von Word- und HTML-Dokument eines Laufs (eine Stelle für das Schreiben und den Laufvergleich).</summary>
+    public static (string Word, string Html) MainFiles(string runDirectory, string customer, DateTimeOffset date)
+    {
+        var baseName = $"IT-Dokumentation_{RunStore.SafeName(customer)}_{date.ToLocalTime():yyyy-MM-dd}";
+        return (Path.Combine(runDirectory, baseName + ".docx"), Path.Combine(runDirectory, baseName + ".html"));
     }
 
     /// <summary>

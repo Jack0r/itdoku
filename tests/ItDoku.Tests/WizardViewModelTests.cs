@@ -1571,4 +1571,63 @@ public sealed class WizardViewModelTests
         Assert.Empty(shell.Confirmations);
         Assert.Equal("Nichts ausgewählt.", vm.KnownPeersStatus);
     }
+
+    /// <summary>Kleiner Laufordner für den Vergleich: run.json und eine Windows-Abfrage.</summary>
+    private static string CompareRun(string root, string folder, DateTimeOffset start, string build)
+    {
+        var dir = Path.Combine(root, folder);
+        Directory.CreateDirectory(dir);
+        using var store = RunStore.Open(dir);
+        store.WriteJson("run.json", new RunInfo("ZZZ QA Kunde", start));
+        store.WriteJson("project.json", new ProjectDefinition { Customer = "ZZZ QA Kunde", Ranges = ["192.0.2.0/24"] });
+        store.WriteRaw(new CollectorOutput
+        {
+            Collector = "windows", Target = "192.0.2.10",
+            Data = new System.Text.Json.Nodes.JsonObject { ["os"] = new System.Text.Json.Nodes.JsonObject { ["Caption"] = "ZZZQA OS", ["BuildNumber"] = build } },
+        });
+        return dir;
+    }
+
+    [Fact]
+    public async Task Compare_with_earlier_run_writes_report_inside_run_folder()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "itdoku-vmcompare-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var old = CompareRun(root, "2026-04-01_090000", new DateTimeOffset(2026, 4, 1, 9, 0, 0, TimeSpan.FromHours(2)), "100");
+            var current = CompareRun(root, "2026-04-08_090000", new DateTimeOffset(2026, 4, 8, 9, 0, 0, TimeSpan.FromHours(2)), "101");
+            var (vm, _, shell) = Create();
+            vm.RunDirectory = current;
+            // Ohne gewählten früheren Lauf geht nichts.
+            Assert.False(vm.CompareCommand.CanExecute(null));
+            Assert.False(vm.OpenChangesWordCommand.CanExecute(null));
+
+            vm.SelectedEarlierRun = new ItDoku.Report.Compare.EarlierRun(old, new DateTimeOffset(2026, 4, 1, 9, 0, 0, TimeSpan.FromHours(2)));
+            await vm.CompareCommand.ExecuteAsync(null);
+            Assert.NotNull(vm.Changes);
+            Assert.StartsWith("Verglichen mit dem Lauf vom 01.04.2026 09:00", vm.CompareSummary);
+            Assert.Contains(": 1 Änderung, 0 nicht vergleichbar.", vm.CompareSummary);
+
+            vm.OpenChangesWordCommand.Execute(null);
+            vm.OpenChangesHtmlCommand.Execute(null);
+            Assert.Equal([vm.Changes!.Word, vm.Changes.Html], shell.Opened);
+            Assert.All(shell.Opened, f => Assert.StartsWith(current + Path.DirectorySeparatorChar, f));
+
+            // Gegenprobe: Vergleich in die falsche Richtung meldet den Fehler statt eines Berichts.
+            vm.RunDirectory = old;
+            vm.SelectedEarlierRun = new ItDoku.Report.Compare.EarlierRun(current, DateTimeOffset.Now);
+            await vm.CompareCommand.ExecuteAsync(null);
+            Assert.Null(vm.Changes);
+            Assert.StartsWith("Vergleich nicht möglich:", vm.CompareSummary);
+
+            vm.NewRunCommand.Execute(null);
+            Assert.Empty(vm.EarlierRuns);
+            Assert.Null(vm.SelectedEarlierRun);
+            Assert.Equal("", vm.CompareSummary);
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
 }

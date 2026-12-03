@@ -41,7 +41,7 @@ public static partial class DocumentBuilder
         return section;
     }
 
-    private static string NetCliName(CollectorOutput o) => Str(o.Data["netcli"]?["system"], "hostname") ?? o.HostName ?? o.Target;
+    internal static string NetCliName(CollectorOutput o) => Str(o.Data["netcli"]?["system"], "hostname") ?? o.HostName ?? o.Target;
 
     /// <summary>Dateiname der geschwärzten Konfiguration (eine Stelle für Dokument und <see cref="ReportWriter"/>).</summary>
     /// <remarks>Der Name wird vorher gekürzt: Sonst schnitte die Längengrenze die Adresse ab, und zwei Geräte mit demselben

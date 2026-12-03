@@ -80,7 +80,7 @@ public static partial class DocumentBuilder
             section.Note($"Über SNMPv2c gelesen (unverschlüsselt, Community im Klartext): {string.Join(", ", v2c)}. Empfehlung: SNMPv3 mit authPriv einrichten.");
     }
 
-    private static string SnmpTitle(CollectorOutput o) => Str(o.Data["snmp"]?["system"], "name") ?? o.HostName ?? o.Target;
+    internal static string SnmpTitle(CollectorOutput o) => Str(o.Data["snmp"]?["system"], "name") ?? o.HostName ?? o.Target;
 
     private static void AddSnmpDevice(Section s, CollectorOutput o)
     {

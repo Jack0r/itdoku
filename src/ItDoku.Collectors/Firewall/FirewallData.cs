@@ -35,7 +35,7 @@ internal sealed partial class FirewallData
     public IEnumerable<string> Truncated() =>
         new (string Name, JsonArray List)[]
         {
-            ("Schnittstellen", Interfaces), ("Zonen", Zones), ("Regeln", Rules), ("NAT", Nat), ("VPN", Vpn), ("Routen", Routes),
+            ("Schnittstellen", Interfaces), ("Zonen", Zones), (ItDoku.Core.Model.FirewallSections.RulesList, Rules), ("NAT", Nat), ("VPN", Vpn), ("Routen", Routes),
             ("Adressobjekte", Addresses), ("Dienstobjekte", Services), ("Administratoren", Admins),
         }.Where(x => x.List.Count >= MaxRows).Select(x => x.Name);
 

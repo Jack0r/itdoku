@@ -5,7 +5,8 @@
 .DESCRIPTION
   Startet ITDoku, fuellt Schritt 1 mit Testwerten (Kunde "ZZZ QA Oberflaeche", Zielbereich nur 127.0.0.1),
   zeigt "Erweitert", den Schritt Geraete (Suche, jede Art von Zugangsdaten, markiertes Geraet). Mit -Run wird
-  localhost zusaetzlich ausgelesen (nur lesend) und Auslesen/Ergebnis aufgenommen. Der Laufordner (schon der
+  localhost zusaetzlich ausgelesen (nur lesend) und Auslesen/Ergebnis aufgenommen; mit -Compare zusaetzlich der Vergleich
+  mit einem vorher angelegten, leeren frueheren Lauf (nur Dateien im Laufordner). Der Laufordner (schon der
   Schritt Geraete legt einen an) liegt immer in einem eigenen Ordner OutDir\lauf-<guid> und wird am Ende geloescht.
   Gesteuert ueber UI Automation (AutomationId bzw. Name); aufgenommen per PrintWindow, also auch hinter
   anderen Fenstern. Gewartet wird auf Zustaende (Element da, Knopf frei), nicht auf feste Zeiten; nur vor
@@ -17,6 +18,7 @@ param(
     [string]$Exe = (Join-Path $PSScriptRoot '..\src\ItDoku.App\bin\Release\net10.0-windows\ITDoku.exe'),
     [string]$OutDir = (Join-Path $PSScriptRoot '..\artifacts\ui-shots'),
     [switch]$Run,
+    [switch]$Compare,
     [int]$TimeoutSeconds = 120
 )
 $ErrorActionPreference = 'Stop'
@@ -77,6 +79,14 @@ function Save-Shot([string]$Name) {
 
 # Eigener, eindeutiger Laufordner: Am Ende wird nur geloescht, was dieser Aufruf angelegt hat.
 $runDir = Join-Path $OutDir ('lauf-' + [guid]::NewGuid().ToString('N'))
+if ($Compare) {
+    # Frueherer Lauf desselben Kunden (leer): Damit erscheint im Ergebnis die Karte "Mit frueherem Lauf vergleichen".
+    $earlier = Join-Path $runDir 'ZZZ QA Oberflaeche\2000-01-01_000000'
+    New-Item -ItemType Directory -Force -Path (Join-Path $earlier 'raw') | Out-Null
+    Set-Content -Path (Join-Path $earlier 'run.json') -Encoding ASCII -Value '{ "Customer": "ZZZ QA Oberflaeche", "Started": "2000-01-01T00:00:00+00:00" }'
+    # Ohne Rohdaten und Dokument gilt ein Lauf als abgebrochen und wird nicht angeboten: Platzhalter fuer das Dokument.
+    Set-Content -Path (Join-Path $earlier ('IT-Dokumentation_ZZZ QA Oberflaeche_' + ([datetimeoffset]'2000-01-01T00:00:00+00:00').ToLocalTime().ToString('yyyy-MM-dd') + '.html')) -Encoding ASCII -Value '<html></html>'
+}
 $p = Start-Process $Exe -PassThru
 try {
     # Das Fenster nehmen, das den Schritt Projekt zeigt: Kurz nach dem Start kann der Prozess noch ein anderes
@@ -169,6 +179,23 @@ try {
         Save-Shot '4-auslesen'
         Wait-Until { $x = Get-Button 'Neuer Lauf'; $x -and -not $x.Current.IsOffscreen } 'Lauf beendet' 600 | Out-Null
         Save-Shot '5-ergebnis'
+        if ($Compare) {
+            Invoke-Button 'Vergleichen'
+            # Fertig, wenn "Aenderungen als HTML oeffnen" frei ist (nicht druecken: wuerde den Browser starten).
+            # Name mit Umlauten ueber Zeichencodes (Skript bleibt ASCII fuer Windows PowerShell 5.1).
+            $openName = "$([char]0xC4)nderungen als HTML $([char]0xF6)ffnen"
+            # Scheitert der Vergleich, steht "Vergleich nicht moeglich: ..." in der Karte: dann abbrechen statt bis zum Zeitlimit warten.
+            $textType = New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
+            $state = Wait-Until {
+                $x = Get-Button $openName
+                if ($x -and $x.Current.IsEnabled) { return 'ok' }
+                foreach ($t in $script:win.FindAll($Scope::Descendants, $textType)) {
+                    if ($t.Current.Name -like 'Vergleich nicht m*') { return $t.Current.Name }
+                }
+            } 'Vergleich fertig'
+            if ($state -ne 'ok') { throw "Vergleich fehlgeschlagen: $state" }
+            Save-Shot '5b-vergleich'
+        }
     }
 }
 finally {

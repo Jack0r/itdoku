@@ -48,13 +48,13 @@ public static partial class DocumentBuilder
         return section;
     }
 
-    private static string SystemTitle(JsonNode sys) =>
+    internal static string SystemTitle(JsonNode sys) =>
         string.Join(" ", new[] { Str(sys, "manufacturer"), Str(sys, "model") }.Where(x => !string.IsNullOrWhiteSpace(x))) is { Length: > 0 } t
             ? t
             : Str(sys, "name") ?? Str(sys, "id") ?? "Server";
 
     /// <summary>Dell: der Service-Tag ist die Seriennummer, die der Support verlangt.</summary>
-    private static string Serial(JsonNode sys) => Str(sys, "serviceTag") ?? Str(sys, "serialNumber") ?? "";
+    internal static string Serial(JsonNode sys) => Str(sys, "serviceTag") ?? Str(sys, "serialNumber") ?? "";
 
     /// <summary>Zuordnung über die Seriennummer, die Windows aus dem BIOS liest.</summary>
     private static string? OperatingSystem(JsonNode sys, IReadOnlyList<CollectorOutput> windows)

@@ -15,7 +15,9 @@ public static partial class DocumentBuilder
     internal static bool IsLow(decimal? free, decimal? size) => free is { } f && size is > 0 && f * 100 / size.Value < LowFreePercent;
 
     /// <param name="targets">Geräte des Laufs (targets.json) für das Kapitel „Abgefragte Geräte“; leer: kein Kapitel.</param>
-    public static DocumentModel Build(string customer, IReadOnlyList<CollectorOutput> outputs, DateTimeOffset date, IReadOnlyList<Target>? targets = null)
+    /// <param name="comparisons">Zu diesem Lauf erstellte Änderungsberichte (vergleiche.json); leer: kein Hinweis.</param>
+    public static DocumentModel Build(string customer, IReadOnlyList<CollectorOutput> outputs, DateTimeOffset date, IReadOnlyList<Target>? targets = null,
+        IReadOnlyList<Compare.ComparisonEntry>? comparisons = null)
     {
         var doc = new DocumentModel { Title = $"IT-Dokumentation {customer}", Customer = customer, Date = date };
 
@@ -40,11 +42,12 @@ public static partial class DocumentBuilder
         if (StorageSection(outputs) is { } storage) doc.Sections.Add(storage);
 
         if (DevicesSection(targets ?? []) is { } devices) doc.Sections.Add(devices);
+        if (ComparisonsSection(comparisons ?? []) is { } changes) doc.Sections.Add(changes);
         doc.Sections.Add(ProtocolSection(outputs));
         return doc;
     }
 
-    private static string Name(CollectorOutput o) =>
+    internal static string Name(CollectorOutput o) =>
         Str(o.Data["computerSystem"], "DNSHostName") ?? Str(o.Data["computerSystem"], "Name") ?? o.HostName ?? o.Target;
 
     internal static bool IsVirtual(JsonNode? cs) => VirtualHardware.IsVirtual(Str(cs, "Manufacturer"), Str(cs, "Model"));
@@ -202,6 +205,16 @@ public static partial class DocumentBuilder
     }
 
     internal const string DevicesTitle = "Abgefragte Geräte";
+
+    /// <summary>Nur ein Verweis: Die Dokumentation zeigt den Ist-Stand, die Änderungen stehen im eigenen Bericht.</summary>
+    internal static Section? ComparisonsSection(IReadOnlyList<Compare.ComparisonEntry> comparisons)
+    {
+        if (comparisons.Count == 0) return null;
+        var s = new Section("Änderungen gegenüber früheren Läufen");
+        foreach (var c in comparisons.OrderByDescending(c => c.OldStarted))
+            s.Paragraph($"Die Änderungen seit dem Lauf vom {DateTimeText(c.OldStarted)} stehen im Bericht „{c.Word}“ (auch als „{c.Html}“) im selben Ordner.");
+        return s;
+    }
 
     private static Section ProtocolSection(IReadOnlyList<CollectorOutput> outputs)
     {

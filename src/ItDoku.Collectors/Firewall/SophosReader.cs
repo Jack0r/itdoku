@@ -131,7 +131,7 @@ internal static class SophosReader
         foreach (var (name, members) in zoneMembers)
             Add(data.Zones, new JsonObject { ["name"] = name, ["interfaces"] = List(members, normalizeAny: false) });
 
-        await ctx.SectionAsync("Regeln lesen", async () =>
+        await ctx.SectionAsync(ItDoku.Core.Model.FirewallSections.Rules, async () =>
         {
             var position = 0;
             foreach (var r in await api.SophosGetAsync("FirewallRule", ct).ConfigureAwait(false))

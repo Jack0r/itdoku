@@ -61,8 +61,13 @@ public sealed class RunSession : IDisposable
     {
         var service = new DiscoveryService(Transport, new LoggingProgress(_progress, Store));
         var ranges = Project.Ranges.Select(IpRange.Parse).ToArray();
+        // Eine frühere, vollständige Suche in diesem Laufordner gilt nicht mehr, sobald neu gesucht wird.
+        File.Delete(Path.Combine(Store.Directory, SearchRecord.FileName));
         var targets = await service.DiscoverAsync(ranges, options ?? new DiscoveryOptions(), ct, found).ConfigureAwait(false);
         Store.WriteJson("targets.json", targets);
+        // Nur eine zu Ende gelaufene Suche: Danach ist „nicht gefunden“ eine Aussage (für den Laufvergleich).
+        if (!ct.IsCancellationRequested)
+            Store.WriteJson(SearchRecord.FileName, new SearchRecord([.. Project.Ranges], [.. Project.Exclusions], DateTimeOffset.Now));
         return targets;
     }
 
@@ -83,6 +88,8 @@ public sealed class RunSession : IDisposable
         }
         targets = DeviceList.Apply(targets, entries, deselected);
         Store.WriteJson("targets.json", targets);
+        // Abgewählt heißt gefunden, aber bewusst nicht gelesen: Der Laufvergleich meldet sie als „nicht vergleichbar“, nicht als entfernt.
+        if (deselected is { Count: > 0 }) Store.WriteJson(DeselectedTargets.FileName, deselected.ToArray());
         var imported = ImportRvTools(ct);
         var jobs = CollectorCatalog.Plan(targets, profiles);
         if (jobs.Count == 0 && imported.Count > 0) return imported;

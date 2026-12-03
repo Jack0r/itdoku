@@ -75,7 +75,7 @@ internal static class FortiGateReader
                 Add(data.Zones, new JsonObject { ["name"] = NetCli.NetCliParser.Text(S(z, "name")), ["interfaces"] = List(Names(z, "interface", "interface-name"), normalizeAny: false) });
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("Regeln lesen", async () =>
+        await ctx.SectionAsync(ItDoku.Core.Model.FirewallSections.Rules, async () =>
         {
             var hits = new Dictionary<long, (long Hits, long? LastUsed)>();
             await ctx.SectionAsync("Trefferzähler lesen", async () =>

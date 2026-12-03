@@ -41,6 +41,46 @@ public sealed class RunSessionDevicesTests : IDisposable
     private static readonly string[] Deselected = ["192.0.2.1", "192.0.2.2"];
 
     [Fact]
+    public async Task Deselected_addresses_are_kept_for_the_run_comparison()
+    {
+        // Der Assistent übergibt nur die gewählten Ziele; die abgewählten stehen getrennt im Laufordner (targets.json und damit
+        // das Dokument bleiben unverändert), damit der Laufvergleich sie nicht als „nicht mehr gefunden“ meldet.
+        using (var session = new RunSession(Project(), new SyncProgress<RunEvent>(_ => { })))
+        {
+            await session.CollectAsync([], [], Ct, Deselected);
+            session.Store.WriteJson("run.json", new RunInfo("ZZZ QA Kunde", DateTimeOffset.Now));
+            Assert.Equal(Deselected, DeselectedTargets.Read(session.Store.Directory));
+            var data = ItDoku.Report.Compare.CompareWriter.Load(session.Store.Directory);
+            Assert.All(Deselected, a => Assert.Contains(data.Targets, t => t.Address == a && t.Excluded));
+        }
+        // Gegenprobe (Befehlszeile, nichts abgewählt): keine Datei, keine abgewählten Ziele.
+        using (var session = new RunSession(Project(), new SyncProgress<RunEvent>(_ => { })))
+        {
+            await session.CollectAsync([], [], Ct);
+            Assert.False(File.Exists(Path.Combine(session.Store.Directory, DeselectedTargets.FileName)));
+            Assert.Empty(DeselectedTargets.Read(session.Store.Directory));
+        }
+    }
+
+    [Fact]
+    public async Task Only_a_finished_search_is_recorded()
+    {
+        // Abgebrochene Suche: Ein Vermerk aus einer früheren Suche im selben Ordner wird entfernt, kein neuer geschrieben.
+        using var session = new RunSession(Project(), new SyncProgress<RunEvent>(_ => { }));
+        var marker = Path.Combine(session.Store.Directory, SearchRecord.FileName);
+        session.Store.WriteJson(SearchRecord.FileName, new SearchRecord(["192.0.2.0/24"], [], DateTimeOffset.Now));
+        using (var cts = new CancellationTokenSource())
+        {
+            await cts.CancelAsync();
+            try { await session.DiscoverAsync(null, cts.Token); } catch (OperationCanceledException) { }
+        }
+        Assert.False(File.Exists(marker));
+        // Positivkontrolle: Eine zu Ende gelaufene Suche (hier ohne Bereiche, also ohne Verbindung) wird vermerkt.
+        await session.DiscoverAsync(null, Ct);
+        Assert.NotNull(SearchRecord.Read(session.Store.Directory));
+    }
+
+    [Fact]
     public async Task Chosen_platforms_go_to_project_json_and_leave_the_callers_project_alone()
     {
         var project = Project();

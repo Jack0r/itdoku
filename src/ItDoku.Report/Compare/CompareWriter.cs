@@ -1,0 +1,178 @@
+using System.Text;
+using System.Text.Json;
+using ItDoku.Core.Model;
+
+namespace ItDoku.Report.Compare;
+
+/// <summary>Ein erstellter Änderungsbericht, wie er in vergleiche.json des neueren Laufs steht (nur Dateinamen).</summary>
+public sealed record ComparisonEntry(string OldFolder, DateTimeOffset OldStarted, string Word, string Html);
+
+/// <param name="MainNote">Warum das Hauptdokument den Hinweis nicht bekommen hat; null, wenn es neu geschrieben wurde.</param>
+public sealed record CompareFiles(string Word, string Html, RunComparison Comparison, string? MainNote);
+
+/// <summary>Ein früherer Lauf desselben Kunden zur Auswahl.</summary>
+public sealed record EarlierRun(string Directory, DateTimeOffset Started)
+{
+    public string Folder => Path.GetFileName(Directory);
+
+    /// <summary>Anzeige in der Auswahl: Startzeit und Ordner.</summary>
+    public string Label => $"{Started.ToLocalTime():dd.MM.yyyy HH:mm} ({Folder})";
+}
+
+/// <summary>Liest zwei Laufordner, vergleicht sie und legt den Änderungsbericht im neueren Laufordner ab.</summary>
+public static class CompareWriter
+{
+    internal const string IndexFile = "vergleiche.json";
+
+    /// <summary>
+    /// Frühere Läufe desselben Kunden (Nachbarordner mit run.json und Rohdaten oder Dokument), der jüngste zuerst; sortiert nach
+    /// Startzeit, nicht nach Ordnernamen. Verknüpfungen (Junctions, symbolische Links) werden übergangen.
+    /// </summary>
+    public static IReadOnlyList<EarlierRun> EarlierRuns(string runDirectory)
+    {
+        var dir = FullDir(runDirectory);
+        var info = RunInfo.Read(dir);
+        var parent = Path.GetDirectoryName(dir);
+        if (info?.Customer is null || parent is null || !Directory.Exists(parent)) return [];
+        return new DirectoryInfo(parent).EnumerateDirectories()
+            .Where(d => (d.Attributes & FileAttributes.ReparsePoint) == 0
+                        && !string.Equals(FullDir(d.FullName), dir, StringComparison.OrdinalIgnoreCase))
+            .Select(d => (Dir: d.FullName, Info: RunInfo.Read(d.FullName)))
+            .Where(x => x.Info?.Customer is not null && string.Equals(x.Info.Customer, info.Customer, StringComparison.OrdinalIgnoreCase)
+                        && x.Info.Started < info.Started && HasContent(x.Dir, x.Info))
+            .OrderByDescending(x => x.Info!.Started)
+            .Select(x => new EarlierRun(x.Dir, x.Info!.Started))
+            .ToList();
+    }
+
+    /// <summary>Ein abgebrochener Lauf ohne Rohdaten und Dokument taugt nicht als Vergleichsgrundlage (alles wäre „nicht vergleichbar“).</summary>
+    private static bool HasContent(string dir, RunInfo info)
+    {
+        try
+        {
+            var raw = Path.Combine(dir, "raw");
+            return (Directory.Exists(raw) && Directory.EnumerateFiles(raw, "*.json", SearchOption.AllDirectories).Any())
+                   || File.Exists(ReportWriter.MainFiles(dir, info.Customer, info.Started).Html);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static string FullDir(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+
+    public static RunData Load(string runDirectory)
+    {
+        var info = RunInfo.Read(runDirectory) ?? throw new ArgumentException($"Keine lesbare run.json in {runDirectory}: kein Laufordner von ITDoku?");
+        if (string.IsNullOrWhiteSpace(info.Customer)) throw new ArgumentException($"In der run.json von {runDirectory} fehlt der Kunde.");
+        // Gesucht wurde nur, was eine vollständige Suche vermerkt hat (nicht der Bereich aus project.json: Suche kann abgebrochen
+        // oder ausgeschaltet gewesen sein).
+        var search = SearchRecord.Read(runDirectory);
+        var side = new RunSide(Path.GetFileName(FullDir(runDirectory)), info.Customer, info.Started, search?.Ranges, search?.Exclusions);
+        var (targets, known) = ReadTargets(runDirectory);
+        var deselected = DeselectedTargets.Read(runDirectory)
+            .Where(a => !targets.Any(t => string.Equals(t.Address, a, StringComparison.OrdinalIgnoreCase)))
+            .Select(a => new Target { Address = a, Excluded = true });
+        return new RunData(side, RunStore.ReadRaw(runDirectory), [.. targets, .. deselected], known);
+    }
+
+    /// <summary>Geräteliste; known false, wenn sie fehlt oder unlesbar ist (dann zählt nichts als „nicht mehr gefunden“, was nur dort fehlte).</summary>
+    private static (IReadOnlyList<Target> Targets, bool Known) ReadTargets(string runDirectory)
+    {
+        var path = Path.Combine(runDirectory, "targets.json");
+        if (!File.Exists(path)) return ([], false);
+        try
+        {
+            return JsonSerializer.Deserialize<List<Target?>>(File.ReadAllText(path), RunStore.Json) is { } list
+                ? (list.OfType<Target>().ToList(), true)
+                : ([], false);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return ([], false);
+        }
+    }
+
+    /// <summary>
+    /// Vergleicht und schreibt den Bericht (Word und HTML) in den neueren Laufordner. Danach wird das Hauptdokument mit dem Hinweis
+    /// neu geschrieben, außer es wurde seit dem Erzeugen bearbeitet oder ist geöffnet (dann nennt <see cref="CompareFiles.MainNote"/> den Grund).
+    /// </summary>
+    public static CompareFiles Write(string oldDirectory, string newDirectory, CancellationToken ct = default)
+    {
+        if (string.Equals(FullDir(oldDirectory), FullDir(newDirectory), StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Ein Lauf lässt sich nicht mit sich selbst vergleichen.");
+        var old = Load(oldDirectory);
+        var @new = Load(newDirectory);
+        if (!string.Equals(old.Side.Customer, @new.Side.Customer, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException($"Die Läufe gehören zu verschiedenen Kunden ({old.Side.Customer} / {@new.Side.Customer}).");
+        if (old.Side.Started >= @new.Side.Started)
+            throw new ArgumentException($"Der frühere Lauf ({old.Side.Folder}) ist nicht älter als der neue ({@new.Side.Folder}).");
+
+        var comparison = RunComparer.Compare(old, @new, ct);
+        ct.ThrowIfCancellationRequested();
+        var doc = ComparisonReport.Build(comparison);
+        // Mit Sekunden: zwei Läufe in derselben Minute (Test, Wiederholung) dürfen sich nicht gegenseitig überschreiben.
+        var baseName = $"Aenderungen_{RunStore.SafeName(@new.Side.Customer)}_{old.Side.Started.ToLocalTime():yyyy-MM-dd_HHmmss}_bis_{@new.Side.Started.ToLocalTime():yyyy-MM-dd_HHmmss}";
+        var word = Path.Combine(newDirectory, baseName + ".docx");
+        var html = Path.Combine(newDirectory, baseName + ".html");
+        WordRenderer.Render(doc, word);
+        File.WriteAllText(html, HtmlRenderer.Render(doc), new UTF8Encoding(false));
+
+        var entries = ReadIndex(newDirectory).Where(e => !string.Equals(e.OldFolder, old.Side.Folder, StringComparison.OrdinalIgnoreCase)).ToList();
+        entries.Add(new ComparisonEntry(old.Side.Folder, old.Side.Started, Path.GetFileName(word), Path.GetFileName(html)));
+        File.WriteAllText(Path.Combine(newDirectory, IndexFile), JsonSerializer.Serialize(entries.OrderBy(e => e.OldStarted).ToList(), RunStore.Json), Encoding.UTF8);
+
+        return new CompareFiles(word, html, comparison, UpdateMain(newDirectory, @new.Side));
+    }
+
+    /// <summary>Änderungsberichte, die zu diesem Lauf erstellt wurden (für den Hinweis im Hauptdokument); leer, wenn keine oder unlesbar.</summary>
+    public static IReadOnlyList<ComparisonEntry> ReadIndex(string runDirectory)
+    {
+        var path = Path.Combine(runDirectory, IndexFile);
+        if (!File.Exists(path)) return [];
+        try
+        {
+            // Nur Einträge, deren Bericht noch da ist; Dateinamen ohne Pfad (die Datei könnte sonst auf fremde Orte zeigen).
+            return JsonSerializer.Deserialize<List<ComparisonEntry>>(File.ReadAllText(path), RunStore.Json)?
+                .Where(e => e?.Word is not null && e.Html is not null && e.OldFolder is not null
+                            && e.Word == Path.GetFileName(e.Word) && e.Html == Path.GetFileName(e.Html)
+                            && File.Exists(Path.Combine(runDirectory, e.Word)) && File.Exists(Path.Combine(runDirectory, e.Html)))
+                .ToList() ?? [];
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or NotSupportedException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>Eine Word-Datei, die deutlich nach der HTML-Datei geändert wurde, hat jemand bearbeitet: nicht überschreiben.</summary>
+    internal static readonly TimeSpan EditedTolerance = TimeSpan.FromSeconds(5);
+
+    private static string? UpdateMain(string runDirectory, RunSide side)
+    {
+        var files = ReportWriter.MainFiles(runDirectory, side.Customer, side.Started);
+        const string Missing = " und deshalb nicht neu geschrieben; der Hinweis auf den Änderungsbericht fehlt dort.";
+        // Ohne HTML lässt sich nicht erkennen, ob das Word-Dokument bearbeitet wurde: im Zweifel nicht überschreiben.
+        if (File.Exists(files.Word) && !File.Exists(files.Html))
+            return "Zum Hauptdokument fehlt die HTML-Fassung; es wurde nicht geprüft" + Missing;
+        if (File.Exists(files.Word)
+            && File.GetLastWriteTimeUtc(files.Word) - File.GetLastWriteTimeUtc(files.Html) > EditedTolerance)
+            return "Das Hauptdokument wurde nach dem Erzeugen bearbeitet" + Missing;
+        try
+        {
+            // Die Netzwerkkarte bleibt, wie sie ist: Sie ändert sich durch den Hinweis nicht und ist oft von Hand nachbearbeitet.
+            ReportWriter.WriteAll(runDirectory, side.Customer, side.Started, writeDrawIo: false);
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return "Das Hauptdokument ist geöffnet oder schreibgeschützt" + Missing;
+        }
+        catch (Exception ex)
+        {
+            // Der Änderungsbericht ist schon geschrieben; ein Fehler beim Neuschreiben des Hauptdokuments darf ihn nicht verdecken.
+            return $"Das Hauptdokument ließ sich nicht neu schreiben ({ex.GetType().Name}: {ex.Message})" + Missing;
+        }
+    }
+}

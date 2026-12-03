@@ -16,7 +16,7 @@ public static partial class DocumentBuilder
     public const string StorageOutputFolder = "Speichersysteme-Ausgaben";
 
     /// <summary>Modell eines Speichersystems, gleich ob per CLI („storagecli“) oder API („storageapi“) gelesen.</summary>
-    private static JsonNode? StorageModel(CollectorOutput o) => o.Data["storagecli"] ?? o.Data["storageapi"];
+    internal static JsonNode? StorageModel(CollectorOutput o) => o.Data["storagecli"] ?? o.Data["storageapi"];
 
     private static Section? StorageCliSection(IReadOnlyList<CollectorOutput> outputs)
     {
@@ -59,7 +59,7 @@ public static partial class DocumentBuilder
         return section;
     }
 
-    private static string StorageCliName(CollectorOutput o) => Str(StorageModel(o)?["system"], "name") ?? o.HostName ?? o.Target;
+    internal static string StorageCliName(CollectorOutput o) => Str(StorageModel(o)?["system"], "name") ?? o.HostName ?? o.Target;
 
     /// <summary>Dateiname der Rohausgaben (eine Stelle für Dokument und <see cref="ReportWriter"/>); gekürzt wie bei Konfigurationen.</summary>
     public static string StorageOutputFileName(CollectorOutput o) => DeviceFileName(StorageCliName(o), o.Target);

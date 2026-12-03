@@ -9,6 +9,7 @@ using ItDoku.Core.Access;
 using ItDoku.Core.Model;
 using ItDoku.Core.Net;
 using ItDoku.Report;
+using ItDoku.Report.Compare;
 
 namespace ItDoku.ViewModels;
 
@@ -808,6 +809,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
                 Summary = (problem is null ? "" : problem + " ") + "Das Dokument konnte nicht geschrieben werden: " + ex.Message;
             }
             RunDirectory = run.Directory;
+            await LoadEarlierRunsAsync();
         }
         finally
         {
@@ -841,7 +843,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     public partial ReportFiles? Report { get; set; }
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(OpenFolderCommand))]
+    [NotifyCanExecuteChangedFor(nameof(OpenFolderCommand), nameof(CompareCommand))]
     public partial string? RunDirectory { get; set; }
 
     [ObservableProperty] public partial string Summary { get; set; } = "";
@@ -881,7 +883,89 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         if (allowed) _shell.Open(full);
     }
 
-    private bool CanStartNew() => !IsBusy;
+    // ---------- Vergleich mit einem früheren Lauf ----------
+
+    /// <summary>Frühere Läufe desselben Kunden (jüngster zuerst); leer, wenn es keine gibt.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasEarlierRuns))]
+    public partial IReadOnlyList<EarlierRun> EarlierRuns { get; set; } = [];
+
+    public bool HasEarlierRuns => EarlierRuns.Count > 0;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(CompareCommand))]
+    public partial EarlierRun? SelectedEarlierRun { get; set; }
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(CompareCommand), nameof(NewRunCommand))]
+    public partial bool IsComparing { get; set; }
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(OpenChangesWordCommand), nameof(OpenChangesHtmlCommand))]
+    public partial CompareFiles? Changes { get; set; }
+
+    [ObservableProperty] public partial string CompareSummary { get; set; } = "";
+
+    /// <summary>Nachbarordner lesen kann auf einem Stick oder einer Freigabe dauern: nicht im UI-Thread.</summary>
+    private async Task LoadEarlierRunsAsync()
+    {
+        var dir = RunDirectory;
+        try
+        {
+            EarlierRuns = dir is null ? [] : await Task.Run(() => CompareWriter.EarlierRuns(dir));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            EarlierRuns = [];
+        }
+        SelectedEarlierRun = EarlierRuns.FirstOrDefault();
+    }
+
+    private bool CanCompare() => SelectedEarlierRun is not null && RunDirectory is not null && !IsComparing;
+
+    /// <summary>Änderungsbericht gegen den gewählten früheren Lauf; nur Dateien, kein Netzwerk.</summary>
+    [RelayCommand(CanExecute = nameof(CanCompare))]
+    private async Task CompareAsync()
+    {
+        var old = SelectedEarlierRun!;
+        var dir = RunDirectory!;
+        IsComparing = true;
+        CompareSummary = "Vergleiche …";
+        try
+        {
+            var files = await Task.Run(() => CompareWriter.Write(old.Directory, dir));
+            Changes = files;
+            CompareSummary = $"Verglichen mit dem Lauf vom {old.Label}: {files.Comparison.SummaryText}."
+                             + (files.MainNote is { } note ? " " + note : "");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException
+                                       or System.Text.Json.JsonException)
+        {
+            Changes = null;
+            CompareSummary = "Vergleich nicht möglich: " + ex.Message;
+        }
+        catch (Exception ex)
+        {
+            // Unerwartete Fehler (z. B. ungewöhnliche Rohdaten) dürfen die Oberfläche nicht beenden; der Lauf selbst ist fertig.
+            Changes = null;
+            CompareSummary = $"Vergleich nicht möglich ({ex.GetType().Name}): {ex.Message}";
+        }
+        finally
+        {
+            IsComparing = false;
+        }
+    }
+
+    private bool HasChanges() => Changes is not null;
+
+    [RelayCommand(CanExecute = nameof(HasChanges))]
+    private void OpenChangesWord() => OpenInRun(Changes!.Word, ".docx");
+
+    [RelayCommand(CanExecute = nameof(HasChanges))]
+    private void OpenChangesHtml() => OpenInRun(Changes!.Html, ".html");
+
+    // Während des Vergleichs nicht: Er schreibt noch in den Laufordner, und das Ergebnis gehörte sonst zum neuen Lauf.
+    private bool CanStartNew() => !IsBusy && !IsComparing;
 
     /// <summary>Neuer Lauf: alles zurücksetzen, Kennwörter verwerfen.</summary>
     [RelayCommand(CanExecute = nameof(CanStartNew))]
@@ -901,6 +985,10 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         RunDirectory = null;
         Summary = "";
         Fixes = [];
+        EarlierRuns = [];
+        SelectedEarlierRun = null;
+        Changes = null;
+        CompareSummary = "";
         Completed = 0;
         Total = 0;
         CurrentActivity = "";

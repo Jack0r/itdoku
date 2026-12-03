@@ -134,6 +134,20 @@ try {
         }
     } else {
         & (Join-Path $runDir 'itdoku-cli.exe') preflight (Join-Path $runDir 'Ausgabe') | Out-Host
+        # Laufvergleich: schreibt Word und HTML (OpenXML) und das Hauptdokument neu; zwei leere Laufordner im Paketordner genuegen.
+        $cmp = Join-Path $runDir 'Ausgabe\ZZZQA Spurentest'
+        foreach ($r in @(@('2026-01-01_090000', '2026-01-01T09:00:00+01:00'), @('2026-01-08_090000', '2026-01-08T09:00:00+01:00'))) {
+            New-Item -ItemType Directory -Path (Join-Path $cmp $r[0]) -Force | Out-Null
+            Set-Content -Path (Join-Path $cmp "$($r[0])\run.json") -Encoding ASCII -Value ('{ "Customer": "ZZZQA Spurentest", "Started": "' + $r[1] + '" }')
+        }
+        & (Join-Path $runDir 'itdoku-cli.exe') compare --run (Join-Path $cmp '2026-01-08_090000') --old (Join-Path $cmp '2026-01-01_090000') | Out-Host
+        if ($LASTEXITCODE -ne 0) { "Vergleich endete mit Exit $LASTEXITCODE"; exit 1 }
+        # Bericht und Liste muessen im neueren Laufordner liegen (und nur dort: die Spurensuche unten prueft den Rest).
+        $newer = Join-Path $cmp '2026-01-08_090000'
+        foreach ($f in @('Aenderungen_*.docx', 'Aenderungen_*.html', 'vergleiche.json')) {
+            if (-not (Get-ChildItem $newer -Filter $f)) { "Vergleich: $f fehlt im Laufordner"; exit 1 }
+        }
+        if (Get-ChildItem (Join-Path $cmp '2026-01-01_090000') -Filter 'Aenderungen_*') { "Vergleich schrieb in den frueheren Lauf"; exit 1 }
         # Oberflaeche: WPF laedt eigene Bausteine (Schriften, Themes); das Fenster schliesst sich nach dem Laden selbst.
         $gui = Start-Process (Join-Path $runDir 'ITDoku.exe') -ArgumentList '--smoke-exit' -WorkingDirectory $runDir -PassThru
         if (-not $gui.WaitForExit(60000)) { taskkill /PID $gui.Id /T /F | Out-Null; "Oberflaeche nach 60 s nicht beendet"; exit 1 }

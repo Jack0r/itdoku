@@ -442,6 +442,24 @@ public sealed partial class NetworkMapTests : IDisposable
     }
 
     [Fact]
+    public void Edited_drawio_is_kept_when_only_the_document_is_rewritten()
+    {
+        // Der Laufvergleich schreibt das Hauptdokument neu (Hinweis auf den Änderungsbericht); eine in draw.io
+        // nachbearbeitete Karte darf dabei nicht verloren gehen.
+        Directory.CreateDirectory(_dir);
+        using var store = RunStore.Create(_dir, "ZZZ QA Kunde", DateTimeOffset.Now);
+        foreach (var o in Scenario()) store.WriteRaw(o);
+        var date = new DateTimeOffset(2026, 3, 15, 10, 0, 0, TimeSpan.FromHours(1));
+        var drawIo = ReportWriter.WriteAll(store.Directory, "ZZZ QA Kunde", date).DrawIo!;
+        File.WriteAllText(drawIo, "ZZZ QA von Hand bearbeitet");
+        ReportWriter.WriteAll(store.Directory, "ZZZ QA Kunde", date, writeDrawIo: false);
+        Assert.Equal("ZZZ QA von Hand bearbeitet", File.ReadAllText(drawIo));
+        // Gegenprobe: ohne den Schalter wird die Karte wie bisher neu geschrieben.
+        ReportWriter.WriteAll(store.Directory, "ZZZ QA Kunde", date);
+        Assert.StartsWith("<", File.ReadAllText(drawIo), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void No_map_chapter_and_no_drawio_without_links()
     {
         var doc = DocumentBuilder.Build("ZZZ QA", [Scenario()[2]], DateTimeOffset.Now);
