@@ -47,7 +47,7 @@ public sealed partial class WizardViewModel
         try
         {
             // Nicht bei jedem Tastendruck eine Freigabe ansprechen (Anmeldung, auch mit halb getipptem Namen); laden geht per Knopf.
-            names = output.Length == 0 || LocalPaths.IsNetworkPath(output) ? [] : await Task.Run(() => _profiles.Customers(output));
+            names = output.Length == 0 || !LocalPaths.IsLocal(output) ? [] : await Task.Run(() => _profiles.Customers(output));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
@@ -449,7 +449,9 @@ public sealed partial class WizardViewModel
     {
         if (item is null || _profileKey is not { } key) return;
         var customerDir = RunStore.CustomerDirectory(key.Output, key.Customer);
-        if (item.Found && string.Equals(Path.GetDirectoryName(item.FullPath), Path.TrimEndingDirectorySeparator(Path.GetFullPath(customerDir)), StringComparison.OrdinalIgnoreCase))
+        // Nur ablehnen, was beim nächsten Speichern ohnehin wieder aufgenommen würde (dieselbe Regel wie in WithFolderRuns).
+        if (item.Found && string.Equals(Path.GetDirectoryName(item.FullPath), Path.TrimEndingDirectorySeparator(Path.GetFullPath(customerDir)), StringComparison.OrdinalIgnoreCase)
+            && await Task.Run(() => RunLocator.HasRawData(item.FullPath)))
         {
             ProfileStatus = "Dieser Lauf liegt im Kundenordner und erscheint deshalb immer in der Liste.";
             return;

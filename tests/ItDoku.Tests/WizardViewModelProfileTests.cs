@@ -42,7 +42,10 @@ public sealed partial class WizardViewModelTests
         }
     }
 
-    private static (WizardViewModel Vm, FakeEngine Engine, FakeShell Shell) CreateWith(ICustomerProfiles profiles, string output = @"X:\Ausgabe")
+    // Lokal (der Schutz vor Netzwerkpfaden lehnt ein nicht vorhandenes Laufwerk ab), angelegt wird nichts: Die Profile sind gefälscht.
+    private static readonly string FakeOutput = Path.Combine(Path.GetTempPath(), "ZZZ QA Ausgabe (nur Fake)");
+
+    private static (WizardViewModel Vm, FakeEngine Engine, FakeShell Shell) CreateWith(ICustomerProfiles profiles, string? output = null)
     {
         var engine = new FakeEngine();
         var shell = new FakeShell();
@@ -50,7 +53,7 @@ public sealed partial class WizardViewModelTests
         {
             Customer = "ZZZ QA Kunde",
             RangesText = "10.0.0.0/24",
-            OutputDirectory = output,
+            OutputDirectory = output ?? FakeOutput,
         };
         return (vm, engine, shell);
     }
@@ -59,7 +62,7 @@ public sealed partial class WizardViewModelTests
     public async Task Profile_fills_project_fields_only_on_request()
     {
         var profiles = new FakeProfiles();
-        profiles.Put(@"X:\Ausgabe", new CustomerProfile
+        profiles.Put(FakeOutput, new CustomerProfile
         {
             Customer = "ZZZ QA Kunde",
             Ranges = ["192.0.2.0/24"],
@@ -137,10 +140,10 @@ public sealed partial class WizardViewModelTests
         await vm.NextCommand.ExecuteAsync(null);
 
         Assert.Equal(WizardStep.Result, vm.Step);
-        var json = profiles.Json(@"X:\Ausgabe", "ZZZ QA Kunde")!;
+        var json = profiles.Json(FakeOutput, "ZZZ QA Kunde")!;
         Assert.DoesNotContain("ZZZ-GEHEIM", json);
         Assert.Contains(@"ZZZQA\\admin", json); // Positivkontrolle der Suche
-        var saved = profiles.Load(@"X:\Ausgabe", "ZZZ QA Kunde")!;
+        var saved = profiles.Load(FakeOutput, "ZZZ QA Kunde")!;
         Assert.Equal(["10.0.0.0/24"], saved.Ranges);
         Assert.Equal(["10.0.0.5", "10.0.0.6"], saved.ManualTargets);
         Assert.False(saved.UseDiscovery);
@@ -158,7 +161,7 @@ public sealed partial class WizardViewModelTests
         await vm.NextCommand.ExecuteAsync(null);
         Assert.Contains("Zugangsprofile", vm.ProfileSaveNote);
         Assert.DoesNotContain("Zielbereiche", vm.ProfileSaveNote);
-        saved = profiles.Load(@"X:\Ausgabe", "ZZZ QA Kunde")!;
+        saved = profiles.Load(FakeOutput, "ZZZ QA Kunde")!;
         Assert.Equal(2, saved.Runs.Count);
         Assert.Equal(engine.LastRun.RunId, saved.Runs[0].RunId); // jüngster zuerst
     }
@@ -176,7 +179,7 @@ public sealed partial class WizardViewModelTests
 
         await vm.NextCommand.ExecuteAsync(null);
 
-        Assert.Equal(["10.0.0.11"], profiles.Load(@"X:\Ausgabe", "ZZZ QA Kunde")!.Deselected);
+        Assert.Equal(["10.0.0.11"], profiles.Load(FakeOutput, "ZZZ QA Kunde")!.Deselected);
         // Der Lauf selbst bekommt weiter alle nicht gelesenen (für den Vergleich).
         Assert.Equal(["10.0.0.11", "10.0.0.20"], engine.LastRun!.Deselected!.Order());
     }
@@ -185,7 +188,7 @@ public sealed partial class WizardViewModelTests
     public async Task Manually_added_device_stays_selected_despite_profile_deselection()
     {
         var profiles = new FakeProfiles();
-        profiles.Put(@"X:\Ausgabe", new CustomerProfile
+        profiles.Put(FakeOutput, new CustomerProfile
         {
             Customer = "ZZZ QA Kunde", Ranges = ["10.0.0.0/24"], ManualTargets = ["10.0.0.5"], UseDiscovery = false,
             Deselected = ["10.0.0.5", "10.0.0.6"],
@@ -222,7 +225,7 @@ public sealed partial class WizardViewModelTests
     {
         var platform = PlatformOption.Options[1];
         var profiles = new FakeProfiles();
-        profiles.Put(@"X:\Ausgabe", new CustomerProfile
+        profiles.Put(FakeOutput, new CustomerProfile
         {
             Customer = "ZZZ QA Kunde",
             Ranges = ["10.0.0.0/24"],
@@ -267,7 +270,7 @@ public sealed partial class WizardViewModelTests
     public async Task Saved_credential_fills_the_form_and_a_bound_one_needs_marked_devices()
     {
         var profiles = new FakeProfiles();
-        profiles.Put(@"X:\Ausgabe", new CustomerProfile
+        profiles.Put(FakeOutput, new CustomerProfile
         {
             Customer = "ZZZ QA Kunde",
             Ranges = ["10.0.0.0/24"],
@@ -462,6 +465,13 @@ public sealed partial class WizardViewModelTests
         await vm.RemoveProfileRunCommand.ExecuteAsync(vm.ProfileRuns.Single());
         Assert.Contains("Kundenordner", vm.ProfileStatus);
         Assert.Single(CustomerProfiles.Load(output, "ZZZ QA Kunde")!.Runs);
+        Assert.True(File.Exists(Path.Combine(dirA, "run.json")));
+
+        // Ohne Rohdaten (z. B. beim Speichern abgebrochen) käme der Lauf nicht wieder: entfernbar.
+        Directory.Delete(Path.Combine(dirA, "raw"), recursive: true);
+        await vm.LoadProfileCommand.ExecuteAsync(null);
+        await vm.RemoveProfileRunCommand.ExecuteAsync(vm.ProfileRuns.Single());
+        Assert.Empty(CustomerProfiles.Load(output, "ZZZ QA Kunde")!.Runs);
         Assert.True(File.Exists(Path.Combine(dirA, "run.json")));
     }
 }

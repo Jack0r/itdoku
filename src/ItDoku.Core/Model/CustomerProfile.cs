@@ -78,7 +78,10 @@ public static class CustomerProfiles
     /// <summary>Profil des Kunden; null, wenn es keins gibt. Eine unlesbare oder fremde Datei ist ein Fehler (IOException).</summary>
     public static CustomerProfile? Load(string outputRoot, string customer)
     {
-        var path = PathIn(RunStore.CustomerDirectory(outputRoot, customer));
+        var dir = RunStore.CustomerDirectory(outputRoot, customer);
+        // Ein Kundenordner als Verknüpfung kann auf eine Freigabe zeigen: schon File.Exists darin wäre eine Anmeldung dort.
+        if (LocalPaths.IsLink(dir)) throw new IOException($"{dir} ist eine Verknüpfung: Kundenprofil nicht gelesen.");
+        var path = PathIn(dir);
         var profile = Read(path);
         if (profile is not null && !SameCustomer(profile.Customer, customer))
             throw new IOException($"{path} gehört zum Kunden „{profile.Customer}“ (gleicher Ordnername).");
@@ -131,8 +134,6 @@ public static class CustomerProfiles
             change(profile);
             profile.Customer = before?.Customer ?? customer;
             profile.Version = CustomerProfile.CurrentVersion;
-            if (Directory.Exists(dir) && (new DirectoryInfo(dir).Attributes & FileAttributes.ReparsePoint) != 0)
-                throw new IOException($"{dir} ist eine Verknüpfung: Kundenprofil nicht gespeichert.");
             Directory.CreateDirectory(dir);
             // Eigener Name je Schreibvorgang (wie beim TLS- und SSH-Speicher): Zwei ITDoku auf demselben Stick treffen sich nicht,
             // und ein vorab angelegter Link unter einem festen Namen läuft ins Leere.
@@ -153,7 +154,7 @@ public static class CustomerProfiles
     private static CustomerProfile? Read(string path)
     {
         if (!File.Exists(path)) return null;
-        if (LocalPaths.IsLinkFile(path)) throw new IOException($"{path} ist eine Verknüpfung: nicht gelesen.");
+        if (LocalPaths.IsLink(path)) throw new IOException($"{path} ist eine Verknüpfung: nicht gelesen.");
         try
         {
             var profile = JsonSerializer.Deserialize<CustomerProfile>(File.ReadAllText(path), RunStore.Json)

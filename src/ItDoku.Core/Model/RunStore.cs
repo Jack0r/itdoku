@@ -167,7 +167,7 @@ public sealed record RunInfo(string Customer, DateTimeOffset Started, Guid? RunI
     {
         var path = Path.Combine(runDirectory, "run.json");
         // Eine run.json als Verknüpfung kann auf eine Freigabe zeigen: Lesen wäre eine Anmeldung dort.
-        if (!File.Exists(path) || LocalPaths.IsLinkFile(path)) return null;
+        if (!File.Exists(path) || LocalPaths.IsLink(path)) return null;
         try
         {
             return System.Text.Json.JsonSerializer.Deserialize<RunInfo>(File.ReadAllText(path), RunStore.Json);

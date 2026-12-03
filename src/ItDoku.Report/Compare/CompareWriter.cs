@@ -77,7 +77,12 @@ public static class CompareWriter
         try
         {
             var raw = Path.Combine(dir, "raw");
-            return (Directory.Exists(raw) && Directory.EnumerateFiles(raw, "*.json", SearchOption.AllDirectories).Any())
+            // Verknüpfungen weder als raw selbst noch darin folgen (könnten auf eine Freigabe zeigen).
+            return (Directory.Exists(raw) && !LocalPaths.IsLink(raw)
+                    && Directory.EnumerateFiles(raw, "*.json", new EnumerationOptions
+                    {
+                        RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint,
+                    }).Any())
                    || File.Exists(ReportWriter.MainFiles(dir, info.Customer, info.Started).Html);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

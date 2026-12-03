@@ -3,16 +3,20 @@ namespace ItDoku.Core.Model;
 /// <summary>
 /// Findet die Läufe eines Kundenprofils wieder. Ein Pfad aus kunde.json gilt erst als Lauf, wenn dort eine run.json mit
 /// demselben Kunden und derselben Lauf-ID liegt (ältere Läufe ohne ID: gleiche Startzeit); sonst „fehlt“. Verknüpfungen
-/// (Junctions, symbolische Links) werden wie beim Laufvergleich übergangen. Netzwerkpfade (auch hinter einer Verknüpfung)
-/// fasst ITDoku hier nie an: kunde.json kann von Hand oder von einem anderen Rechner stammen.
+/// (Junctions, symbolische Links) und Netzwerkpfade fasst ITDoku hier nie an, auch nicht als Teil des Wegs (siehe
+/// <see cref="LocalPaths.IsLocal"/>): kunde.json kann von Hand oder von einem anderen Rechner stammen.
 /// </summary>
 public static class RunLocator
 {
     /// <summary>Wie tief „Automatisch suchen“ unter einem Ablageort sucht: Ort/Lauf oder Ort/Kunde/Lauf.</summary>
     private const int SearchDepth = 2;
 
+    /// <summary>
+    /// Vollständiger Pfad des Eintrags. Ein Netzwerkpfad bleibt, wie er ist: GetFullPath löst bei „~“ Kurznamen über das
+    /// Dateisystem auf und spräche damit schon die Freigabe an.
+    /// </summary>
     public static string FullPath(string customerDirectory, RunEntry entry) =>
-        Trim(Path.GetFullPath(Path.Combine(customerDirectory, entry.Path)));
+        LocalPaths.IsNetworkSyntax(entry.Path) ? entry.Path.Trim() : Trim(Path.GetFullPath(Path.Combine(customerDirectory, entry.Path)));
 
     /// <summary>Relativ zum Kundenordner, wenn der Lauf darin liegt (bleibt beim Umzug des ganzen Ausgabeordners gültig), sonst vollständig.</summary>
     public static string StoredPath(string customerDirectory, string runDirectory)
@@ -101,12 +105,14 @@ public static class RunLocator
         }
     }
 
-    private static bool HasRawData(string dir)
+    /// <summary>Hat Rohdaten (wurde ausgelesen); nur solche Ordner im Kundenordner nimmt <see cref="WithFolderRuns"/> von selbst auf.</summary>
+    public static bool HasRawData(string dir)
     {
         try
         {
             var raw = Path.Combine(dir, "raw");
-            return Directory.Exists(raw) && Directory.EnumerateFiles(raw, "*.json", new EnumerationOptions
+            // raw selbst als Verknüpfung: Aufzählen folgte ihr (AttributesToSkip gilt nur für Einträge darin).
+            return Directory.Exists(raw) && !LocalPaths.IsLink(raw) && Directory.EnumerateFiles(raw, "*.json", new EnumerationOptions
             {
                 RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint,
             }).Any();

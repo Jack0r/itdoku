@@ -282,13 +282,84 @@ public sealed class CustomerProfileTests : IDisposable
     [InlineData(@"\\192.0.2.10@SSL\DavWWWRoot\lauf")]
     [InlineData(@"\\?\UNC\192.0.2.10\archiv")]
     [InlineData("//192.0.2.10/archiv")]
+    [InlineData(@"\??\UNC\192.0.2.10\archiv")]
+    [InlineData(@"\\.\UNC\192.0.2.10\archiv")]
+    [InlineData(@"\\192.0.2.10\arch~1\lauf")]
     public void Network_paths_from_the_profile_are_never_touched(string path)
     {
         // Schon das Prüfen wäre eine Anmeldung des Technikers an diesem Host (SMB/WebDAV) ohne Zielbereich-Prüfung.
         Assert.False(LocalPaths.IsLocal(path));
         var entry = new RunEntry(Guid.NewGuid(), Start1, path);
+        // Unverändert: GetFullPath löste „~“ über das Dateisystem auf.
+        Assert.Equal(path.Trim(), RunLocator.FullPath(CustomerDir, entry));
         Assert.False(RunLocator.Matches(path, Customer, entry));
         Assert.Null(RunLocator.Search(CustomerDir, Customer, entry, [path]));
+    }
+
+    [Fact]
+    public void A_reachable_run_behind_a_device_path_is_not_accepted()
+    {
+        // Echte Gegenprobe: Der Lauf ist erreichbar, über \\?\ (Gerätepfad, gleiche Form wie Freigaben) aber nicht zulässig.
+        var id = Guid.NewGuid();
+        var dir = MakeRun(Path.Combine(CustomerDir, "2026-04-06_090000"), Customer, Start1, id);
+        var entry = new RunEntry(id, Start1, dir);
+        Assert.True(RunLocator.Matches(dir, Customer, entry));
+        Assert.False(RunLocator.Matches(@"\\?\" + Path.GetFullPath(dir), Customer, entry));
+    }
+
+    [Fact]
+    public void A_run_behind_a_junction_is_not_accepted()
+    {
+        // Verknüpfungen lassen sich ohne Auflösen nicht sicher beurteilen (Ketten, relative Ziele): jeder Weg darüber gilt als nicht lokal.
+        var id = Guid.NewGuid();
+        var real = MakeRun(Path.Combine(_dir, "echt", "2026-04-06_090000"), Customer, Start1, id);
+        var junction = Path.Combine(_dir, "verknuepft");
+        // Junctions gehen ohne Administratorrechte (anders als symbolische Links).
+        using (var mklink = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe")
+               {
+                   ArgumentList = { "/c", "mklink", "/J", junction, Path.Combine(_dir, "echt") },
+                   UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
+               })!)
+        {
+            mklink.StandardOutput.ReadToEnd();
+            mklink.WaitForExit();
+            Assert.Equal(0, mklink.ExitCode);
+        }
+        var through = Path.Combine(junction, "2026-04-06_090000");
+        var entry = new RunEntry(id, Start1, through);
+        Assert.True(File.Exists(Path.Combine(through, "run.json"))); // erreichbar …
+        Assert.False(LocalPaths.IsLocal(through));                   // … aber nicht zulässig
+        Assert.False(RunLocator.Matches(through, Customer, entry));
+        Assert.Null(RunLocator.Search(CustomerDir, Customer, entry, [junction]));
+        Assert.True(RunLocator.Matches(real, Customer, entry)); // Gegenprobe: direkter Weg
+        Directory.Delete(junction); // nur die Verknüpfung, nicht ihr Ziel
+    }
+
+    [Fact]
+    public void Customer_folder_as_a_junction_is_neither_read_nor_written()
+    {
+        var target = Path.Combine(_dir, "anderswo");
+        Directory.CreateDirectory(target);
+        File.WriteAllText(Path.Combine(target, CustomerProfile.FileName), "{ \"Customer\": \"ZZZ QA Kunde\" }");
+        Directory.CreateDirectory(Output);
+        using (var mklink = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe")
+               {
+                   ArgumentList = { "/c", "mklink", "/J", CustomerDir, target },
+                   UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
+               })!)
+        {
+            mklink.StandardOutput.ReadToEnd();
+            mklink.WaitForExit();
+            Assert.Equal(0, mklink.ExitCode);
+        }
+        Assert.Throws<IOException>(() => CustomerProfiles.Load(Output, Customer));
+        Assert.Throws<IOException>(() => CustomerProfiles.Update(Output, Customer, p => p.Ranges = ["192.0.2.0/24"]));
+        Assert.Empty(CustomerProfiles.Customers(Output));
+        Assert.Equal("{ \"Customer\": \"ZZZ QA Kunde\" }", File.ReadAllText(Path.Combine(target, CustomerProfile.FileName)));
+        Directory.Delete(CustomerDir);
+        // Gegenprobe: als echter Ordner geht es.
+        CustomerProfiles.Update(Output, Customer, p => p.Ranges = ["192.0.2.0/24"]);
+        Assert.Equal(["192.0.2.0/24"], CustomerProfiles.Load(Output, Customer)!.Ranges);
     }
 
     [Fact]
