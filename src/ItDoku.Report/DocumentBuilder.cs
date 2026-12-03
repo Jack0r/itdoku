@@ -16,35 +16,80 @@ public static partial class DocumentBuilder
 
     /// <param name="targets">Geräte des Laufs (targets.json) für das Kapitel „Abgefragte Geräte“; leer: kein Kapitel.</param>
     /// <param name="comparisons">Zu diesem Lauf erstellte Änderungsberichte (vergleiche.json); leer: kein Hinweis.</param>
+    /// <param name="redaction">Redaktion des Kunden; null: Dokument wie gelesen.</param>
     public static DocumentModel Build(string customer, IReadOnlyList<CollectorOutput> outputs, DateTimeOffset date, IReadOnlyList<Target>? targets = null,
-        IReadOnlyList<Compare.ComparisonEntry>? comparisons = null)
+        IReadOnlyList<Compare.ComparisonEntry>? comparisons = null, RedactionInput? redaction = null)
     {
         var doc = new DocumentModel { Title = $"IT-Dokumentation {customer}", Customer = customer, Date = date };
+        var hidden = 0;
+        if (redaction is not null)
+            (outputs, targets, hidden) = DocumentRedaction.HideDevices(redaction.Redaction, targets ?? [], outputs);
+
+        void Add(string id, Section? section)
+        {
+            if (section is null) return;
+            section.Id = id;
+            doc.Sections.Add(section);
+        }
 
         var windows = outputs.Where(o => o.Collector == "windows" && o.Data["os"] is not null)
             .OrderBy(o => Name(o), StringComparer.OrdinalIgnoreCase)
             .ToList();
-        if (windows.Count > 0) doc.Sections.Add(WindowsSection(windows));
-        if (ClusterSection(windows) is { } cluster) doc.Sections.Add(cluster);
-        if (ActiveDirectorySection(outputs, date) is { } ad) doc.Sections.Add(ad);
-        if (HardwareSection(outputs, windows) is { } hardware) doc.Sections.Add(hardware);
-        if (VsphereSection(outputs, windows, date) is { } vsphere) doc.Sections.Add(vsphere);
-        if (ProxmoxSection(outputs, windows) is { } proxmox) doc.Sections.Add(proxmox);
-        if (LinuxSection(outputs) is { } linux) doc.Sections.Add(linux);
-        if (NetCliSection(outputs) is { } netcli) doc.Sections.Add(netcli);
-        if (StorageCliSection(outputs) is { } storageCli) doc.Sections.Add(storageCli);
-        if (FirewallSection(outputs) is { } firewall) doc.Sections.Add(firewall);
-        if (WlanSection(outputs) is { } wlan) doc.Sections.Add(wlan);
-        if (VeeamSection(outputs) is { } veeam) doc.Sections.Add(veeam);
-        if (NetworkMapSection(outputs) is { } map) doc.Sections.Add(map);
-        if (SnmpSection(outputs) is { } snmp) doc.Sections.Add(snmp);
-        if (UpsSection(outputs) is { } ups) doc.Sections.Add(ups);
-        if (StorageSection(outputs) is { } storage) doc.Sections.Add(storage);
+        if (windows.Count > 0) Add(Chapters.Windows, WindowsSection(windows));
+        Add(Chapters.Cluster, ClusterSection(windows));
+        Add(Chapters.ActiveDirectory, ActiveDirectorySection(outputs, date));
+        Add(Chapters.Hardware, HardwareSection(outputs, windows));
+        Add(Chapters.Vsphere, VsphereSection(outputs, windows, date));
+        Add(Chapters.Proxmox, ProxmoxSection(outputs, windows));
+        Add(Chapters.Linux, LinuxSection(outputs));
+        Add(Chapters.NetCli, NetCliSection(outputs));
+        Add(Chapters.StorageCli, StorageCliSection(outputs));
+        Add(Chapters.Firewall, FirewallSection(outputs));
+        Add(Chapters.Wlan, WlanSection(outputs));
+        Add(Chapters.Veeam, VeeamSection(outputs));
+        Add(Chapters.NetworkMap, NetworkMapSection(outputs));
+        Add(Chapters.Snmp, SnmpSection(outputs));
+        Add(Chapters.Ups, UpsSection(outputs));
+        Add(Chapters.Storage, StorageSection(outputs));
 
-        if (DevicesSection(targets ?? []) is { } devices) doc.Sections.Add(devices);
-        if (ComparisonsSection(comparisons ?? []) is { } changes) doc.Sections.Add(changes);
-        doc.Sections.Add(ProtocolSection(outputs));
+        Add(Chapters.Devices, DevicesSection(targets ?? []));
+        Add(Chapters.Changes, ComparisonsSection(comparisons ?? []));
+        var protocol = ProtocolSection(outputs);
+        if (hidden > 0)
+            protocol.Note($"{hidden} {(hidden == 1 ? "Abfrage gehört" : "Abfragen gehören")} zu Geräten, die in der Redaktion ausgeblendet sind; "
+                          + "sie stehen nicht im Dokument, aber weiter im Laufordner.");
+        Add(Chapters.Protocol, protocol);
+
+        if (redaction is not null) DocumentRedaction.Apply(doc, redaction);
         return doc;
+    }
+
+    /// <summary>
+    /// Feste Kennungen der Kapitel: Die Redaktion speichert sie, deshalb nie umbenennen (der Titel darf sich ändern).
+    /// </summary>
+    public static class Chapters
+    {
+        public const string Introduction = "einleitung";
+        public const string Contacts = "ansprechpartner";
+        public const string Windows = "windows";
+        public const string Cluster = "cluster";
+        public const string ActiveDirectory = "active-directory";
+        public const string Hardware = "hardware";
+        public const string Vsphere = "vsphere";
+        public const string Proxmox = "proxmox";
+        public const string Linux = "linux";
+        public const string NetCli = "netzwerk-cli";
+        public const string StorageCli = "speicher-cli";
+        public const string Firewall = "firewall";
+        public const string Wlan = "wlan";
+        public const string Veeam = "veeam";
+        public const string NetworkMap = "netzwerkkarte";
+        public const string Snmp = "netzwerk-snmp";
+        public const string Ups = "usv";
+        public const string Storage = "speicher-snmp";
+        public const string Devices = "geraete";
+        public const string Changes = "aenderungen";
+        public const string Protocol = "abfrageprotokoll";
     }
 
     internal static string Name(CollectorOutput o) =>

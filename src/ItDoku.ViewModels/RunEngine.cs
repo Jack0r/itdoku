@@ -50,7 +50,7 @@ public sealed class RunEngine : IRunEngine
             IReadOnlyCollection<string>? deselected = null, IReadOnlyList<NetworkDeviceEntry>? devices = null) =>
             session.CollectAsync(targets, profiles, ct, deselected, devices);
 
-        public ReportFiles WriteReport() => ReportWriter.WriteAll(session.Store.Directory, session.Project.Customer, session.Started);
+        public ReportFiles WriteReport() => ReportWriter.WriteWithCustomerRedaction(session.Store.Directory, session.Project.Customer, session.Started);
 
         public void Dispose() => session.Dispose();
     }
@@ -64,6 +64,8 @@ public interface IShell
     string? PickFolder(string initialDirectory, string? title = null);
     /// <summary>Auswahl von RVTools-Exporten (xlsx); leer bei Abbruch.</summary>
     IReadOnlyList<string> PickRvToolsFiles();
+    /// <summary>Auswahl eines Logos (PNG oder JPEG); null bei Abbruch.</summary>
+    string? PickImageFile();
     /// <summary>Rückfrage mit Ja/Nein; true nur bei „Ja“.</summary>
     bool Confirm(string message);
 }

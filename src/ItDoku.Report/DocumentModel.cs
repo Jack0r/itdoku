@@ -10,6 +10,8 @@ public sealed class DocumentModel
     public required string Customer { get; init; }
     public DateTimeOffset Date { get; init; } = DateTimeOffset.Now;
     public List<Section> Sections { get; } = [];
+    /// <summary>Kundenlogo aus der Redaktion (PNG oder JPEG, schon geprüft); null: keins.</summary>
+    public byte[]? Logo { get; set; }
 
     /// <summary>Alle Karten im Dokument, in Lesereihenfolge (für die draw.io-Datei).</summary>
     public IReadOnlyList<MapDrawing> Figures()
@@ -28,6 +30,8 @@ public sealed class DocumentModel
 public sealed class Section(string title)
 {
     public string Title { get; } = title;
+    /// <summary>Feste Kennung eines Kapitels (nur oberste Ebene, siehe DocumentBuilder.Chapters); die Redaktion bezieht sich darauf.</summary>
+    public string? Id { get; set; }
     /// <summary>Kennung eines Geräteabschnitts, auf den die Netzwerkkarte verweist (siehe SectionKeys).</summary>
     public string? Key { get; set; }
     public List<Block> Blocks { get; } = [];

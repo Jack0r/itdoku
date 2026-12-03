@@ -1,0 +1,233 @@
+using System.Text.Json;
+
+namespace ItDoku.Core.Model;
+
+/// <summary>
+/// Redaktion des Dokuments je Kunde (redaktion.json im Kundenordner neben kunde.json): was der Techniker am Dokument von Hand
+/// festlegt und was jeder neue Lauf übernimmt. Gespeichert neben, nicht im Dokument, damit ein Neulauf die Arbeit nicht überschreibt.
+/// Keine Geheimnisse; Ansprechpartner sind personenbezogen und bleiben wie alle Kundendaten im Kundenordner.
+/// </summary>
+public sealed class CustomerRedaction
+{
+    public const string FileName = "redaktion.json";
+    public const int CurrentVersion = 1;
+
+    public int Version { get; set; } = CurrentVersion;
+    public string Customer { get; set; } = "";
+    public DateTimeOffset? Saved { get; set; }
+
+    /// <summary>Text am Anfang des Dokuments (Kapitel „Einleitung“); leer: kein Kapitel.</summary>
+    public string? Introduction { get; set; }
+    /// <summary>Je Kapitel (feste Kennung, siehe DocumentBuilder): ausgeblendet, eigene Einleitung und Bewertung.</summary>
+    public List<ChapterRedaction> Chapters { get; set; } = [];
+    /// <summary>Ausgeblendete Geräte mit den Merkmalen, an denen sie in späteren Läufen wiedererkannt werden.</summary>
+    public List<HiddenDevice> HiddenDevices { get; set; } = [];
+    public List<RedactionContact> Contacts { get; set; } = [];
+    /// <summary>Dateiname des Logos im Kundenordner (nur <see cref="CustomerRedactions.LogoNames"/>); null: kein Logo.</summary>
+    public string? Logo { get; set; }
+
+    public ChapterRedaction? Chapter(string id) => Chapters.FirstOrDefault(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase));
+
+    public string ToJson() => JsonSerializer.Serialize(this, RunStore.Json);
+}
+
+public sealed class ChapterRedaction
+{
+    public string Id { get; set; } = "";
+    public bool Hidden { get; set; }
+    /// <summary>Steht am Anfang des Kapitels.</summary>
+    public string? Introduction { get; set; }
+    /// <summary>Steht am Ende des Kapitels unter „Bewertung“.</summary>
+    public string? Assessment { get; set; }
+
+    public bool IsEmpty => !Hidden && string.IsNullOrWhiteSpace(Introduction) && string.IsNullOrWhiteSpace(Assessment);
+}
+
+/// <summary>Merkmale wie im Laufvergleich: Seriennummer vor MAC vor Name vor Adresse.</summary>
+public sealed class HiddenDevice
+{
+    /// <summary>Anzeigename beim Ausblenden (nur für die Liste, nie zum Wiedererkennen).</summary>
+    public string Label { get; set; } = "";
+    public List<string> Serials { get; set; } = [];
+    public List<string> Macs { get; set; } = [];
+    public List<string> Names { get; set; } = [];
+    public List<string> Addresses { get; set; } = [];
+}
+
+public enum ContactSide { Customer, Provider }
+
+public sealed class RedactionContact
+{
+    public ContactSide Side { get; set; }
+    public string Name { get; set; } = "";
+    public string? Role { get; set; }
+    public string? Phone { get; set; }
+    public string? Email { get; set; }
+}
+
+/// <summary>Lesen und Schreiben von redaktion.json und des Logos; dieselben Regeln wie bei kunde.json.</summary>
+public static class CustomerRedactions
+{
+    private static readonly Lock WriteLock = new();
+
+    /// <summary>Feste Dateinamen: Das Logo liegt immer im Kundenordner, nie ein Pfad aus der Datei.</summary>
+    public static readonly IReadOnlyList<string> LogoNames = ["logo.png", "logo.jpg"];
+
+    /// <summary>Obergrenze fürs Logo: Es steht in jedem Dokument (Word und als Daten in der HTML-Datei).</summary>
+    public const int MaxLogoBytes = 2 * 1024 * 1024;
+
+    public static string PathIn(string customerDirectory) => Path.Combine(customerDirectory, CustomerRedaction.FileName);
+
+    /// <summary>Redaktion des Kunden; null, wenn es keine gibt. Unlesbar oder fremd: IOException.</summary>
+    public static CustomerRedaction? Load(string outputRoot, string customer) => LoadFrom(RunStore.CustomerDirectory(outputRoot, customer), customer);
+
+    /// <summary>Wie <see cref="Load"/>, aus einem Ordner: dem Kundenordner oder der Kopie im Laufordner.</summary>
+    public static CustomerRedaction? LoadFrom(string dir, string customer)
+    {
+        // Wie beim Kundenprofil: Ein Ordner als Verknüpfung kann auf eine Freigabe zeigen.
+        if (LocalPaths.IsLink(dir)) throw new IOException($"{dir} ist eine Verknüpfung: Redaktion nicht gelesen.");
+        var path = PathIn(dir);
+        var redaction = Read(path);
+        if (redaction is not null && !CustomerProfiles.SameCustomer(redaction.Customer, customer))
+            throw new IOException($"{path} gehört zum Kunden „{redaction.Customer}“ (gleicher Ordnername).");
+        return redaction;
+    }
+
+    /// <summary>Liest frisch, ändert und schreibt als Ganzes; eine unlesbare oder neuere Datei wird nie überschrieben.</summary>
+    public static CustomerRedaction Update(string outputRoot, string customer, Action<CustomerRedaction> change)
+    {
+        var dir = RunStore.CustomerDirectory(outputRoot, customer);
+        lock (WriteLock)
+        {
+            var redaction = Load(outputRoot, customer) ?? new CustomerRedaction { Customer = customer };
+            if (redaction.Version > CustomerRedaction.CurrentVersion)
+                throw new IOException($"{PathIn(dir)} stammt von einer neueren ITDoku-Version (Aufbau {redaction.Version}): nicht überschrieben.");
+            var name = redaction.Customer.Length > 0 ? redaction.Customer : customer;
+            change(redaction);
+            redaction.Customer = name;
+            redaction.Version = CustomerRedaction.CurrentVersion;
+            redaction.Chapters = redaction.Chapters.Where(c => !c.IsEmpty).ToList();
+            redaction.Saved = DateTimeOffset.Now;
+            AtomicFile.CreateDirectory(dir);
+            AtomicFile.WriteText(PathIn(dir), redaction.ToJson());
+            return redaction;
+        }
+    }
+
+    /// <summary>
+    /// Übernimmt ein Logo (PNG oder JPEG, geprüft am Dateikopf, nicht an der Endung) in den Kundenordner und liefert den
+    /// Dateinamen für <see cref="CustomerRedaction.Logo"/>. Das andere Format wird entfernt, damit nur ein Logo daliegt.
+    /// </summary>
+    public static string ImportLogo(string outputRoot, string customer, byte[] content)
+    {
+        var name = LogoName(content) ?? throw new InvalidDataException("Das Logo muss ein PNG- oder JPEG-Bild sein.");
+        if (content.Length > MaxLogoBytes) throw new InvalidDataException($"Das Logo ist größer als {MaxLogoBytes / 1024 / 1024} MB.");
+        var dir = RunStore.CustomerDirectory(outputRoot, customer);
+        if (LocalPaths.IsLink(dir)) throw new IOException($"{dir} ist eine Verknüpfung: Logo nicht gespeichert.");
+        AtomicFile.CreateDirectory(dir);
+        AtomicFile.Write(Path.Combine(dir, name), content);
+        RemoveOtherLogos(dir, name);
+        return name;
+    }
+
+    /// <summary>
+    /// Kopie der beim Erzeugen angewandten Redaktion samt Logo im Laufordner: Ein späteres Neuschreiben (Laufvergleich,
+    /// <c>report</c>) zeigt dasselbe Dokument, auch wenn sich die Redaktion des Kunden inzwischen geändert hat.
+    /// </summary>
+    public static void WriteCopy(string runDirectory, CustomerRedaction redaction, byte[]? logo)
+    {
+        var name = logo is null ? null : LogoName(logo);
+        var copy = JsonSerializer.Deserialize<CustomerRedaction>(redaction.ToJson(), RunStore.Json)!;
+        copy.Logo = name;
+        if (name is not null) AtomicFile.Write(Path.Combine(runDirectory, name), logo!);
+        AtomicFile.WriteText(PathIn(runDirectory), copy.ToJson());
+        RemoveOtherLogos(runDirectory, name);
+    }
+
+    /// <summary>Nur eine gewöhnliche Datei löschen; eine Verknüpfung unter dem Namen wird nie angefasst.</summary>
+    private static void RemoveOtherLogos(string dir, string? keep)
+    {
+        foreach (var other in LogoNames.Where(n => n != keep))
+        {
+            var path = Path.Combine(dir, other);
+            if (File.Exists(path) && !LocalPaths.IsLink(path)) File.Delete(path);
+        }
+    }
+
+    /// <summary>Das Logo des Kunden; null, wenn keins eingetragen, keins da oder es nicht (mehr) gültig ist.</summary>
+    public static byte[]? ReadLogo(string customerDirectory, CustomerRedaction redaction)
+    {
+        if (redaction.Logo is not { } name || !LogoNames.Contains(name)) return null;
+        var path = Path.Combine(customerDirectory, name);
+        if (!File.Exists(path) || LocalPaths.IsLink(path)) return null;
+        try
+        {
+            var bytes = ReadAtMost(path, MaxLogoBytes);
+            return bytes is not null && LogoName(bytes) == name ? bytes : null;
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            throw new IOException($"{path}: kein Zugriff ({ex.Message}).", ex);
+        }
+    }
+
+    /// <summary>
+    /// Liest eine Datei in einem Zug und höchstens <paramref name="max"/> Bytes; null, wenn sie größer ist. Die Größe wird beim
+    /// Lesen geprüft, nicht vorher: Die Datei kann sich dazwischen ändern.
+    /// </summary>
+    public static byte[]? ReadAtMost(string path, int max)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var buffer = new byte[max + 1];
+        var total = 0;
+        int read;
+        while (total < buffer.Length && (read = stream.Read(buffer, total, buffer.Length - total)) > 0) total += read;
+        return total > max ? null : buffer[..total];
+    }
+
+    /// <summary>Dateiname nach dem Dateikopf; null: weder PNG noch JPEG.</summary>
+    public static string? LogoName(ReadOnlySpan<byte> content) =>
+        content.StartsWith((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) ? "logo.png"
+        : content.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF]) ? "logo.jpg"
+        : null;
+
+    private static CustomerRedaction? Read(string path)
+    {
+        if (!File.Exists(path)) return null;
+        if (LocalPaths.IsLink(path)) throw new IOException($"{path} ist eine Verknüpfung: nicht gelesen.");
+        try
+        {
+            var redaction = JsonSerializer.Deserialize<CustomerRedaction>(File.ReadAllText(path), RunStore.Json)
+                            ?? throw new IOException($"{path} ist leer.");
+            Normalize(redaction);
+            return redaction;
+        }
+        catch (JsonException ex)
+        {
+            throw new IOException($"{path} ist nicht lesbar ({ex.Message}). Die Datei bleibt unverändert; bitte prüfen oder umbenennen.", ex);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            throw new IOException($"{path}: kein Zugriff ({ex.Message}).", ex);
+        }
+    }
+
+    /// <summary>Von Hand bearbeitete Dateien können null-Listen und leere Einträge enthalten.</summary>
+    private static void Normalize(CustomerRedaction r)
+    {
+        r.Customer ??= "";
+        r.Chapters = (r.Chapters ?? []).Where(c => c is not null && !string.IsNullOrWhiteSpace(c.Id)).ToList();
+        r.HiddenDevices = (r.HiddenDevices ?? []).Where(d => d is not null).ToList();
+        foreach (var d in r.HiddenDevices)
+        {
+            d.Label ??= "";
+            d.Serials = CustomerProfiles.Clean(d.Serials);
+            d.Macs = CustomerProfiles.Clean(d.Macs);
+            d.Names = CustomerProfiles.Clean(d.Names);
+            d.Addresses = CustomerProfiles.Clean(d.Addresses);
+        }
+        // Ohne ein einziges Merkmal ließe sich der Eintrag nie zuordnen.
+        r.HiddenDevices.RemoveAll(d => d.Serials.Count + d.Macs.Count + d.Names.Count + d.Addresses.Count == 0);
+        r.Contacts = (r.Contacts ?? []).Where(c => c is not null && !string.IsNullOrWhiteSpace(c.Name)).ToList();
+    }
+}

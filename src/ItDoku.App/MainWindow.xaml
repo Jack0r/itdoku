@@ -33,6 +33,7 @@
                     <local:StepIndicator Number="03" Title="Geräte" State="{Binding Step, Converter={StaticResource StepState}, ConverterParameter=Targets}" />
                     <local:StepIndicator Number="04" Title="Auslesen" State="{Binding Step, Converter={StaticResource StepState}, ConverterParameter=Run}" />
                     <local:StepIndicator Number="05" Title="Ergebnis" State="{Binding Step, Converter={StaticResource StepState}, ConverterParameter=Result}" />
+                    <local:StepIndicator Number="06" Title="Redaktion" State="{Binding Step, Converter={StaticResource StepState}, ConverterParameter=Redaction}" />
                 </WrapPanel>
             </StackPanel>
         </Border>
@@ -58,6 +59,9 @@
                                     <DataTrigger Binding="{Binding Step}" Value="Result">
                                         <Setter Property="Visibility" Value="Collapsed" />
                                     </DataTrigger>
+                                    <DataTrigger Binding="{Binding Step}" Value="Redaction">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
                                 </Style.Triggers>
                             </Style>
                         </Button.Style>
@@ -80,6 +84,8 @@
                            Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Run}" />
             <views:ResultStep local:Motion.EnterOnShow="True"
                               Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Result}" />
+            <views:RedactionStep local:Motion.EnterOnShow="True"
+                                 Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Redaction}" />
         </Grid>
     </DockPanel>
 </Window>

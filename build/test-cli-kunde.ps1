@@ -81,12 +81,27 @@ try {
     $html = Get-ChildItem $runs[0].FullName -Filter '*.html' -File | Select-Object -First 1
     Check ($null -ne $html) 'Dokument (HTML) erzeugt'
     Check ($r.Text -notmatch 'Kundenprofil nicht gespeichert') 'Profil ohne Fehler gespeichert'
+    $marker = 'ZZZQA-Redaktion-Einleitung'
+    Check ((Get-Content $html.FullName -Raw -Encoding UTF8) -notmatch $marker) 'ohne Redaktion keine eigene Einleitung (Gegenprobe)'
 
-    Write-Host 'Zweiter Lauf ohne Rueckfrage (--rueckfrage nein):'
+    # Redaktion des Kunden: Der naechste Lauf muss sie uebernehmen und eine Kopie in den Laufordner legen.
+    $redaction = [ordered]@{ Version = 1; Customer = $customer; Introduction = $marker }
+    [IO.File]::WriteAllText((Join-Path $customerDir 'redaktion.json'), ($redaction | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
+
+    Write-Host 'Zweiter Lauf ohne Rueckfrage (--rueckfrage nein), mit Redaktion:'
+    $before = @(Run-Folders | ForEach-Object Name)
     $r = Run-Cli @('run', '--kunde', $customer, '--output', $output, '--rueckfrage', 'nein')
     Check ($r.Exit -in 0, 3) "Lauf beendet (Exit $($r.Exit))"
     $saved = Get-Content (Join-Path $customerDir 'kunde.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     Check (@($saved.Runs).Count -eq 2) 'beide Laeufe in der Laufliste'
+    $second = @(Run-Folders | Where-Object { $before -notcontains $_.Name })
+    Check ($second.Count -eq 1) 'genau ein neuer Laufordner'
+    if ($second.Count -eq 1) {
+        $html2 = Get-ChildItem $second[0].FullName -Filter '*.html' -File | Select-Object -First 1
+        Check ($null -ne $html2 -and (Get-Content $html2.FullName -Raw -Encoding UTF8) -match $marker) 'Redaktion im Dokument (eigene Einleitung)'
+        Check (Test-Path (Join-Path $second[0].FullName 'redaktion.json')) 'Kopie der Redaktion im Laufordner'
+        Check ($r.Text -notmatch 'Hinweis:') 'kein Hinweis auf eine unlesbare Redaktion'
+    }
 }
 finally {
     if (Test-Path $work) { Remove-Item -Recurse -Force $work }

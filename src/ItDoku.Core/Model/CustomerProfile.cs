@@ -207,9 +207,9 @@ public static class CustomerProfiles
         p.Map ??= new NetworkMapSettings();
     }
 
-    private static List<string> Clean(List<string>? list) => list?.Where(s => !string.IsNullOrWhiteSpace(s)).ToList() ?? [];
+    internal static List<string> Clean(List<string>? list) => list?.Where(s => !string.IsNullOrWhiteSpace(s)).ToList() ?? [];
 
-    private static bool SameCustomer(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
+    internal static bool SameCustomer(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>Hinweis beim Laufstart, was sich am Kundenprofil geändert hat.</summary>

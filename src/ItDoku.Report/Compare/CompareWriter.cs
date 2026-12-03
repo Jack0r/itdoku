@@ -176,19 +176,16 @@ public static class CompareWriter
         }
     }
 
-    /// <summary>Eine Word-Datei, die deutlich nach der HTML-Datei geändert wurde, hat jemand bearbeitet: nicht überschreiben.</summary>
-    internal static readonly TimeSpan EditedTolerance = TimeSpan.FromSeconds(5);
-
     private static string? UpdateMain(string runDirectory, RunSide side)
     {
         var files = ReportWriter.MainFiles(runDirectory, side.Customer, side.Started);
         const string Missing = " und deshalb nicht neu geschrieben; der Hinweis auf den Änderungsbericht fehlt dort.";
-        // Ohne HTML lässt sich nicht erkennen, ob das Word-Dokument bearbeitet wurde: im Zweifel nicht überschreiben.
-        if (File.Exists(files.Word) && !File.Exists(files.Html))
-            return "Zum Hauptdokument fehlt die HTML-Fassung; es wurde nicht geprüft" + Missing;
-        if (File.Exists(files.Word)
-            && File.GetLastWriteTimeUtc(files.Word) - File.GetLastWriteTimeUtc(files.Html) > EditedTolerance)
-            return "Das Hauptdokument wurde nach dem Erzeugen bearbeitet" + Missing;
+        if (ReportWriter.MainDocumentEdited(runDirectory, side.Customer, side.Started))
+            return (File.Exists(files.Html) ? "Das Hauptdokument wurde nach dem Erzeugen bearbeitet"
+                : "Zum Hauptdokument fehlt die HTML-Fassung; es wurde nicht geprüft") + Missing;
+        // Ohne lesbare Redaktion entstünde das Dokument ohne sie: ausgeblendete Kapitel und Geräte wären wieder darin.
+        if (ReportWriter.RunRedactionProblem(runDirectory, side.Customer) is { } problem)
+            return $"Die Redaktion im Laufordner ließ sich nicht lesen ({problem}); das Hauptdokument wurde deshalb nicht neu geschrieben; der Hinweis auf den Änderungsbericht fehlt dort.";
         try
         {
             // Die Netzwerkkarte bleibt, wie sie ist: Sie ändert sich durch den Hinweis nicht und ist oft von Hand nachbearbeitet.

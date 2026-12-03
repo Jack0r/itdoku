@@ -387,7 +387,8 @@ internal static class CliMain
         }
 
         var outputs = await session.CollectAsync(targets, profiles, ct, deselected, devices);
-        var files = ReportWriter.WriteAll(session.Store.Directory, project.Customer, session.Started);
+        var files = ReportWriter.WriteWithCustomerRedaction(session.Store.Directory, project.Customer, session.Started);
+        if (files.RedactionNote is { } note) Console.Error.WriteLine("Hinweis: " + note);
         Console.WriteLine($"Word: {files.Word}");
         Console.WriteLine($"HTML: {files.Html}");
         return outputs.Any(r => r.Status == CollectStatus.Failed) ? 3 : 0;
@@ -599,7 +600,8 @@ internal static class CliMain
         var info = RunInfo.Read(dir);
         var customer = o.Single("customer") ?? info?.Customer
             ?? throw new ArgumentException("Kunde unbekannt (keine run.json im Laufordner): --customer angeben");
-        var files = ReportWriter.WriteAll(dir, customer, info?.Started ?? DateTimeOffset.Now);
+        var files = ReportWriter.WriteWithCustomerRedaction(dir, customer, info?.Started ?? DateTimeOffset.Now);
+        if (files.RedactionNote is { } note) Console.Error.WriteLine("Hinweis: " + note);
         Console.WriteLine($"Word: {files.Word}");
         Console.WriteLine($"HTML: {files.Html}");
         return 0;

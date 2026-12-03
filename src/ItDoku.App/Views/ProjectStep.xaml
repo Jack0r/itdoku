@@ -106,6 +106,8 @@
                                         <StackPanel Orientation="Horizontal">
                                             <Button Content="Öffnen" MinWidth="0" Margin="0,2,6,2" IsEnabled="{Binding Found}"
                                                     Command="{Binding DataContext.OpenProfileRunCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}" CommandParameter="{Binding}" />
+                                            <Button Content="Redigieren" MinWidth="0" Margin="0,2,6,2"
+                                                    Command="{Binding DataContext.RedactRunCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}" CommandParameter="{Binding}" />
                                             <Button Content="Pfad korrigieren …" MinWidth="0" Margin="0,2,6,2"
                                                     Command="{Binding DataContext.CorrectRunPathCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}" CommandParameter="{Binding}" />
                                             <Button Content="Aus der Liste" MinWidth="0" Margin="0,2,0,2"

@@ -96,6 +96,8 @@ public sealed partial class WizardViewModelTests
         public string? PickFolder(string initialDirectory, string? title = null) => PickedFolder;
         public List<string> PickedFiles { get; } = [];
         public IReadOnlyList<string> PickRvToolsFiles() => PickedFiles;
+        public string? PickedImage { get; set; }
+        public string? PickImageFile() => PickedImage;
         public bool ConfirmAnswer { get; set; } = true;
         public List<string> Confirmations { get; } = [];
         public bool Confirm(string message)

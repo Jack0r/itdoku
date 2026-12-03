@@ -33,6 +33,7 @@ public static class WordRenderer
         settings.Settings = new Settings(new UpdateFieldsOnOpen { Val = true });
 
         var body = new Body();
+        if (doc.Logo is { } logo && Logo(main, logo) is { } logoParagraph) body.Append(logoParagraph);
         body.Append(Para(doc.Title, "Title"));
         body.Append(Para($"Kunde: {doc.Customer}"));
         body.Append(Para($"Stand: {doc.Date.ToLocalTime():dd.MM.yyyy}"));
@@ -109,6 +110,39 @@ public static class WordRenderer
             new DW.Extent { Cx = cx, Cy = cy },
             new DW.EffectExtent { LeftEdge = 0, TopEdge = 0, RightEdge = 0, BottomEdge = 0 },
             new DW.DocProperties { Id = (uint)id, Name = Clean(d.Title), Description = Clean(d.Title) },
+            new DW.NonVisualGraphicFrameDrawingProperties(new A.GraphicFrameLocks { NoChangeAspect = true }),
+            new A.Graphic(new A.GraphicData(picture) { Uri = "http://schemas.openxmlformats.org/drawingml/2006/picture" }))
+        {
+            DistanceFromTop = 0U, DistanceFromBottom = 0U, DistanceFromLeft = 0U, DistanceFromRight = 0U,
+        };
+        return new Paragraph(new Run(new Drawing(inline)));
+    }
+
+    private const long MaxLogoWidth = 6L * 360_000; // 6 cm
+    private const long MaxLogoHeight = 3L * 360_000; // 3 cm
+
+    /// <summary>Kundenlogo über dem Titel, höchstens 6 × 3 cm; null, wenn sich die Bildgröße nicht lesen lässt.</summary>
+    private static Paragraph? Logo(MainDocumentPart main, byte[] logo)
+    {
+        if (ImageSize.Of(logo) is not var (width, height)) return null;
+        var part = main.AddImagePart(CustomerRedactions.LogoName(logo) == "logo.png" ? ImagePartType.Png : ImagePartType.Jpeg);
+        using (var s = new MemoryStream(logo)) part.FeedData(s);
+        var scale = Math.Min(EmuPerPixel, Math.Min((double)MaxLogoWidth / width, (double)MaxLogoHeight / height));
+        var cx = (long)(width * scale);
+        var cy = (long)(height * scale);
+        var picture = new PIC.Picture(
+            new PIC.NonVisualPictureProperties(
+                new PIC.NonVisualDrawingProperties { Id = 0U, Name = "Logo" },
+                new PIC.NonVisualPictureDrawingProperties()),
+            new PIC.BlipFill(new A.Blip { Embed = main.GetIdOfPart(part) }, new A.Stretch(new A.FillRectangle())),
+            new PIC.ShapeProperties(
+                new A.Transform2D(new A.Offset { X = 0, Y = 0 }, new A.Extents { Cx = cx, Cy = cy }),
+                new A.PresetGeometry(new A.AdjustValueList()) { Preset = A.ShapeTypeValues.Rectangle }));
+        // Kennung 9000: getrennt von den fortlaufend gezählten Karten.
+        var inline = new DW.Inline(
+            new DW.Extent { Cx = cx, Cy = cy },
+            new DW.EffectExtent { LeftEdge = 0, TopEdge = 0, RightEdge = 0, BottomEdge = 0 },
+            new DW.DocProperties { Id = 9000U, Name = "Logo", Description = "Logo" },
             new DW.NonVisualGraphicFrameDrawingProperties(new A.GraphicFrameLocks { NoChangeAspect = true }),
             new A.Graphic(new A.GraphicData(picture) { Uri = "http://schemas.openxmlformats.org/drawingml/2006/picture" }))
         {

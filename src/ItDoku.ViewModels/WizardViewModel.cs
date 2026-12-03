@@ -13,7 +13,7 @@ using ItDoku.Report.Compare;
 
 namespace ItDoku.ViewModels;
 
-public enum WizardStep { Project, Preflight, Targets, Run, Result }
+public enum WizardStep { Project, Preflight, Targets, Run, Result, Redaction }
 
 /// <summary>
 /// Ablauf des Assistenten: Projekt → Vorabprüfung → Geräte (Suche, Plattform und Zugangsdaten je Gerät) → Lauf → Ergebnis.
@@ -72,7 +72,8 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     public int StepNumber => (int)Step + 1;
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(NextCommand), nameof(BackCommand), nameof(CancelCommand), nameof(DiscoverCommand), nameof(NewRunCommand))]
+    [NotifyCanExecuteChangedFor(nameof(NextCommand), nameof(BackCommand), nameof(CancelCommand), nameof(DiscoverCommand), nameof(NewRunCommand),
+        nameof(OpenRedactionCommand))]
     public partial bool IsBusy { get; set; }
 
     /// <summary>Meldung zum aktuellen Schritt (Eingabefehler, blockierende Prüfung).</summary>
@@ -80,7 +81,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     public partial string? Error { get; set; }
 
     // Auch während der Tresor öffnet: Sonst startete ein Lauf ohne dessen Profile, die danach mitten in den Lauf kämen.
-    private bool CanGoNext() => !IsBusy && !VaultBusy && Step is not (WizardStep.Run or WizardStep.Result);
+    private bool CanGoNext() => !IsBusy && !VaultBusy && Step is not (WizardStep.Run or WizardStep.Result or WizardStep.Redaction);
 
     [RelayCommand(CanExecute = nameof(CanGoNext))]
     private async Task NextAsync()
@@ -814,7 +815,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
             {
                 // Auch nach einem Abbruch: Was gelesen wurde, kommt ins Dokument.
                 Report = await Task.Run(run.WriteReport);
-                Summary = Summarize(outputs, cancelled, problem);
+                Summary = Summarize(outputs, cancelled, problem) + (Report.RedactionNote is { } note ? " " + note : "");
                 Fixes = outputs is null ? [] : AccessCatalog.Fixes(outputs);
             }
             catch (Exception ex)
@@ -856,7 +857,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     public partial ReportFiles? Report { get; set; }
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(OpenFolderCommand), nameof(CompareCommand))]
+    [NotifyCanExecuteChangedFor(nameof(OpenFolderCommand), nameof(CompareCommand), nameof(OpenRedactionCommand))]
     public partial string? RunDirectory { get; set; }
 
     [ObservableProperty] public partial string Summary { get; set; } = "";
@@ -887,7 +888,13 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     private void OpenInRun(string path, string? extension)
     {
         if (RunDirectory is null) return;
-        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(RunDirectory));
+        OpenInFolder(RunDirectory, path, extension);
+    }
+
+    /// <summary>Wie <see cref="OpenInRun"/> für einen bestimmten Laufordner (Redaktion eines früheren Laufs).</summary>
+    private void OpenInFolder(string runDirectory, string path, string? extension)
+    {
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(runDirectory));
         var full = Path.GetFullPath(path);
         var allowed = extension is null
             ? string.Equals(full, root, StringComparison.OrdinalIgnoreCase)
@@ -910,7 +917,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     public partial EarlierRun? SelectedEarlierRun { get; set; }
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(CompareCommand), nameof(NewRunCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CompareCommand), nameof(NewRunCommand), nameof(OpenRedactionCommand))]
     public partial bool IsComparing { get; set; }
 
     [ObservableProperty]

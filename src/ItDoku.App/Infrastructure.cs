@@ -45,6 +45,18 @@ internal sealed class WpfShell(Window owner) : IShell
         return dialog.ShowDialog(owner) == true ? dialog.FileNames : [];
     }
 
+    public string? PickImageFile()
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Logo wählen",
+            Filter = "Bild (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg",
+            AddToRecent = false,
+            CheckFileExists = true,
+        };
+        return dialog.ShowDialog(owner) == true ? dialog.FileName : null;
+    }
+
     public bool Confirm(string message) =>
         MessageBox.Show(owner, message, "ITDoku", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
 }

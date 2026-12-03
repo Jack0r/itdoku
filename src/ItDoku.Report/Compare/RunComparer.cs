@@ -39,8 +39,10 @@ public static class RunComparer
         ("MAC-Adresse", d => d.Macs, (a, b) => a.Macs.Overlaps(b.Macs), SerialConflict),
         // Beim Namen nur die Seriennummer als Gegenbeweis: MACs aus verschiedenen Quellen (ARP, Basis-MAC der CLI) weichen oft ab.
         ("Name", d => d.Names.Select(ShortName), (a, b) => a.Names.Any(x => b.Names.Any(y => DocumentBuilder.SameHostName(x, y))), SerialConflict),
-        ("Adresse", d => d.Addresses, (a, b) => a.Addresses.Overlaps(b.Addresses), (a, b) => SerialConflict(a, b) || MacConflict(a, b)),
+        (ByAddress, d => d.Addresses, (a, b) => a.Addresses.Overlaps(b.Addresses), (a, b) => SerialConflict(a, b) || MacConflict(a, b)),
     ];
+
+    internal const string ByAddress = "Adresse";
 
     private static string ShortName(string name) => name.Split('.')[0].ToLowerInvariant();
     private static bool SerialConflict(Device a, Device b) => a.Serials.Count > 0 && b.Serials.Count > 0 && !a.Serials.Overlaps(b.Serials);

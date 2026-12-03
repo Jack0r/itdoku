@@ -1,0 +1,140 @@
+<UserControl x:Class="ItDoku.App.Views.RedactionStep"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="clr-namespace:ItDoku.ViewModels;assembly=ItDoku.ViewModels"
+             mc:Ignorable="d" d:DataContext="{d:DesignInstance Type=vm:WizardViewModel}">
+    <ScrollViewer AutomationProperties.AutomationId="RedactionScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel MaxWidth="1060" HorizontalAlignment="Left" Margin="0,0,12,0">
+            <TextBlock Style="{StaticResource Eyebrow}" Text="SCHRITT 06" />
+            <TextBlock Style="{StaticResource Heading}" Text="Redaktion" />
+            <TextBlock AutomationProperties.AutomationId="RedactionRun" Style="{StaticResource Hint}" Text="{Binding RedactionRunLabel}" />
+            <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap"
+                       Text="Gilt für alle Läufe dieses Kunden und wird im Kundenordner gespeichert (redaktion.json), nicht im Dokument: Ein neuer Lauf übernimmt sie. „Speichern und neu erzeugen“ schreibt das Dokument dieses Laufs neu." />
+
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource CardTitle}" Text="Einleitung" />
+                    <TextBox AutomationProperties.AutomationId="RedactionIntroduction" AutomationProperties.Name="Einleitung"
+                             Text="{Binding RedactionIntroduction, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap"
+                             MinHeight="84" VerticalScrollBarVisibility="Auto" Margin="0,4,0,4" />
+                    <TextBlock Style="{StaticResource Hint}" Text="Steht als erstes Kapitel im Dokument; leer: kein Kapitel. Jede Zeile wird ein Absatz." />
+                </StackPanel>
+            </Border>
+
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MinWidth="300" />
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="*" MinWidth="300" />
+                </Grid.ColumnDefinitions>
+                <Border Style="{StaticResource Card}" DataContext="{Binding CustomerContact}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource CardTitle}" Text="Ansprechpartner beim Kunden" />
+                        <TextBlock Style="{StaticResource Label}" Text="Name" />
+                        <TextBox AutomationProperties.AutomationId="CustomerContactName" AutomationProperties.Name="Ansprechpartner Kunde Name" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" />
+                        <TextBlock Style="{StaticResource Label}" Text="Funktion" />
+                        <TextBox AutomationProperties.Name="Ansprechpartner Kunde Funktion" Text="{Binding Role, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" />
+                        <TextBlock Style="{StaticResource Label}" Text="Telefon" />
+                        <TextBox AutomationProperties.Name="Ansprechpartner Kunde Telefon" Text="{Binding Phone, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" />
+                        <TextBlock Style="{StaticResource Label}" Text="E-Mail" />
+                        <TextBox AutomationProperties.Name="Ansprechpartner Kunde E-Mail" Text="{Binding Email, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="2" Style="{StaticResource Card}" DataContext="{Binding ProviderContact}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource CardTitle}" Text="Ansprechpartner beim Dienstleister" />
+                        <TextBlock Style="{StaticResource Label}" Text="Name" />
+                        <TextBox AutomationProperties.Name="Ansprechpartner Dienstleister Name" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" />
+                        <TextBlock Style="{StaticResource Label}" Text="Funktion" />
+                        <TextBox AutomationProperties.Name="Ansprechpartner Dienstleister Funktion" Text="{Binding Role, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" />
+                        <TextBlock Style="{StaticResource Label}" Text="Telefon" />
+                        <TextBox AutomationProperties.Name="Ansprechpartner Dienstleister Telefon" Text="{Binding Phone, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" />
+                        <TextBlock Style="{StaticResource Label}" Text="E-Mail" />
+                        <TextBox AutomationProperties.Name="Ansprechpartner Dienstleister E-Mail" Text="{Binding Email, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+            <TextBlock Style="{StaticResource Hint}" Text="Ansprechpartner ohne Namen stehen nicht im Dokument. Die Angaben sind personenbezogen und bleiben im Kundenordner." Margin="0,0,0,8" />
+
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource CardTitle}" Text="Logo des Kunden" />
+                    <TextBlock AutomationProperties.AutomationId="LogoStatus" Text="{Binding LogoStatus}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                    <WrapPanel>
+                        <Button Content="Logo wählen …" Command="{Binding ChooseLogoCommand}" Margin="0,0,8,6" />
+                        <Button Content="Logo entfernen" Command="{Binding RemoveLogoCommand}" Margin="0,0,8,6" />
+                    </WrapPanel>
+                    <TextBlock Style="{StaticResource Hint}" Text="PNG oder JPEG, höchstens 2 MB. Steht über dem Titel (Word höchstens 6 × 3 cm)." />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" AutomationProperties.AutomationId="RedactionChapters">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource CardTitle}" Text="Kapitel" />
+                    <TextBlock Style="{StaticResource Hint}" Text="Kapitel dieses Laufs. Ausgeblendete Kapitel fehlen im Dokument; Einleitung und Bewertung stehen am Anfang bzw. am Ende des Kapitels." />
+                    <ItemsControl ItemsSource="{Binding RedactionChapters}" Margin="0,6,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Expander Margin="0,0,0,6">
+                                    <Expander.Header>
+                                        <StackPanel Orientation="Horizontal">
+                                            <CheckBox Content="Ausblenden" IsChecked="{Binding Hidden}" AutomationProperties.Name="{Binding Title, StringFormat=Kapitel {0} ausblenden}" Margin="0,0,12,0" />
+                                            <TextBlock Text="{Binding Title}" VerticalAlignment="Center" FontWeight="SemiBold" />
+                                        </StackPanel>
+                                    </Expander.Header>
+                                    <StackPanel Margin="0,6,0,0">
+                                        <TextBlock Style="{StaticResource Label}" Text="Einleitung des Kapitels" />
+                                        <TextBox Text="{Binding Introduction, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="52"
+                                                 AutomationProperties.Name="{Binding Title, StringFormat=Einleitung {0}}" Margin="0,4,0,4" />
+                                        <TextBlock Style="{StaticResource Label}" Text="Bewertung" />
+                                        <TextBox Text="{Binding Assessment, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="52"
+                                                 AutomationProperties.Name="{Binding Title, StringFormat=Bewertung {0}}" Margin="0,4,0,4" />
+                                    </StackPanel>
+                                </Expander>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" AutomationProperties.AutomationId="RedactionDevices">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource CardTitle}" Text="Geräte" />
+                    <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap"
+                               Text="Ein ausgeblendetes Gerät verliert seinen eigenen Abschnitt, seine Zeilen in den Übersichten, seinen Knoten auf der Karte und seine Konfigurationsdateien neben dem Dokument. Listen anderer Systeme (vCenter-Hosts, Domänencontroller, Clusterknoten, LLDP-Nachbarn) können es weiter nennen; Kapitel für die ganze Umgebung (Active Directory, vSphere, Veeam, WLAN, Proxmox) bleiben, auch wenn sie über dieses Gerät gelesen wurden. Die Rohdaten im Laufordner und der Änderungsbericht bleiben unverändert. Wiedererkannt wird wie im Laufvergleich (Seriennummer, MAC, Name, Adresse), auch nach einer neuen Adresse; unter derselben Adresse mit anderem Namen gilt ein Gerät als ein anderes." />
+                    <DataGrid AutomationProperties.AutomationId="RedactionDevicesGrid" AutomationProperties.Name="Geräte" ItemsSource="{Binding RedactionDevices}"
+                              AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" MaxHeight="320" Margin="0,6,0,0">
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="Ausblenden" Width="Auto">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding Hidden, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" MinWidth="0"
+                                                  AutomationProperties.Name="{Binding Label, StringFormat={}{0} ausblenden}" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="Gerät" Binding="{Binding Label, Mode=OneWay}" Width="220" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Adressen" Binding="{Binding Addresses, Mode=OneWay}" Width="*" IsReadOnly="True" />
+                            <DataGridTextColumn Header="" Binding="{Binding Note, Mode=OneWay}" Width="150" IsReadOnly="True" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <WrapPanel>
+                        <Button Style="{StaticResource PrimaryButton}" Content="Speichern und neu erzeugen" Command="{Binding SaveRedactionCommand}" Margin="0,0,8,6" />
+                        <Button Content="Word-Dokument öffnen" Command="{Binding OpenRedactionWordCommand}" Margin="0,0,8,6" />
+                        <Button Content="HTML-Ansicht öffnen" Command="{Binding OpenRedactionHtmlCommand}" Margin="0,0,8,6" />
+                        <Button Content="Schließen" Command="{Binding CloseRedactionCommand}" Margin="0,0,8,6" />
+                    </WrapPanel>
+                    <TextBlock AutomationProperties.AutomationId="RedactionStatus" Text="{Binding RedactionStatus}" TextWrapping="Wrap" LineHeight="20" Margin="0,6,0,0"
+                               Visibility="{Binding RedactionStatus, Converter={StaticResource TextVisible}}" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using ItDoku.Core.Model;
 
 namespace ItDoku.Report;
 
@@ -18,6 +19,7 @@ public static class HtmlRenderer
         header { padding: 24px 32px; border-bottom: 1px solid var(--line); }
         header h1 { margin: 0 0 4px; font-size: 24px; }
         header p { margin: 0; color: var(--muted); }
+        header img.logo { display: block; max-width: 240px; max-height: 80px; margin-bottom: 12px; }
         .layout { display: grid; grid-template-columns: 260px 1fr; }
         nav { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow: auto; padding: 16px 16px 32px 32px; border-right: 1px solid var(--line); font-size: 13px; }
         nav ul { list-style: none; padding-left: 12px; margin: 0; }
@@ -131,7 +133,11 @@ public static class HtmlRenderer
         var scriptHash = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(MapScript)));
         sb.Append($"<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'sha256-{scriptHash}'\">");
         sb.Append($"<title>{E(doc.Title)}</title><style>{Css}</style></head><body>");
-        sb.Append($"<header><h1>{E(doc.Title)}</h1><p>Stand {doc.Date.ToLocalTime():dd.MM.yyyy HH:mm}</p></header>");
+        sb.Append("<header>");
+        // Das Logo ist am Dateikopf als PNG oder JPEG geprüft; die CSP erlaubt nur data:-Bilder.
+        if (doc.Logo is { } logo)
+            sb.Append($"<img class=\"logo\" alt=\"Logo\" src=\"data:image/{(CustomerRedactions.LogoName(logo) == "logo.png" ? "png" : "jpeg")};base64,{Convert.ToBase64String(logo)}\">");
+        sb.Append($"<h1>{E(doc.Title)}</h1><p>Stand {doc.Date.ToLocalTime():dd.MM.yyyy HH:mm}</p></header>");
         sb.Append("<div class=\"layout\"><nav><ul>");
         var id = 0;
         var ids = new Dictionary<Section, string>();
