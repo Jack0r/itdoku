@@ -1,6 +1,7 @@
 using System.Security;
 using ItDoku.Collectors.Engine;
 using ItDoku.Core;
+using ItDoku.Core.Access;
 using ItDoku.Core.Model;
 using ItDoku.Core.Net;
 using ItDoku.Report;
@@ -588,6 +589,48 @@ public sealed class WizardViewModelTests
     }
 
     [Fact]
+    public async Task Rows_without_access_show_the_setup_from_the_catalog()
+    {
+        var (vm, engine, _) = Create();
+        engine.Discover = _ => Task.FromResult<IReadOnlyList<Target>>([LinuxServer("10.0.0.20")]);
+        await GoToTargets(vm);
+        var row = vm.Targets.Single();
+        var linux = AccessCatalog.ByKey("linux")!;
+        Assert.Equal(AccessCatalog.Need(linux), row.Needs);
+        Assert.Equal($"{linux.Title}: {AccessCatalog.PlainSetup(linux)}", row.Setup);
+        Assert.DoesNotContain("`", row.Setup, StringComparison.Ordinal);
+        Assert.DoesNotContain("**", row.Setup, StringComparison.Ordinal);
+
+        // Gegenprobe: mit Zugang keine Einrichtungsanleitung mehr.
+        vm.NewUserName = "zzzqa-ssh";
+        vm.NewPurpose = PurposeOption.Options.Single(o => o.Value == CredentialPurpose.Linux);
+        Assert.True(vm.AddCredential(Secret("x")));
+        Assert.Equal("", row.Setup);
+    }
+
+    [Fact]
+    public void Profile_hints_follow_kind_purpose_and_platform()
+    {
+        var (vm, _, _) = Create();
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.UserPassword);
+        vm.NewPurpose = PurposeOption.Options.Single(o => o.Value == CredentialPurpose.Storage);
+        Assert.Contains(nameof(vm.NewHints), changed);
+        Assert.Contains(vm.NewHints, h => h.StartsWith(AccessCatalog.ByKey("ontap")!.Title + ":", StringComparison.Ordinal));
+        Assert.DoesNotContain(vm.NewHints, h => h.StartsWith("Windows:", StringComparison.Ordinal));
+
+        vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.ApiKey);
+        changed.Clear();
+        vm.NewKeyPlatform = ApiKeyPlatforms.All.Single(p => p.Id == "omada");
+        Assert.Contains(nameof(vm.NewHints), changed);
+        // Beim Schlüssel die ganze Anleitung (wo er erzeugt wird), nur für die gewählte Plattform.
+        Assert.Contains(vm.NewHints, h => h.Contains("Client-ID:Client-Secret", StringComparison.Ordinal));
+        Assert.DoesNotContain(vm.NewHints, h => h.StartsWith(AccessCatalog.ByKey("fortigate")!.Title + ":", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Untouched_rows_follow_the_profiles_and_touched_rows_stay()
     {
         var (vm, engine, _) = Create();
@@ -1081,6 +1124,30 @@ public sealed class WizardViewModelTests
         c.Vm.UseDiscovery = false;
         c.Vm.ManualTargetsText = "10.0.0.5";
         return c;
+    }
+
+    [Fact]
+    public async Task Result_lists_fixes_and_a_new_run_clears_them()
+    {
+        var (vm, engine, _) = CreateManual();
+        engine.Collect = (_, _, _) => Task.FromResult<IReadOnlyList<CollectorOutput>>(
+        [
+            new() { Collector = "redfish", Target = "10.0.0.9", Status = CollectStatus.Failed, Problem = CollectProblem.Rejected, AccessGuide = "bmc" },
+            // Gegenprobe: erfolgreiche Abfrage ergibt keine Behebung.
+            new() { Collector = "windows", Target = "10.0.0.10", Status = CollectStatus.Ok },
+        ]);
+        await GoToTargets(vm);
+        await vm.NextCommand.ExecuteAsync(null);
+
+        Assert.Equal(WizardStep.Result, vm.Step);
+        var fix = Assert.Single(vm.Fixes);
+        Assert.Equal(AccessCatalog.Fix(CollectProblem.Rejected, AccessCatalog.ByKey("bmc")), fix.Text);
+        Assert.Equal("10.0.0.9 (redfish)", fix.Affected);
+        Assert.True(vm.HasFixes);
+
+        vm.NewRunCommand.Execute(null);
+        Assert.Empty(vm.Fixes);
+        Assert.False(vm.HasFixes);
     }
 
     [Theory]

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using ItDoku.Core;
+using ItDoku.Core.Access;
 using ItDoku.Core.Model;
 using ItDoku.Core.Scope;
 using ItDoku.Transports;
@@ -122,6 +123,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             Target = target.Address,
             HostName = target.HostName,
             Category = collector.Category,
+            AccessGuide = AccessNeeds.GuideKey(collector.Name, target),
         };
         var candidates = job.Credentials.Count == 0 ? [null] : job.Credentials;
         // Hinweise, die über Profilwechsel hinweg gelten (übersprungene oder abgelehnte Profile).
@@ -176,6 +178,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             previous?.ReleaseShared();
             output.CredentialProfile = credential?.Name;
             output.Status = CollectStatus.Ok;
+            output.Problem = null;
             output.Errors.Clear();
             output.Data.Clear();
             output.Warnings.Clear();
@@ -243,6 +246,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
                 // Gerät mit eigenen Konten (BMC) kennt das Profil nicht: Nur hier gilt es als falsch, das nächste wird
                 // versucht. Jedes Gerät sieht so höchstens einen Fehlversuch je Profil; Domänenkonten kommen nie hierher.
                 output.Status = CollectStatus.Failed;
+                output.Problem = ex.AccessDenied ? CollectProblem.AccessDenied : CollectProblem.Rejected;
                 output.Errors.Add(ex.Message);
                 rejections.Add(ex.Message);
                 tried.Add(credential.Name);
@@ -261,6 +265,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
                     : $"an {MaxDeviceRejections} Geräten in Folge abgelehnt";
                 credential.Disable(reason);
                 output.Status = CollectStatus.Failed;
+                output.Problem = ex.AccessDenied ? CollectProblem.AccessDenied : CollectProblem.Rejected;
                 output.Errors.Add(ex.Message);
                 rejections.Add(ex.Message);
                 carried.Add($"Profil '{credential.Name}' {reason} – für diesen Lauf gesperrt");
@@ -272,6 +277,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             {
                 // Bestätigtes Domänenkonto, auf diesem System ohne Rechte: nicht sperren, hier das nächste Profil versuchen.
                 output.Status = CollectStatus.Failed;
+                output.Problem = CollectProblem.AccessDenied;
                 output.Errors.Add(ex.Message);
                 carried.Add($"Profil '{credential.Name}': Zugriff verweigert");
             }
@@ -280,6 +286,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
                 // Sofort sperren: weitere Versuche mit diesem Profil könnten das Konto beim Kunden sperren.
                 credential.Disable($"Anmeldung an {target.DisplayName} abgelehnt");
                 output.Status = CollectStatus.Failed;
+                output.Problem = ex.AccessDenied ? CollectProblem.AccessDenied : CollectProblem.Rejected;
                 output.Errors.Add(ex.Message);
                 carried.Add($"Profil '{credential.Name}' abgelehnt");
                 Report(RunEventLevel.Warning, $"Anmeldung mit '{credential.Name}' abgelehnt – Profil für diesen Lauf gesperrt", target.DisplayName, collector.Name);
@@ -292,6 +299,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             catch (OperationCanceledException) when (timeout.IsCancellationRequested && !ct.IsCancellationRequested)
             {
                 output.Status = CollectStatus.Failed;
+                output.Problem = CollectProblem.TimeLimit;
                 output.Errors.Add($"Zeitlimit von {options.CollectorTimeout.TotalMinutes:0.#} Minuten überschritten");
                 break;
             }
@@ -299,6 +307,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             {
                 // Zeitüberschreitung einer einzelnen Verbindung, nicht das Zeitlimit des Auftrags.
                 output.Status = CollectStatus.Failed;
+                output.Problem = CollectProblem.Unreachable;
                 output.Errors.Add("Zeitüberschreitung: " + ex.Message);
                 break;
             }
@@ -312,6 +321,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             {
                 // Kein Anmeldefehler (das Profil bleibt nutzbar) und kein weiteres Profil: Jedes ginge an denselben Gegenüber.
                 output.Status = CollectStatus.Failed;
+                output.Problem = CollectProblem.IdentityChanged;
                 output.Errors.Add(ex.Message);
                 break;
             }
@@ -319,6 +329,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             {
                 // Hier unbrauchbar, aber nicht abgelehnt: nächstes Profil, das Profil bleibt überall nutzbar.
                 output.Status = CollectStatus.Failed;
+                output.Problem = CollectProblem.NotSuitable;
                 output.Errors.Add(ex.Message);
                 carried.Add($"Profil '{credential.Name}' passt hier nicht: {ex.Message}");
             }
@@ -332,6 +343,8 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 output.Status = CollectStatus.Failed;
+                // Keine Verbindung (Port zu, Gerät aus): Behebung „Erreichbarkeit prüfen“; sonst ohne Fehlerart.
+                output.Problem = ex.IsConnectionFailure() ? CollectProblem.Unreachable : null;
                 output.Errors.Add(ex.Message);
                 break;
             }
@@ -344,6 +357,9 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
         if (!attempted)
         {
             output.Status = covered is null ? CollectStatus.Skipped : CollectStatus.Covered;
+            // Alle Profile waren schon im Lauf gesperrt (nach Ablehnungen): die Behebung der Ablehnung zeigen.
+            if (covered is null && job.Credentials.Count > 0 && job.Credentials.All(c => c is not null && c.IsDisabled))
+                output.Problem = CollectProblem.Rejected;
             output.Warnings.Clear();
             output.Warnings.AddRange(carried);
         }
@@ -355,7 +371,9 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             if (output.Errors.All(rejections.Contains) && collector.IsAbsent(rejections))
             {
                 // „abgelehnt“ stimmte hier nicht: Es hat niemand geantwortet.
+                // Ohne Fehlerart: Viele Systeme haben schlicht kein SNMP, eine Behebung wäre dort falsch.
                 output.Status = CollectStatus.Skipped;
+                output.Problem = null;
                 output.Warnings.Clear();
                 output.Warnings.Add($"Keine Antwort (versucht: {string.Join(", ", tried)})");
             }

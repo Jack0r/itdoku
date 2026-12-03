@@ -21,6 +21,22 @@
                                TextWrapping="Wrap" Margin="0,8,0,0" />
                 </StackPanel>
             </Border>
+            <Border Style="{StaticResource Card}" AutomationProperties.AutomationId="ResultFixes" Visibility="{Binding HasFixes, Converter={StaticResource BoolVisible}}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="Was gefehlt hat und wie es sich beheben lässt" Margin="0,0,0,8" />
+                    <ItemsControl ItemsSource="{Binding Fixes}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Margin="0,0,0,10">
+                                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" LineHeight="20" />
+                                    <TextBlock Style="{StaticResource Hint}" Text="{Binding Affected, StringFormat=betrifft: {0}}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Style="{StaticResource Hint}" Text="Dieselben Hinweise stehen im Dokument in der Spalte „Behebung“ des Abfrageprotokolls. Nach der Änderung einfach einen neuen Lauf starten." />
+                </StackPanel>
+            </Border>
             <TextBlock Style="{StaticResource Hint}" Text="PDF für den Kunden: das Word-Dokument nach dem Feinschliff in Word über „Speichern unter → PDF“ ablegen." />
             <Border Style="{StaticResource CalloutWarning}">
                 <StackPanel>

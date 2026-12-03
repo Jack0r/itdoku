@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using ItDoku.Collectors.Engine;
 using ItDoku.Collectors.NetCli;
 using ItDoku.Core;
+using ItDoku.Core.Access;
 using ItDoku.Core.Model;
 using ItDoku.Core.Net;
 using ItDoku.Report;
@@ -336,12 +337,12 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     /// <summary>Art des neuen Profils: Benutzer und Kennwort, Proxmox-API-Token, SNMPv3 oder SNMPv2c-Community.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(NewIsToken), nameof(NewIsPassword), nameof(NewIsSnmpV3), nameof(NewIsCommunity), nameof(NewHasUser),
-        nameof(NewUserLabel), nameof(NewSecretLabel), nameof(NewIsSshKey), nameof(NewShowsEnable), nameof(NewIsApiKey))]
+        nameof(NewUserLabel), nameof(NewSecretLabel), nameof(NewIsSshKey), nameof(NewShowsEnable), nameof(NewIsApiKey), nameof(NewHints))]
     public partial KindOption NewKind { get; set; } = KindOption.Options[0];
 
     /// <summary>SSH-Schlüssel: Linux (bisher fest) oder Netzwerkgeräte.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(NewShowsEnable))]
+    [NotifyPropertyChangedFor(nameof(NewShowsEnable), nameof(NewHints))]
     public partial PurposeOption NewSshPurpose { get; set; } = PurposeOption.SshOptions[0];
 
     /// <summary>Netzwerkgeräte-Profil: optionales enable-Kennwort anbieten.</summary>
@@ -352,7 +353,38 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         _ => false,
     };
 
-    partial void OnNewPurposeChanged(PurposeOption? value) => OnPropertyChanged(nameof(NewShowsEnable));
+    partial void OnNewPurposeChanged(PurposeOption? value)
+    {
+        OnPropertyChanged(nameof(NewShowsEnable));
+        OnPropertyChanged(nameof(NewHints));
+    }
+
+    /// <summary>Zweck, den das neue Profil bekommt: Tokens gibt es nur bei Proxmox, ein API-Schlüssel folgt seiner Plattform.</summary>
+    private CredentialPurpose NewEffectivePurpose => NewKind.Value switch
+    {
+        CredentialKind.ApiToken => CredentialPurpose.Virtualization,
+        CredentialKind.ApiKey => NewKeyPlatform.Purpose,
+        CredentialKind.SshKey => NewSshPurpose.Value,
+        CredentialKind.UserPassword => NewPurpose?.Value ?? CredentialPurpose.All,
+        _ => CredentialPurpose.All,
+    };
+
+    /// <summary>
+    /// Hinweise zur gewählten Art und zum Zweck aus dem <see cref="AccessCatalog"/>: wohin das Profil geht, dann je passendem
+    /// System das nötige Konto (dieselben Texte wie „braucht: …“ in der Liste und im Datenblatt).
+    /// </summary>
+    public IReadOnlyList<string> NewHints
+    {
+        get
+        {
+            var kind = NewKind.Value;
+            var purpose = NewEffectivePurpose;
+            var platform = kind == CredentialKind.ApiKey ? NewKeyPlatform.Id : null;
+            return [.. AccessCatalog.KindNotes(kind, purpose), .. AccessCatalog.ForProfile(kind, purpose, platform)
+                // Ein Schlüssel gehört zu genau einer Plattform: Dort hilft die ganze Anleitung (wo man ihn erzeugt), sonst die Kurzangabe je System.
+                .Select(g => $"{g.Title}: {(kind == CredentialKind.ApiKey ? AccessCatalog.PlainSetup(g) : g.Account)}")];
+        }
+    }
 
     [ObservableProperty] public partial SnmpAuthOption NewSnmpAuth { get; set; } = SnmpAuthOption.Default;
     [ObservableProperty] public partial SnmpPrivOption NewSnmpPriv { get; set; } = SnmpPrivOption.Default;
@@ -367,7 +399,9 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
 
     /// <summary>API-Schlüssel: für welche Plattform (ein Schlüssel geht nie an Geräte eines anderen Herstellers); der Zweck folgt daraus.</summary>
     public IReadOnlyList<ApiKeyPlatform> KeyPlatforms { get; } = ApiKeyPlatforms.All;
-    [ObservableProperty] public partial ApiKeyPlatform NewKeyPlatform { get; set; } = ApiKeyPlatforms.All[0];
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NewHints))]
+    public partial ApiKeyPlatform NewKeyPlatform { get; set; } = ApiKeyPlatforms.All[0];
 
     /// <summary>SSH-Schlüssel: Pfad zur privaten Schlüsseldatei auf diesem Rechner.</summary>
     [ObservableProperty] public partial string NewKeyFile { get; set; } = "";
@@ -404,14 +438,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         Error = null;
         var kind = NewKind.Value;
         // Tokens gibt es nur bei Proxmox, SNMP nur an Netzwerkgeräten: Der Zweck steht damit fest, die Auswahl gilt nicht.
-        var purpose = kind switch
-        {
-            CredentialKind.ApiToken => CredentialPurpose.Virtualization,
-            CredentialKind.ApiKey => NewKeyPlatform.Purpose,
-            CredentialKind.SshKey => NewSshPurpose.Value,
-            CredentialKind.UserPassword => NewPurpose?.Value ?? CredentialPurpose.All,
-            _ => CredentialPurpose.All,
-        };
+        var purpose = NewEffectivePurpose;
         IReadOnlySet<string>? restrictTo = null;
         var marked = Targets.Where(t => t.IsMarked).ToList();
         if (NewOnlyMarked)
@@ -676,7 +703,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     {
         var effective = Effective(item);
         var jobs = CollectorCatalog.Plan([effective], Credentials.Select(c => c.Profile).ToList());
-        item.SetAccess(effective, jobs, AccessNeeds.For(effective));
+        item.SetAccess(effective, jobs, AccessNeeds.For(effective), AccessNeeds.Guides(effective));
         if (!item.Touched) item.AutoSelect(item.Supported);
     }
 
@@ -774,6 +801,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
                 // Auch nach einem Abbruch: Was gelesen wurde, kommt ins Dokument.
                 Report = await Task.Run(run.WriteReport);
                 Summary = Summarize(outputs, cancelled, problem);
+                Fixes = outputs is null ? [] : AccessCatalog.Fixes(outputs);
             }
             catch (Exception ex)
             {
@@ -817,6 +845,13 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     public partial string? RunDirectory { get; set; }
 
     [ObservableProperty] public partial string Summary { get; set; } = "";
+
+    /// <summary>Was bei gescheiterten Abfragen hilft (dieselben Texte wie die Spalte „Behebung“ im Dokument).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasFixes))]
+    public partial IReadOnlyList<AccessFix> Fixes { get; set; } = [];
+
+    public bool HasFixes => Fixes.Count > 0;
 
     private bool HasReport() => Report is not null;
     private bool HasRunDirectory() => RunDirectory is not null;
@@ -865,6 +900,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         Report = null;
         RunDirectory = null;
         Summary = "";
+        Fixes = [];
         Completed = 0;
         Total = 0;
         CurrentActivity = "";
@@ -1103,6 +1139,8 @@ public sealed partial class TargetItem(Target target, bool fromDiscovery, string
     public string Access { get; private set; } = "";
     /// <summary>Was das Gerät braucht (AccessNeeds).</summary>
     public string Needs { get; private set; } = "";
+    /// <summary>Wie das nötige Konto eingerichtet wird (Datenblatt); nur bei Geräten ohne Zugang, sonst leer.</summary>
+    public string Setup { get; private set; } = "";
 
     /// <summary>Neue Daten aus der Suche für eine schon gelistete Zeile.</summary>
     internal void Update(Target target)
@@ -1117,7 +1155,7 @@ public sealed partial class TargetItem(Target target, bool fromDiscovery, string
         OnPropertyChanged(nameof(Details));
     }
 
-    internal void SetAccess(Target effective, IReadOnlyList<CollectJob> jobs, string needs)
+    internal void SetAccess(Target effective, IReadOnlyList<CollectJob> jobs, string needs, IReadOnlyList<AccessGuide> guides)
     {
         Kind = KindLabel(effective.Kind);
         Group = GroupLabel(effective.Kind);
@@ -1126,12 +1164,14 @@ public sealed partial class TargetItem(Target target, bool fromDiscovery, string
         Access = jobs.Count == 0 ? "fehlt"
             : string.Join(", ", jobs.Select(j => j.Credentials.FirstOrDefault()?.Name ?? "angemeldetes Konto").Distinct());
         Needs = needs;
+        Setup = jobs.Count > 0 ? "" : string.Join("\n", guides.Select(g => $"{g.Title}: {AccessCatalog.PlainSetup(g)}"));
         OnPropertyChanged(nameof(Kind));
         OnPropertyChanged(nameof(Group));
         OnPropertyChanged(nameof(GroupOrder));
         OnPropertyChanged(nameof(Supported));
         OnPropertyChanged(nameof(Access));
         OnPropertyChanged(nameof(Needs));
+        OnPropertyChanged(nameof(Setup));
     }
 
     private static string KindLabel(TargetKind kind) => TargetFacts.KindLabel(kind);

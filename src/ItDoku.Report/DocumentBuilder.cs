@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using ItDoku.Core.Access;
 using ItDoku.Core.Model;
 using ItDoku.Core.Net;
 using static ItDoku.Report.Fmt;
@@ -206,11 +207,12 @@ public static partial class DocumentBuilder
     {
         var s = new Section("Abfrageprotokoll");
         s.Paragraph($"{outputs.Count} Abfragen: {CollectSummary.Text(outputs)}");
-        s.Table(["System", "Bereich", "Status", "Dauer", "Meldung"],
+        s.Table(["System", "Bereich", "Status", "Dauer", "Meldung", "Behebung"],
             outputs.OrderBy(o => o.HostName ?? o.Target, StringComparer.OrdinalIgnoreCase).Select(o => (IReadOnlyList<string>)
             [
                 o.HostName ?? o.Target, o.Collector, StatusText(o.Status), $"{o.DurationMs / 1000.0:0.0} s",
                 string.Join("; ", o.Errors.Concat(o.Warnings.Take(o.Errors.Count == 0 ? 1 : 0))),
+                AccessCatalog.Fix(o) ?? "",
             ]));
         s.Note("Alle Abfragen erfolgten ausschließlich lesend. Das vollständige Protokoll jeder einzelnen Abfrage liegt im Laufordner (audit.jsonl).");
         return s;

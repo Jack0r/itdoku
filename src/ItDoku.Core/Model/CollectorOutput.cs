@@ -27,4 +27,8 @@ public sealed class CollectorOutput
     public List<string> Warnings { get; init; } = [];
     public List<string> Errors { get; init; } = [];
     public long DurationMs { get; set; }
+    /// <summary>Fehlerart des letzten Versuchs (für die Behebung); null bei Erfolg oder unbekannter Ursache. Ältere Rohdaten haben das Feld nicht.</summary>
+    public Access.CollectProblem? Problem { get; set; }
+    /// <summary>Schlüssel des passenden Eintrags in <see cref="Access.AccessCatalog"/>.</summary>
+    public string? AccessGuide { get; set; }
 }

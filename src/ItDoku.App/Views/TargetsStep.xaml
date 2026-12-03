@@ -132,6 +132,18 @@
                     <TextBlock AutomationProperties.AutomationId="MarkedNeeds" TextWrapping="Wrap" Foreground="{StaticResource LsTextSecondary}">
                         <Run Text="{Binding Address, Mode=OneWay}" FontFamily="{StaticResource Mono}" Foreground="{StaticResource LsText}" /><Run Text="  ·  Zugang: " /><Run Text="{Binding Access, Mode=OneWay}" /><LineBreak /><Run Text="braucht: " Foreground="{StaticResource LsMuted}" /><Run Text="{Binding Needs, Mode=OneWay}" />
                     </TextBlock>
+                    <!-- Einrichtung des nötigen Kontos (aus dem Katalog, wie im Datenblatt); nur bei Geräten ohne Zugang. -->
+                    <TextBlock AutomationProperties.AutomationId="MarkedSetup" Text="{Binding Setup, Mode=OneWay}" TextWrapping="Wrap" Foreground="{StaticResource LsTextSecondary}" Margin="0,4,0,0">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Setup}" Value="">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                     <!-- Merkmale (Produkt, SSH-Banner, TTL, NetBIOS, Zertifikat, Webserver); in der Tabelle nur als Tooltip am Namen. -->
                     <TextBlock Text="{Binding Details, Mode=OneWay}" TextWrapping="Wrap" Foreground="{StaticResource LsMuted}" FontFamily="{StaticResource Mono}" Margin="0,2,0,0">
                         <TextBlock.Style>

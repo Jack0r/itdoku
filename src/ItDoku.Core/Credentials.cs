@@ -266,4 +266,10 @@ public static class ExceptionExtensions
         while (ex.InnerException is not null) ex = ex.InnerException;
         return ex;
     }
+
+    /// <summary>
+    /// Keine Verbindung zustande gekommen (Port zu, Gerät aus, Zeitüberschreitung). Hier und nicht in den Collectors: Die dürfen
+    /// keine Netzwerk-Typen kennen (Architekturtest), auch nicht die Ausnahmen.
+    /// </summary>
+    public static bool IsConnectionFailure(this Exception ex) => ex.Innermost() is System.Net.Sockets.SocketException or TimeoutException;
 }

@@ -1,41 +1,69 @@
 using ItDoku.Collectors.Firewall;
+using ItDoku.Collectors.NetCli;
 using ItDoku.Collectors.Proxmox;
+using ItDoku.Collectors.StorageApi;
+using ItDoku.Collectors.StorageCli;
 using ItDoku.Collectors.Vsphere;
 using ItDoku.Collectors.Wlan;
-using ItDoku.Core;
+using ItDoku.Core.Access;
 using ItDoku.Core.Model;
 
 namespace ItDoku.Collectors.Engine;
 
 /// <summary>
-/// Was ein Gerät braucht, damit ITDoku es auslesen kann (Hinweis „braucht: …“ im Assistenten). Eine Stelle für diese Texte;
-/// die Rollen stimmen mit dem Datenblatt überein. Gefragt wird mit dem Ziel nach Anwendung der Geräteliste (Plattform je Gerät).
+/// Was ein Gerät braucht, damit ITDoku es auslesen kann (Hinweis „braucht: …“ im Assistenten), aus dem
+/// <see cref="AccessCatalog"/>. Gefragt wird mit dem Ziel nach Anwendung der Geräteliste (Plattform je Gerät).
 /// </summary>
 public static class AccessNeeds
 {
     public static string For(Target target)
     {
-        if (target.Fingerprint(FirewallPlatforms.ListedFingerprint) is not null)
-            return $"API-Schlüssel mit Leserechten (FortiGate, Palo Alto) bzw. API-Konto (Sophos), Zweck „{Purpose(CredentialPurpose.Firewall)}“";
-        if (target.Fingerprint(WlanPlatforms.ListedFingerprint) is not null)
-            return $"Lesekonto oder API-Schlüssel des Controllers, Zweck „{Purpose(CredentialPurpose.Wlan)}“";
-        if (target.Fingerprint(ProxmoxFingerprints.Server) is not null)
-            return "Proxmox-API-Token mit Rolle PVEAuditor (Art „API-Token (Proxmox)“)";
-        if (target.Fingerprint(VsphereFingerprints.ApiType) is not null)
-            return $"vSphere-Konto mit Rolle „Nur lesen“ (z. B. itdoku@vsphere.local), Zweck „{Purpose(CredentialPurpose.Virtualization)}“";
+        var guides = Guides(target);
+        var text = string.Join(" oder ", guides.Select(AccessCatalog.Need));
+        // Ohne gewählte Plattform werden Firewalls, WLAN-Controller und Speicher-APIs nie gelesen: darauf hinweisen.
+        return PlatformOf(target) is null && target.Kind is TargetKind.Unknown or TargetKind.Printer or TargetKind.Other or TargetKind.Storage or TargetKind.NetworkDevice
+            ? text + ", oder in der Liste die Plattform wählen"
+            : text;
+    }
+
+    /// <summary>Passende Katalogeinträge, der wahrscheinlichste zuerst (Hinweis zum markierten Gerät zeigt deren Einrichtung).</summary>
+    public static IReadOnlyList<AccessGuide> Guides(Target target)
+    {
+        var listed = AccessCatalog.ForPlatform(PlatformOf(target));
+        // Ein WLAN-Controller auf einem Windows- oder Linux-Server behält seine Art (DeviceList.ApplyWlan): beides nennen.
+        if (listed is not null && !(target.Fingerprint(WlanPlatforms.ListedFingerprint) is not null && target.Kind is TargetKind.Windows or TargetKind.Linux))
+            return [listed];
+        var byKind = ByKind(target);
+        return listed is null ? byKind : [listed, .. byKind];
+    }
+
+    private static AccessGuide[] ByKind(Target target)
+    {
+        if (target.Fingerprint(ProxmoxFingerprints.Server) is not null) return Keys("proxmox");
+        if (target.Fingerprint(VsphereFingerprints.ApiType) is { } api) return Keys(api == "HostAgent" ? "esxi" : "vcenter");
         return target.Kind switch
         {
-            TargetKind.Windows => "Konto mit Leserechten per WMI (Domänenkonto oder lokaler Administrator); ohne Profil das angemeldete Konto",
-            TargetKind.Linux => $"SSH-Konto (Kennwort oder Schlüssel), Zweck „{Purpose(CredentialPurpose.Linux)}“",
-            TargetKind.Bmc => $"lokales Konto des Management-Boards mit Leserolle, Zweck „{Purpose(CredentialPurpose.Bmc)}“",
-            TargetKind.Hypervisor => $"vSphere-Konto „Nur lesen“ bzw. Proxmox-Token mit PVEAuditor, Zweck „{Purpose(CredentialPurpose.Virtualization)}“",
-            TargetKind.NetworkDevice => $"SNMPv3-Benutzer mit Leserechten oder SSH-Konto, Zweck „{Purpose(CredentialPurpose.Network)}“",
-            TargetKind.Storage => $"Konto mit Leserolle (meist „monitor“), Zweck „{Purpose(CredentialPurpose.Storage)}“",
-            TargetKind.Ups => "SNMPv3-Benutzer oder Community mit Leserechten",
-            _ => "SNMP-Profil (SNMPv3 oder Community) oder in der Liste die Plattform wählen",
+            // Am Domänencontroller gelten nur Domänenkonten (AD vor Windows).
+            TargetKind.Windows => CollectorCatalog.IsDomainController(target) ? Keys("activedirectory", "windows") : Keys("windows"),
+            TargetKind.Linux => Keys("linux"),
+            TargetKind.Bmc => Keys("bmc"),
+            TargetKind.Hypervisor => Keys("vcenter", "esxi", "proxmox"),
+            TargetKind.NetworkDevice => Keys("snmp", "netcli"),
+            TargetKind.Storage => Keys("storagecli"),
+            _ => Keys("snmp"),
         };
     }
 
-    /// <summary>Zweck mit demselben Text wie in der Auswahl (eine Stelle für die Texte).</summary>
-    private static string Purpose(CredentialPurpose purpose) => CredentialPurposes.Label(purpose);
+    /// <summary>Katalogeintrag für eine Abfrage dieses Collectors an diesem Ziel (Behebung im Protokoll).</summary>
+    public static string? GuideKey(string collector, Target target) => AccessCatalog.Find(collector, PlatformOf(target))?.Key;
+
+    /// <summary>In der Geräteliste gewählte Plattform (Firewall, WLAN, Speicher, Netzwerkgerät), sonst null.</summary>
+    public static string? PlatformOf(Target target) =>
+        target.Fingerprint(FirewallPlatforms.ListedFingerprint)
+        ?? target.Fingerprint(WlanPlatforms.ListedFingerprint)
+        ?? target.Fingerprint(StorageApiPlatforms.ListedFingerprint)
+        ?? target.Fingerprint(StoragePlatforms.ListedFingerprint)
+        ?? target.Fingerprint(NetPlatforms.ListedFingerprint);
+
+    private static AccessGuide[] Keys(params string[] keys) => [.. keys.Select(k => AccessCatalog.ByKey(k)!)];
 }
