@@ -167,6 +167,30 @@ public sealed partial class WizardViewModelTests
     }
 
     [Fact]
+    public async Task Devices_added_in_the_device_list_go_into_the_profile()
+    {
+        var profiles = new FakeProfiles();
+        var (vm, _, _) = CreateWith(profiles);
+        vm.ManualTargetsText = "10.0.0.5";
+        vm.UseDiscovery = false;
+        await GoToTargets(vm);
+        // Schon bekannt (anders geschrieben) und neu: nur das neue kommt dazu, nichts doppelt.
+        vm.AddTargetText = " 10.0.0.5 srv-zzzqa";
+        vm.AddTargetCommand.Execute(null);
+        Assert.Contains(vm.Targets, t => t.Address == "srv-zzzqa");
+
+        await vm.NextCommand.ExecuteAsync(null);
+        Assert.Equal(["10.0.0.5", "srv-zzzqa"], profiles.Load(FakeOutput, "ZZZ QA Kunde")!.ManualTargets);
+
+        // Zweiter Lauf in derselben Sitzung: Das Gerät steht wieder in der Liste und bleibt im Profil.
+        vm.NewRunCommand.Execute(null);
+        await GoToTargets(vm);
+        Assert.Contains(vm.Targets, t => t.Address == "srv-zzzqa");
+        await vm.NextCommand.ExecuteAsync(null);
+        Assert.Equal(["10.0.0.5", "srv-zzzqa"], profiles.Load(FakeOutput, "ZZZ QA Kunde")!.ManualTargets);
+    }
+
+    [Fact]
     public async Task Only_deselections_by_the_technician_go_into_the_profile()
     {
         var profiles = new FakeProfiles();

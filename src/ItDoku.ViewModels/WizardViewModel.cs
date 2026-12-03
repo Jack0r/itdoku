@@ -650,6 +650,11 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         }
         foreach (var t in RunPlanning.ManualTargets(entries))
             AddOrUpdateTarget(t, manual: true);
+        // Auch unter „Systeme von Hand“: So kommen sie beim Laufstart ins Kundenprofil, und ein weiterer Lauf in dieser Sitzung
+        // hat sie wieder (sonst überschriebe dessen Profil die Liste ohne sie).
+        var known = RunPlanning.SplitList(ManualTargetsText);
+        var added = entries.Where(e => !known.Any(k => DeviceList.SameAddress(k, e))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (added.Count > 0) ManualTargetsText = string.Join(Environment.NewLine, known.Concat(added));
         AddTargetText = "";
     }
 
