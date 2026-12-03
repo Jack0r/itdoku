@@ -143,19 +143,7 @@ public static class RunPlanning
     /// Freigabe, Gerätepfad oder verbundenes Netzlaufwerk: Schon das Prüfen der Datei wäre eine Verbindung
     /// (mit Anmeldung des Bedieners) ohne Zielbereich-Prüfung.
     /// </summary>
-    public static bool IsNetworkPath(string path)
-    {
-        var p = path.Trim().Replace('/', '\\');
-        if (p.StartsWith(@"\\", StringComparison.Ordinal)) return true;
-        try
-        {
-            return Path.GetPathRoot(Path.GetFullPath(p)) is { Length: > 0 } root && new DriveInfo(root).DriveType == DriveType.Network;
-        }
-        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or System.Security.SecurityException)
-        {
-            return true;
-        }
-    }
+    public static bool IsNetworkPath(string path) => LocalPaths.IsNetworkPath(path);
 
     /// <summary>Ziel, das auch ohne Zielbereich erlaubt ist: nur der eigene Rechner.</summary>
     public static bool IsAllowedWithoutRange(string target) => ScopedResolver.IsLocalName(target.Trim());

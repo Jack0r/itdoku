@@ -22,8 +22,15 @@
                     <StackPanel>
                         <TextBlock Style="{StaticResource CardTitle}" Text="Kunde und Zielbereiche" />
                         <TextBlock Style="{StaticResource Label}" Text="Kunde" />
-                        <TextBox x:Name="CustomerBox" AutomationProperties.AutomationId="Customer" AutomationProperties.Name="Kunde"
-                                 Text="{Binding Customer, UpdateSourceTrigger=PropertyChanged}" />
+                        <DockPanel Margin="0,4,0,0">
+                            <Button DockPanel.Dock="Right" AutomationProperties.AutomationId="LoadProfile" Content="Profil laden" Command="{Binding LoadProfileCommand}"
+                                    Margin="8,0,0,0" VerticalAlignment="Top" />
+                            <!-- Eingabe frei, Auswahl aus den Kunden mit Profil im Ausgabeordner; geladen wird nur auf Knopfdruck. -->
+                            <ComboBox x:Name="CustomerBox" AutomationProperties.AutomationId="Customer" AutomationProperties.Name="Kunde" IsEditable="True" IsTextSearchEnabled="False"
+                                      ItemsSource="{Binding KnownCustomers}" Text="{Binding Customer, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Stretch" />
+                        </DockPanel>
+                        <TextBlock Style="{StaticResource Hint}" AutomationProperties.AutomationId="ProfileStatus" Text="{Binding ProfileStatus}"
+                                   Visibility="{Binding ProfileStatus, Converter={StaticResource TextVisible}}" />
                         <TextBlock Style="{StaticResource Label}" Text="Zielbereiche" />
                         <TextBox AutomationProperties.AutomationId="Ranges" AutomationProperties.Name="Zielbereiche" FontFamily="{StaticResource Mono}"
                                  Text="{Binding RangesText, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" MinHeight="84" VerticalScrollBarVisibility="Auto" Margin="0,4,0,4" />
@@ -68,7 +75,75 @@
                 </Border>
             </Grid>
 
-            <Expander AutomationProperties.AutomationId="Advanced" Header="Erweitert" Margin="0,0,0,16" HorizontalAlignment="Stretch">
+            <Border Style="{StaticResource Card}" AutomationProperties.AutomationId="ProfileRuns" Visibility="{Binding HasProfile, Converter={StaticResource BoolVisible}}">
+                <StackPanel>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                            <Button Content="Fehlende suchen" Command="{Binding SearchMissingRunsCommand}" Margin="0,0,8,0" />
+                            <Button Content="Ablageort hinzufügen …" Command="{Binding AddRunLocationCommand}" />
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource CardTitle}" Text="Frühere Läufe dieses Kunden" />
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource Hint}"
+                               Text="Aus dem Kundenprofil. Ein Lauf gilt nur als gefunden, wenn in seinem Ordner die run.json mit Kunde und Lauf-ID liegt. Verschobene Läufe mit „Pfad korrigieren“ oder „Fehlende suchen“ (Kundenordner und Ablageorte) wiederfinden. „Aus der Liste“ ändert nur das Profil, nie den Ordner. Gefundene Läufe stehen nach dem Lauf zum Vergleich bereit." />
+                    <DataGrid AutomationProperties.AutomationId="ProfileRunsGrid" ItemsSource="{Binding ProfileRuns}" IsReadOnly="True" MaxHeight="240" Margin="0,6,0,6" AutomationProperties.Name="Frühere Läufe">
+                        <DataGrid.RowStyle>
+                            <!-- Wie in der Geräteliste auf den Stil des Designs aufbauen, sonst zeichnet WPF die Zeilen im alten Standardstil. -->
+                            <Style TargetType="DataGridRow" BasedOn="{StaticResource DefaultDataGridRowStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Missing}" Value="True">
+                                        <Setter Property="Foreground" Value="{StaticResource LsFaint}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DataGrid.RowStyle>
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Gestartet" Binding="{Binding Label, Mode=OneWay}" Width="130" />
+                            <DataGridTextColumn Header="Zustand" Binding="{Binding State, Mode=OneWay}" Width="120" />
+                            <DataGridTemplateColumn Header="" Width="Auto">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button Content="Öffnen" MinWidth="0" Margin="0,2,6,2" IsEnabled="{Binding Found}"
+                                                    Command="{Binding DataContext.OpenProfileRunCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}" CommandParameter="{Binding}" />
+                                            <Button Content="Pfad korrigieren …" MinWidth="0" Margin="0,2,6,2"
+                                                    Command="{Binding DataContext.CorrectRunPathCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}" CommandParameter="{Binding}" />
+                                            <Button Content="Aus der Liste" MinWidth="0" Margin="0,2,0,2"
+                                                    Command="{Binding DataContext.RemoveProfileRunCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}" CommandParameter="{Binding}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="Ordner" Binding="{Binding FullPath, Mode=OneWay}" Width="*">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="FontFamily" Value="{StaticResource Mono}" />
+                                        <Setter Property="FontSize" Value="12" />
+                                        <Setter Property="VerticalAlignment" Value="Center" />
+                                        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                        <Setter Property="ToolTip" Value="{Binding FullPath}" />
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <TextBlock Style="{StaticResource Label}" Text="Ablageorte für „Fehlende suchen“" />
+                    <ItemsControl ItemsSource="{Binding RunLocations}" Margin="0,4,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel Margin="0,0,0,4">
+                                    <Button DockPanel.Dock="Right" Content="Entfernen" MinWidth="0"
+                                            Command="{Binding DataContext.RemoveRunLocationCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" />
+                                    <TextBlock Text="{Binding}" FontFamily="{StaticResource Mono}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding}" />
+                                </DockPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Style="{StaticResource Hint}" Text="Der Kundenordner wird immer durchsucht; hier z. B. ein Archiv ergänzen. Gesucht wird bis zwei Ebenen tief." />
+                </StackPanel>
+            </Border>
+
+            <Expander AutomationProperties.AutomationId="Advanced" Header="Erweitert" IsExpanded="{Binding AdvancedExpanded}" Margin="0,0,0,16" HorizontalAlignment="Stretch">
                 <Grid Margin="4,8,4,4" MaxWidth="900" HorizontalAlignment="Left">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" MinWidth="240" />

@@ -38,11 +38,13 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
 
     /// <param name="progressFactory">Standard: <see cref="Progress{T}"/> (meldet im UI-Thread, in dem der Schritt gestartet wurde).</param>
     /// <param name="targetProgressFactory">Ebenso für Suchtreffer, die sofort in die Liste kommen.</param>
+    /// <param name="profiles">Kundenprofile; Standard: kunde.json im Kundenordner.</param>
     public WizardViewModel(IRunEngine engine, IShell shell, Func<Action<RunEvent>, IProgress<RunEvent>>? progressFactory = null,
-        Func<Action<Target>, IProgress<Target>>? targetProgressFactory = null)
+        Func<Action<Target>, IProgress<Target>>? targetProgressFactory = null, ICustomerProfiles? profiles = null)
     {
         _engine = engine;
         _shell = shell;
+        _profiles = profiles ?? new FileCustomerProfiles();
         _progressFactory = progressFactory ?? (a => new Progress<RunEvent>(a));
         _targetProgressFactory = targetProgressFactory ?? (a => new Progress<Target>(a));
         // Ein neues oder entferntes Profil ändert, welche Geräte gelesen werden können.
@@ -55,6 +57,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         UpsLoadPercent = defaults.Ups.LoadPercent;
         UpsBatteryAgeYears = defaults.Ups.BatteryAgeYears;
         UplinkMacs = defaults.Map.UplinkMacs;
+        _ = RefreshCustomersAsync();
     }
 
     // ---------- Ablauf ----------
@@ -213,9 +216,19 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
 
     // Die Liste gehört zu Kunde und Ausgabeordner, aus denen sie geladen wurde: Ändert sich einer, sonst träfe „Vergessen“
     // dieselben Adressen beim anderen Kunden.
-    partial void OnCustomerChanged(string value) => ClearKnownPeers();
+    // Ebenso das geladene Kundenprofil.
+    partial void OnCustomerChanged(string value)
+    {
+        ClearKnownPeers();
+        ForgetProfileIfOther();
+    }
 
-    partial void OnOutputDirectoryChanged(string value) => ClearKnownPeers();
+    partial void OnOutputDirectoryChanged(string value)
+    {
+        ClearKnownPeers();
+        ForgetProfileIfOther();
+        _ = RefreshCustomersAsync();
+    }
 
     private void ClearKnownPeers()
     {
@@ -657,6 +670,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         {
             item = new TargetItem(target, fromDiscovery: !manual, ListedPlatform(target.Address));
             if (manual) item.Selected = true;
+            ApplyProfileTo(item, manual);
             item.PropertyChanged += OnTargetChanged;
             var index = 0;
             while (index < Targets.Count && AddressSort.Compare(Targets[index].Address, target.Address) <= 0) index++;
@@ -769,6 +783,19 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         Total = 0;
         _cts = new CancellationTokenSource();
         CancelCommand.NotifyCanExecuteChanged();
+        // Erst nach dem Abbruch-Token: Auch während des Speicherns lässt sich der Lauf abbrechen (dann startet er gar nicht).
+        ProfileSaveNote = "";
+        try
+        {
+            // Nur, was der Techniker selbst abgewählt hat: Geräte, die bloß mangels Zugang nicht angehakt sind, blieben sonst
+            // auch mit späteren Zugangsdaten dauerhaft abgewählt.
+            await SaveProfileAsync(run, Targets.Where(t => t.Touched && !t.Selected).Select(t => t.Target.Address).ToArray());
+        }
+        catch (Exception ex)
+        {
+            // Das Profil ist eine Hilfe für später: Ein unerwarteter Fehler darf den Lauf nicht verhindern.
+            ProfileSaveNote = $"Kundenprofil nicht gespeichert ({ex.GetType().Name}): {ex.Message}";
+        }
         string? problem = null;
         var cancelled = false;
         IReadOnlyList<CollectorOutput>? outputs = null;
@@ -912,7 +939,8 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         var dir = RunDirectory;
         try
         {
-            EarlierRuns = dir is null ? [] : await Task.Run(() => CompareWriter.EarlierRuns(dir));
+            var more = ProfileRunDirectories();
+            EarlierRuns = dir is null ? [] : await Task.Run(() => CompareWriter.EarlierRuns(dir, more));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -997,7 +1025,11 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         SnmpCapture = SnmpCaptureOption.Default;
         // sudo kann beim Kunden Sicherheits-Mails auslösen: ebenfalls nur für den Lauf, für den es gewählt wurde.
         LinuxSudo = false;
+        ProfileSaveNote = "";
+        CredentialTemplateNote = "";
         Step = WizardStep.Project;
+        // Der eben beendete Lauf steht jetzt in der Liste des Profils.
+        _ = ReloadProfileRunsAsync();
     }
 
     // ---------- Hilfen ----------
@@ -1180,6 +1212,18 @@ public sealed partial class TargetItem(Target target, bool fromDiscovery, string
     public bool Touched { get; private set; }
 
     internal void AutoSelect(bool value) => SetProperty(ref _selected, value, nameof(Selected));
+
+    /// <summary>Vorschlag aus dem Kundenprofil: gilt wie eine Wahl des Technikers, bis er sie ändert.</summary>
+    internal void Suggest(bool value)
+    {
+        SetProperty(ref _selected, value, nameof(Selected));
+        Touched = true;
+    }
+
+    /// <summary>Im Kundenprofil noch nicht bekannt (erstmals in der Liste).</summary>
+    public bool IsNew { get; internal set; }
+    /// <summary>Was das Kundenprofil an der Zeile vorgeschlagen hat („neu“, „Plattform aus Profil“, „abgewählt laut Profil“).</summary>
+    public string ProfileNote { get; internal set; } = "";
 
     /// <summary>In der Liste markiert (für Profile „nur markierte Geräte“); setzt die Oberfläche aus der Zeilenauswahl.</summary>
     [ObservableProperty] public partial bool IsMarked { get; set; }

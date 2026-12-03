@@ -189,7 +189,18 @@
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTextColumn Header="Adresse" Binding="{Binding Address, Mode=OneWay}" IsReadOnly="True" Width="116" MinWidth="116" ElementStyle="{StaticResource CellMono}" />
+                    <!-- Darunter, was das Kundenprofil vorgeschlagen hat: „neu“ (noch nicht bekannt), Plattform, Abwahl. -->
+                    <DataGridTemplateColumn Header="Adresse" Width="116" MinWidth="116" SortMemberPath="Address">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Address, Mode=OneWay}" Style="{StaticResource CellMono}" />
+                                    <TextBlock Text="{Binding ProfileNote, Mode=OneWay}" FontSize="11" Foreground="{StaticResource LsAccentText}" TextWrapping="Wrap"
+                                               Visibility="{Binding ProfileNote, Converter={StaticResource TextVisible}}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
                     <DataGridTextColumn Header="Name" Binding="{Binding HostName, Mode=OneWay}" IsReadOnly="True" Width="1.5*" MinWidth="72">
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">

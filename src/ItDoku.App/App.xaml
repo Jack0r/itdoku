@@ -20,6 +20,7 @@
             <BooleanToVisibilityConverter x:Key="BoolVisible" />
             <local:InverseBoolVisibilityConverter x:Key="BoolCollapsed" />
             <local:ZeroVisibilityConverter x:Key="ZeroVisible" />
+            <local:TextVisibilityConverter x:Key="TextVisible" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

@@ -196,6 +196,20 @@ try {
             if ($state -ne 'ok') { throw "Vergleich fehlgeschlagen: $state" }
             Save-Shot '5b-vergleich'
         }
+        # Kundenprofil: beim Laufstart gespeichert, ohne Geheimnisse; nach "Neuer Lauf" laedt "Profil laden" es samt Laufliste.
+        $profileFile = Join-Path $runDir 'ZZZ QA Oberflaeche\kunde.json'
+        if (-not (Test-Path $profileFile)) { throw 'kunde.json fehlt nach dem Lauf' }
+        $profileText = Get-Content -Raw $profileFile
+        if ($profileText -like '*ZZZ-nicht-lesbar*') { throw 'kunde.json enthaelt das Kennwort' }
+        if ($profileText -notlike '*127.0.0.1*') { throw 'Positivkontrolle: Zielbereich fehlt in kunde.json' }
+        '  kunde.json ohne Kennwort (Zielbereich vorhanden)'
+        Invoke-Button 'Neuer Lauf'
+        Invoke-Button 'Profil laden'
+        # Die Karte (Border) ist kein UI-Automation-Element: auf die Tabelle darin warten und sie ins Bild blaettern.
+        $runsGrid = Wait-Until { Find-ById 'ProfileRunsGrid' } 'Kundenprofil mit Laufliste'
+        $scroll = (Find-ById 'ProjectScroll').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+        Wait-Until { $scroll.SetScrollPercent(-1, 100); -not $runsGrid.Current.IsOffscreen } 'Laufliste sichtbar' | Out-Null
+        Save-Shot '6-kundenprofil'
     }
 }
 finally {

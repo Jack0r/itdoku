@@ -23,6 +23,8 @@ public sealed class RunSession : IDisposable
     public RunStore Store { get; }
     public TransportSettings Transport { get; }
     public DateTimeOffset Started { get; } = DateTimeOffset.Now;
+    /// <summary>Steht in run.json; das Kundenprofil findet den Lauf daran auch nach einem Umzug wieder.</summary>
+    public Guid RunId { get; } = Guid.NewGuid();
 
     public RunSession(ProjectDefinition project, IProgress<RunEvent> progress, IAuditSink? extraAudit = null)
     {
@@ -45,7 +47,7 @@ public sealed class RunSession : IDisposable
                 TlsCertificates = new TlsCertificateStore(TlsCertificateStore.PathIn(RunStore.CustomerDirectory(project.OutputDirectory, project.Customer))),
             };
             Store.WriteJson("project.json", project);
-            Store.WriteJson("run.json", new RunInfo(project.Customer, Started));
+            Store.WriteJson("run.json", new RunInfo(project.Customer, Started, RunId));
         }
         catch
         {

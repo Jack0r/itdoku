@@ -9,7 +9,7 @@ using ItDoku.ViewModels;
 
 namespace ItDoku.Tests;
 
-public sealed class WizardViewModelTests
+public sealed partial class WizardViewModelTests
 {
     private sealed class FakeEngine : IRunEngine
     {
@@ -27,6 +27,7 @@ public sealed class WizardViewModelTests
         public string? ReportDirectory { get; set; }
         public Exception? PreflightFailure { get; set; }
         public Exception? StartFailure { get; set; }
+        public string RunDirectory { get; set; } = @"X:\Ausgabe\ZZZ QA\lauf";
 
         public IReadOnlyList<PreflightResult> Preflight(string outputDirectory) => PreflightFailure is { } f ? throw f : PreflightResults;
 
@@ -50,7 +51,9 @@ public sealed class WizardViewModelTests
         public IReadOnlyCollection<string>? Deselected { get; private set; }
         public IReadOnlyList<NetworkDeviceEntry>? Devices { get; private set; }
         public IProgress<Target>? Found { get; private set; }
-        public string Directory => @"X:\Ausgabe\ZZZ QA\lauf";
+        public string Directory => engine.RunDirectory;
+        public Guid RunId { get; } = Guid.NewGuid();
+        public DateTimeOffset Started { get; } = DateTimeOffset.Now;
 
         public int DiscoverCalls { get; private set; }
 
@@ -89,7 +92,8 @@ public sealed class WizardViewModelTests
     {
         public List<string> Opened { get; } = [];
         public void Open(string path) => Opened.Add(path);
-        public string? PickFolder(string initialDirectory) => @"X:\Stick";
+        public string? PickedFolder { get; set; } = @"X:\Stick";
+        public string? PickFolder(string initialDirectory, string? title = null) => PickedFolder;
         public List<string> PickedFiles { get; } = [];
         public IReadOnlyList<string> PickRvToolsFiles() => PickedFiles;
         public bool ConfirmAnswer { get; set; } = true;
@@ -105,7 +109,7 @@ public sealed class WizardViewModelTests
     {
         var engine = new FakeEngine();
         var shell = new FakeShell();
-        var vm = new WizardViewModel(engine, shell, a => new SyncProgress<RunEvent>(a), t => new SyncProgress<Target>(t))
+        var vm = new WizardViewModel(engine, shell, a => new SyncProgress<RunEvent>(a), t => new SyncProgress<Target>(t), new FakeProfiles())
         {
             Customer = "ZZZ QA Kunde",
             RangesText = "10.0.0.0/24",

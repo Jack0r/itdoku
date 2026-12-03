@@ -28,21 +28,47 @@ public static class CompareWriter
     /// Frühere Läufe desselben Kunden (Nachbarordner mit run.json und Rohdaten oder Dokument), der jüngste zuerst; sortiert nach
     /// Startzeit, nicht nach Ordnernamen. Verknüpfungen (Junctions, symbolische Links) werden übergangen.
     /// </summary>
-    public static IReadOnlyList<EarlierRun> EarlierRuns(string runDirectory)
+    /// <param name="moreDirectories">
+    /// Weitere Laufordner aus dem Kundenprofil (z. B. archiviert); gelten wie Nachbarordner nur mit passender run.json. Derselbe
+    /// Lauf an zwei Orten (Kopie) erscheint einmal, der Nachbarordner zuerst.
+    /// </param>
+    public static IReadOnlyList<EarlierRun> EarlierRuns(string runDirectory, IEnumerable<string>? moreDirectories = null)
     {
         var dir = FullDir(runDirectory);
         var info = RunInfo.Read(dir);
         var parent = Path.GetDirectoryName(dir);
-        if (info?.Customer is null || parent is null || !Directory.Exists(parent)) return [];
-        return new DirectoryInfo(parent).EnumerateDirectories()
-            .Where(d => (d.Attributes & FileAttributes.ReparsePoint) == 0
-                        && !string.Equals(FullDir(d.FullName), dir, StringComparison.OrdinalIgnoreCase))
-            .Select(d => (Dir: d.FullName, Info: RunInfo.Read(d.FullName)))
-            .Where(x => x.Info?.Customer is not null && string.Equals(x.Info.Customer, info.Customer, StringComparison.OrdinalIgnoreCase)
-                        && x.Info.Started < info.Started && HasContent(x.Dir, x.Info))
+        if (info?.Customer is null) return [];
+        var neighbours = parent is not null && Directory.Exists(parent)
+            ? new DirectoryInfo(parent).EnumerateDirectories().Where(d => (d.Attributes & FileAttributes.ReparsePoint) == 0).Select(d => d.FullName).ToList()
+            : [];
+        return neighbours.Concat((moreDirectories ?? []).Where(IsPlainDirectory))
+            .Select(FullDir)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(d => !string.Equals(d, dir, StringComparison.OrdinalIgnoreCase))
+            .Select(d => (Dir: d, Info: RunInfo.Read(d)))
+            .Where(x => x.Info?.Customer is not null && string.Equals(x.Info.Customer.Trim(), info.Customer.Trim(), StringComparison.OrdinalIgnoreCase)
+                        && x.Info.Started < info.Started && (x.Info.RunId is null || x.Info.RunId != info.RunId) && HasContent(x.Dir, x.Info))
+            // Ältere Läufe ohne ID: Kopien an der Startzeit erkennen (wie das Kundenprofil).
+            .GroupBy(x => x.Info!.RunId?.ToString() ?? x.Info.Started.UtcTicks.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
             .OrderByDescending(x => x.Info!.Started)
             .Select(x => new EarlierRun(x.Dir, x.Info!.Started))
             .ToList();
+    }
+
+    private static bool IsPlainDirectory(string path)
+    {
+        try
+        {
+            // Ordner aus dem Kundenprofil: nie ins Netz (Anmeldung ohne Zielbereich-Prüfung).
+            if (!LocalPaths.IsLocal(path)) return false;
+            var d = new DirectoryInfo(path);
+            return d.Exists && (d.Attributes & FileAttributes.ReparsePoint) == 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Ein abgebrochener Lauf ohne Rohdaten und Dokument taugt nicht als Vergleichsgrundlage (alles wäre „nicht vergleichbar“).</summary>

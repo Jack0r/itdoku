@@ -18,6 +18,9 @@ public interface IRunEngine
 public interface IRunHandle : IDisposable
 {
     string Directory { get; }
+    /// <summary>Kennung und Startzeit aus run.json (für die Laufliste des Kundenprofils).</summary>
+    Guid RunId { get; }
+    DateTimeOffset Started { get; }
     /// <param name="found">Jedes gefundene System sofort, nicht erst am Ende.</param>
     Task<IReadOnlyList<Target>> DiscoverAsync(CancellationToken ct, IProgress<Target>? found = null);
     /// <param name="deselected">Abgewählte Adressen: Die Liste der Netzwerkgeräte fügt sie nicht wieder hinzu.</param>
@@ -37,6 +40,8 @@ public sealed class RunEngine : IRunEngine
     private sealed class Handle(RunSession session) : IRunHandle
     {
         public string Directory => session.Store.Directory;
+        public Guid RunId => session.RunId;
+        public DateTimeOffset Started => session.Started;
 
         public Task<IReadOnlyList<Target>> DiscoverAsync(CancellationToken ct, IProgress<Target>? found = null) =>
             session.DiscoverAsync(new DiscoveryOptions(), ct, found);
@@ -55,7 +60,8 @@ public sealed class RunEngine : IRunEngine
 public interface IShell
 {
     void Open(string path);
-    string? PickFolder(string initialDirectory);
+    /// <param name="title">Titel des Dialogs; Standard „Ausgabeordner wählen“.</param>
+    string? PickFolder(string initialDirectory, string? title = null);
     /// <summary>Auswahl von RVTools-Exporten (xlsx); leer bei Abbruch.</summary>
     IReadOnlyList<string> PickRvToolsFiles();
     /// <summary>Rückfrage mit Ja/Nein; true nur bei „Ja“.</summary>

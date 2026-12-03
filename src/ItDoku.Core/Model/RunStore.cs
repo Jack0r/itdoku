@@ -160,12 +160,14 @@ public sealed class RunStore : IDisposable
 }
 
 /// <summary>Eckdaten eines Laufs (run.json), damit ein späterer Bericht Kunde und Datum nicht aus Ordnernamen raten muss.</summary>
-public sealed record RunInfo(string Customer, DateTimeOffset Started)
+/// <param name="RunId">Kennung des Laufs, an der das Kundenprofil einen verschobenen Laufordner wiedererkennt; fehlt bei älteren Läufen.</param>
+public sealed record RunInfo(string Customer, DateTimeOffset Started, Guid? RunId = null)
 {
     public static RunInfo? Read(string runDirectory)
     {
         var path = Path.Combine(runDirectory, "run.json");
-        if (!File.Exists(path)) return null;
+        // Eine run.json als Verknüpfung kann auf eine Freigabe zeigen: Lesen wäre eine Anmeldung dort.
+        if (!File.Exists(path) || LocalPaths.IsLinkFile(path)) return null;
         try
         {
             return System.Text.Json.JsonSerializer.Deserialize<RunInfo>(File.ReadAllText(path), RunStore.Json);

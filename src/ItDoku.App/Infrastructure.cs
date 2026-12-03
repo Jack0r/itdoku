@@ -23,10 +23,10 @@ internal sealed class WpfShell(Window owner) : IShell
         Process.Start(start)?.Dispose();
     }
 
-    public string? PickFolder(string initialDirectory)
+    public string? PickFolder(string initialDirectory, string? title = null)
     {
         // AddToRecent = false: keine Liste zuletzt benutzter Ordner im Profil des Jump-Hosts.
-        var dialog = new OpenFolderDialog { Title = "Ausgabeordner wählen", AddToRecent = false };
+        var dialog = new OpenFolderDialog { Title = title ?? "Ausgabeordner wählen", AddToRecent = false };
         if (Directory.Exists(initialDirectory)) dialog.InitialDirectory = initialDirectory;
         return dialog.ShowDialog(owner) == true ? dialog.FolderName : null;
     }
@@ -138,6 +138,15 @@ public sealed class ZeroVisibilityConverter : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
         (value is 0) != (parameter as string == "invert") ? Visibility.Visible : Visibility.Collapsed;
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
+/// <summary>Sichtbar nur mit Text: Leere Hinweiszeilen sollen keinen Platz belegen.</summary>
+public sealed class TextVisibilityConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        value is string { Length: > 0 } ? Visibility.Visible : Visibility.Collapsed;
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
 }
