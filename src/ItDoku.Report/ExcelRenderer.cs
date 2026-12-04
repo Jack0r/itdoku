@@ -62,7 +62,7 @@ public static partial class ExcelRenderer
         var r = 1u;
         data.Append(new Row(TextCell("A", r, book.Title, TitleStyle)) { RowIndex = r++ });
         data.Append(new Row(TextCell("A", r, $"Kunde: {book.Customer}, Stand {Fmt.DateTimeText(book.Date)}")) { RowIndex = r++ });
-        data.Append(new Row(TextCell("A", r, "Alle Tabellen der Dokumentation; gleiche Tabellen aller Geräte stehen auf einem Blatt (Spalte „Abschnitt“). "
+        data.Append(new Row(TextCell("A", r, book.Description ?? "Alle Tabellen der Dokumentation; gleiche Tabellen aller Geräte stehen auf einem Blatt (Spalte „Abschnitt“). "
                                               + "Ausgeblendetes fehlt wie im Dokument.")) { RowIndex = r++ });
         r++;
         string[] head = ["Blatt", "Kapitel", "Tabelle", "Zeilen"];

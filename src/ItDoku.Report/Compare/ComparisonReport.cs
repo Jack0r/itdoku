@@ -16,6 +16,8 @@ public static class ComparisonReport
         [DocumentBuilder.Chapters.NetCli] = CompareArea.Config,
     };
 
+    internal static string AreaTitle(CompareArea area) => AreaTitles[area];
+
     private static readonly IReadOnlyDictionary<CompareArea, string> AreaTitles = new Dictionary<CompareArea, string>
     {
         [CompareArea.Devices] = "Geräte und Versionen",
@@ -37,7 +39,7 @@ public static class ComparisonReport
         return doc;
     }
 
-    private static string RunText(RunSide r) => $"{DateTimeText(r.Started)} (Ordner {r.Folder})";
+    internal static string RunText(RunSide r) => $"{DateTimeText(r.Started)} (Ordner {r.Folder})";
 
     private static Section Basis(RunComparison c)
     {
@@ -56,9 +58,7 @@ public static class ComparisonReport
             s.Table(["Lauf", "Suchbereiche", "Ausnahmen"],
                 [["früher", oldRanges ?? "keine vollständige Suche", oldEx], ["neu", newRanges ?? "keine vollständige Suche", newEx]],
                 "Die Suchbereiche der Läufe unterscheiden sich");
-        if (c.Old.Ranges is null || c.New.Ranges is null)
-            s.Note("Ohne vollständig beendete Gerätesuche in beiden Läufen erscheint kein Gerät als „neu“ oder „nicht mehr gefunden“, "
-                   + "das nur von der Suche abhängt: Solche Geräte stehen unter „erstmals erfasst“ bzw. „nicht vergleichbar“.");
+        if (c.Old.Ranges is null || c.New.Ranges is null) s.Note(IncompleteSearchNote);
         // Nur die tatsächlich verglichenen Bereiche nennen (ausgeblendete stehen im Hinweis darunter).
         var compared = new List<string> { "die Geräte mit ihren Versionen (Betriebssystem, Build, BIOS, Firmware, Software)" };
         if (!c.OmittedAreas.Contains(CompareArea.ActiveDirectory))
@@ -66,18 +66,34 @@ public static class ComparisonReport
         if (!c.OmittedAreas.Contains(CompareArea.Firewall)) compared.Add("die Regeln der Firewalls");
         if (!c.OmittedAreas.Contains(CompareArea.Config)) compared.Add("die Konfigurationen der Switches und Router");
         s.Paragraph("Verglichen werden " + (compared.Count == 1 ? compared[0] : string.Join(", ", compared[..^1]) + " und " + compared[^1]) + ".");
-        if (c.OmittedAreas.Count > 0)
-            s.Note("Abweichend davon laut Redaktion ausgeblendet und deshalb nicht verglichen: "
-                   + string.Join(", ", c.OmittedAreas.Order().Select(a => AreaTitles[a])) + ".");
-        s.Note("Was in einem der Läufe nicht gelesen wurde (keine Verbindung, fehlende Rechte, nicht abgefragt), steht unter „nicht "
-               + "vergleichbar“ und nie als „entfernt“. Laufende Werte wie freier Platz, Laufzeit, letzte Anmeldung und Trefferzähler "
-               + "zählen nicht als Änderung. Kennwörter und Schlüssel sind schon in den Rohdaten geschwärzt; ihre Änderung ist deshalb nicht erkennbar. "
-               + "Der Bericht enthält auch Angaben aus dem früheren Lauf (entfernte Konten, alte Konfigurationszeilen): Wird der frühere Lauf "
-               + "gelöscht, bleiben sie hier erhalten.");
+        if (c.OmittedAreas.Count > 0) s.Note(OmittedNote(c));
+        s.Note(GeneralNote);
         return s;
     }
 
-    private static string KindText(ChangeKind k) => k switch
+    // Hinweise der Vergleichsgrundlage, auch für die Excel-Fassung (eine Stelle für den Wortlaut).
+    internal const string IncompleteSearchNote =
+        "Ohne vollständig beendete Gerätesuche in beiden Läufen erscheint kein Gerät als „neu“ oder „nicht mehr gefunden“, "
+        + "das nur von der Suche abhängt: Solche Geräte stehen unter „erstmals erfasst“ bzw. „nicht vergleichbar“.";
+
+    internal const string GeneralNote =
+        "Was in einem der Läufe nicht gelesen wurde (keine Verbindung, fehlende Rechte, nicht abgefragt), steht unter „nicht "
+        + "vergleichbar“ und nie als „entfernt“. Laufende Werte wie freier Platz, Laufzeit, letzte Anmeldung und Trefferzähler "
+        + "zählen nicht als Änderung. Kennwörter und Schlüssel sind schon in den Rohdaten geschwärzt; ihre Änderung ist deshalb nicht erkennbar. "
+        + "Der Bericht enthält auch Angaben aus dem früheren Lauf (entfernte Konten, alte Konfigurationszeilen): Wird der frühere Lauf "
+        + "gelöscht, bleiben sie hier erhalten.";
+
+    internal const string AddressNote = "Über die Adresse wiedererkannte Geräte sind unsicher zugeordnet (z. B. per DHCP neu vergebene Adresse).";
+
+    internal const string ByAddress = "wiedererkannt über Adresse";
+
+    internal static string OmittedNote(RunComparison c) =>
+        "Abweichend davon laut Redaktion ausgeblendet und deshalb nicht verglichen: " + string.Join(", ", c.OmittedAreas.Order().Select(a => AreaTitles[a])) + ".";
+
+    /// <summary>Art einer einzelnen Änderung; ein entferntes Gerät heißt „nicht mehr gefunden“ (es wurde nur nicht mehr gesehen).</summary>
+    internal static string KindText(Change x) => x is { Area: CompareArea.Devices, Kind: ChangeKind.Removed } ? "nicht mehr gefunden" : KindText(x.Kind);
+
+    internal static string KindText(ChangeKind k) => k switch
     {
         ChangeKind.Added => "neu",
         ChangeKind.Removed => "entfernt",
@@ -109,8 +125,7 @@ public static class ComparisonReport
             "Geänderte Angaben");
         s.Table(["Gerät", "Stand"], other.Select(x => (IReadOnlyList<string>)[x.Item, $"{KindText(x.Kind)}: {x.Note}"]),
             "Nicht vergleichbar oder erstmals erfasst");
-        if (changed.Any(x => x.Note == "wiedererkannt über Adresse"))
-            s.Note("Über die Adresse wiedererkannte Geräte sind unsicher zugeordnet (z. B. per DHCP neu vergebene Adresse).");
+        if (changed.Any(x => x.Note == ByAddress)) s.Note(AddressNote);
         return s;
     }
 

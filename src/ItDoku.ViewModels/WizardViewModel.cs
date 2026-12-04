@@ -1006,8 +1006,11 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     public partial bool IsComparing { get; set; }
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(OpenChangesWordCommand), nameof(OpenChangesHtmlCommand))]
+    [NotifyCanExecuteChangedFor(nameof(OpenChangesWordCommand), nameof(OpenChangesHtmlCommand), nameof(OpenChangesExcelCommand))]
     public partial CompareFiles? Changes { get; set; }
+
+    /// <summary>Den Änderungsbericht auch als Excel-Datei (Häkchen vor „Vergleichen“); eine vorhandene wird ohnehin mitgeschrieben.</summary>
+    [ObservableProperty] public partial bool CompareExcel { get; set; }
 
     [ObservableProperty] public partial string CompareSummary { get; set; } = "";
 
@@ -1039,9 +1042,10 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         CompareSummary = "Vergleiche …";
         try
         {
-            var files = await Task.Run(() => CompareWriter.Write(old.Directory, dir));
+            var excel = CompareExcel;
+            var files = await Task.Run(() => CompareWriter.Write(old.Directory, dir, excel: excel));
             Changes = files;
-            // Der Vergleich schreibt eine vorhandene Excel-Datei mit; ein Hinweis dazu steht in der Zusammenfassung.
+            // Der Vergleich schreibt das Hauptdokument samt seiner vorhandenen Excel-Datei neu; ein Hinweis dazu steht in der Zusammenfassung.
             ExcelStatus = "";
             CompareSummary =$"Verglichen mit dem Lauf vom {old.Label}: {files.Comparison.SummaryText}."
                              + (files.MainNote is { } note ? " " + note : "");
@@ -1071,6 +1075,11 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
 
     [RelayCommand(CanExecute = nameof(HasChanges))]
     private void OpenChangesHtml() => OpenInRun(Changes!.Html, ".html");
+
+    private bool HasChangesExcel() => Changes?.Excel is not null;
+
+    [RelayCommand(CanExecute = nameof(HasChangesExcel))]
+    private void OpenChangesExcel() => OpenInRun(Changes!.Excel!, ".xlsx");
 
     // Während des Vergleichs nicht: Er schreibt noch in den Laufordner, und das Ergebnis gehörte sonst zum neuen Lauf.
     private bool CanStartNew() => !IsBusy && !IsComparing && !ExcelBusy;

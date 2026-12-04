@@ -8,9 +8,10 @@ public sealed record ComparisonEntry(string OldFolder, DateTimeOffset OldStarted
 
 /// <param name="MainNote">
 /// Warum das Hauptdokument den Hinweis nicht bekommen hat, oder ein Hinweis aus seinem Neuschreiben (z. B. Excel-Datei geöffnet);
-/// null, wenn es ohne Hinweis neu geschrieben wurde.
+/// null, wenn es ohne Hinweis neu geschrieben wurde. Auch ein Problem mit der Excel-Datei des Berichts steht hier.
 /// </param>
-public sealed record CompareFiles(string Word, string Html, RunComparison Comparison, string? MainNote);
+/// <param name="Excel">Änderungen als Excel-Datei; null, wenn keine gewünscht war und keine vorlag oder sie sich nicht schreiben ließ.</param>
+public sealed record CompareFiles(string Word, string Html, RunComparison Comparison, string? MainNote, string? Excel = null);
 
 /// <summary>Ein früherer Lauf desselben Kunden zur Auswahl.</summary>
 public sealed record EarlierRun(string Directory, DateTimeOffset Started)
@@ -131,7 +132,10 @@ public static class CompareWriter
     /// Vergleicht und schreibt den Bericht (Word und HTML) in den neueren Laufordner. Danach wird das Hauptdokument mit dem Hinweis
     /// neu geschrieben, außer es wurde seit dem Erzeugen bearbeitet oder ist geöffnet (dann nennt <see cref="CompareFiles.MainNote"/> den Grund).
     /// </summary>
-    public static CompareFiles Write(string oldDirectory, string newDirectory, CancellationToken ct = default)
+    /// <param name="excel">
+    /// Auch die Excel-Datei. Liegt zu diesem Vergleich schon eine, wird sie ohnehin neu geschrieben (wie beim Hauptdokument).
+    /// </param>
+    public static CompareFiles Write(string oldDirectory, string newDirectory, CancellationToken ct = default, bool excel = false)
     {
         if (string.Equals(FullDir(oldDirectory), FullDir(newDirectory), StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Ein Lauf lässt sich nicht mit sich selbst vergleichen.");
@@ -173,6 +177,8 @@ public static class CompareWriter
         var baseName = $"Aenderungen_{RunStore.SafeName(@new.Side.Customer)}_{old.Side.Started.ToLocalTime():yyyy-MM-dd_HHmmss}_bis_{@new.Side.Started.ToLocalTime():yyyy-MM-dd_HHmmss}";
         var word = Path.Combine(newDirectory, baseName + ".docx");
         var html = Path.Combine(newDirectory, baseName + ".html");
+        // Wie beim Hauptdokument vor Word: Ist Word geöffnet, zeigt die Excel-Datei trotzdem schon den neuen Stand.
+        var (excelFile, excelNote) = WriteExcel(comparison, doc.Style, Path.Combine(newDirectory, baseName + ".xlsx"), excel);
         WordRenderer.Render(doc, word);
         AtomicFile.WriteText(html, HtmlRenderer.Render(doc));
 
@@ -180,7 +186,27 @@ public static class CompareWriter
         entries.Add(new ComparisonEntry(old.Side.Folder, old.Side.Started, Path.GetFileName(word), Path.GetFileName(html)));
         AtomicFile.WriteText(Path.Combine(newDirectory, IndexFile), JsonSerializer.Serialize(entries.OrderBy(e => e.OldStarted).ToList(), RunStore.Json));
 
-        return new CompareFiles(word, html, comparison, UpdateMain(newDirectory, @new.Side));
+        var mainNote = UpdateMain(newDirectory, @new.Side);
+        return new CompareFiles(word, html, comparison, excelNote is null ? mainNote : mainNote is null ? excelNote : mainNote + " " + excelNote, excelFile);
+    }
+
+    /// <summary>Excel-Datei des Berichts; ein Fehler ist nur ein Hinweis (Word und HTML entstehen trotzdem).</summary>
+    private static (string? File, string? Note) WriteExcel(RunComparison comparison, DocumentStyle style, string path, bool wanted)
+    {
+        var exists = File.Exists(path);
+        if (!wanted && !exists) return (null, null);
+        try
+        {
+            ExcelRenderer.Render(ComparisonExcel.Build(comparison), style.Colors, path);
+            return (path, null);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            var reason = ex is IOException or UnauthorizedAccessException ? $"(geöffnet?): {ex.Message}" : $"({ex.GetType().Name}): {ex.Message}";
+            return exists
+                ? (path, $"Die Excel-Datei des Änderungsberichts ist nicht neu geschrieben {reason}; sie kann Ausgeblendetes weiter zeigen.")
+                : (null, $"Die Excel-Datei des Änderungsberichts ließ sich nicht schreiben {reason}");
+        }
     }
 
     private static RunData Hide(RunData data, CustomerRedaction redaction)

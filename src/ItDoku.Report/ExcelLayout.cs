@@ -13,7 +13,8 @@ public enum ExcelColumnKind { Text, Number, Date, DateTime }
 public sealed record ExcelSheet(string Name, string Chapter, string Title, IReadOnlyList<string> Header, IReadOnlyList<IReadOnlyList<string>> Rows,
     IReadOnlyList<ExcelColumnKind> Kinds, int Truncated = 0);
 
-public sealed record ExcelWorkbook(string Title, string Customer, DateTimeOffset Date, IReadOnlyList<ExcelSheet> Sheets);
+/// <param name="Description">Satz unter dem Titel des Inhaltsblatts; null: der für die Dokumentation.</param>
+public sealed record ExcelWorkbook(string Title, string Customer, DateTimeOffset Date, IReadOnlyList<ExcelSheet> Sheets, string? Description = null);
 
 /// <summary>
 /// Ordnet die Tabellen eines <see cref="DocumentModel"/> für Excel an, ohne Dateizugriff. Gleiche Tabellen werden über alle

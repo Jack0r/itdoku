@@ -53,16 +53,19 @@
                 <StackPanel>
                     <TextBlock Style="{StaticResource Label}" Text="Mit früherem Lauf vergleichen" Margin="0,0,0,8" />
                     <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,0,0,8"
-                               Text="Legt einen eigenen Bericht „Änderungen“ (Word und HTML) in diesem Laufordner an: neue und verschwundene Geräte, geänderte Versionen, Active Directory, Firewall-Regeln und Konfigurationen. Was in einem der Läufe nicht gelesen wurde, gilt als nicht vergleichbar." />
+                               Text="Legt einen eigenen Bericht „Änderungen“ (Word und HTML, auf Wunsch auch als Excel-Liste; eine vorhandene wird beim erneuten Vergleich mitgeschrieben) in diesem Laufordner an: neue und verschwundene Geräte, geänderte Versionen, Active Directory, Firewall-Regeln und Konfigurationen. Was in einem der Läufe nicht gelesen wurde, gilt als nicht vergleichbar." />
                     <WrapPanel>
                         <ComboBox AutomationProperties.AutomationId="EarlierRun" AutomationProperties.Name="Früherer Lauf" ItemsSource="{Binding EarlierRuns}"
                                   SelectedItem="{Binding SelectedEarlierRun}" DisplayMemberPath="Label" MinWidth="320" Margin="0,0,8,6" />
+                        <CheckBox AutomationProperties.AutomationId="CompareExcel" Content="auch als Excel-Datei" IsChecked="{Binding CompareExcel}"
+                                  VerticalAlignment="Center" Margin="0,0,8,6" />
                         <Button Style="{StaticResource PrimaryButton}" Content="Vergleichen" Command="{Binding CompareCommand}" Margin="0,0,8,6" />
                     </WrapPanel>
                     <TextBlock Text="{Binding CompareSummary}" TextWrapping="Wrap" LineHeight="20" Margin="0,6,0,6" />
                     <WrapPanel>
                         <Button Content="Änderungen in Word öffnen" Command="{Binding OpenChangesWordCommand}" Margin="0,0,8,6" />
                         <Button Content="Änderungen als HTML öffnen" Command="{Binding OpenChangesHtmlCommand}" Margin="0,0,8,6" />
+                        <Button AutomationProperties.AutomationId="OpenChangesExcel" Content="Änderungen in Excel öffnen" Command="{Binding OpenChangesExcelCommand}" Margin="0,0,8,6" />
                     </WrapPanel>
                 </StackPanel>
             </Border>

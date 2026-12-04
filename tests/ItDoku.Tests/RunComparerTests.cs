@@ -11,7 +11,7 @@ namespace ItDoku.Tests;
 /// Laufvergleich: Ein Lauf mit sich selbst ergibt keine Änderung; jede Art von Änderung wird gefunden; was nicht gelesen wurde,
 /// erscheint nie als „entfernt“. Alle Daten anonymisiert (ZZZQA, 192.0.2.x, example.invalid, 00-00-5E-00-53-xx).
 /// </summary>
-public sealed class RunComparerTests : IDisposable
+public sealed partial class RunComparerTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "itdoku-compare-" + Guid.NewGuid().ToString("N"));
 

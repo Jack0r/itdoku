@@ -161,4 +161,59 @@ public sealed partial class WizardViewModelTests
         vm.OpenExcelCommand.Execute(null);
         Assert.Equal([run + @"\a.xlsx"], shell.Opened);
     }
+    [Fact]
+    public async Task Compare_writes_the_changes_as_excel_only_when_ticked()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "itdoku-vmcompare-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var start = new DateTimeOffset(2026, 4, 1, 9, 0, 0, TimeSpan.FromHours(2));
+            var (vm, _, shell) = Create();
+            Assert.False(vm.CompareExcel);
+
+            // Häkchen aus (Standard): keine Excel-Datei, Knopf nicht ausführbar.
+            var old = CompareRun(root, "2026-04-01_090000", start, "100");
+            var current = CompareRun(root, "2026-04-08_090000", start.AddDays(7), "101");
+            vm.RunDirectory = current;
+            vm.SelectedEarlierRun = new ItDoku.Report.Compare.EarlierRun(old, start);
+            await vm.CompareCommand.ExecuteAsync(null);
+            Assert.NotNull(vm.Changes);
+            Assert.Null(vm.Changes!.Excel);
+            Assert.Empty(Directory.GetFiles(current, "*.xlsx"));
+            Assert.False(vm.OpenChangesExcelCommand.CanExecute(null));
+            Assert.True(vm.OpenChangesWordCommand.CanExecute(null)); // Gegenprobe: der Bericht selbst ist da
+
+            // Häkchen an (frisches Paar): Datei im Laufordner, Knopf ausführbar und davon benachrichtigt.
+            var old2 = CompareRun(root, "2026-05-01_090000", start.AddDays(30), "100");
+            var current2 = CompareRun(root, "2026-05-08_090000", start.AddDays(37), "101");
+            vm.RunDirectory = current2;
+            vm.SelectedEarlierRun = new ItDoku.Report.Compare.EarlierRun(old2, start.AddDays(30));
+            vm.CompareExcel = true;
+            var notified = 0;
+            vm.OpenChangesExcelCommand.CanExecuteChanged += (_, _) => notified++;
+            await vm.CompareCommand.ExecuteAsync(null);
+            var excel = vm.Changes!.Excel;
+            Assert.NotNull(excel);
+            Assert.True(File.Exists(excel));
+            Assert.Equal(Path.ChangeExtension(vm.Changes.Word, ".xlsx"), excel);
+            Assert.StartsWith(current2 + Path.DirectorySeparatorChar, excel);
+            Assert.True(vm.OpenChangesExcelCommand.CanExecute(null));
+            Assert.True(notified > 0);
+            vm.OpenChangesExcelCommand.Execute(null);
+            Assert.Equal([excel], shell.Opened);
+
+            // Wieder aus: Die vorhandene wird trotzdem mitgeschrieben (wie beim Hauptdokument).
+            vm.CompareExcel = false;
+            await vm.CompareCommand.ExecuteAsync(null);
+            Assert.Equal(excel, vm.Changes!.Excel);
+
+            vm.NewRunCommand.Execute(null);
+            Assert.Null(vm.Changes);
+            Assert.False(vm.OpenChangesExcelCommand.CanExecute(null));
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
 }

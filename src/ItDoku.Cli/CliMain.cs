@@ -65,7 +65,7 @@ internal static class CliMain
         ["run"] = ["customer", "kunde", "rueckfrage", "range", "exclude", "target", "user", "purpose", "storage-device", "token", "snmp-user", "snmp-auth", "snmp-priv", "snmp-community", "output", "rvtools", "ups-runtime", "ups-load", "ups-battery-age", "uplink-macs", "mitschnitt", "ssh-key", "linux-sudo", "network-device", "enable", "firewall-device", "firewall-key", "wlan-device", "wlan-key", "dns", "excel"],
         ["report"] = ["run", "customer", "excel"],
         ["forget"] = ["customer", "output", "target"],
-        ["compare"] = ["run", "old"],
+        ["compare"] = ["run", "old", "excel"],
     };
 
     private static int Preflight(Options o)
@@ -632,15 +632,17 @@ internal static class CliMain
 
     private static int Compare(Options o, CancellationToken ct)
     {
+        var excel = Excel(o);
         var dir = LocalRun(o.Single("run") ?? throw new ArgumentException("--run <Laufordner> fehlt"), "--run");
         if (RunInfo.Read(dir) is null) throw new ArgumentException($"Keine lesbare run.json in {dir}: kein Laufordner von ITDoku?");
         var old = (o.Single("old") is { } given ? LocalRun(given, "--old") : null) ?? ItDoku.Report.Compare.CompareWriter.EarlierRuns(dir).FirstOrDefault()?.Directory
             ?? throw new ArgumentException("Kein früherer Lauf desselben Kunden neben diesem Laufordner: --old <Laufordner> angeben");
-        var files = ItDoku.Report.Compare.CompareWriter.Write(old, dir, ct);
+        var files = ItDoku.Report.Compare.CompareWriter.Write(old, dir, ct, excel);
         Console.WriteLine($"Verglichen mit: {Path.GetFullPath(old)}");
         Console.WriteLine(files.Comparison.SummaryText + ".");
         Console.WriteLine($"Word: {files.Word}");
         Console.WriteLine($"HTML: {files.Html}");
+        if (files.Excel is { } excelFile) Console.WriteLine($"Excel: {excelFile}");
         if (files.MainNote is { } note) Console.WriteLine("Hinweis: " + note);
         return 0;
     }
@@ -796,10 +798,11 @@ internal static class CliMain
                 --excel ja (auch bei run): zusätzlich alle Tabellen als Excel-Datei; gleiche Tabellen aller Geräte
                 stehen auf einem Blatt. Eine vorhandene Excel-Datei wird bei jedem Neuerzeugen mitgeschrieben; was
                 von Hand nur im Word-Dokument gelöscht wurde, steht weiter in ihr.
-            itdoku-cli compare --run <Laufordner> [--old <früherer Laufordner>]
-                Änderungsbericht (Word und HTML) zwischen zwei Läufen desselben Kunden im Ordner von --run anlegen.
+            itdoku-cli compare --run <Laufordner> [--old <früherer Laufordner>] [--excel ja]
+                Änderungsbericht (Word und HTML, auf Wunsch Excel) zwischen zwei Läufen desselben Kunden im Ordner von --run anlegen.
                 Ohne --old: der vorherige Lauf im selben Kundenordner. Was in einem der Läufe nicht gelesen wurde,
-                gilt als „nicht vergleichbar“, nie als entfernt.
+                gilt als „nicht vergleichbar“, nie als entfernt. --excel ja: zusätzlich als Excel-Datei (Grundlage,
+                alle Änderungen als Liste, geänderte Konfigurationszeilen); eine vorhandene wird mitgeschrieben.
             itdoku-cli forget --customer <Name> [--output <Ordner>] [--target <Adresse[:Port]> …]
                 Gespeicherte TLS-Zertifikate und SSH-Host-Schlüssel des Kunden auflisten (ohne --target) oder
                 vergessen. Adresse:Port trifft ein Zertifikat, eine bloße Adresse alle Zertifikate dieser Adresse und

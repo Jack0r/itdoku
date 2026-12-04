@@ -62,4 +62,49 @@ public sealed partial class CliRunPathTests
         Assert.DoesNotContain("--excel", err, StringComparison.Ordinal);
         Assert.Contains("--customer", err, StringComparison.Ordinal);
     }
+    [Fact]
+    public void Compare_writes_excel_only_with_excel_ja_and_keeps_it_afterwards()
+    {
+        var old = NewRun(Earlier);
+        var run = NewRun(Later);
+
+        var (exit, stdout, err) = Run("compare", "--run", run, "--old", old);
+        Assert.True(exit == 0, err);
+        Assert.NotEmpty(Directory.GetFiles(run, "Aenderungen_*.docx"));
+        Assert.Empty(Workbooks(run));
+        Assert.DoesNotContain("Excel: ", stdout, StringComparison.Ordinal);
+
+        (exit, stdout, err) = Run("compare", "--run", run, "--old", old, "--excel", "ja");
+        Assert.True(exit == 0, err);
+        var excel = Assert.Single(Directory.GetFiles(run, "Aenderungen_*.xlsx"));
+        Assert.Contains("Excel: ", stdout, StringComparison.Ordinal);
+        Assert.Contains(Path.GetFileName(excel), stdout, StringComparison.Ordinal);
+        Assert.Empty(Directory.GetFiles(old, "*.xlsx"));
+
+        // --excel nein: Die vorhandene wird trotzdem mitgeschrieben und genannt.
+        File.SetLastWriteTimeUtc(excel, new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        (exit, stdout, err) = Run("compare", "--run", run, "--old", old, "--excel", "nein");
+        Assert.True(exit == 0, err);
+        Assert.Contains("Excel: ", stdout, StringComparison.Ordinal);
+        Assert.True(File.GetLastWriteTimeUtc(excel).Year > 2020);
+    }
+
+    [Fact]
+    public void Compare_rejects_an_unknown_excel_value_before_writing()
+    {
+        var old = NewRun(Earlier);
+        var run = NewRun(Later);
+        var before = Directory.GetFiles(_dir, "*", SearchOption.AllDirectories).Order().ToList();
+
+        var (exit, _, err) = Run("compare", "--run", run, "--old", old, "--excel", "vielleicht");
+        Assert.Equal(1, exit);
+        Assert.Contains(ExcelRejected, err, StringComparison.Ordinal);
+        Assert.Empty(Directory.GetFiles(run, "Aenderungen_*"));
+        Assert.Equal(before, Directory.GetFiles(_dir, "*", SearchOption.AllDirectories).Order());
+
+        // Positivkontrolle: dasselbe mit „ja“ schreibt den Bericht.
+        (exit, _, err) = Run("compare", "--run", run, "--old", old, "--excel", "ja");
+        Assert.True(exit == 0, err);
+        Assert.NotEmpty(Directory.GetFiles(run, "Aenderungen_*.xlsx"));
+    }
 }
