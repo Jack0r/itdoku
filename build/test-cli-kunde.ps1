@@ -94,6 +94,10 @@ try {
     Check ((Get-Content $html.FullName -Raw -Encoding UTF8) -notmatch $marker) 'ohne Redaktion keine eigene Einleitung (Gegenprobe)'
     $findingMarker = 'ZZZQA-Eigener-Befund'
     Check ((Get-Content $html.FullName -Raw -Encoding UTF8) -notmatch 'Befunde und Empfehlungen') 'ohne Redaktion kein Kapitel Befunde (Gegenprobe)'
+    Check (@(Get-ChildItem $runs[0].FullName -Filter '*.xlsx' -File).Count -eq 0) 'ohne --excel keine Excel-Datei (Gegenprobe)'
+    $r = Run-Cli @('run', '--kunde', $customer, '--output', $output, '--rueckfrage', 'nein', '--excel', 'vielleicht')
+    Check ($r.Exit -eq 1 -and $r.Text -match '--excel') '--excel mit ungueltigem Wert abgelehnt'
+    Check ((Run-Folders).Count -eq 1) 'kein Laufordner nach abgelehntem --excel'
 
     # Redaktion des Kunden: Der naechste Lauf muss sie uebernehmen und eine Kopie in den Laufordner legen.
     $redaction = [ordered]@{ Version = 1; Customer = $customer; Introduction = $marker; ManualFindings = @([ordered]@{ Priority = 'High'; Text = $findingMarker }) }
@@ -101,7 +105,7 @@ try {
 
     Write-Host 'Zweiter Lauf ohne Rueckfrage (--rueckfrage nein), mit Redaktion:'
     $before = @(Run-Folders | ForEach-Object Name)
-    $r = Run-Cli @('run', '--kunde', $customer, '--output', $output, '--rueckfrage', 'nein')
+    $r = Run-Cli @('run', '--kunde', $customer, '--output', $output, '--rueckfrage', 'nein', '--excel', 'ja')
     Check ($r.Exit -in 0, 3) "Lauf beendet (Exit $($r.Exit))"
     $saved = Get-Content (Join-Path $customerDir 'kunde.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     Check (@($saved.Runs).Count -eq 2) 'beide Laeufe in der Laufliste'
@@ -113,6 +117,8 @@ try {
         Check ($null -ne $html2 -and (Get-Content $html2.FullName -Raw -Encoding UTF8) -match "Befunde und Empfehlungen[\s\S]*$findingMarker") 'eigener Befund im Kapitel Befunde'
         Check (Test-Path (Join-Path $second[0].FullName 'redaktion.json')) 'Kopie der Redaktion im Laufordner'
         Check ($r.Text -notmatch 'Hinweis:') 'kein Hinweis auf eine unlesbare Redaktion'
+        $xlsx = @(Get-ChildItem $second[0].FullName -Filter '*.xlsx' -File)
+        Check ($xlsx.Count -eq 1 -and $r.Text -match 'Excel: ') 'mit --excel ja eine Excel-Datei (und im Text genannt)'
     }
 }
 finally {

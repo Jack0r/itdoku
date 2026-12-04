@@ -336,7 +336,8 @@ public sealed class TlsCertificateTests : IDisposable
         var run2 = Settings(new TlsCertificateStore(StorePath));
         Assert.Equal(200, await GetStatus(run1, b));
         Assert.Equal(200, await GetStatus(run2, c));
-        Assert.Equal([Key(a), Key(b), Key(c)], TofuStore.ReadEntries(StorePath).Select(e => e.Key).Order(StringComparer.Ordinal));
+        // Beide Seiten sortiert: Die Schlüssel enthalten zufällige Ports, die Reihenfolge der Server sagt nichts.
+        Assert.Equal(new[] { Key(a), Key(b), Key(c) }.Order(StringComparer.Ordinal), TofuStore.ReadEntries(StorePath).Select(e => e.Key).Order(StringComparer.Ordinal));
 
         // Während eines Laufs vergessen: Der Lauf kannte a nur aus der Datei und schreibt es nicht zurück.
         TofuStore.Forget(StorePath, [Key(a)]);

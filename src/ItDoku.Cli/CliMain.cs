@@ -62,8 +62,8 @@ internal static class CliMain
     private static readonly Dictionary<string, string[]> AllowedOptions = new(StringComparer.Ordinal)
     {
         ["preflight"] = ["output"],
-        ["run"] = ["customer", "kunde", "rueckfrage", "range", "exclude", "target", "user", "purpose", "storage-device", "token", "snmp-user", "snmp-auth", "snmp-priv", "snmp-community", "output", "rvtools", "ups-runtime", "ups-load", "ups-battery-age", "uplink-macs", "mitschnitt", "ssh-key", "linux-sudo", "network-device", "enable", "firewall-device", "firewall-key", "wlan-device", "wlan-key", "dns"],
-        ["report"] = ["run", "customer"],
+        ["run"] = ["customer", "kunde", "rueckfrage", "range", "exclude", "target", "user", "purpose", "storage-device", "token", "snmp-user", "snmp-auth", "snmp-priv", "snmp-community", "output", "rvtools", "ups-runtime", "ups-load", "ups-battery-age", "uplink-macs", "mitschnitt", "ssh-key", "linux-sudo", "network-device", "enable", "firewall-device", "firewall-key", "wlan-device", "wlan-key", "dns", "excel"],
+        ["report"] = ["run", "customer", "excel"],
         ["forget"] = ["customer", "output", "target"],
         ["compare"] = ["run", "old"],
     };
@@ -141,6 +141,8 @@ internal static class CliMain
     {
         // --kunde: Projektangaben aus dem Kundenprofil (kunde.json); vor jeder Abfrage geladen, damit ein Fehler gleich auffällt.
         var saved = o.Single("kunde") is { } kunde ? LoadProfile(o, kunde) : null;
+        // Vor dem Lauf geprüft: Ein Tippfehler soll nicht erst nach Stunden der Abfrage auffallen.
+        var excel = Excel(o);
         var confirm = o.Single("rueckfrage") switch
         {
             null or "ja" => true,
@@ -388,10 +390,8 @@ internal static class CliMain
         }
 
         var outputs = await session.CollectAsync(targets, profiles, ct, deselected, devices);
-        var files = ReportWriter.WriteWithCustomerRedaction(session.Store.Directory, project.Customer, session.Started);
-        if (files.RedactionNote is { } note) Console.Error.WriteLine("Hinweis: " + note);
-        Console.WriteLine($"Word: {files.Word}");
-        Console.WriteLine($"HTML: {files.Html}");
+        var files = ReportWriter.WriteWithCustomerRedaction(session.Store.Directory, project.Customer, session.Started, excel: excel);
+        PrintFiles(files);
         return outputs.Any(r => r.Status == CollectStatus.Failed) ? 3 : 0;
     }
 
@@ -609,12 +609,26 @@ internal static class CliMain
         var info = RunInfo.Read(dir);
         var customer = o.Single("customer") ?? info?.Customer
             ?? throw new ArgumentException("Kunde unbekannt (keine run.json im Laufordner): --customer angeben");
-        var files = ReportWriter.WriteWithCustomerRedaction(dir, customer, info?.Started ?? DateTimeOffset.Now);
+        var files = ReportWriter.WriteWithCustomerRedaction(dir, customer, info?.Started ?? DateTimeOffset.Now, excel: Excel(o));
+        PrintFiles(files);
+        return 0;
+    }
+
+    private static void PrintFiles(ReportFiles files)
+    {
         if (files.RedactionNote is { } note) Console.Error.WriteLine("Hinweis: " + note);
         Console.WriteLine($"Word: {files.Word}");
         Console.WriteLine($"HTML: {files.Html}");
-        return 0;
+        if (files.Excel is { } excel) Console.WriteLine($"Excel: {excel}");
     }
+
+    /// <summary>--excel ja: auch die Excel-Datei (eine vorhandene wird ohnehin mitgeschrieben).</summary>
+    private static bool Excel(Options o) => o.Single("excel") switch
+    {
+        null or "nein" => false,
+        "ja" => true,
+        _ => throw new ArgumentException("--excel: erlaubt sind ja, nein"),
+    };
 
     private static int Compare(Options o, CancellationToken ct)
     {
@@ -713,7 +727,7 @@ internal static class CliMain
                            [--snmp-user <Benutzer> … [--snmp-auth sha256|sha384|sha512|sha1|md5]
                             [--snmp-priv aes128|aes192|aes256|des]] [--snmp-community <Bezeichnung> …]
                            [--ups-runtime <Minuten>] [--ups-load <Prozent>] [--ups-battery-age <Jahre>]
-                           [--uplink-macs <Anzahl>] [--mitschnitt gelesen|hersteller] [--dns <IP> …]
+                           [--uplink-macs <Anzahl>] [--mitschnitt gelesen|hersteller] [--dns <IP> …] [--excel ja]
                 Systeme suchen (oder nur --target abfragen), auslesen und Dokumente erzeugen.
             itdoku-cli run --kunde <Name> [--output <Ordner>] [--rueckfrage ja|nein] [weitere Optionen von run außer --customer]
                 Wiederholungslauf aus dem Kundenprofil (kunde.json im Kundenordner; legt der Assistent beim ersten Lauf
@@ -777,8 +791,11 @@ internal static class CliMain
                 Laufordner (mitschnitt\) ablegen, für neue Geräteprofile. gelesen = nur was ITDoku ohnehin liest;
                 hersteller = zusätzlich der ganze Herstellerbaum ohne die gesperrten Bereiche (liest mehr als sonst;
                 nur mit Zustimmung des Kunden).
-            itdoku-cli report --run <Laufordner> [--customer <Name>]
+            itdoku-cli report --run <Laufordner> [--customer <Name>] [--excel ja]
                 Dokumente aus vorhandenen Rohdaten neu erzeugen.
+                --excel ja (auch bei run): zusätzlich alle Tabellen als Excel-Datei; gleiche Tabellen aller Geräte
+                stehen auf einem Blatt. Eine vorhandene Excel-Datei wird bei jedem Neuerzeugen mitgeschrieben; was
+                von Hand nur im Word-Dokument gelöscht wurde, steht weiter in ihr.
             itdoku-cli compare --run <Laufordner> [--old <früherer Laufordner>]
                 Änderungsbericht (Word und HTML) zwischen zwei Läufen desselben Kunden im Ordner von --run anlegen.
                 Ohne --old: der vorherige Lauf im selben Kundenordner. Was in einem der Läufe nicht gelesen wurde,

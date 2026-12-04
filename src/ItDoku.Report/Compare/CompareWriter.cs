@@ -6,7 +6,10 @@ namespace ItDoku.Report.Compare;
 /// <summary>Ein erstellter Änderungsbericht, wie er in vergleiche.json des neueren Laufs steht (nur Dateinamen).</summary>
 public sealed record ComparisonEntry(string OldFolder, DateTimeOffset OldStarted, string Word, string Html);
 
-/// <param name="MainNote">Warum das Hauptdokument den Hinweis nicht bekommen hat; null, wenn es neu geschrieben wurde.</param>
+/// <param name="MainNote">
+/// Warum das Hauptdokument den Hinweis nicht bekommen hat, oder ein Hinweis aus seinem Neuschreiben (z. B. Excel-Datei geöffnet);
+/// null, wenn es ohne Hinweis neu geschrieben wurde.
+/// </param>
 public sealed record CompareFiles(string Word, string Html, RunComparison Comparison, string? MainNote);
 
 /// <summary>Ein früherer Lauf desselben Kunden zur Auswahl.</summary>
@@ -219,8 +222,8 @@ public static class CompareWriter
         try
         {
             // Die Netzwerkkarte bleibt, wie sie ist: Sie ändert sich durch den Hinweis nicht und ist oft von Hand nachbearbeitet.
-            ReportWriter.WriteAll(runDirectory, side.Customer, side.Started, writeDrawIo: false);
-            return null;
+            // Ein Hinweis zur Nebendatei (z. B. Excel-Datei geöffnet) darf nicht verloren gehen.
+            return ReportWriter.WriteAll(runDirectory, side.Customer, side.Started, writeDrawIo: false).RedactionNote;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

@@ -147,4 +147,31 @@ public sealed class FixtureSweepTests
         };
         Assert.Contains(DocumentBuilder.Chapters.ActiveDirectory, Fallbacks(DocumentBuilder.Build("ZZZ QA Kunde", [ad], At)));
     }
+
+    [Fact]
+    public void All_test_data_together_yields_a_valid_workbook_with_every_table_value()
+    {
+        var outputs = Helpers([]).Where(h => h.Result is not DocumentModel).SelectMany(h => OutputsOf(h.Result)).ToList();
+        var doc = DocumentBuilder.Build("ZZZ QA Kunde", outputs, At, outputs.Select(o => new Target { Address = o.Target }).DistinctBy(t => t.Address).ToList());
+        var stream = new MemoryStream();
+        ExcelRenderer.Render(ExcelLayout.Build(doc), doc.Style.Colors, stream);
+        stream.Position = 0;
+        using var xlsx = DocumentFormat.OpenXml.Packaging.SpreadsheetDocument.Open(stream, false);
+        var errors = new DocumentFormat.OpenXml.Validation.OpenXmlValidator().Validate(xlsx, TestContext.Current.CancellationToken)
+            .Select(e => $"{e.Path?.XPath}: {e.Description}").Take(6).ToList();
+        Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
+        // Jeder Wert jeder Tabelle steht irgendwo in der Datei (Text wie im Dokument oder als Zahl bzw. Datum umgerechnet).
+        var texts = xlsx.WorkbookPart!.WorksheetParts.SelectMany(p => p.Worksheet!.Descendants<DocumentFormat.OpenXml.Spreadsheet.Cell>())
+            .Select(c => c.DataType?.Value == DocumentFormat.OpenXml.Spreadsheet.CellValues.InlineString ? c.InnerText : null)
+            .OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var tables = AllTables(doc.Sections).ToList();
+        Assert.True(tables.Count >= 40, $"nur {tables.Count} Tabellen");
+        var missing = tables.SelectMany(t => t.Rows.SelectMany(r => r))
+            .Where(v => v.Length > 0 && !texts.Contains(ExcelRenderer.Escape(ExcelLayout.Cell(v))) && ExcelLayout.KindOf(v) == ExcelColumnKind.Text)
+            .Distinct().Take(10).ToList();
+        Assert.True(missing.Count == 0, "fehlt in Excel: " + string.Join(" | ", missing));
+    }
+
+    private static IEnumerable<TableBlock> AllTables(IEnumerable<Section> sections) =>
+        sections.SelectMany(s => s.Blocks.OfType<TableBlock>().Concat(AllTables(s.Subsections)));
 }

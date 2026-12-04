@@ -91,7 +91,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(NextCommand), nameof(BackCommand), nameof(CancelCommand), nameof(DiscoverCommand), nameof(NewRunCommand),
-        nameof(OpenRedactionCommand))]
+        nameof(OpenRedactionCommand), nameof(CreateExcelCommand))]
     public partial bool IsBusy { get; set; }
 
     /// <summary>Meldung zum aktuellen Schritt (Eingabefehler, blockierende Prüfung).</summary>
@@ -890,11 +890,18 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     // ---------- 6. Ergebnis ----------
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(OpenWordCommand), nameof(OpenHtmlCommand))]
+    [NotifyCanExecuteChangedFor(nameof(OpenWordCommand), nameof(OpenHtmlCommand), nameof(OpenExcelCommand), nameof(CreateExcelCommand))]
     public partial ReportFiles? Report { get; set; }
 
+    /// <summary>Excel-Datei wird gerade geschrieben (sperrt Vergleich und neuen Lauf, die das Dokument ebenfalls schreiben).</summary>
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(OpenFolderCommand), nameof(CompareCommand), nameof(OpenRedactionCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CreateExcelCommand), nameof(CompareCommand), nameof(NewRunCommand), nameof(OpenRedactionCommand))]
+    public partial bool ExcelBusy { get; set; }
+
+    [ObservableProperty] public partial string ExcelStatus { get; set; } = "";
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(OpenFolderCommand), nameof(CompareCommand), nameof(OpenRedactionCommand), nameof(CreateExcelCommand))]
     public partial string? RunDirectory { get; set; }
 
     [ObservableProperty] public partial string Summary { get; set; } = "";
@@ -917,6 +924,47 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
 
     [RelayCommand(CanExecute = nameof(HasRunDirectory))]
     private void OpenFolder() => OpenInRun(RunDirectory!, null);
+
+    private bool HasExcel() => Report?.Excel is not null;
+
+    [RelayCommand(CanExecute = nameof(HasExcel))]
+    private void OpenExcel() => OpenInRun(Report!.Excel!, ".xlsx");
+
+    // Nicht neben Lauf, Vergleich oder Redaktion: Die schreiben das Dokument samt Excel-Datei selbst.
+    private bool CanCreateExcel() => Report is not null && RunDirectory is not null && !ExcelBusy && !IsComparing && !IsBusy && !RedactionBusy;
+
+    /// <summary>
+    /// Nur die Excel-Datei, mit Redaktion und Firmenvorlage des vorhandenen Dokuments (Kopien im Laufordner); Word und HTML
+    /// bleiben, wie sie sind (oft schon von Hand bearbeitet). Danach schreibt jedes Neuerzeugen sie mit.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanCreateExcel))]
+    private async Task CreateExcelAsync()
+    {
+        var dir = RunDirectory!;
+        ExcelBusy = true;
+        ExcelStatus = "Schreibe Excel-Datei …";
+        try
+        {
+            var path = await Task.Run(() => RunInfo.Read(dir) is { } info
+                ? ReportWriter.WriteExcel(dir, info.Customer, info.Started)
+                : throw new IOException("Keine lesbare run.json im Laufordner."));
+            if (Report is { } report && string.Equals(dir, RunDirectory, StringComparison.OrdinalIgnoreCase)) Report = report with { Excel = path };
+            ExcelStatus = "Excel-Datei erzeugt; sie wird bei jedem Neuerzeugen des Dokuments mitgeschrieben.";
+        }
+        catch (Exception ex) when (IsFileProblem(ex))
+        {
+            ExcelStatus = "Excel-Datei nicht erzeugt: " + ex.Message;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Ein Programmfehler beim Aufbau der Tabelle darf die Oberfläche nicht beenden; das Dokument ist davon unberührt.
+            ExcelStatus = $"Excel-Datei nicht erzeugt ({ex.GetType().Name}): {ex.Message}";
+        }
+        finally
+        {
+            ExcelBusy = false;
+        }
+    }
 
     /// <summary>
     /// Öffnet nur den eigenen Laufordner oder ein Dokument darin mit erwarteter Endung,
@@ -954,7 +1002,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     public partial EarlierRun? SelectedEarlierRun { get; set; }
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(CompareCommand), nameof(NewRunCommand), nameof(OpenRedactionCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CompareCommand), nameof(NewRunCommand), nameof(OpenRedactionCommand), nameof(CreateExcelCommand))]
     public partial bool IsComparing { get; set; }
 
     [ObservableProperty]
@@ -979,7 +1027,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         SelectedEarlierRun = EarlierRuns.FirstOrDefault();
     }
 
-    private bool CanCompare() => SelectedEarlierRun is not null && RunDirectory is not null && !IsComparing;
+    private bool CanCompare() => SelectedEarlierRun is not null && RunDirectory is not null && !IsComparing && !ExcelBusy;
 
     /// <summary>Änderungsbericht gegen den gewählten früheren Lauf; nur Dateien, kein Netzwerk.</summary>
     [RelayCommand(CanExecute = nameof(CanCompare))]
@@ -993,7 +1041,9 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         {
             var files = await Task.Run(() => CompareWriter.Write(old.Directory, dir));
             Changes = files;
-            CompareSummary = $"Verglichen mit dem Lauf vom {old.Label}: {files.Comparison.SummaryText}."
+            // Der Vergleich schreibt eine vorhandene Excel-Datei mit; ein Hinweis dazu steht in der Zusammenfassung.
+            ExcelStatus = "";
+            CompareSummary =$"Verglichen mit dem Lauf vom {old.Label}: {files.Comparison.SummaryText}."
                              + (files.MainNote is { } note ? " " + note : "");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException
@@ -1023,7 +1073,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
     private void OpenChangesHtml() => OpenInRun(Changes!.Html, ".html");
 
     // Während des Vergleichs nicht: Er schreibt noch in den Laufordner, und das Ergebnis gehörte sonst zum neuen Lauf.
-    private bool CanStartNew() => !IsBusy && !IsComparing;
+    private bool CanStartNew() => !IsBusy && !IsComparing && !ExcelBusy;
 
     /// <summary>Neuer Lauf: alles zurücksetzen, Kennwörter verwerfen.</summary>
     [RelayCommand(CanExecute = nameof(CanStartNew))]
@@ -1048,6 +1098,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
         Events.Clear();
         PreflightResults.Clear();
         Report = null;
+        ExcelStatus = "";
         RunDirectory = null;
         Summary = "";
         Fixes = [];

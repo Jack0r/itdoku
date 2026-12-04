@@ -5,8 +5,10 @@ namespace ItDoku.Report;
 /// <summary>
 /// DrawIo: Netzwerkkarte zum Bearbeiten in draw.io; null, wenn das Dokument keine Karte hat.
 /// RedactionNote: Die Redaktion ließ sich nicht lesen, das Dokument ist ohne sie geschrieben; null: alles in Ordnung.
+/// Excel: Tabellen als Excel-Datei; null, wenn keine gewünscht war und keine im Laufordner lag oder sie sich nicht schreiben
+/// ließ. Eine vorhandene, die nicht neu geschrieben werden konnte, steht hier mit Hinweis in RedactionNote.
 /// </summary>
-public sealed record ReportFiles(string Word, string Html, string? DrawIo = null, string? RedactionNote = null);
+public sealed record ReportFiles(string Word, string Html, string? DrawIo = null, string? RedactionNote = null, string? Excel = null);
 
 /// <summary>
 /// Erzeugt alle Dokumente eines Laufs aus dessen Rohdaten. Geschrieben wird nur über <see cref="AtomicFile"/>: Der Laufordner
@@ -23,11 +25,16 @@ public static class ReportWriter
     /// Wirksame Firmenvorlage (siehe <see cref="LoadStyle"/>), ebenfalls als Kopie abgelegt; eine leere entfernt die Kopie.
     /// null: die Kopie aus dem Laufordner.
     /// </param>
+    /// <param name="excel">
+    /// Auch die Excel-Datei schreiben. Liegt schon eine im Laufordner, wird sie ohnehin mitgeschrieben: Sonst zeigte sie nach
+    /// späterem Ausblenden weiter, was im Dokument fehlt.
+    /// </param>
     public static ReportFiles WriteAll(string runDirectory, string customer, DateTimeOffset date, bool writeDrawIo = true, RedactionInput? redaction = null,
-        DocumentStyle? style = null)
+        DocumentStyle? style = null, bool excel = false)
     {
         AtomicFile.RemoveStaleTemps(runDirectory);
         string? note = null;
+        var redactionUnreadable = false;
         if (style is null)
         {
             try
@@ -52,6 +59,7 @@ public static class ReportWriter
             catch (IOException ex)
             {
                 note = Join(note, "Die Redaktion im Laufordner ließ sich nicht lesen; das Dokument ist ohne sie geschrieben: " + ex.Message);
+                redactionUnreadable = true;
             }
         }
         else
@@ -60,13 +68,15 @@ public static class ReportWriter
         }
         var outputs = RunStore.ReadRaw(runDirectory);
         var targets = RunStore.ReadTargets(runDirectory);
-        var doc = DocumentBuilder.Build(customer, outputs, date, targets, Compare.CompareWriter.ReadIndex(runDirectory), redaction);
-        doc.Style = style ?? DocumentStyle.Default;
+        var doc = BuildDocument(runDirectory, customer, date, outputs, targets, redaction, style);
         var (word, html) = MainFiles(runDirectory, customer, date);
         // Nebendateien nur für Geräte, die im Dokument stehen; die eines inzwischen ausgeblendeten Geräts werden entfernt.
         var shown = redaction is null ? outputs : DocumentRedaction.HideDevices(redaction.Redaction, targets, outputs).Outputs;
         WriteConfigs(runDirectory, shown);
         WriteStorageOutputs(runDirectory, shown);
+        // Excel vor HTML und Word: Ist Word geöffnet und das Neuschreiben scheitert, zeigt die Excel-Datei trotzdem schon den
+        // neuen Stand (z. B. ein eben ausgeblendetes Gerät nicht mehr).
+        var excelFile = WriteExcelPart(doc, ExcelFile(runDirectory, customer, date), excel, redactionUnreadable, ref note);
         // Erst HTML, dann Word: Scheitert Word (Datei geöffnet), ist die HTML-Datei nicht älter als die Word-Datei, und der
         // Laufvergleich hält das Dokument nicht für „von Hand bearbeitet“.
         AtomicFile.WriteText(html, HtmlRenderer.Render(doc));
@@ -83,8 +93,69 @@ public static class ReportWriter
             if (writeDrawIo || !File.Exists(drawIo))
                 AtomicFile.WriteText(drawIo, DrawIoWriter.Write(figures));
         }
-        return new ReportFiles(word, html, drawIo, note);
+        return new ReportFiles(word, html, drawIo, note, excelFile);
     }
+
+    private static DocumentModel BuildDocument(string runDirectory, string customer, DateTimeOffset date, IReadOnlyList<CollectorOutput> outputs,
+        IReadOnlyList<Target> targets, RedactionInput? redaction, DocumentStyle? style)
+    {
+        var doc = DocumentBuilder.Build(customer, outputs, date, targets, Compare.CompareWriter.ReadIndex(runDirectory), redaction);
+        doc.Style = style ?? DocumentStyle.Default;
+        return doc;
+    }
+
+    /// <summary>
+    /// Excel-Datei zum Dokument, wenn gewünscht oder schon vorhanden. Scheitert sie, ist das nur ein Hinweis: Das Dokument
+    /// selbst darf an der Nebendatei nie scheitern.
+    /// </summary>
+    private static string? WriteExcelPart(DocumentModel doc, string path, bool wanted, bool redactionUnreadable, ref string? note)
+    {
+        var exists = File.Exists(path);
+        if (!wanted && !exists) return null;
+        if (redactionUnreadable)
+        {
+            // Ohne lesbare Redaktion entstünde die Tabelle ungeschwärzt; eine vorhandene (mit Redaktion geschriebene) bleibt dann,
+            // wie sie ist, statt Ausgeblendetes nachträglich hineinzuschreiben.
+            note = Join(note, exists
+                ? "Die Excel-Datei ist deshalb nicht neu geschrieben und zeigt den vorigen Stand."
+                : "Die Excel-Datei ist deshalb nicht geschrieben.");
+            return exists ? path : null;
+        }
+        try
+        {
+            ExcelRenderer.Render(ExcelLayout.Build(doc), doc.Style.Colors, path);
+            return path;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            var reason = ex is IOException or UnauthorizedAccessException ? $"(geöffnet?): {ex.Message}" : $"({ex.GetType().Name}): {ex.Message}";
+            note = Join(note, File.Exists(path)
+                ? $"Die Excel-Datei ist nicht neu geschrieben {reason}; sie kann Ausgeblendetes weiter zeigen."
+                : $"Die Excel-Datei ließ sich nicht schreiben {reason}");
+            return File.Exists(path) ? path : null;
+        }
+    }
+
+    /// <summary>
+    /// Nur die Excel-Datei eines Laufs, mit der Redaktion und Firmenvorlage, mit denen sein Dokument zuletzt geschrieben wurde
+    /// (Kopien im Laufordner), damit beide zusammenpassen; Word und HTML bleiben unangetastet (sie sind oft von Hand bearbeitet).
+    /// </summary>
+    /// <exception cref="IOException">Kopie der Redaktion unlesbar (dann keine Excel-Datei: sie zeigte womöglich Ausgeblendetes),
+    /// oder die Datei ist geöffnet. Eine unlesbare Vorlage-Kopie ist nur Aussehen: dann gilt das Standarddesign.</exception>
+    public static string WriteExcel(string runDirectory, string customer, DateTimeOffset date)
+    {
+        AtomicFile.RemoveStaleTemps(runDirectory);
+        var style = RunStyleOrDefault(runDirectory);
+        var doc = BuildDocument(runDirectory, customer, date, RunStore.ReadRaw(runDirectory), RunStore.ReadTargets(runDirectory),
+            RunRedaction(runDirectory, customer), style);
+        var path = ExcelFile(runDirectory, customer, date);
+        ExcelRenderer.Render(ExcelLayout.Build(doc), style.Colors, path);
+        return path;
+    }
+
+    /// <summary>Pfad der Excel-Datei eines Laufs (neben Word und HTML).</summary>
+    public static string ExcelFile(string runDirectory, string customer, DateTimeOffset date) =>
+        Path.ChangeExtension(MainFiles(runDirectory, customer, date).Word, ".xlsx");
 
     /// <summary>
     /// Dokument mit der aktuellen Redaktion und Firmenvorlage des Kunden. Liegt keine vor, gilt die Kopie im Laufordner
@@ -92,8 +163,9 @@ public static class ReportWriter
     /// Hinweis: Ein Lauf darf daran nicht scheitern. Eine Stelle für Lauf, <c>report</c> und den Schritt „Redaktion“.
     /// </summary>
     /// <param name="customerDirectory">Kundenordner; null: der Ordner über dem Laufordner.</param>
+    /// <param name="excel">Auch die Excel-Datei (eine vorhandene wird immer mitgeschrieben).</param>
     public static ReportFiles WriteWithCustomerRedaction(string runDirectory, string customer, DateTimeOffset date, bool writeDrawIo = true,
-        string? customerDirectory = null)
+        string? customerDirectory = null, bool excel = false)
     {
         RedactionInput? input;
         customerDirectory ??= Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(runDirectory)))!;
@@ -105,8 +177,9 @@ public static class ReportWriter
         {
             // Die Kopie im Laufordner bleibt, wie sie ist, und gilt weiter: Ein Tippfehler in der Kundendatei darf ausgeblendete
             // Kapitel und Geräte nicht wieder ins Dokument bringen.
-            var files = WriteAll(runDirectory, customer, date, writeDrawIo);
-            var copy = File.Exists(CustomerRedactions.PathIn(runDirectory)) && files.RedactionNote is null
+            var files = WriteAll(runDirectory, customer, date, writeDrawIo, excel: excel);
+            // Nicht an RedactionNote ablesen: Die enthält auch Hinweise zu Nebendateien (z. B. Excel-Datei geöffnet).
+            var copy = File.Exists(CustomerRedactions.PathIn(runDirectory)) && RunRedactionProblem(runDirectory, customer) is null
                 ? "; das Dokument ist mit der zuletzt angewandten Redaktion dieses Laufs geschrieben"
                 : "; das Dokument ist ohne Redaktion geschrieben";
             var note = "Die Redaktion des Kunden ließ sich nicht lesen" + copy + ": " + ex.Message;
@@ -125,7 +198,7 @@ public static class ReportWriter
                 ? "Die Firmenvorlage ließ sich nicht lesen; es gilt die zuletzt angewandte dieses Laufs: " + ex.Message
                 : "Die Firmenvorlage ließ sich nicht lesen; das Dokument ist ohne Firmenvorlage geschrieben: " + ex.Message;
         }
-        var written = WriteAll(runDirectory, customer, date, writeDrawIo, input, style);
+        var written = WriteAll(runDirectory, customer, date, writeDrawIo, input, style, excel);
         return styleNote is null ? written : written with { RedactionNote = Join(styleNote, written.RedactionNote) };
     }
 

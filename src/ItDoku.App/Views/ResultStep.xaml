@@ -18,6 +18,13 @@
                         <Button Content="Laufordner öffnen" Command="{Binding OpenFolderCommand}" Margin="0,0,8,6" />
                         <Button Content="Redaktion …" Command="{Binding OpenRedactionCommand}" Margin="0,0,8,6" />
                     </WrapPanel>
+                    <WrapPanel Margin="0,6,0,0">
+                        <Button AutomationProperties.AutomationId="CreateExcel" Content="Excel-Tabellen erzeugen" Command="{Binding CreateExcelCommand}" Margin="0,0,8,6" />
+                        <Button AutomationProperties.AutomationId="OpenExcel" Content="Excel öffnen" Command="{Binding OpenExcelCommand}" Margin="0,0,8,6" />
+                    </WrapPanel>
+                    <TextBlock Style="{StaticResource Hint}" Text="Alle Tabellen des Dokuments zum Filtern und Sortieren; gleiche Tabellen aller Geräte stehen auf einem Blatt. Ausgeblendetes fehlt wie im Dokument; was Sie von Hand nur im Word-Dokument löschen, steht weiter in der Excel-Datei." />
+                    <TextBlock AutomationProperties.AutomationId="ExcelStatus" Text="{Binding ExcelStatus}" TextWrapping="Wrap" Margin="0,4,0,0"
+                               Visibility="{Binding ExcelStatus, Converter={StaticResource TextVisible}}" />
                     <TextBlock Text="{Binding RunDirectory}" FontFamily="{StaticResource Mono}" FontSize="12" Foreground="{StaticResource LsFaint}"
                                TextWrapping="Wrap" Margin="0,8,0,0" />
                     <TextBlock AutomationProperties.AutomationId="ProfileSaveNote" Style="{StaticResource Hint}" Text="{Binding ProfileSaveNote}" Margin="0,6,0,0"

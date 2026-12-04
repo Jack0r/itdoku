@@ -40,7 +40,7 @@ public sealed partial class WizardViewModel
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SaveRedactionCommand), nameof(CloseRedactionCommand), nameof(ChooseLogoCommand), nameof(RemoveLogoCommand),
         nameof(ChooseCompanyLogoCommand), nameof(RemoveCompanyLogoCommand),
-        nameof(RecalculateFindingsCommand), nameof(AddManualFindingCommand), nameof(RemoveManualFindingCommand))]
+        nameof(RecalculateFindingsCommand), nameof(AddManualFindingCommand), nameof(RemoveManualFindingCommand), nameof(CreateExcelCommand))]
     public partial bool RedactionBusy { get; set; }
 
     /// <summary>Laufordner, dessen Dokument die Redaktion neu schreibt.</summary>
@@ -48,7 +48,7 @@ public sealed partial class WizardViewModel
     [NotifyCanExecuteChangedFor(nameof(SaveRedactionCommand), nameof(OpenRedactionWordCommand), nameof(OpenRedactionHtmlCommand))]
     public partial string? RedactionRunDirectory { get; set; }
 
-    private bool CanOpenRedaction() => RunDirectory is not null && !IsBusy && !IsComparing;
+    private bool CanOpenRedaction() => RunDirectory is not null && !IsBusy && !IsComparing && !ExcelBusy;
 
     /// <summary>Aus dem Ergebnis: das Dokument dieses Laufs redigieren.</summary>
     [RelayCommand(CanExecute = nameof(CanOpenRedaction))]
@@ -394,7 +394,12 @@ public sealed partial class WizardViewModel
         {
             var files = await Task.Run(() => ReportWriter.WriteWithCustomerRedaction(dir, run.Customer, run.Started, writeDrawIo: false,
                 customerDirectory: RunStore.CustomerDirectory(output, run.Customer)));
-            if (string.Equals(dir, RunDirectory, StringComparison.OrdinalIgnoreCase)) Report = files;
+            if (string.Equals(dir, RunDirectory, StringComparison.OrdinalIgnoreCase))
+            {
+                Report = files;
+                // Der alte Excel-Status („erzeugt“ oder ein Fehler) gilt nach dem Neuschreiben nicht mehr.
+                ExcelStatus = "";
+            }
             RedactionStatus = logoPrefix + "Gespeichert; das Dokument ist neu erzeugt."
                               + (hidden.Count > 0 && files.DrawIo is not null
                                   ? " Die draw.io-Karte bleibt unverändert (sie wird oft von Hand bearbeitet) und kann ausgeblendete Geräte zeigen."

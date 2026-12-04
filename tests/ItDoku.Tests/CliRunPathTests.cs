@@ -9,7 +9,7 @@ namespace ItDoku.Tests;
 /// referenzieren das CLI-Projekt nicht; sie starten die gebaute itdoku-cli.exe derselben Konfiguration (nach
 /// <c>dotnet build ItDoku.slnx</c>). Belegt wird „ohne Lesen“ dadurch, dass im echten Laufordner hinter der Junction nichts entsteht.
 /// </summary>
-public sealed class CliRunPathTests : IDisposable
+public sealed partial class CliRunPathTests : IDisposable
 {
     // Ohne Umlaut: Die Konsole der CLI schreibt umgeleitet in der OEM-Codepage.
     private const string Rejected = "liegt im Netzwerk oder hinter einer Verkn";
