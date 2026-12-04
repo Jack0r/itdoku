@@ -13,6 +13,8 @@ public partial class CompanyTemplateWindow : Window
         vm.Saved += OnSaved;
         Closed += (_, _) => vm.Saved -= OnSaved;
         SourceInitialized += (_, _) => DarkTitleBar.Apply(this);
+        // Während des Speicherns nicht schließen (Esc, X, Abbrechen): Die Datei würde trotzdem geschrieben.
+        Closing += (_, e) => e.Cancel |= vm.Busy;
     }
 
     private void OnSaved(object? sender, EventArgs e) => DialogResult = true;

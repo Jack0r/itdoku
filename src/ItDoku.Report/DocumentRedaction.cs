@@ -12,8 +12,10 @@ public sealed record ChapterChoice(string Id, string Title);
 /// <summary>
 /// Ein Gerät zur Auswahl in der Redaktion; <see cref="Facts"/> wird beim Ausblenden gespeichert (bei einem schon ausgeblendeten
 /// Gerät vereinigt mit dem gespeicherten Eintrag, damit eine Seriennummer nicht verloren geht, wenn dieser Lauf sie nicht hat).
+/// <see cref="EnvironmentOnly"/>: Das Gerät hat nur Abfragen für die ganze Umgebung (vCenter, Proxmox, AD …); sie bleiben beim
+/// Ausblenden im Dokument, es verschwindet kaum etwas.
 /// </summary>
-public sealed record DeviceChoice(string Label, string Addresses, HiddenDevice Facts, bool Hidden);
+public sealed record DeviceChoice(string Label, string Addresses, HiddenDevice Facts, bool Hidden, bool EnvironmentOnly = false);
 
 /// <summary>
 /// Arbeitet die Redaktion ein (reine Funktionen). Ausgeblendet wird das Gerät selbst: Seine eigenen Abfragen und sein Eintrag in
@@ -32,6 +34,9 @@ public static class DocumentRedaction
     internal static readonly IReadOnlySet<string> EnvironmentCollectors =
         new HashSet<string>(["activedirectory", "vcenter", "rvtools", "veeam", "wlan", "proxmox"], StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Eine Abfrage für die ganze Umgebung: bleibt, auch wenn ihr Gerät ausgeblendet ist.</summary>
+    private static bool ForEnvironment(CollectorOutput o) => EnvironmentCollectors.Contains(o.Collector);
+
     /// <summary>
     /// Nimmt die Abfragen und Geräte heraus, die zu ausgeblendeten Geräten gehören. Wiedererkannt wird wie im Laufvergleich
     /// (Seriennummer, MAC, Name, Adresse), damit eine neue Adresse die Ausblendung nicht aufhebt.
@@ -42,7 +47,7 @@ public static class DocumentRedaction
         if (redaction.HiddenDevices.Count == 0) return (outputs, targets, 0);
         var origins = HiddenOrigins(redaction, Selectable(targets, outputs));
         if (origins.Count == 0) return (outputs, targets, 0);
-        var keptOutputs = outputs.Where(o => !origins.Contains(o.Target) || EnvironmentCollectors.Contains(o.Collector)).ToList();
+        var keptOutputs = outputs.Where(o => !origins.Contains(o.Target) || ForEnvironment(o)).ToList();
         var keptTargets = targets.Where(t => !origins.Contains(t.Address)).ToList();
         return (keptOutputs, keptTargets, outputs.Count - keptOutputs.Count);
     }
@@ -93,10 +98,15 @@ public static class DocumentRedaction
     {
         var devices = Selectable(targets, outputs);
         var hidden = redaction is null ? [] : Matches(redaction, devices).ToDictionary(m => m.Device, m => m.Entry);
+        bool EnvironmentOnly(Device d)
+        {
+            var own = outputs.Where(o => d.Origins.Contains(o.Target, StringComparer.OrdinalIgnoreCase)).ToList();
+            return own.Count > 0 && own.All(ForEnvironment);
+        }
         return devices
             .Select(d => hidden.TryGetValue(d, out var entry)
-                ? new DeviceChoice(d.DisplayName, d.AddressText, Union(entry, Facts(d)), true)
-                : new DeviceChoice(d.DisplayName, d.AddressText, Facts(d), false))
+                ? new DeviceChoice(d.DisplayName, d.AddressText, Union(entry, Facts(d)), true, EnvironmentOnly(d))
+                : new DeviceChoice(d.DisplayName, d.AddressText, Facts(d), false, EnvironmentOnly(d)))
             .OrderBy(c => c.Label, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 

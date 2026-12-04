@@ -48,7 +48,8 @@ internal static class TestImages
         0xFF, 0xC0, 0x00, 0x11, 0x08, 0x00, 0x14, 0x00, 0x28, 0x03, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 0xFF, 0xD9,
     ];
 
-    private static void Chunk(Stream s, string type, byte[] data)
+    /// <summary>Ein PNG-Abschnitt mit Länge, Typ, Daten und richtiger Prüfsumme.</summary>
+    internal static void Chunk(Stream s, string type, byte[] data)
     {
         Span<byte> len = stackalloc byte[4];
         BinaryPrimitives.WriteInt32BigEndian(len, data.Length);
@@ -61,7 +62,7 @@ internal static class TestImages
         s.Write(len);
     }
 
-    private static uint Crc32(byte[] data)
+    internal static uint Crc32(byte[] data)
     {
         var crc = 0xFFFFFFFFu;
         foreach (var d in data)

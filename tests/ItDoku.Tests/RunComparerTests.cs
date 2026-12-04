@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using DocumentFormat.OpenXml.Packaging;
 using ItDoku.Core.Model;
 using ItDoku.Report;
 using ItDoku.Report.Compare;
@@ -1000,5 +1001,178 @@ public sealed class RunComparerTests : IDisposable
         File.Delete(Path.Combine(newDir, CustomerRedaction.FileName));
         ReportWriter.WriteAll(oldDir, "ZZZQA Kunde", OldStart, redaction: new RedactionInput(redaction));
         Assert.Contains(CompareWriter.Write(oldDir, newDir, ct: Ct).Comparison.Changes, x => x is { Kind: ChangeKind.Removed, Item: "ZZZQA-APP01" });
+    }
+
+    // ---------- Ausgeblendete Kapitel ----------
+
+    private const string OmittedHint = "Abweichend davon laut Redaktion ausgeblendet und deshalb nicht verglichen: ";
+
+    private const string ComparedAll = "Verglichen werden die Geräte mit ihren Versionen (Betriebssystem, Build, BIOS, Firmware, Software), Active Directory "
+        + "(privilegierte Gruppen, Gruppenrichtlinien, Organisationseinheiten, Vertrauensstellungen, Kennwortrichtlinie, Konten), "
+        + "die Regeln der Firewalls und die Konfigurationen der Switches und Router.";
+
+    private static string WordText(string docx)
+    {
+        using var word = WordprocessingDocument.Open(docx, false);
+        return string.Join("\n", word.MainDocumentPart!.Document!.Body!.Descendants<DocumentFormat.OpenXml.Wordprocessing.Paragraph>().Select(p => p.InnerText));
+    }
+
+    /// <summary>Redaktions-Kopie im neueren Laufordner (wie nach dem Speichern der Redaktion), mit diesen Kapiteln.</summary>
+    private static void HideChapters(string newDir, params ChapterRedaction[] chapters)
+    {
+        var r = new CustomerRedaction { Customer = "ZZZQA Kunde" };
+        r.Chapters.AddRange(chapters);
+        ReportWriter.WriteAll(newDir, "ZZZQA Kunde", NewStart, redaction: new RedactionInput(r));
+    }
+
+    private static int Real(IEnumerable<Change> changes) => changes.Count(c => c.Kind is not (ChangeKind.NotComparable or ChangeKind.FirstRead));
+
+    /// <summary>Kapitel-ID, Bereich, Überschrift im Bericht, Inhalte, die mit dem Kapitel verschwinden müssen, Rest des Absatzes „Verglichen werden“.</summary>
+    public static TheoryData<string, CompareArea, string, string[], string> HiddenChapters => new()
+    {
+        { DocumentBuilder.Chapters.ActiveDirectory, CompareArea.ActiveDirectory, "Active Directory", ["zzzqa-admin2", "Domain Admins", "ZZZQA Basis"],
+          "Verglichen werden die Geräte mit ihren Versionen (Betriebssystem, Build, BIOS, Firmware, Software), die Regeln der Firewalls und die Konfigurationen der Switches und Router." },
+        { DocumentBuilder.Chapters.Firewall, CompareArea.Firewall, "Firewall-Regeln", ["neu-rdp", "alt-vpn", "dmz-web"],
+          "Verglichen werden die Geräte mit ihren Versionen (Betriebssystem, Build, BIOS, Firmware, Software), Active Directory (privilegierte Gruppen, Gruppenrichtlinien, Organisationseinheiten, Vertrauensstellungen, Kennwortrichtlinie, Konten) und die Konfigurationen der Switches und Router." },
+        { DocumentBuilder.Chapters.NetCli, CompareArea.Config, "Gerätekonfigurationen", ["switchport access vlan 20", "switchport access vlan 10"],
+          "Verglichen werden die Geräte mit ihren Versionen (Betriebssystem, Build, BIOS, Firmware, Software), Active Directory (privilegierte Gruppen, Gruppenrichtlinien, Organisationseinheiten, Vertrauensstellungen, Kennwortrichtlinie, Konten) und die Regeln der Firewalls." },
+    };
+
+    [Theory]
+    [MemberData(nameof(HiddenChapters))]
+    public void HiddenChapterLeavesItsAreaOutOfTheComparisonReport(string chapter, CompareArea area, string title, string[] contents, string compared)
+    {
+        var oldDir = WriteRun("2026-03-02_090000", OldStart, OldRun());
+        var newDir = WriteRun("2026-03-09_090000", NewStart, ChangedRun());
+
+        // Gegenprobe ohne Redaktion: Abschnitt, Inhalte und Zähler des Bereichs sind da, kein Hinweis, Absatz wie bisher.
+        var plain = CompareWriter.Write(oldDir, newDir, ct: Ct);
+        var p = plain.Comparison;
+        var (plainHtml, plainWord) = (Html(plain.Html), WordText(plain.Word));
+        foreach (var text in contents)
+        {
+            Assert.Contains(text, plainHtml, StringComparison.Ordinal);
+            Assert.Contains(text, plainWord, StringComparison.Ordinal);
+        }
+        Assert.Contains(">" + title + "<", plainHtml, StringComparison.Ordinal);
+        Assert.Contains(title, ComparisonReport.Build(p).Sections.Select(s => s.Title));
+        Assert.Contains(ComparedAll, plainHtml, StringComparison.Ordinal);
+        Assert.Contains(ComparedAll, plainWord, StringComparison.Ordinal);
+        Assert.DoesNotContain("laut Redaktion ausgeblendet", plainHtml, StringComparison.Ordinal);
+        Assert.DoesNotContain("ausgeblendet", p.SummaryText, StringComparison.Ordinal);
+        var areaChanges = p.Changes.Where(c => c.Area == area).ToList();
+        var areaConfigs = area == CompareArea.Config ? p.Configs.Count : 0;
+        Assert.True(Real(areaChanges) + areaConfigs > 0, "Testdaten ohne Änderung im Bereich");
+        Assert.Contains(area, p.AreasRead);
+
+        HideChapters(newDir, new ChapterRedaction { Id = chapter, Hidden = true });
+        var files = CompareWriter.Write(oldDir, newDir, ct: Ct);
+        var c = files.Comparison;
+        var (html, word) = (Html(files.Html), WordText(files.Word));
+
+        Assert.Equal([area], c.OmittedAreas);
+        Assert.DoesNotContain(c.Changes, x => x.Area == area);
+        if (area == CompareArea.Config) Assert.Empty(c.Configs);
+        Assert.DoesNotContain(area, c.AreasRead);
+        // Zähler ohne den Bereich, die übrigen unverändert.
+        Assert.Equal(p.ChangeCount - Real(areaChanges) - areaConfigs, c.ChangeCount);
+        Assert.Equal(p.FirstReadCount - areaChanges.Count(x => x.Kind == ChangeKind.FirstRead), c.FirstReadCount);
+        Assert.Equal(p.NotComparableCount - areaChanges.Count(x => x.Kind == ChangeKind.NotComparable), c.NotComparableCount);
+        Assert.EndsWith(", 1 Bereich laut Redaktion ausgeblendet", c.SummaryText, StringComparison.Ordinal);
+
+        // Kein Abschnitt, keine Inhalte, in HTML und Word.
+        Assert.DoesNotContain(title, ComparisonReport.Build(c).Sections.Select(s => s.Title));
+        Assert.DoesNotContain(">" + title + "<", html, StringComparison.Ordinal);
+        foreach (var text in contents)
+        {
+            Assert.DoesNotContain(text, html, StringComparison.Ordinal);
+            Assert.DoesNotContain(text, word, StringComparison.Ordinal);
+        }
+        // Hinweis in der Vergleichsgrundlage; der Absatz nennt den Bereich nicht mehr.
+        Assert.Contains(OmittedHint + title + ".", html, StringComparison.Ordinal);
+        Assert.Contains(OmittedHint + title + ".", word, StringComparison.Ordinal);
+        Assert.Contains(compared, html, StringComparison.Ordinal);
+        Assert.Contains(compared, word, StringComparison.Ordinal);
+        Assert.DoesNotContain(ComparedAll, html, StringComparison.Ordinal);
+        Assert.DoesNotContain(ComparedAll, word, StringComparison.Ordinal);
+        if (area == CompareArea.ActiveDirectory)
+        {
+            Assert.DoesNotContain("Active Directory (privilegierte", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("Active Directory (privilegierte", word, StringComparison.Ordinal);
+        }
+        else Assert.Contains("Active Directory (privilegierte", html, StringComparison.Ordinal); // Gegenprobe
+
+        // Die Geräte bleiben (DC01 hat einen neuen Build), ebenso die anderen Bereiche.
+        Assert.Contains(c.Changes, x => x.Area == CompareArea.Devices && x.Item.Contains("DC01", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains("ZZZQA-DC01", html, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(Real(p.Changes.Where(x => x.Area == CompareArea.Devices)), Real(c.Changes.Where(x => x.Area == CompareArea.Devices)));
+        foreach (var other in new[] { CompareArea.ActiveDirectory, CompareArea.Firewall }.Where(a => a != area))
+            Assert.Equal(p.Changes.Count(x => x.Area == other), c.Changes.Count(x => x.Area == other));
+        if (area != CompareArea.Config) Assert.Equal(p.Configs.Count, c.Configs.Count);
+    }
+
+    [Fact]
+    public void AllMappedChaptersHiddenLeaveOnlyDevicesAndNameAllThreeInOrder()
+    {
+        var oldDir = WriteRun("2026-03-02_090000", OldStart, OldRun());
+        var newDir = WriteRun("2026-03-09_090000", NewStart, ChangedRun());
+        // Umgekehrte Reihenfolge, dazu ein Kapitel ohne Bereich (windows) und eines nur mit Einleitung: zählen nicht.
+        HideChapters(newDir,
+            new ChapterRedaction { Id = DocumentBuilder.Chapters.NetCli, Hidden = true },
+            new ChapterRedaction { Id = DocumentBuilder.Chapters.Firewall, Hidden = true },
+            new ChapterRedaction { Id = DocumentBuilder.Chapters.ActiveDirectory, Hidden = true },
+            new ChapterRedaction { Id = DocumentBuilder.Chapters.Windows, Hidden = true },
+            new ChapterRedaction { Id = DocumentBuilder.Chapters.Linux, Introduction = "ZZZ QA Einleitung" });
+        var files = CompareWriter.Write(oldDir, newDir, ct: Ct);
+        var c = files.Comparison;
+
+        Assert.Equal([CompareArea.ActiveDirectory, CompareArea.Firewall, CompareArea.Config], c.OmittedAreas.Order());
+        Assert.Equal(["Vergleichsgrundlage", "Geräte und Versionen"], ComparisonReport.Build(c).Sections.Select(s => s.Title));
+        Assert.All(c.Changes, x => Assert.Equal(CompareArea.Devices, x.Area));
+        Assert.Empty(c.Configs);
+        Assert.EndsWith(", 3 Bereiche laut Redaktion ausgeblendet", c.SummaryText, StringComparison.Ordinal);
+        var html = Html(files.Html);
+        Assert.Contains(OmittedHint + "Active Directory, Firewall-Regeln, Gerätekonfigurationen.", html, StringComparison.Ordinal);
+        Assert.Contains("Verglichen werden die Geräte mit ihren Versionen (Betriebssystem, Build, BIOS, Firmware, Software).", html, StringComparison.Ordinal);
+        Assert.Contains(OmittedHint + "Active Directory, Firewall-Regeln, Gerätekonfigurationen.", WordText(files.Word), StringComparison.Ordinal);
+        Assert.Contains(c.Changes, x => x.Item.Contains("DC01", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void ChaptersWithoutAComparisonAreaOmitNothing()
+    {
+        var oldDir = WriteRun("2026-03-02_090000", OldStart, OldRun());
+        var newDir = WriteRun("2026-03-09_090000", NewStart, ChangedRun());
+        var plain = CompareWriter.Write(oldDir, newDir, ct: Ct).Comparison;
+        // Windows ausgeblendet, AD nur mit Einleitung und Bewertung (nicht ausgeblendet): Bericht wie ohne Redaktion.
+        HideChapters(newDir,
+            new ChapterRedaction { Id = DocumentBuilder.Chapters.Windows, Hidden = true },
+            new ChapterRedaction { Id = DocumentBuilder.Chapters.ActiveDirectory, Introduction = "ZZZ QA Einleitung", Assessment = "ZZZ QA Bewertung" });
+        var files = CompareWriter.Write(oldDir, newDir, ct: Ct);
+        Assert.Empty(files.Comparison.OmittedAreas);
+        Assert.Equal(Dump(plain), Dump(files.Comparison));
+        Assert.Equal(plain.SummaryText, files.Comparison.SummaryText);
+        var html = Html(files.Html);
+        Assert.DoesNotContain("laut Redaktion ausgeblendet", html, StringComparison.Ordinal);
+        Assert.Contains(ComparedAll, html, StringComparison.Ordinal);
+        Assert.Contains("zzzqa-admin2", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OmitIsIdempotentAndKeepsOtherAreas()
+    {
+        var c = RunComparer.Compare(OldRun(), ChangedRun(), Ct);
+        var before = Dump(c);
+        var firewall = c.Changes.Count(x => x.Area == CompareArea.Firewall);
+        Assert.True(firewall > 0);
+        c.Omit(CompareArea.ActiveDirectory);
+        var once = Dump(c);
+        Assert.NotEqual(before, once); // Gegenprobe: das Weglassen hat etwas entfernt
+        c.Omit(CompareArea.ActiveDirectory);
+        Assert.Equal([CompareArea.ActiveDirectory], c.OmittedAreas);
+        Assert.Equal(once, Dump(c));
+        Assert.Equal(firewall, c.Changes.Count(x => x.Area == CompareArea.Firewall));
+        Assert.NotEmpty(c.Configs);
+        Assert.EndsWith(", 1 Bereich laut Redaktion ausgeblendet", c.SummaryText, StringComparison.Ordinal);
     }
 }

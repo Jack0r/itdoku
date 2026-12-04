@@ -159,6 +159,9 @@ public static class CompareWriter
         }
         var comparison = RunComparer.Compare(old, @new, ct);
         ct.ThrowIfCancellationRequested();
+        // Wie im Hauptdokument: Ein ausgeblendetes Kapitel (z. B. AD mit Kontonamen) fehlt auch hier, samt seinen Zählern.
+        foreach (var chapter in redaction?.Chapters.Where(c => c.Hidden) ?? [])
+            if (ComparisonReport.ChapterAreas.TryGetValue(chapter.Id, out var area)) comparison.Omit(area);
         var doc = ComparisonReport.Build(comparison);
         // Gleiches Erscheinungsbild wie das Hauptdokument dieses Laufs: dessen Firmenvorlage (Kopie im Laufordner).
         doc.Style = ReportWriter.RunStyleOrDefault(newDirectory);

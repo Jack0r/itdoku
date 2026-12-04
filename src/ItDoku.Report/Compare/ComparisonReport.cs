@@ -5,14 +5,35 @@ namespace ItDoku.Report.Compare;
 /// <summary>Baut aus einem <see cref="RunComparison"/> das Dokumentmodell des Änderungsberichts (Word und HTML wie die Dokumentation).</summary>
 public static class ComparisonReport
 {
+    /// <summary>
+    /// Kapitel des Hauptdokuments, deren Ausblenden in der Redaktion auch den Bereich im Änderungsbericht weglässt. Die Geräte
+    /// bleiben: Sie blendet die Redaktion einzeln aus.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, CompareArea> ChapterAreas = new Dictionary<string, CompareArea>(StringComparer.OrdinalIgnoreCase)
+    {
+        [DocumentBuilder.Chapters.ActiveDirectory] = CompareArea.ActiveDirectory,
+        [DocumentBuilder.Chapters.Firewall] = CompareArea.Firewall,
+        [DocumentBuilder.Chapters.NetCli] = CompareArea.Config,
+    };
+
+    private static readonly IReadOnlyDictionary<CompareArea, string> AreaTitles = new Dictionary<CompareArea, string>
+    {
+        [CompareArea.Devices] = "Geräte und Versionen",
+        [CompareArea.ActiveDirectory] = "Active Directory",
+        [CompareArea.Firewall] = "Firewall-Regeln",
+        [CompareArea.Config] = "Gerätekonfigurationen",
+    };
+
     public static DocumentModel Build(RunComparison c)
     {
         var doc = new DocumentModel { Title = $"Änderungen {c.New.Customer}", Customer = c.New.Customer, Date = c.New.Started };
         doc.Sections.Add(Basis(c));
         doc.Sections.Add(Devices(c));
-        doc.Sections.Add(Grouped(c, CompareArea.ActiveDirectory, "Active Directory", "In keinem der beiden Läufe wurde Active Directory gelesen."));
-        doc.Sections.Add(Grouped(c, CompareArea.Firewall, "Firewall-Regeln", "In keinem der beiden Läufe wurden Firewall-Regeln gelesen."));
-        doc.Sections.Add(Configs(c));
+        if (!c.OmittedAreas.Contains(CompareArea.ActiveDirectory))
+            doc.Sections.Add(Grouped(c, CompareArea.ActiveDirectory, AreaTitles[CompareArea.ActiveDirectory], "In keinem der beiden Läufe wurde Active Directory gelesen."));
+        if (!c.OmittedAreas.Contains(CompareArea.Firewall))
+            doc.Sections.Add(Grouped(c, CompareArea.Firewall, AreaTitles[CompareArea.Firewall], "In keinem der beiden Läufe wurden Firewall-Regeln gelesen."));
+        if (!c.OmittedAreas.Contains(CompareArea.Config)) doc.Sections.Add(Configs(c));
         return doc;
     }
 
@@ -38,9 +59,16 @@ public static class ComparisonReport
         if (c.Old.Ranges is null || c.New.Ranges is null)
             s.Note("Ohne vollständig beendete Gerätesuche in beiden Läufen erscheint kein Gerät als „neu“ oder „nicht mehr gefunden“, "
                    + "das nur von der Suche abhängt: Solche Geräte stehen unter „erstmals erfasst“ bzw. „nicht vergleichbar“.");
-        s.Paragraph("Verglichen werden die Geräte mit ihren Versionen (Betriebssystem, Build, BIOS, Firmware, Software), Active Directory "
-                    + "(privilegierte Gruppen, Gruppenrichtlinien, Organisationseinheiten, Vertrauensstellungen, Kennwortrichtlinie, Konten), "
-                    + "die Regeln der Firewalls und die Konfigurationen der Switches und Router.");
+        // Nur die tatsächlich verglichenen Bereiche nennen (ausgeblendete stehen im Hinweis darunter).
+        var compared = new List<string> { "die Geräte mit ihren Versionen (Betriebssystem, Build, BIOS, Firmware, Software)" };
+        if (!c.OmittedAreas.Contains(CompareArea.ActiveDirectory))
+            compared.Add("Active Directory (privilegierte Gruppen, Gruppenrichtlinien, Organisationseinheiten, Vertrauensstellungen, Kennwortrichtlinie, Konten)");
+        if (!c.OmittedAreas.Contains(CompareArea.Firewall)) compared.Add("die Regeln der Firewalls");
+        if (!c.OmittedAreas.Contains(CompareArea.Config)) compared.Add("die Konfigurationen der Switches und Router");
+        s.Paragraph("Verglichen werden " + (compared.Count == 1 ? compared[0] : string.Join(", ", compared[..^1]) + " und " + compared[^1]) + ".");
+        if (c.OmittedAreas.Count > 0)
+            s.Note("Abweichend davon laut Redaktion ausgeblendet und deshalb nicht verglichen: "
+                   + string.Join(", ", c.OmittedAreas.Order().Select(a => AreaTitles[a])) + ".");
         s.Note("Was in einem der Läufe nicht gelesen wurde (keine Verbindung, fehlende Rechte, nicht abgefragt), steht unter „nicht "
                + "vergleichbar“ und nie als „entfernt“. Laufende Werte wie freier Platz, Laufzeit, letzte Anmeldung und Trefferzähler "
                + "zählen nicht als Änderung. Kennwörter und Schlüssel sind schon in den Rohdaten geschwärzt; ihre Änderung ist deshalb nicht erkennbar. "
@@ -61,7 +89,7 @@ public static class ComparisonReport
 
     private static Section Devices(RunComparison c)
     {
-        var s = new Section("Geräte und Versionen");
+        var s = new Section(AreaTitles[CompareArea.Devices]);
         var all = c.Changes.Where(x => x.Area == CompareArea.Devices).ToList();
         if (all.Count == 0)
         {
@@ -123,7 +151,7 @@ public static class ComparisonReport
 
     private static Section Configs(RunComparison c)
     {
-        var s = new Section("Gerätekonfigurationen");
+        var s = new Section(AreaTitles[CompareArea.Config]);
         var other = c.Changes.Where(x => x.Area == CompareArea.Config).ToList();
         if (c.Configs.Count == 0 && other.Count == 0)
         {

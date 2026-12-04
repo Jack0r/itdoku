@@ -13,7 +13,7 @@
         <Border DockPanel.Dock="Bottom" Background="{StaticResource LsSurface}" BorderBrush="{StaticResource LsStroke}" BorderThickness="0,1,0,0" Padding="20,12">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
-                    <Button Content="Abbrechen" IsCancel="True" AutomationProperties.AutomationId="CompanyCancel" />
+                    <Button Content="Abbrechen" IsCancel="True" IsEnabled="{Binding Editable}" AutomationProperties.AutomationId="CompanyCancel" />
                     <Button Content="Speichern" Style="{StaticResource PrimaryButton}" Command="{Binding SaveCommand}" AutomationProperties.AutomationId="CompanySave" />
                 </StackPanel>
                 <TextBlock AutomationProperties.AutomationId="CompanyStatus" Text="{Binding Status}" TextWrapping="Wrap" VerticalAlignment="Center" LineHeight="19"
@@ -22,7 +22,7 @@
         </Border>
 
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="20,16,20,4">
-            <StackPanel>
+            <StackPanel IsEnabled="{Binding Editable}">
                 <TextBlock Style="{StaticResource Heading}" Text="Firmenvorlage" />
                 <TextBlock Style="{StaticResource Hint}" Text="{Binding OutputRoot, StringFormat=Gilt für alle künftigen Dokumente in {0} (firma.json). Je Kunde lassen sich die Angaben im Schritt Redaktion überschreiben.}" />
 

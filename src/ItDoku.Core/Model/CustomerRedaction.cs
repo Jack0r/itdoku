@@ -306,6 +306,8 @@ public static class CustomerRedactions
     {
         var name = LogoName(content) ?? throw new InvalidDataException("Das Logo muss ein PNG- oder JPEG-Bild sein.");
         if (content.Length > MaxLogoBytes) throw new InvalidDataException($"Das Logo ist größer als {MaxLogoBytes / 1024 / 1024} MB.");
+        // Gespeichert wird nur bereinigt, gleich über welchen Weg das Logo kommt.
+        content = ImageMetadata.Strip(content) ?? throw new InvalidDataException("Das Logo ist kein vollständiges PNG- oder JPEG-Bild.");
         var dir = RunStore.CustomerDirectory(outputRoot, customer);
         if (LocalPaths.IsLink(dir)) throw new IOException($"{dir} ist eine Verknüpfung: Logo nicht gespeichert.");
         AtomicFile.CreateDirectory(dir);
@@ -347,7 +349,9 @@ public static class CustomerRedactions
         try
         {
             var bytes = ReadAtMost(path, MaxLogoBytes);
-            return bytes is not null && LogoName(bytes) == name ? bytes : null;
+            // Auch früher übernommene Logos ohne Metadaten ins Dokument; ein nicht lesbarer Aufbau gilt als ungültig (sonst
+            // kämen gerade dann die Metadaten mit).
+            return bytes is not null && LogoName(bytes) == name ? ImageMetadata.Strip(bytes) : null;
         }
         catch (UnauthorizedAccessException ex)
         {

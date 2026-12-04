@@ -73,7 +73,9 @@ public static class LogoFile
             if (CustomerRedactions.ReadAtMost(path, CustomerRedactions.MaxLogoBytes) is not { } bytes)
                 return (null, $"Das Logo ist größer als {CustomerRedactions.MaxLogoBytes / 1024 / 1024} MB.");
             if (CustomerRedactions.LogoName(bytes) is null) return (null, "Das Logo muss ein PNG- oder JPEG-Bild sein.");
-            return (bytes, $"Neues Logo gewählt ({Path.GetFileName(path)}); wird beim Speichern übernommen.");
+            // Ohne Metadaten (EXIF, XMP, Kommentare, angehängte Daten): Sie gehörten sonst in jedes Dokument beim Kunden.
+            if (ImageMetadata.Strip(bytes) is not { } clean) return (null, "Das Logo ist kein vollständiges PNG- oder JPEG-Bild.");
+            return (clean, $"Neues Logo gewählt ({Path.GetFileName(path)}); wird beim Speichern übernommen.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -101,11 +103,21 @@ public sealed partial class CompanyTemplateViewModel : CompanyFieldsItem
     [NotifyCanExecuteChangedFor(nameof(SaveCommand), nameof(ChooseLogoCommand), nameof(RemoveLogoCommand))]
     public partial bool Blocked { get; set; }
 
+    /// <summary>Speichern läuft (Dateien oft auf dem USB-Stick): Knöpfe gesperrt, die Oberfläche bleibt bedienbar.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SaveCommand), nameof(ChooseLogoCommand), nameof(RemoveLogoCommand))]
+    [NotifyPropertyChangedFor(nameof(Editable))]
+    public partial bool Busy { get; set; }
+
+    /// <summary>Felder und „Abbrechen“ nur, solange nicht gespeichert wird (Eingaben danach gingen sonst still verloren).</summary>
+    public bool Editable => !Busy;
+
     /// <summary>Nach erfolgreichem Speichern (das Fenster schließt sich).</summary>
     public event EventHandler? Saved;
 
     public string OutputRoot => _outputRoot;
 
+    /// <summary>Liest firma.json; nicht im UI-Thread aufrufen (der Ausgabeordner liegt oft auf dem Stick), siehe <see cref="LoadAsync"/>.</summary>
     public CompanyTemplateViewModel(string outputRoot, IShell shell)
     {
         _outputRoot = outputRoot;
@@ -129,7 +141,11 @@ public sealed partial class CompanyTemplateViewModel : CompanyFieldsItem
         }
     }
 
-    private bool CanSave() => !Blocked;
+    /// <summary>Das Fenster vorbereiten, ohne den UI-Thread mit dem Lesen aufzuhalten.</summary>
+    public static Task<CompanyTemplateViewModel> LoadAsync(string outputRoot, IShell shell) =>
+        Task.Run(() => new CompanyTemplateViewModel(outputRoot, shell));
+
+    private bool CanSave() => !Blocked && !Busy;
 
     [RelayCommand(CanExecute = nameof(CanSave))]
     private void ChooseLogo()
@@ -152,7 +168,7 @@ public sealed partial class CompanyTemplateViewModel : CompanyFieldsItem
 
     /// <summary>Prüft, speichert und meldet <see cref="Saved"/>; bei einem Fehler bleibt das Fenster offen.</summary>
     [RelayCommand(CanExecute = nameof(CanSave))]
-    private void Save()
+    private async Task SaveAsync()
     {
         var input = ToTemplate();
         if (input.Problems() is { Count: > 0 } problems)
@@ -160,46 +176,69 @@ public sealed partial class CompanyTemplateViewModel : CompanyFieldsItem
             Status = "Nicht gespeichert: " + string.Join(" ", problems);
             return;
         }
+        var (pending, remove, logoName, root) = (_pendingLogo, _removeLogo, _logoName, _outputRoot);
+        Busy = true;
+        Status = "Speichere …";
+        try
+        {
+            var result = await Task.Run(() => Store(root, input, pending, remove, logoName));
+            _logoName = result.LogoName;
+            if (result.Error is { } error)
+            {
+                Status = (result.FieldsSaved ? "Angaben gespeichert, Firmenlogo nicht übernommen: " : "Nicht gespeichert: ") + error;
+                if (result.FieldsSaved) LogoStatus = _logoName is null ? "Kein Firmenlogo." : $"Firmenlogo gespeichert ({_logoName}).";
+                return;
+            }
+            (_pendingLogo, _removeLogo) = (null, false);
+            Status = "Gespeichert.";
+        }
+        finally
+        {
+            Busy = false;
+        }
+        Saved?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Ergebnis des Speicherns: Angaben gespeichert?, Fehlertext, danach gültiger Logo-Name.</summary>
+    private sealed record StoreResult(bool FieldsSaved, string? Error, string? LogoName);
+
+    /// <summary>Schreibt Angaben und Logo (nicht im UI-Thread). Das Logo bleibt bei einem Fehler vorgemerkt.</summary>
+    private static StoreResult Store(string root, CompanyTemplate input, byte[]? pending, bool remove, string? logoName)
+    {
         try
         {
             // Erst die Angaben (sie prüfen neuere Version und Verknüpfung), dann das Logo: Lehnt die Datei ab, bleibt das Logo.
-            CompanyTemplates.Update(_outputRoot, t =>
+            CompanyTemplates.Update(root, t =>
             {
                 foreach (var f in CompanyTemplate.Fields) f.Set(t, f.Get(input));
-                if (_removeLogo) t.Logo = null;
+                if (remove) t.Logo = null;
             });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            Status = "Nicht gespeichert: " + ex.Message;
-            return;
+            return new StoreResult(false, ex.Message, logoName);
         }
+        if (remove && pending is null) logoName = null;
         try
         {
-            if (_pendingLogo is { } logo)
+            if (pending is not null)
             {
                 // Das andere Format erst löschen, wenn der neue Name eingetragen ist.
-                var name = CompanyTemplates.ImportLogo(_outputRoot, logo, removeOthers: false);
-                CompanyTemplates.Update(_outputRoot, t => t.Logo = name);
-                _logoName = name;
-                CompanyTemplates.RemoveLogos(_outputRoot, keep: name);
+                var name = CompanyTemplates.ImportLogo(root, pending, removeOthers: false);
+                CompanyTemplates.Update(root, t => t.Logo = name);
+                logoName = name;
+                CompanyTemplates.RemoveLogos(root, keep: name);
             }
-            else if (_removeLogo)
+            else if (remove)
             {
-                _logoName = null;
-                CompanyTemplates.RemoveLogos(_outputRoot);
+                CompanyTemplates.RemoveLogos(root);
             }
-            (_pendingLogo, _removeLogo) = (null, false);
+            return new StoreResult(true, null, logoName);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            // Die Angaben sind gespeichert; das Fenster bleibt offen, das Logo vorgemerkt.
-            Status = "Angaben gespeichert, Firmenlogo nicht übernommen: " + ex.Message;
-            LogoStatus = _logoName is null ? "Kein Firmenlogo." : $"Firmenlogo gespeichert ({_logoName}).";
-            return;
+            return new StoreResult(true, ex.Message, logoName);
         }
-        Status = "Gespeichert.";
-        Saved?.Invoke(this, EventArgs.Empty);
     }
 }
 

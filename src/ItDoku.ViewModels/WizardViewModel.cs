@@ -214,7 +214,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
 
     /// <summary>Firmenvorlage (firma.json) des Ausgabeordners bearbeiten; gilt für alle künftigen Dokumente dieses Ordners.</summary>
     [RelayCommand]
-    private void EditCompanyTemplate()
+    private async Task EditCompanyTemplateAsync()
     {
         var output = OutputDirectory.Trim();
         // Wie beim Kundenprofil: Ein Netzwerkordner wäre eine Anmeldung ohne Zielbereich-Prüfung.
@@ -224,7 +224,7 @@ public sealed partial class WizardViewModel : ObservableObject, IDisposable
             return;
         }
         Error = null;
-        _shell.EditCompanyTemplate(new CompanyTemplateViewModel(output, _shell));
+        _shell.EditCompanyTemplate(await CompanyTemplateViewModel.LoadAsync(output, _shell));
     }
 
     /// <summary>RVTools-Exporte, die zusätzlich übernommen werden (vollständige Pfade).</summary>

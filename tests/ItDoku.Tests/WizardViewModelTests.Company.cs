@@ -118,7 +118,8 @@ public sealed partial class WizardViewModelTests
             var max = new byte[CustomerRedactions.MaxLogoBytes];
             FirmPng.CopyTo(max, 0);
             (bytes, _) = LogoFile.Read(WriteFile(root, "grenze.png", max));
-            Assert.Equal(max.Length, bytes!.Length);
+            // Gelesen; die angehängten Bytes hinter dem Bildende fallen weg.
+            Assert.Equal(FirmPng, bytes);
             (bytes, message) = LogoFile.Read(WriteFile(root, "firma.png", FirmPng));
             Assert.Equal(FirmPng, bytes);
             Assert.Equal("Neues Logo gewählt (firma.png); wird beim Speichern übernommen.", message);
@@ -134,7 +135,7 @@ public sealed partial class WizardViewModelTests
     // ---------- Fenster „Firmenvorlage“ ----------
 
     [Fact]
-    public void Company_template_window_saves_fields_and_logo_and_reports_saved()
+    public async Task Company_template_window_saves_fields_and_logo_and_reports_saved()
     {
         var root = TempRoot("firma");
         try
@@ -159,7 +160,7 @@ public sealed partial class WizardViewModelTests
             shell.PickedImage = WriteFile(root, "quelle.png", FirmPng);
             vm.ChooseLogoCommand.Execute(null);
             Assert.StartsWith("Neues Logo gewählt", vm.LogoStatus, StringComparison.Ordinal);
-            vm.SaveCommand.Execute(null);
+            await vm.SaveCommand.ExecuteAsync(null);
 
             Assert.Equal("Gespeichert.", vm.Status);
             Assert.Equal(1, saved);
@@ -177,7 +178,7 @@ public sealed partial class WizardViewModelTests
             Assert.Equal("#E3007A", again.AccentColor);
             Assert.Equal("Firmenlogo gespeichert (firmenlogo.png).", again.LogoStatus);
             again.Phone = "";
-            again.SaveCommand.Execute(null);
+            await again.SaveCommand.ExecuteAsync(null);
             t = CompanyTemplates.LoadFrom(root)!;
             Assert.Null(t.Phone);
             Assert.Equal("firmenlogo.png", t.Logo);
@@ -186,7 +187,7 @@ public sealed partial class WizardViewModelTests
             // JPEG ersetzt PNG: nur ein Format bleibt.
             shell.PickedImage = WriteFile(root, "quelle.jpg", TestImages.Jpeg);
             again.ChooseLogoCommand.Execute(null);
-            again.SaveCommand.Execute(null);
+            await again.SaveCommand.ExecuteAsync(null);
             Assert.Equal("firmenlogo.jpg", CompanyTemplates.LoadFrom(root)!.Logo);
             Assert.False(File.Exists(Path.Combine(root, "firmenlogo.png")));
             Assert.True(File.Exists(Path.Combine(root, "firmenlogo.jpg")));
@@ -194,7 +195,7 @@ public sealed partial class WizardViewModelTests
             // Entfernen: Eintrag und Datei weg.
             again.RemoveLogoCommand.Execute(null);
             Assert.Equal("Kein Firmenlogo (wird beim Speichern entfernt).", again.LogoStatus);
-            again.SaveCommand.Execute(null);
+            await again.SaveCommand.ExecuteAsync(null);
             Assert.Null(CompanyTemplates.LoadFrom(root)!.Logo);
             Assert.DoesNotContain(CompanyTemplates.LogoNames, n => File.Exists(Path.Combine(root, n)));
             Assert.Equal("ZZZ QA Systemhaus", CompanyTemplates.LoadFrom(root)!.Name);
@@ -206,7 +207,7 @@ public sealed partial class WizardViewModelTests
     }
 
     [Fact]
-    public void Company_template_window_rejects_invalid_input_without_writing()
+    public async Task Company_template_window_rejects_invalid_input_without_writing()
     {
         var root = TempRoot("firma");
         try
@@ -220,11 +221,11 @@ public sealed partial class WizardViewModelTests
 
             vm.Name = "ZZZ QA Firma";
             vm.AccentColor = "lila";
-            vm.SaveCommand.Execute(null);
+            await vm.SaveCommand.ExecuteAsync(null);
             Assert.StartsWith("Nicht gespeichert: Akzentfarbe", vm.Status, StringComparison.Ordinal);
             vm.AccentColor = "";
             vm.Address = new string('a', CompanyTemplate.MaxAddress + 1);
-            vm.SaveCommand.Execute(null);
+            await vm.SaveCommand.ExecuteAsync(null);
             Assert.StartsWith("Nicht gespeichert: Anschrift", vm.Status, StringComparison.Ordinal);
             Assert.Equal(0, saved);
             Assert.False(File.Exists(CompanyTemplates.PathIn(root)));
@@ -232,7 +233,7 @@ public sealed partial class WizardViewModelTests
 
             // Gegenprobe: korrigiert, wird gespeichert (samt vorgemerktem Logo).
             vm.Address = "Musterweg 1";
-            vm.SaveCommand.Execute(null);
+            await vm.SaveCommand.ExecuteAsync(null);
             Assert.Equal(1, saved);
             Assert.Equal("Musterweg 1", CompanyTemplates.LoadFrom(root)!.Address);
             Assert.True(File.Exists(Path.Combine(root, "firmenlogo.png")));
@@ -246,7 +247,7 @@ public sealed partial class WizardViewModelTests
     [Theory]
     [InlineData("newer")]
     [InlineData("broken")]
-    public void Company_template_window_is_blocked_for_a_newer_or_unreadable_file(string kind)
+    public async Task Company_template_window_is_blocked_for_a_newer_or_unreadable_file(string kind)
     {
         var root = TempRoot("firma");
         try
@@ -271,10 +272,10 @@ public sealed partial class WizardViewModelTests
             // Auch wenn Speichern trotzdem ausgelöst wird: Datei bytegleich, Logo weder ersetzt noch gelöscht.
             vm.Name = "ZZZ QA neu";
             vm.RemoveLogoCommand.Execute(null);
-            vm.SaveCommand.Execute(null);
+            await vm.SaveCommand.ExecuteAsync(null);
             shell.PickedImage = WriteFile(root, "quelle.jpg", TestImages.Jpeg);
             vm.ChooseLogoCommand.Execute(null);
-            vm.SaveCommand.Execute(null);
+            await vm.SaveCommand.ExecuteAsync(null);
             Assert.Equal(bytes, File.ReadAllBytes(firma));
             Assert.Equal(FirmPng, File.ReadAllBytes(logo));
             Assert.False(File.Exists(Path.Combine(root, "firmenlogo.jpg")));
@@ -289,7 +290,7 @@ public sealed partial class WizardViewModelTests
             Assert.True(ok.RemoveLogoCommand.CanExecute(null));
             Assert.Equal("ZZZ QA alt", ok.Name);
             ok.Name = "ZZZ QA neu";
-            ok.SaveCommand.Execute(null);
+            await ok.SaveCommand.ExecuteAsync(null);
             Assert.Equal("ZZZ QA neu", CompanyTemplates.LoadFrom(root)!.Name);
         }
         finally
@@ -299,7 +300,7 @@ public sealed partial class WizardViewModelTests
     }
 
     [Fact]
-    public void Company_template_window_does_not_overwrite_a_file_that_became_newer_while_open()
+    public async Task Company_template_window_does_not_overwrite_a_file_that_became_newer_while_open()
     {
         var root = TempRoot("firma");
         try
@@ -317,7 +318,7 @@ public sealed partial class WizardViewModelTests
             shell.PickedImage = WriteFile(root, "quelle.png", FirmPng);
             vm.ChooseLogoCommand.Execute(null);
             vm.Name = "ZZZ QA neu";
-            vm.SaveCommand.Execute(null);
+            await vm.SaveCommand.ExecuteAsync(null);
             Assert.StartsWith("Nicht gespeichert:", vm.Status, StringComparison.Ordinal);
             Assert.Equal(bytes, File.ReadAllBytes(firma));
             Assert.DoesNotContain(CompanyTemplates.LogoNames, n => File.Exists(Path.Combine(root, n)));
@@ -330,7 +331,7 @@ public sealed partial class WizardViewModelTests
     }
 
     [Fact]
-    public void Company_template_window_keeps_the_logo_pending_when_it_cannot_be_stored()
+    public async Task Company_template_window_keeps_the_logo_pending_when_it_cannot_be_stored()
     {
         var root = TempRoot("firma");
         try
@@ -345,7 +346,7 @@ public sealed partial class WizardViewModelTests
             shell.PickedImage = WriteFile(root, "quelle.png", FirmPng);
             vm.ChooseLogoCommand.Execute(null);
             vm.Name = "ZZZ QA Firma";
-            vm.SaveCommand.Execute(null);
+            await vm.SaveCommand.ExecuteAsync(null);
             Assert.StartsWith("Angaben gespeichert, Firmenlogo nicht übernommen: ", vm.Status, StringComparison.Ordinal);
             Assert.Equal(0, saved);
             Assert.Null(CompanyTemplates.LoadFrom(root)!.Logo);
@@ -353,10 +354,94 @@ public sealed partial class WizardViewModelTests
 
             // Gegenprobe: ohne Hindernis wird das vorgemerkte Logo übernommen.
             Directory.Delete(blocker);
-            vm.SaveCommand.Execute(null);
+            await vm.SaveCommand.ExecuteAsync(null);
             Assert.Equal(1, saved);
             Assert.Equal("firmenlogo.png", CompanyTemplates.LoadFrom(root)!.Logo);
             Assert.Equal("ZZZ QA Firma", CompanyTemplates.LoadFrom(root)!.Name);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>Zustand des Fensters in dem Moment, in dem sich Busy ändert.</summary>
+    private sealed record BusySnapshot(bool Busy, bool Editable, bool Save, bool Choose, bool Remove, string? Status);
+
+    private static System.Collections.Concurrent.ConcurrentQueue<BusySnapshot> RecordBusy(CompanyTemplateViewModel vm)
+    {
+        var log = new System.Collections.Concurrent.ConcurrentQueue<BusySnapshot>();
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(CompanyTemplateViewModel.Busy))
+                log.Enqueue(new BusySnapshot(vm.Busy, vm.Editable, vm.SaveCommand.CanExecute(null), vm.ChooseLogoCommand.CanExecute(null),
+                    vm.RemoveLogoCommand.CanExecute(null), vm.Status));
+        };
+        return log;
+    }
+
+    private static void AssertFree(CompanyTemplateViewModel vm)
+    {
+        Assert.False(vm.Busy);
+        Assert.True(vm.Editable);
+        Assert.True(vm.SaveCommand.CanExecute(null));
+        Assert.True(vm.ChooseLogoCommand.CanExecute(null));
+        Assert.True(vm.RemoveLogoCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Company_template_window_locks_its_buttons_while_saving()
+    {
+        var root = TempRoot("firma");
+        try
+        {
+            var shell = new FakeShell();
+            var vm = new CompanyTemplateViewModel(root, shell);
+            var log = RecordBusy(vm);
+            var editableChanged = 0;
+            vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(CompanyTemplateViewModel.Editable)) Interlocked.Increment(ref editableChanged); };
+            bool? busyAtSaved = null;
+            vm.Saved += (_, _) => busyAtSaved = vm.Busy;
+            var statusWhileBusy = new System.Collections.Concurrent.ConcurrentQueue<string?>();
+            vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(CompanyTemplateViewModel.Status) && vm.Busy) statusWhileBusy.Enqueue(vm.Status); };
+            AssertFree(vm);
+
+            shell.PickedImage = WriteFile(root, "quelle.png", FirmPng);
+            vm.ChooseLogoCommand.Execute(null);
+            vm.Name = "ZZZ QA Firma";
+            await vm.SaveCommand.ExecuteAsync(null);
+
+            // Während des Speicherns: alles gesperrt, auch Logo wählen und entfernen (die laufen nicht selbst).
+            var snapshots = log.ToArray();
+            Assert.Equal(2, snapshots.Length);
+            Assert.Equal(new BusySnapshot(true, false, false, false, false, snapshots[0].Status), snapshots[0]);
+            Assert.Contains("Speichere …", statusWhileBusy);
+            // Danach wieder frei, und erst dann meldet das Fenster „gespeichert“.
+            // (SaveCommand selbst läuft in diesem Moment noch; frei ist es nach dem await, siehe AssertFree.)
+            Assert.Equal(new BusySnapshot(false, true, snapshots[1].Save, true, true, "Gespeichert."), snapshots[1]);
+            Assert.Equal(2, editableChanged);
+            Assert.False(busyAtSaved);
+            AssertFree(vm);
+            Assert.Equal("firmenlogo.png", CompanyTemplates.LoadFrom(root)!.Logo);
+
+            // Ungültige Eingabe: Es wird gar nicht erst gespeichert, Busy ändert sich nie.
+            log.Clear();
+            vm.AccentColor = "lila";
+            await vm.SaveCommand.ExecuteAsync(null);
+            Assert.StartsWith("Nicht gespeichert: Akzentfarbe", vm.Status, StringComparison.Ordinal);
+            Assert.Empty(log);
+            AssertFree(vm);
+
+            // Fehler beim Übernehmen des Logos: Auch dann ist das Fenster danach wieder bedienbar.
+            vm.AccentColor = "";
+            File.Delete(Path.Combine(root, "firmenlogo.png"));
+            Directory.CreateDirectory(Path.Combine(root, "firmenlogo.png"));
+            shell.PickedImage = WriteFile(root, "quelle2.png", OwnFirmPng);
+            vm.ChooseLogoCommand.Execute(null);
+            await vm.SaveCommand.ExecuteAsync(null);
+            Assert.StartsWith("Angaben gespeichert, Firmenlogo nicht übernommen: ", vm.Status, StringComparison.Ordinal);
+            Assert.True(Assert.Single(log, s => s.Busy) is { Save: false, Choose: false, Remove: false, Editable: false });
+            AssertFree(vm);
         }
         finally
         {
@@ -370,11 +455,11 @@ public sealed partial class WizardViewModelTests
     [InlineData("")]
     [InlineData("   ")]
     [InlineData(@"\\zzzqa.example.invalid\freigabe")]
-    public void Edit_company_template_needs_a_local_output_folder(string output)
+    public async Task Edit_company_template_needs_a_local_output_folder(string output)
     {
         var (vm, _, shell) = Create();
         vm.OutputDirectory = output;
-        vm.EditCompanyTemplateCommand.Execute(null);
+        await vm.EditCompanyTemplateCommand.ExecuteAsync(null);
         Assert.Equal("Firmenvorlage: Zuerst einen lokalen Ausgabeordner wählen (nicht im Netzwerk).", vm.Error);
         Assert.Empty(shell.CompanyTemplates);
 
@@ -383,7 +468,7 @@ public sealed partial class WizardViewModelTests
         try
         {
             vm.OutputDirectory = root;
-            vm.EditCompanyTemplateCommand.Execute(null);
+            await vm.EditCompanyTemplateCommand.ExecuteAsync(null);
             Assert.Null(vm.Error);
             var template = Assert.Single(shell.CompanyTemplates);
             Assert.Equal(root, template.OutputRoot);
@@ -396,7 +481,7 @@ public sealed partial class WizardViewModelTests
     }
 
     [Fact]
-    public void Edit_company_template_opens_even_with_an_unreadable_file_but_blocked()
+    public async Task Edit_company_template_opens_even_with_an_unreadable_file_but_blocked()
     {
         var (vm, _, shell) = Create();
         var root = TempRoot("firma");
@@ -404,7 +489,7 @@ public sealed partial class WizardViewModelTests
         {
             File.WriteAllText(CompanyTemplates.PathIn(root), "{ kaputt");
             vm.OutputDirectory = root;
-            vm.EditCompanyTemplateCommand.Execute(null);
+            await vm.EditCompanyTemplateCommand.ExecuteAsync(null);
             Assert.Null(vm.Error);
             Assert.True(Assert.Single(shell.CompanyTemplates).Blocked);
             Assert.Equal("{ kaputt", File.ReadAllText(CompanyTemplates.PathIn(root)));

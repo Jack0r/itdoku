@@ -60,11 +60,14 @@ public sealed partial class WizardViewModelTests
         var (vm, _, _) = CreateWith(new FileCustomerProfiles(), output);
         vm.LocalDnsServers = () => [];
         await vm.LoadProfileCommand.ExecuteAsync(null);
-        Assert.Equal(2, vm.ProfileRuns.Count(r => r.Found));
+        // Meldung mit Zustand: Der Test schlug im Volllauf einmal fehl und ließ sich nicht nachstellen.
+        Assert.True(vm.ProfileRuns.Count(r => r.Found) == 2, $"{vm.ProfileStatus} | "
+            + string.Join("; ", vm.ProfileRuns.Select(r => $"{r.FullPath} found={r.Found} remote={r.Remote}")));
 
         await vm.SuggestDnsServersCommand.ExecuteAsync(null);
         // Nur der jüngste Lauf: der DC des älteren steht nicht da.
-        Assert.Equal(["10.0.0.20"], vm.DnsSuggestions.Select(s => s.Address));
+        Assert.True(vm.DnsSuggestions.Select(s => s.Address).SequenceEqual(["10.0.0.20"]),
+            $"{vm.DnsSuggestStatus} | " + string.Join(", ", vm.DnsSuggestions.Select(s => s.Address)));
     }
 
     [Fact]

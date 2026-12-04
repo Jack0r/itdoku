@@ -169,7 +169,8 @@ public sealed partial class WizardViewModel
         }
         // Gespeicherte Kapitel, die dieser Lauf nicht hat, bleiben unverändert erhalten (siehe SaveRedaction).
         RedactionDevices.Clear();
-        foreach (var d in c.Devices) RedactionDevices.Add(new RedactionDeviceItem(d.Label, d.Addresses, d.Facts, inRun: true) { Hidden = d.Hidden });
+        foreach (var d in c.Devices)
+            RedactionDevices.Add(new RedactionDeviceItem(d.Label, d.Addresses, d.Facts, inRun: true, d.EnvironmentOnly) { Hidden = d.Hidden });
         foreach (var e in c.Unmatched)
             RedactionDevices.Add(new RedactionDeviceItem(e.Label, string.Join(", ", e.Addresses), e, inRun: false) { Hidden = true });
         // Die Oberfläche zeigt je Seite einen Ansprechpartner; weitere (von Hand eingetragen) bleiben beim Speichern erhalten.
@@ -449,14 +450,20 @@ public sealed partial class RedactionChapterItem(string id, string title) : Obse
 }
 
 /// <summary>Ein Gerät des Laufs oder ein gespeicherter Eintrag, den dieser Lauf nicht enthält (bleibt ausgeblendet, bis abgewählt).</summary>
-public sealed partial class RedactionDeviceItem(string label, string addresses, HiddenDevice facts, bool inRun) : ObservableObject
+public sealed partial class RedactionDeviceItem(string label, string addresses, HiddenDevice facts, bool inRun, bool environmentOnly = false) : ObservableObject
 {
     public string Label { get; } = label;
     public string Addresses { get; } = addresses;
     public HiddenDevice Facts { get; } = facts;
     public bool InRun { get; } = inRun;
-    public string Note => (InRun ? "" : "nicht in diesem Lauf")
-                          + (DocumentRedaction.AddressOnly(Facts) ? (InRun ? "" : "; ") + "nur an der Adresse erkennbar" : "");
+    /// <summary>Nur Umgebungsabfragen (vCenter, Proxmox, AD …): Sie bleiben beim Ausblenden im Dokument.</summary>
+    public bool EnvironmentOnly { get; } = environmentOnly;
+    public string Note => string.Join("; ", new[]
+    {
+        InRun ? null : "nicht in diesem Lauf",
+        DocumentRedaction.AddressOnly(Facts) ? "nur an der Adresse erkennbar" : null,
+        EnvironmentOnly ? "nur Abfragen für die ganze Umgebung, sie bleiben im Dokument" : null,
+    }.OfType<string>());
     [ObservableProperty] public partial bool Hidden { get; set; }
 }
 

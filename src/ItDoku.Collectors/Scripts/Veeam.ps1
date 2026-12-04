@@ -189,6 +189,8 @@ try {
         enabled       = (ConvertTo-Bool $cb.Enabled)
         repository    = (ConvertTo-Text $target)
         restorePoints = (ConvertTo-Number $cb.RestorePointsToKeep)
+        # VBRConfigurationBackupJob nennt laut Veeam-Referenz keinen Zeitpunkt der letzten erfolgreichen Sicherung;
+        # bekannt ist er nur ueber die REST-API (dort lastSuccessfulBackup). Bewusst leer statt geraten.
         lastSuccess   = $null
         lastResult    = (ConvertTo-Text $cb.LastResult)
         encrypted     = $encrypted

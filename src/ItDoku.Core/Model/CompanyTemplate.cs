@@ -201,6 +201,8 @@ public static class CompanyTemplates
         var name = LogoName(content) ?? throw new InvalidDataException("Das Logo muss ein PNG- oder JPEG-Bild sein.");
         if (content.Length > CustomerRedactions.MaxLogoBytes)
             throw new InvalidDataException($"Das Logo ist größer als {CustomerRedactions.MaxLogoBytes / 1024 / 1024} MB.");
+        // Gespeichert wird nur bereinigt, gleich über welchen Weg das Logo kommt.
+        content = ImageMetadata.Strip(content) ?? throw new InvalidDataException("Das Logo ist kein vollständiges PNG- oder JPEG-Bild.");
         if (LocalPaths.IsLink(directory)) throw new IOException($"{directory} ist eine Verknüpfung: Logo nicht gespeichert.");
         AtomicFile.CreateDirectory(directory);
         AtomicFile.Write(Path.Combine(directory, name), content);
@@ -239,7 +241,9 @@ public static class CompanyTemplates
         try
         {
             var bytes = CustomerRedactions.ReadAtMost(path, CustomerRedactions.MaxLogoBytes);
-            return bytes is not null && LogoName(bytes) is { } n && nameOf(n) == name ? bytes : null;
+            // Auch früher übernommene Logos ohne Metadaten ins Dokument; ein nicht lesbarer Aufbau gilt als ungültig (sonst
+            // kämen gerade dann die Metadaten mit).
+            return bytes is not null && LogoName(bytes) is { } n && nameOf(n) == name ? ImageMetadata.Strip(bytes) : null;
         }
         catch (UnauthorizedAccessException ex)
         {

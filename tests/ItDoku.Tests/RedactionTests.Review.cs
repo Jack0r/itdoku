@@ -141,9 +141,9 @@ public sealed partial class RedactionTests
         Png().CopyTo(big, 0);
         File.WriteAllBytes(Path.Combine(dir, "logo.png"), big);
         Assert.Null(CustomerRedactions.ReadLogo(dir, r));
-        // Gegenprobe: genau an der Grenze wird gelesen.
+        // Gegenprobe: genau an der Grenze wird gelesen (ohne die angehängten Bytes hinter dem Bildende).
         File.WriteAllBytes(Path.Combine(dir, "logo.png"), big[..CustomerRedactions.MaxLogoBytes]);
-        Assert.Equal(CustomerRedactions.MaxLogoBytes, CustomerRedactions.ReadLogo(dir, r)!.Length);
+        Assert.Equal(Png(), CustomerRedactions.ReadLogo(dir, r));
     }
 
     [Theory]
@@ -230,5 +230,63 @@ public sealed partial class RedactionTests
         Directory.Move(elsewhere, folder);
         Assert.Null(ReportWriter.WriteAll(run, Customer, Date, writeDrawIo: false, redaction: new RedactionInput(r)).RedactionNote);
         Assert.False(File.Exists(file));
+    }
+
+    // ---------- Geräte nur mit Umgebungsabfragen ----------
+
+    private static CollectorOutput EnvQuery(string collector, string target, string host) => new()
+    {
+        Collector = collector, Target = target, HostName = host,
+        Data = collector == "vcenter"
+            ? new JsonObject { ["vsphere"] = new JsonObject { ["about"] = new JsonObject { ["fullName"] = "VMware vCenter Server 8.0.2" } } }
+            : new JsonObject { ["dc"] = new JsonObject { ["dnsHostName"] = host } },
+    };
+
+    [Fact]
+    public void A_device_with_only_environment_queries_is_marked()
+    {
+        var vc = EnvQuery("vcenter", "192.0.2.30", "zzzqa-vc.example.invalid");
+        var dc = new[] { Win("192.0.2.10", "zzzqa-dc01", "ZZZQA-SN-1"), EnvQuery("activedirectory", "192.0.2.10", "zzzqa-dc01.zzzqa.example.invalid") };
+        var srv = Win("192.0.2.11", "zzzqa-srv02", "ZZZQA-SN-2");
+        var adOnly = EnvQuery("activedirectory", "192.0.2.12", "zzzqa-dc02.zzzqa.example.invalid");
+        var veeamWlan = new[]
+        {
+            new CollectorOutput { Collector = "veeam", Target = "192.0.2.13", HostName = "zzzqa-vbr", Data = new JsonObject() },
+            new CollectorOutput { Collector = "wlan", Target = "192.0.2.13", HostName = "zzzqa-vbr", Data = new JsonObject() },
+        };
+        var targets = new[] { T("192.0.2.10"), T("192.0.2.11"), T("192.0.2.12"), T("192.0.2.13"), T("192.0.2.30"), T("192.0.2.40") };
+        var choices = DocumentRedaction.DeviceChoices(null, targets, [vc, .. dc, srv, adOnly, .. veeamWlan]);
+        DeviceChoice At(string address) => Assert.Single(choices, c => c.Addresses.Contains(address, StringComparison.Ordinal));
+
+        // Nur vCenter, nur AD, nur Veeam und WLAN: Umgebungsabfragen, sie blieben beim Ausblenden im Dokument.
+        Assert.True(At("192.0.2.30").EnvironmentOnly);
+        Assert.True(At("192.0.2.12").EnvironmentOnly);
+        Assert.True(At("192.0.2.13").EnvironmentOnly);
+        // Gegenproben: Windows-Server, DC mit eigener Windows-Abfrage und AD, Ziel ohne jede Abfrage.
+        Assert.False(At("192.0.2.11").EnvironmentOnly);
+        Assert.False(At("192.0.2.10").EnvironmentOnly);
+        Assert.False(At("192.0.2.40").EnvironmentOnly);
+
+        // Auch ausgeblendet bleibt die Markierung.
+        var r = new CustomerRedaction { Customer = Customer };
+        r.HiddenDevices.Add(new HiddenDevice { Label = "zzzqa-vc", Addresses = ["192.0.2.30"] });
+        var hidden = Assert.Single(DocumentRedaction.DeviceChoices(r, [T("192.0.2.30")], [vc]));
+        Assert.True(hidden.Hidden);
+        Assert.True(hidden.EnvironmentOnly);
+        // Und wirklich: Ausgeblendet bleibt die vCenter-Abfrage in den Rohdaten fürs Dokument (darum der Hinweis).
+        Assert.Contains(vc, DocumentRedaction.HideDevices(r, [T("192.0.2.30")], [vc]).Outputs);
+    }
+
+    [Fact]
+    public void Device_note_names_environment_only_queries()
+    {
+        const string env = "nur Abfragen für die ganze Umgebung, sie bleiben im Dokument";
+        var facts = new HiddenDevice { Label = "zzzqa-vc", Names = ["zzzqa-vc"] };
+        Assert.Equal(env, new ItDoku.ViewModels.RedactionDeviceItem("zzzqa-vc", "192.0.2.30", facts, inRun: true, environmentOnly: true).Note);
+        Assert.Equal("nicht in diesem Lauf; nur an der Adresse erkennbar; " + env,
+            new ItDoku.ViewModels.RedactionDeviceItem("zzzqa-vc", "192.0.2.30", new HiddenDevice { Addresses = ["192.0.2.30"] }, inRun: false, environmentOnly: true).Note);
+        // Gegenproben: ohne die Markierung kein Hinweis (der Standard ist false).
+        Assert.Equal("", new ItDoku.ViewModels.RedactionDeviceItem("zzzqa-srv01", "192.0.2.10", facts, inRun: true).Note);
+        Assert.Equal("nicht in diesem Lauf", new ItDoku.ViewModels.RedactionDeviceItem("zzzqa-srv01", "192.0.2.10", facts, inRun: false).Note);
     }
 }

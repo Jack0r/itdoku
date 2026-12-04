@@ -42,6 +42,18 @@ public sealed class RunComparison
     public List<ConfigChange> Configs { get; } = [];
     /// <summary>Bereiche, die in mindestens einem der Läufe gelesen wurden (für „keine Änderungen“ statt „nicht gelesen“).</summary>
     public HashSet<CompareArea> AreasRead { get; } = [];
+    /// <summary>Bereiche, die der Bericht weglässt, weil ihr Kapitel in der Redaktion ausgeblendet ist (siehe <see cref="Omit"/>).</summary>
+    public List<CompareArea> OmittedAreas { get; } = [];
+
+    /// <summary>Einen Bereich ganz weglassen: Änderungen, Konfigurationen und Zähler; nur der Hinweis bleibt.</summary>
+    public void Omit(CompareArea area)
+    {
+        if (OmittedAreas.Contains(area)) return;
+        OmittedAreas.Add(area);
+        Changes.RemoveAll(c => c.Area == area);
+        if (area == CompareArea.Config) Configs.Clear();
+        AreasRead.Remove(area);
+    }
 
     /// <summary>Zahl der echten Änderungen (ohne „nicht vergleichbar“ und „erstmals erfasst“).</summary>
     public int ChangeCount => Changes.Count(c => c.Kind is not (ChangeKind.NotComparable or ChangeKind.FirstRead)) + Configs.Count;
@@ -54,5 +66,6 @@ public sealed class RunComparison
     public string SummaryText =>
         $"{ChangeCount} {(ChangeCount == 1 ? "Änderung" : "Änderungen")}, "
         + (FirstReadCount > 0 ? $"{FirstReadCount} erstmals erfasst, " : "")
-        + $"{NotComparableCount} nicht vergleichbar";
+        + $"{NotComparableCount} nicht vergleichbar"
+        + (OmittedAreas.Count > 0 ? $", {OmittedAreas.Count} {(OmittedAreas.Count == 1 ? "Bereich" : "Bereiche")} laut Redaktion ausgeblendet" : "");
 }

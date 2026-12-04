@@ -421,4 +421,34 @@ public sealed partial class WizardViewModelTests
             Directory.Delete(root, recursive: true);
         }
     }
+
+    [Fact]
+    public async Task Redaction_marks_devices_with_only_environment_queries()
+    {
+        var (vm, _, root) = CreateForRedaction();
+        try
+        {
+            var vcenter = new CollectorOutput
+            {
+                Collector = "vcenter", Target = "192.0.2.30", HostName = "zzzqa-vc.example.invalid",
+                Data = new JsonObject { ["vsphere"] = new JsonObject { ["about"] = new JsonObject { ["fullName"] = "VMware vCenter Server 8.0.2" } } },
+            };
+            var run = RedactionRun(root, vcenter, RedactionWin("192.0.2.10", "zzzqa-srv01", "ZZZQA-SN-1"));
+            vm.RunDirectory = run;
+            await vm.OpenRedactionCommand.ExecuteAsync(null);
+
+            var vc = Assert.Single(vm.RedactionDevices, d => d.Addresses.Contains("192.0.2.30", StringComparison.Ordinal));
+            Assert.True(vc.EnvironmentOnly);
+            // Die vCenter-Abfrage liefert keine Seriennummer und keinen Namen fürs Gerät: daher auch „nur an der Adresse“.
+            Assert.Equal("nur an der Adresse erkennbar; nur Abfragen für die ganze Umgebung, sie bleiben im Dokument", vc.Note);
+            // Gegenprobe: der Windows-Server mit eigener Abfrage.
+            var srv = Assert.Single(vm.RedactionDevices, d => d.Addresses.Contains("192.0.2.10", StringComparison.Ordinal));
+            Assert.False(srv.EnvironmentOnly);
+            Assert.Equal("", srv.Note);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
 }
