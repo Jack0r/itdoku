@@ -426,7 +426,7 @@ public sealed class SafeFirewallApi : IDisposable
     {
         if (string.IsNullOrWhiteSpace(text)) return null;
         var t = Regex.Replace(text.Trim(), @"\s+", " ");
-        return t.Length > 160 ? t[..160] + "…" : t;
+        return TextLimit.Shorten(t, 160);
     }
 
     public void Dispose() => _http.Dispose();

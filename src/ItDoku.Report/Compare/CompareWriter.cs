@@ -105,8 +105,10 @@ public static class CompareWriter
         var search = SearchRecord.Read(runDirectory);
         var side = new RunSide(Path.GetFileName(FullDir(runDirectory)), info.Customer, info.Started, search?.Ranges, search?.Exclusions);
         var (targets, known) = ReadTargets(runDirectory);
+        // Ältere Läufe kennen Abgewählte nur aus abgewaehlt.json, neuere zusätzlich als Excluded in targets.json: einmal zählen.
         var deselected = DeselectedTargets.Read(runDirectory)
-            .Where(a => !targets.Any(t => string.Equals(t.Address, a, StringComparison.OrdinalIgnoreCase)))
+            .Select(a => a.Trim()).Where(a => a.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(a => !targets.Any(t => string.Equals(t.Address.Trim(), a, StringComparison.OrdinalIgnoreCase)))
             .Select(a => new Target { Address = a, Excluded = true });
         return new RunData(side, RunStore.ReadRaw(runDirectory), [.. targets, .. deselected], known);
     }

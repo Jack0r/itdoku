@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using ItDoku.Core;
 using ItDoku.Collectors.Snmp;
 using ItDoku.Collectors.StorageCli;
 
@@ -71,7 +72,7 @@ internal static class StorageJson
     {
         if (string.IsNullOrWhiteSpace(text)) return null;
         var t = new string(text.Trim().Select(ch => char.IsControl(ch) ? ' ' : ch).ToArray());
-        return t.Length > MaxText ? t[..MaxText] + "…" : t;
+        return TextLimit.Shorten(t, MaxText);
     }
 
     internal static string? Size(long? bytes) => bytes is >= 0 ? ProfileReader.Bytes(bytes.Value) : null;

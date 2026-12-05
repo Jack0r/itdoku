@@ -153,7 +153,7 @@ public static partial class WlanApiPolicy
     {
         var clean = new string(text.Select(c => char.IsControl(c) || CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.Format ? ' ' : c).ToArray());
         var t = Regex.Replace(clean.Trim(), @"\s+", " ");
-        return t.Length > 160 ? t[..160] + "…" : t;
+        return TextLimit.Shorten(t, 160);
     }
 }
 

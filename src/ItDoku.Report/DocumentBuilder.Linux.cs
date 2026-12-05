@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using ItDoku.Core;
 using ItDoku.Core.Model;
 using static ItDoku.Report.Fmt;
 
@@ -45,7 +46,7 @@ public static partial class DocumentBuilder
     }
 
     /// <summary>Fehlertexte können vom Server stammen (Abbruchgrund der Verbindung): gekürzt.</summary>
-    private static string Shorten(string text) => text.Length <= 300 ? text : text[..300] + "…";
+    private static string Shorten(string text) => TextLimit.Shorten(text, 300);
 
     internal static string LinuxName(CollectorOutput o) =>
         Str(Field(o.Data["linux"], "host"), "fqdn") ?? Str(Field(o.Data["linux"], "host"), "hostname") ?? o.HostName ?? o.Target;

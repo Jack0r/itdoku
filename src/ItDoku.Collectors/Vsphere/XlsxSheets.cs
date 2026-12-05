@@ -4,6 +4,7 @@ using System.Text;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
+using ItDoku.Core;
 
 namespace ItDoku.Collectors.Vsphere;
 
@@ -299,13 +300,7 @@ internal sealed class XlsxSheets : IDisposable
         return letters == 0 ? null : n - 1;
     }
 
-    /// <summary>Kürzt, ohne ein Zeichenpaar (Surrogat) zu trennen.</summary>
-    private static string Shorten(string text)
-    {
-        if (text.Length <= MaxCellLength) return text;
-        var length = char.IsHighSurrogate(text[MaxCellLength - 1]) ? MaxCellLength - 1 : MaxCellLength;
-        return text[..length] + "…";
-    }
+    private static string Shorten(string text) => TextLimit.Shorten(text, MaxCellLength);
 
     public void Dispose()
     {

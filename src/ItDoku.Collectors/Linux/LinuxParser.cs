@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using ItDoku.Core;
 using ItDoku.Core.Model;
 
 namespace ItDoku.Collectors.Linux;
@@ -563,7 +564,7 @@ internal static partial class LinuxParser
         if (s is null) return null;
         // Auch Formatzeichen (Richtungswechsel U+202E, Null-Breite): Sie könnten Namen im Dokument optisch verfälschen.
         var t = new string(s.Where(c => !char.IsControl(c) && CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.Format).ToArray()).Trim();
-        if (t.Length > MaxText) t = t[..MaxText] + "…";
+        t = TextLimit.Shorten(t, MaxText);
         return t.Length == 0 ? null : t;
     }
 }

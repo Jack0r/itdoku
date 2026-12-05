@@ -307,7 +307,7 @@ internal static partial class ProxmoxReader
         return list;
     }
 
-    private static string Cut(string text) => text.Length <= MaxNameInText ? text : text[..MaxNameInText] + "…";
+    private static string Cut(string text) => TextLimit.Shorten(text, MaxNameInText);
 
     private static JsonObject MapGuest(JsonNode r) => new()
     {

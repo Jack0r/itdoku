@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using ItDoku.Core;
 using ItDoku.Core.Model;
 using static ItDoku.Report.Fmt;
 
@@ -197,5 +198,5 @@ internal static class FactGroups
     /// <summary>Warum ein Lauf etwas nicht geliefert hat: erste Fehlermeldung (gekürzt) oder der Status.</summary>
     internal static string Reason(CollectorOutput o) => Shorten(o.Errors.FirstOrDefault() ?? CollectSummary.StatusText(o.Status));
 
-    private static string Shorten(string text) => text.Length <= 160 ? text : text[..160] + "…";
+    private static string Shorten(string text) => TextLimit.Shorten(text, 160);
 }

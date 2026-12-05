@@ -210,7 +210,7 @@ public sealed partial class SafeSsh : IDisposable
     private static string ErrorHead(MemoryStream errors)
     {
         var text = Decode(errors).Trim();
-        return text.Length <= 120 ? text : text[..120] + "…";
+        return TextLimit.Shorten(text, 120);
     }
 
     /// <summary>

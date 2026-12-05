@@ -1,3 +1,5 @@
+using ItDoku.Core;
+
 namespace ItDoku.Collectors.Engine;
 
 /// <summary>Textregeln, die mehrere Collectors teilen (vSphere, RVTools, Proxmox).</summary>
@@ -7,7 +9,7 @@ internal static class CollectorText
     internal const int MaxTextLength = 4000;
 
     internal static string? Shorten(string? text) =>
-        text is { Length: > MaxTextLength } ? text[..MaxTextLength] + "…" : text;
+        TextLimit.ShortenOrNull(text, MaxTextLength);
 
     /// <summary>Lizenz- und Subscription-Schlüssel: nur das Ende, nie der ganze Wert.</summary>
     internal static string? MaskKey(string key)

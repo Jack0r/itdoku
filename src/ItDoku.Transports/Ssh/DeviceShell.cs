@@ -254,7 +254,7 @@ public sealed partial class DeviceShell : IDisposable
     private static partial Regex ComwareSystemView();
 
     /// <summary>Geräte-Text in Meldungen kurz halten: Er landet ungeschwärzt in Audit-Log und Hinweisen.</summary>
-    private static string Shown(string text) => text.Length <= 40 ? text : text[..40] + "…";
+    private static string Shown(string text) => TextLimit.Shorten(text, 40);
 
     /// <summary>Ein Prompt desselben Geräts (gleicher Name, andere Stufe), z. B. nach enable „sw01#“ statt „sw01&gt;“.</summary>
     private bool IsPrompt(string line)

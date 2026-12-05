@@ -269,28 +269,44 @@ public static partial class DocumentBuilder
 
     /// <summary>
     /// Die abgefragten Geräte des Laufs mit MAC und Hersteller der Netzwerkkarte, nach Adresse sortiert. Im Assistenten
-    /// abgewählte Geräte stehen bewusst nicht darin: Sie gehören meist nicht zum Auftrag.
+    /// abgewählte Geräte stehen getrennt darunter, nur mit Adresse, Name und Art: Es gibt sie, gelesen wurden sie bewusst nicht.
     /// </summary>
     internal static Section? DevicesSection(IReadOnlyList<Target> targets)
     {
-        if (targets.Count == 0) return null;
-        var sorted = targets.OrderBy(t => t.Address, AddressSort.Comparer).ToList();
+        var sorted = targets.Where(t => !t.Excluded).OrderBy(t => t.Address, AddressSort.Comparer).ToList();
+        var skipped = targets.Where(t => t.Excluded).OrderBy(t => t.Address, AddressSort.Comparer).ToList();
+        if (sorted.Count == 0 && skipped.Count == 0) return null;
         var s = new Section(DevicesTitle);
+        if (sorted.Count > 0) AddQueried(s, sorted);
+        else s.Paragraph("Kein Gerät abgefragt.");
+        if (skipped.Count > 0)
+        {
+            s.Sub(SkippedTitle).Table(["Adresse", "Name", "Art"],
+                skipped.Select(t => (IReadOnlyList<string>)[t.Address, TargetFacts.NameOf(t) ?? "", TargetFacts.KindLabel(t.Kind)]))
+                .Note($"{skipped.Count} {(skipped.Count == 1 ? "Gerät wurde" : "Geräte wurden")} gefunden, aber bewusst nicht abgefragt "
+                + "(im Assistenten oder im Kundenprofil abgewählt); diese Dokumentation beschreibt sie nicht weiter.");
+        }
+        return s;
+    }
+
+    private static void AddQueried(Section s, List<Target> sorted)
+    {
         var withMac = sorted.Count(t => TargetFacts.MacOf(t) is not null);
         s.Paragraph($"{sorted.Count} {(sorted.Count == 1 ? "Gerät" : "Geräte")} im Lauf, davon {withMac} mit bekannter MAC-Adresse.");
         s.Table(["Adresse", "Name", "MAC", "Hersteller (Netzwerkkarte)", "Art", "Offene Ports"],
             sorted.Select(t => (IReadOnlyList<string>)
             [
                 t.Address, TargetFacts.NameOf(t) ?? "", TargetFacts.MacOf(t) ?? "", TargetFacts.VendorOf(t) ?? "",
-                TargetFacts.KindLabel(t.Kind) + (t.Excluded ? " (abgewählt)" : ""), string.Join(", ", t.OpenPorts),
+                TargetFacts.KindLabel(t.Kind), string.Join(", ", t.OpenPorts),
             ]));
         s.Table(["Adresse", "Weitere Merkmale"],
             sorted.Where(t => TargetFacts.Summary(t).Length > 0).Select(t => (IReadOnlyList<string>)[t.Address, TargetFacts.Summary(t)]),
             "Angaben der Geräte selbst (Ping, NetBIOS, Zertifikat, Webserver), ungeprüft");
         s.Note("Die MAC-Adresse ist nur für Geräte im selben Netz wie der suchende Rechner bekannt (Nachbartabelle) oder wenn das "
             + $"Gerät sie per NetBIOS nennt. Hersteller nach der Liste der IEEE ({MacVendors.ListDate ?? "Stand unbekannt"}).");
-        return s;
     }
+
+    internal const string SkippedTitle = "Gefunden, aber nicht abgefragt";
 
     internal const string DevicesTitle = "Abgefragte Geräte";
 

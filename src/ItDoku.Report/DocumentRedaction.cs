@@ -14,8 +14,10 @@ public sealed record ChapterChoice(string Id, string Title);
 /// Gerät vereinigt mit dem gespeicherten Eintrag, damit eine Seriennummer nicht verloren geht, wenn dieser Lauf sie nicht hat).
 /// <see cref="EnvironmentOnly"/>: Das Gerät hat nur Abfragen für die ganze Umgebung (vCenter, Proxmox, AD …); sie bleiben beim
 /// Ausblenden im Dokument, es verschwindet kaum etwas.
+/// <see cref="Deselected"/>: im Assistenten abgewählt, nur aus der Suche bekannt (steht im Dokument nur in der Liste „Gefunden,
+/// aber nicht abgefragt“).
 /// </summary>
-public sealed record DeviceChoice(string Label, string Addresses, HiddenDevice Facts, bool Hidden, bool EnvironmentOnly = false);
+public sealed record DeviceChoice(string Label, string Addresses, HiddenDevice Facts, bool Hidden, bool EnvironmentOnly = false, bool Deselected = false);
 
 /// <summary>
 /// Arbeitet die Redaktion ein (reine Funktionen). Ausgeblendet wird das Gerät selbst: Seine eigenen Abfragen und sein Eintrag in
@@ -103,11 +105,15 @@ public static class DocumentRedaction
             var own = outputs.Where(o => d.Origins.Contains(o.Target, StringComparer.OrdinalIgnoreCase)).ToList();
             return own.Count > 0 && own.All(ForEnvironment);
         }
+        var excluded = targets.Where(t => t.Excluded).Select(t => t.Address.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // Abgewählt nur, wenn jede Herkunft ein abgewähltes Ziel ist: Teilt es die MAC mit einem abgefragten Gerät, ist es dasselbe Gerät.
+        bool Deselected(Device d) => d.Origins.Count > 0 && d.Origins.All(o => excluded.Contains(o.Trim()));
+        // Abgewählte ans Ende: Bei vielen abgewählten Arbeitsplätzen bleiben die abgefragten Geräte oben beisammen.
         return devices
             .Select(d => hidden.TryGetValue(d, out var entry)
-                ? new DeviceChoice(d.DisplayName, d.AddressText, Union(entry, Facts(d)), true, EnvironmentOnly(d))
-                : new DeviceChoice(d.DisplayName, d.AddressText, Facts(d), false, EnvironmentOnly(d)))
-            .OrderBy(c => c.Label, StringComparer.CurrentCultureIgnoreCase).ToList();
+                ? new DeviceChoice(d.DisplayName, d.AddressText, Union(entry, Facts(d)), true, EnvironmentOnly(d), Deselected(d))
+                : new DeviceChoice(d.DisplayName, d.AddressText, Facts(d), false, EnvironmentOnly(d), Deselected(d)))
+            .OrderBy(c => c.Deselected).ThenBy(c => c.Label, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
     /// <summary>Gespeicherte Einträge, die in diesem Lauf kein Gerät gefunden haben (zur Anzeige: „nicht in diesem Lauf“).</summary>

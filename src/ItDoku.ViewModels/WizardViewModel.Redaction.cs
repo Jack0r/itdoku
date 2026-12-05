@@ -170,7 +170,7 @@ public sealed partial class WizardViewModel
         // Gespeicherte Kapitel, die dieser Lauf nicht hat, bleiben unverändert erhalten (siehe SaveRedaction).
         RedactionDevices.Clear();
         foreach (var d in c.Devices)
-            RedactionDevices.Add(new RedactionDeviceItem(d.Label, d.Addresses, d.Facts, inRun: true, d.EnvironmentOnly) { Hidden = d.Hidden });
+            RedactionDevices.Add(new RedactionDeviceItem(d.Label, d.Addresses, d.Facts, inRun: true, d.EnvironmentOnly, d.Deselected) { Hidden = d.Hidden });
         foreach (var e in c.Unmatched)
             RedactionDevices.Add(new RedactionDeviceItem(e.Label, string.Join(", ", e.Addresses), e, inRun: false) { Hidden = true });
         // Die Oberfläche zeigt je Seite einen Ansprechpartner; weitere (von Hand eingetragen) bleiben beim Speichern erhalten.
@@ -455,7 +455,7 @@ public sealed partial class RedactionChapterItem(string id, string title) : Obse
 }
 
 /// <summary>Ein Gerät des Laufs oder ein gespeicherter Eintrag, den dieser Lauf nicht enthält (bleibt ausgeblendet, bis abgewählt).</summary>
-public sealed partial class RedactionDeviceItem(string label, string addresses, HiddenDevice facts, bool inRun, bool environmentOnly = false) : ObservableObject
+public sealed partial class RedactionDeviceItem(string label, string addresses, HiddenDevice facts, bool inRun, bool environmentOnly = false, bool deselected = false) : ObservableObject
 {
     public string Label { get; } = label;
     public string Addresses { get; } = addresses;
@@ -463,11 +463,14 @@ public sealed partial class RedactionDeviceItem(string label, string addresses, 
     public bool InRun { get; } = inRun;
     /// <summary>Nur Umgebungsabfragen (vCenter, Proxmox, AD …): Sie bleiben beim Ausblenden im Dokument.</summary>
     public bool EnvironmentOnly { get; } = environmentOnly;
+    /// <summary>Im Lauf abgewählt: steht im Dokument nur in der Liste „Gefunden, aber nicht abgefragt“.</summary>
+    public bool Deselected { get; } = deselected;
     public string Note => string.Join("; ", new[]
     {
         InRun ? null : "nicht in diesem Lauf",
         DocumentRedaction.AddressOnly(Facts) ? "nur an der Adresse erkennbar" : null,
         EnvironmentOnly ? "nur Abfragen für die ganze Umgebung, sie bleiben im Dokument" : null,
+        Deselected ? "abgewählt, nur in der Liste „Gefunden, aber nicht abgefragt“" : null,
     }.OfType<string>());
     [ObservableProperty] public partial bool Hidden { get; set; }
 }

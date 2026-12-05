@@ -650,10 +650,10 @@ internal static partial class RedfishReader
     private static JsonNode? Child(JsonNode? node, string key) => (node as JsonObject)?[key];
 
     private static JsonNode? Value(JsonNode? node, string key) => Child(node, key) is JsonValue v
-        ? v.TryGetValue<string>(out var text) && text.Length > MaxTextLength ? JsonValue.Create(text[..MaxTextLength] + "…") : v.DeepClone()
+        ? v.TryGetValue<string>(out var text) && text.Length > MaxTextLength ? JsonValue.Create(TextLimit.Shorten(text, MaxTextLength)) : v.DeepClone()
         : null;
 
     private static string? Text(JsonNode? node, string key) => Child(node, key) is JsonValue v ? v.ToString() : null;
 
-    private static string Shorten(string s) => s.Length <= 80 ? s : s[..80] + "…";
+    private static string Shorten(string s) => TextLimit.Shorten(s, 80);
 }

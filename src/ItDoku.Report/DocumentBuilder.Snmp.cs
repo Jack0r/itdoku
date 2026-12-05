@@ -270,5 +270,5 @@ public static partial class DocumentBuilder
         _ => protocol ?? "",
     };
 
-    private static string ShortText(string? text, int max) => text is { Length: > 0 } t && t.Length > max ? t[..max] + "…" : text ?? "";
+    private static string ShortText(string? text, int max) => TextLimit.Shorten(text ?? "", max);
 }

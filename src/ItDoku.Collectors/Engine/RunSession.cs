@@ -22,6 +22,9 @@ public sealed class RunSession : IDisposable
     /// <summary>DNS-Server des Kunden, die gefragt werden dürfen (im Zielbereich); die übrigen meldet der Lauf am Anfang.</summary>
     private readonly IReadOnlyList<IPAddress> _dnsServers = [];
     private readonly IReadOnlyList<string> _dnsProblems = [];
+    /// <summary>Ergebnis der letzten Suche: Abgewählte Geräte behalten so Name und Art für das Dokument. Nur gelesen und
+    /// kopiert (die Ziele gehören auch dem Assistenten); setzbar nur für Tests.</summary>
+    internal IReadOnlyList<Target> Discovered { get; set; } = [];
 
     public ProjectDefinition Project { get; }
     public RunStore Store { get; }
@@ -74,6 +77,7 @@ public sealed class RunSession : IDisposable
         // Eine frühere, vollständige Suche in diesem Laufordner gilt nicht mehr, sobald neu gesucht wird.
         File.Delete(Path.Combine(Store.Directory, SearchRecord.FileName));
         var targets = await service.DiscoverAsync(ranges, options, ct, found).ConfigureAwait(false);
+        Discovered = targets;
         Store.WriteJson("targets.json", targets);
         // Nur eine zu Ende gelaufene Suche: Danach ist „nicht gefunden“ eine Aussage (für den Laufvergleich).
         if (!ct.IsCancellationRequested)
@@ -98,9 +102,13 @@ public sealed class RunSession : IDisposable
         }
         targets = DeviceList.Apply(targets, entries, deselected);
         targets = await ResolveNamesAsync(targets, ct).ConfigureAwait(false);
-        Store.WriteJson("targets.json", targets);
+        // Eine Liste für targets.json und abgewaehlt.json: getrimmt, ohne Doppelte (sonst zwei Geräte im Laufvergleich).
+        var skipped = (deselected ?? []).Select(a => a.Trim()).Where(a => a.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        // Abgewählte stehen mit Excluded in targets.json (für die Liste „Gefunden, aber nicht abgefragt“), erst nach der
+        // Namensauflösung angehängt: Für sie geht keine Anfrage hinaus, auch keine DNS-Abfrage. Die Abfragen planen nur mit targets.
+        Store.WriteJson("targets.json", targets.Concat(ExcludedTargets(targets, skipped)).ToList());
         // Abgewählt heißt gefunden, aber bewusst nicht gelesen: Der Laufvergleich meldet sie als „nicht vergleichbar“, nicht als entfernt.
-        if (deselected is { Count: > 0 }) Store.WriteJson(DeselectedTargets.FileName, deselected.ToArray());
+        if (skipped.Count > 0) Store.WriteJson(DeselectedTargets.FileName, skipped.ToArray());
         var imported = ImportRvTools(ct);
         var jobs = CollectorCatalog.Plan(targets, profiles);
         if (jobs.Count == 0 && imported.Count > 0) return imported;
@@ -204,6 +212,29 @@ public sealed class RunSession : IDisposable
             }
         }
         return [.. kept.Values];
+    }
+
+    /// <summary>
+    /// Abgewählte Adressen als Ziele mit <see cref="Target.Excluded"/>. Aus der Suche nur, was Liste und Wiedererkennen brauchen
+    /// (Name, Art, NetBIOS-Name, MAC): Abgewählte gehören meist nicht zum Auftrag, Ports, Zertifikate und Webseitentitel bleiben
+    /// deshalb nicht im Laufordner. Ohne Suche in dieser Sitzung (von Hand eingetragen) nur die Adresse. Was trotzdem abgefragt
+    /// wird, steht nicht doppelt darin.
+    /// </summary>
+    internal IEnumerable<Target> ExcludedTargets(IReadOnlyList<Target> queried, IReadOnlyList<string> skipped)
+    {
+        foreach (var address in skipped)
+        {
+            if (queried.Any(t => DeviceList.SameAddress(t.Address, address))) continue;
+            var target = new Target { Address = address, Excluded = true };
+            if (Discovered.FirstOrDefault(t => DeviceList.SameAddress(t.Address, address)) is { } found)
+            {
+                target.HostName = found.HostName;
+                target.Kind = found.Kind;
+                foreach (var key in (string[])[TargetFacts.NetBiosName, TargetFacts.Mac])
+                    if (found.Fingerprint(key) is { } value) target.Fingerprints[key] = value;
+            }
+            yield return target;
+        }
     }
 
     private bool _dnsProblemsReported;

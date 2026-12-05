@@ -368,7 +368,7 @@ public sealed class VimFaultException(string message, string fault) : IOExceptio
         var type = detail?.Attribute(XName.Get("type", "http://www.w3.org/2001/XMLSchema-instance"))?.Value?.Split(':')[^1]
                    ?? detail?.Name.LocalName ?? "";
         var text = fault.Element("faultstring")?.Value ?? "";
-        if (text.Length > 300) text = text[..300] + "…";
+        text = TextLimit.Shorten(text, 300);
         return new VimFaultException($"{target}: {method} abgelehnt ({(type.Length > 0 ? type + ": " : "")}{text})", type);
     }
 }
