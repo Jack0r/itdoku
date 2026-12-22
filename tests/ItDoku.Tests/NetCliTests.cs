@@ -120,6 +120,30 @@ public sealed class NetCliTests
         Assert.Contains("line vty 0 4", cisco, StringComparison.Ordinal);
     }
 
+    // German words on purpose: descriptions on switches of German customers.
+    [Theory]
+    [InlineData("description Uplink Kennwort ZZZCANARY")]
+    [InlineData("description Uplink Administratorkennwort: ZZZCANARY")]
+    [InlineData("description Wartungspasswort=ZZZCANARY")]
+    [InlineData("description Geheimnis ZZZCANARY")]
+    [InlineData("description pwd ZZZCANARY")]
+    [InlineData("description Uplink password: ZZZCANARY")]
+    [InlineData("description PSK=ZZZCANARY")]
+    public void Secrets_in_descriptions_are_redacted_with_and_without_separator(string line)
+    {
+        var (text, count) = ConfigRedactor.Redact(line);
+        Assert.DoesNotContain(Canary, text, StringComparison.Ordinal);
+        Assert.Contains(ConfigRedactor.Mark, text, StringComparison.Ordinal);
+        Assert.Equal(1, count);
+    }
+
+    [Theory]
+    [InlineData("description Uplink Core ZZZQA")]
+    [InlineData("description Kennwortrichtlinie aktiv")]
+    [InlineData("service password-encryption")]
+    public void Descriptions_without_a_secret_stay(string line) =>
+        Assert.Equal((line, 0), (ConfigRedactor.Redact(line).Text.Trim(), ConfigRedactor.Redact(line).Count));
+
     [Fact]
     public void An_unterminated_key_block_drops_everything_after_it()
     {

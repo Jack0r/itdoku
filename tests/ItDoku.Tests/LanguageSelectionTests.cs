@@ -1,3 +1,5 @@
+using DocumentFormat.OpenXml.Packaging;
+using DocumentFormat.OpenXml.Spreadsheet;
 using ItDoku.Core;
 using ItDoku.Core.Model;
 using ItDoku.Report;
@@ -25,9 +27,9 @@ public sealed class LanguageSelectionTests : IDisposable
     }
 
     [Theory]
-    [InlineData(Language.German, Language.English, "IT-Dokumentation", "lang=\"de\"")]
-    [InlineData(Language.English, Language.German, "IT-Documentation", "lang=\"en\"")]
-    public void Document_is_in_the_language_of_the_run_not_of_the_program(Language ofRun, Language ofProgram, string name, string html)
+    [InlineData(Language.German, Language.English, "IT-Dokumentation", "lang=\"de\"", "Abfrageprotokoll", "Inhalt")]
+    [InlineData(Language.English, Language.German, "IT-Documentation", "lang=\"en\"", "Query log", "Content")]
+    public void Document_is_in_the_language_of_the_run_not_of_the_program(Language ofRun, Language ofProgram, string name, string html, string heading, string sheet)
     {
         using var program = Texts.Use(ofProgram);
         var run = NewRun("a", Earlier, ofRun);
@@ -35,6 +37,11 @@ public sealed class LanguageSelectionTests : IDisposable
         Assert.StartsWith(name, Path.GetFileName(files.Word), StringComparison.Ordinal);
         Assert.StartsWith(name, Path.GetFileName(files.Excel), StringComparison.Ordinal);
         Assert.Contains(html, File.ReadAllText(files.Html), StringComparison.Ordinal);
+        // The contents too, not only the file names.
+        using (var word = WordprocessingDocument.Open(files.Word, false))
+            Assert.Contains(heading, word.MainDocumentPart!.Document!.Body!.InnerText, StringComparison.Ordinal);
+        using (var excel = SpreadsheetDocument.Open(files.Excel!, false))
+            Assert.Equal(sheet, excel.WorkbookPart!.Workbook!.Descendants<Sheet>().First().Name!.Value);
         Assert.Equal(files.Word, ReportWriter.MainFiles(run, "ZZZ QA", Earlier).Word);
         Assert.Equal(ofProgram, Texts.Current);
     }

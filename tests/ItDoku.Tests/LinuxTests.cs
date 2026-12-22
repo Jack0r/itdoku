@@ -470,8 +470,8 @@ public sealed class LinuxTests
         Assert.Equal("linux:192.0.2.70", server.Key);
         var texts = Texts(chapter).ToList();
         var note = Assert.Single(server.Blocks.OfType<ParagraphBlock>(), p => p.IsNote).Text;
-        Assert.Contains("1 failed services", note, StringComparison.Ordinal);
-        Assert.Contains("1 pending security updates", note, StringComparison.Ordinal);
+        Assert.Contains("1 failed service", note, StringComparison.Ordinal);
+        Assert.Contains("1 pending security update", note, StringComparison.Ordinal);
         Assert.Contains("Reboot pending", note, StringComparison.Ordinal);
         Assert.Contains("low space on /", note, StringComparison.Ordinal);
         Assert.Contains("Software RAID md0 degraded", note, StringComparison.Ordinal);

@@ -83,6 +83,13 @@ public partial class TextsTests
     public void No_text_is_looked_up_once_for_the_whole_process() => Assert.True(Frozen.Value.Count == 0, string.Join("\n", Frozen.Value));
 
     [Fact]
+    public void No_static_field_is_filled_from_texts()
+    {
+        var found = FindFrozenSets(SourceTrees());
+        Assert.True(found.Count == 0, string.Join("\n", found));
+    }
+
+    [Fact]
     public void Frozen_text_check_notices_a_static_field()
     {
         var tree = CSharpSyntaxTree.ParseText("""
@@ -92,9 +99,13 @@ public partial class TextsTests
                 static string B => Tr("b");
                 static string D { get; } = Tr("d");
                 static readonly PerLanguage<string> E = new(() => Tr("e"));
+                static string[] F => FByLanguage.Value;
+                static readonly HashSet<string> G = [F[0]];
+                static HashSet<string> H => [F[0]];
             }
             """, path: "C.cs", cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(["C.cs:3", "C.cs:5"], FindFrozen([tree]));
+        Assert.Equal(["C.cs:8"], FindFrozenSets([tree]));
     }
 
     [Fact]
@@ -246,6 +257,17 @@ public partial class TextsTests
             from call in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Where(IsTr)
             where IsFrozen(call)
             select $"{Path.GetFileName(tree.FilePath)}:{call.GetLocation().GetLineSpan().StartLinePosition.Line + 1}"];
+
+    /// <summary>Static fields filled from a property that returns texts (e.g. a set of states): they too keep the first language.</summary>
+    private static List<string> FindFrozenSets(IEnumerable<SyntaxTree> trees) =>
+        [.. from tree in trees
+            from type in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>()
+            let texts = type.Members.OfType<PropertyDeclarationSyntax>()
+                .Where(p => p.ExpressionBody is { } body && (body.ToString().Contains("ByLanguage.Value") || body.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(IsTr)))
+                .Select(p => p.Identifier.Text).ToHashSet()
+            from name in type.Members.OfType<FieldDeclarationSyntax>().SelectMany(f => f.DescendantNodes().OfType<IdentifierNameSyntax>())
+            where texts.Contains(name.Identifier.Text) && IsFrozen(name)
+            select $"{Path.GetFileName(tree.FilePath)}:{name.GetLocation().GetLineSpan().StartLinePosition.Line + 1}"];
 
     private static bool IsFrozen(SyntaxNode call)
     {

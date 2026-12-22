@@ -101,7 +101,7 @@ public sealed partial class WizardViewModel
                 VaultStatus = Tr($"Vault for \"{t.Customer}\" created, but meanwhile closed (customer or folder changed).");
                 return false;
             }
-            VaultStatus = Tr("Vault created. Profiles with \"In vault\" checked are saved encrypted when the run starts. The master "
+            VaultStatus = Tr("Vault created. Profiles with \"Save in vault\" checked are saved encrypted when the run starts. The master "
                              + "password cannot be recovered.");
             return true;
         }
@@ -360,7 +360,7 @@ public sealed partial class WizardViewModel
         if (keep.Count == 0 && drop.Count == 0) return;
         if (_vault is not { } vault)
         {
-            if (keep.Count > 0) VaultSaveNote = Tr("Vault not open: profiles with \"In vault\" checked were not saved.");
+            if (keep.Count > 0) VaultSaveNote = Tr("Vault not open: profiles with \"Save in vault\" checked were not saved.");
             return;
         }
         var upserts = keep.Select(c => ToVaultEntry(c.Profile)).ToList();

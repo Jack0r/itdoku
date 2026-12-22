@@ -70,7 +70,7 @@ internal sealed partial class FirewallData
     /// In addition to the redaction of the storage outputs: comments on firewalls often name credentials without a separator
     /// ("VPN PSK Summer2024", "password Summer2024"). The word after it is redacted, even if it was none (rather too much).
     /// </summary>
-    [GeneratedRegex(@"(?<key>\b(?:kennwort|passwort|password|passwd|pwd|pw|psk|pre-?shared[ _-]?key|schlüssel|secret)\b)\s*[:=]?\s*[^\s<:=]\S*",
+    [GeneratedRegex(@"(?<key>\b(?:\w*kennwort|\w*passwort|\w*password|passwd|pwd|pw|psk|pre-?shared[ _-]?key|schlüssel|geheimnis|secret|key(?=\s*[:=]))\b)\s*[:=]?\s*[^\s<:=]\S*",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex FreeSecret();
 

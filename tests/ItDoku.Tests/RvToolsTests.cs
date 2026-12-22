@@ -484,7 +484,7 @@ public sealed class RvToolsTests : IDisposable
         Assert.Contains("ZZZ QA not a readable Excel file", texts);
         // Counter-check: with a failed live attempt, both are named.
         var live = new CollectorOutput { Collector = "vcenter", Target = "10.0.0.10", Category = CollectorCategory.Virtualization, Status = CollectStatus.Failed };
-        Assert.Contains("Virtualization could not be read from any vCenter or ESXi host and not be taken from any RVTools export.",
+        Assert.Contains("Virtualization could not be read: neither from a vCenter or ESXi host nor from an RVTools export.",
             DocTexts(failed, live));
     }
 

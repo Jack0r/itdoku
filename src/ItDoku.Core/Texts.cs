@@ -129,5 +129,10 @@ public sealed class PerLanguage<T>(Func<T> create)
 {
     private readonly ConcurrentDictionary<Language, Lazy<T>> _values = new();
 
-    public T Value => _values.GetOrAdd(Texts.Current, _ => new Lazy<T>(create)).Value;
+    // Built in the language of the key, even if another thread changes the default in between.
+    public T Value => _values.GetOrAdd(Texts.Current, language => new Lazy<T>(() =>
+    {
+        using var _ = Texts.Use(language);
+        return create();
+    })).Value;
 }

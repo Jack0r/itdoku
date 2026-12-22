@@ -1,3 +1,4 @@
+using ItDoku.Collectors.Discovery;
 using ItDoku.Core;
 using ItDoku.Core.Model;
 using ItDoku.ViewModels;
@@ -28,8 +29,13 @@ public sealed class WizardLanguageTests : IDisposable
         vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.SnmpV3);
         vm.SnmpCapture = SnmpCaptureOption.Options.Single(o => o.Value == SnmpCaptureMode.Read);
 
+        vm.DnsSuggestions.Add(new DnsSuggestionItem(new DnsSuggestion("192.0.2.53", "ZZZ QA reason", null)));
+        vm.KnownPeersStatus = "3 stored.";
+
         vm.SelectedLanguage = LanguageOption.Options.Single(o => o.Value == Language.German);
 
+        // Lists and messages with texts of the previous language are gone.
+        Assert.Equal((0, ""), (vm.DnsSuggestions.Count, vm.KnownPeersStatus));
         Assert.Equal(1, changed);
         Assert.Equal(("ZZZ QA", "10.0.0.0/24"), (vm.Customer, vm.RangesText));
         // The same choice, but as an entry of the new list: otherwise the ComboBox would show nothing.

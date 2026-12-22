@@ -727,7 +727,7 @@ public sealed class ProxmoxTests
         var warning = Assert.Single(output.Warnings);
         Assert.StartsWith("Read backup jobs", warning, StringComparison.Ordinal);
         Assert.Contains("403", warning, StringComparison.Ordinal);
-        // In German with the way to a solution, not the English message from .NET.
+        // With the way to a solution, not the English message from .NET.
         Assert.Contains("no permission (role PVEAuditor", warning, StringComparison.Ordinal);
         Assert.DoesNotContain("Response status code", warning, StringComparison.Ordinal);
         Assert.Null(data["backupJobs"]);

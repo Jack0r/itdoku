@@ -76,6 +76,9 @@ public sealed class FirewallTests
     // "Kennwort" and "Sommer2024" stay German on purpose: redaction of German free text.
     [InlineData("Kennwort: Sommer2024", "Sommer2024")]
     [InlineData("kennwort=Sommer2024;", "Sommer2024")]
+    [InlineData("Administratorkennwort Sommer2024", "Sommer2024")]
+    [InlineData("Geheimnis Sommer2024", "Sommer2024")]
+    [InlineData("key: Sommer2024", "Sommer2024")]
     [InlineData("Pre-Shared-Key Sommer2024", "Sommer2024")]
     [InlineData("key Sommer2024", "Sommer2024")]
     [InlineData("password: Sommer2024", "Sommer2024")]

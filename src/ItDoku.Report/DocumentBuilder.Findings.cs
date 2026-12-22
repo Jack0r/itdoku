@@ -53,7 +53,7 @@ public static partial class DocumentBuilder
         void Free(string subject, string obj, string what, decimal? free, decimal? size)
         {
             if (!IsLow(free, size, freePercent)) return;
-            Add(Tr("free"), subject, obj, FindingPriority.Medium,
+            Add("free", subject, obj, FindingPriority.Medium,
                 Tr($"{what}: only {Percent(free!.Value, size)} free ({Bytes(free)} of {Bytes(size)})."),
                 Tr("Free up or add space before services or backups fail."));
         }
@@ -169,7 +169,7 @@ public static partial class DocumentBuilder
                             foreach (var sn in Rows(g, "snapshots"))
                                 Snapshot(GuestLabel(g), Str(sn, "name") ?? "", Date(sn, "created"), at, "");
                         foreach (var (entry, shared, _) in StorageEntries(px).Where(e => Str(e.Entry, "status") == "available"))
-                            Free("proxmox", Str(entry, "name") + (shared ? "" : "@" + Str(entry, "node")), $"Proxmox-Storage {Str(entry, "name")}" + (shared ? "" : Tr($" on {Str(entry, "node")}")),
+                            Free("proxmox", Str(entry, "name") + (shared ? "" : "@" + Str(entry, "node")), Tr($"Proxmox storage {Str(entry, "name")}") + (shared ? "" : Tr($" on {Str(entry, "node")}")),
                                 DocumentBuilder.Free(entry), Num(entry, "capacityBytes"));
                         foreach (var n in Rows(px, "nodes"))
                         {
@@ -196,7 +196,8 @@ public static partial class DocumentBuilder
                                 Tr("Replace the failed disk and rebuild the RAID."));
                         var security = Rows(l["packages"], "updates").Count(u => Bool(u, "security") == true);
                         if (security > 0)
-                            Add("linux-updates", name, "security", FindingPriority.Medium, Tr($"{security} security updates are pending on {name}."),
+                            Add("linux-updates", name, "security", FindingPriority.Medium,
+                                security == 1 ? Tr($"1 security update is pending on {name}.") : Tr($"{security} security updates are pending on {name}."),
                                 Tr("Install the security updates."));
                         break;
                     }
@@ -213,8 +214,8 @@ public static partial class DocumentBuilder
                             var server = Str(sys, "hostName") ?? SystemTitle(sys);
                             // The faulty components are part of the key: a new fault shows up as new again.
                             Add("hardware", Serial(sys) is { Length: > 0 } serial ? serial : server,
-                                string.Join(", ", faulty.Order(StringComparer.OrdinalIgnoreCase)), FindingPriority.High,
-                                $"Server {server}: {string.Join(", ", faulty)}.",
+                                string.Join(", ", faulty.Select(f => f.Key).Order(StringComparer.OrdinalIgnoreCase)), FindingPriority.High,
+                                $"Server {server}: {string.Join(", ", faulty.Select(f => f.Text))}.",
                                 Tr("Check and replace components (warranty or maintenance contract); review the BMC event log."));
                         }
                         break;
@@ -254,7 +255,7 @@ public static partial class DocumentBuilder
                             var job = Str(j, "name") ?? "";
                             if (Str(j, "lastResult") == "Failed")
                                 Add("veeam-job-error", server, job, FindingPriority.High, Tr($"Veeam job \"{job}\" failed on its last run ({DateText(Date(j, "lastRun"))})."),
-                                    Tr("Find the cause in the job log and make up the backup."));
+                                    Tr("Find the cause in the job log and run the backup again."));
                             else if (Str(j, "lastResult") == "Warning")
                                 Add("veeam-job-warning", server, job, FindingPriority.Low, Tr($"Veeam job \"{job}\" last ran with a warning ({DateText(Date(j, "lastRun"))})."),
                                     Tr("Check the warning in the job log."));

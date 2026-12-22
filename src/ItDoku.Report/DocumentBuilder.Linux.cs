@@ -208,9 +208,9 @@ public static partial class DocumentBuilder
     private static IEnumerable<string> LinuxHints(JsonNode l)
     {
         var failed = Rows(l["services"], "failed").Count();
-        if (failed > 0) yield return Tr($"{failed} failed services");
+        if (failed > 0) yield return failed == 1 ? Tr("1 failed service") : Tr($"{failed} failed services");
         var security = Rows(l["packages"], "updates").Count(u => Bool(u, "security") == true);
-        if (security > 0) yield return Tr($"{security} pending security updates");
+        if (security > 0) yield return security == 1 ? Tr("1 pending security update") : Tr($"{security} pending security updates");
         if (Bool(l["packages"], "rebootRequired") == true) yield return Tr("Reboot pending");
         foreach (var f in Rows(l, "filesystems").Where(f => IsLow(Num(f, "freeBytes"), Num(f, "sizeBytes"))))
             yield return Tr($"low space on {Str(f, "mount")} ({Percent(Num(f, "freeBytes"), Num(f, "sizeBytes"))} free)");

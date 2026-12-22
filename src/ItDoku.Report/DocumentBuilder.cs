@@ -254,8 +254,8 @@ public static partial class DocumentBuilder
 
         var hotfixes = Rows(d, "hotfixes").OrderByDescending(h => Date(h, "InstalledOn") ?? DateTimeOffset.MinValue).ToList();
         var updates = s.Sub("Updates");
-        updates.Paragraph(Tr($"{hotfixes.Count} updates installed, the latest dated "
-                             + $"{DateText(hotfixes.Select(h => Date(h, "InstalledOn")).FirstOrDefault())}."));
+        var latest = DateText(hotfixes.Select(h => Date(h, "InstalledOn")).FirstOrDefault());
+        updates.Paragraph(hotfixes.Count == 1 ? Tr($"1 update installed, dated {latest}.") : Tr($"{hotfixes.Count} updates installed, the latest dated {latest}."));
         updates.Table(["Update", Tr("Kind"), Tr("Installed on")],
             hotfixes.Take(10).Select(h => (IReadOnlyList<string>)[Str(h, "HotFixID") ?? "", Str(h, "Description") ?? "", DateText(Date(h, "InstalledOn"))]),
             Tr("The ten latest updates"));

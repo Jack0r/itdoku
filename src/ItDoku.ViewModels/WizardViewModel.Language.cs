@@ -48,6 +48,10 @@ public sealed partial class WizardViewModel
         ProfileStatus = DnsSuggestStatus = VaultStatus = "";
         ProfileSaveNote = VaultSaveNote = CredentialTemplateNote = "";
         LogoStatus = Tr("No logo.");
+        // Lists with texts are fetched again on request.
+        DnsSuggestions.Clear();
+        KnownPeerItems.Clear();
+        KnownPeersStatus = "";
         OnPropertyChanged(string.Empty);
         LanguageChanged?.Invoke(this, EventArgs.Empty);
     }

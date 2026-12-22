@@ -110,7 +110,7 @@ public static partial class AccessCatalog
         CollectProblem.TimeLimit => Tr("The system responds slowly: in the Project step, increase the \"Time limit per system\" "
                                        + "under \"Advanced\"."),
         CollectProblem.IdentityChanged => Tr("Certificate or SSH host key has changed. If this is intended (e.g. new certificate), "
-                                             + "forget the entry under \"Saved certificates and SSH host keys\" in the Project step "
+                                             + "forget the entry under \"Stored certificates and SSH host keys\" in the Project step "
                                              + "under \"Advanced\" (or itdoku-cli forget); otherwise clarify the cause."),
         _ => "",
     };

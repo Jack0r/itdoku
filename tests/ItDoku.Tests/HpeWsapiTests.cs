@@ -324,6 +324,21 @@ public sealed class HpeWsapiTests
     }
 
     [Fact]
+    public async Task Problems_are_found_in_every_language_of_one_process()
+    {
+        // The app can read one run in English and the next in German: the states must not keep the first language.
+        foreach (var language in new[] { Language.English, Language.German, Language.English })
+        {
+            using var _ = Texts.Use(language);
+            var (output, error, _) = await Collect(new HpeWsapiFake());
+            Assert.Null(error);
+            var problems = string.Join("\n", output.Data["storageapi"]!["problems"]!.AsArray().Select(p => p!.ToString()));
+            Assert.Contains(language == Language.German ? "nicht in Ordnung: " : "not OK: ", problems, StringComparison.Ordinal);
+            Assert.Contains("CPG(s)", problems, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public async Task Without_problems_the_health_stays_open()
     {
         // A system without reported problems still gets no "OK" (WSAPI v1 lacks hardware state).

@@ -197,7 +197,7 @@ public sealed partial class StorageCliCollector : ICollector
             : m.Groups["key"].Value + m.Groups["sep"].Value + ConfigRedactor.Mark + m.Groups["close"].Value);
     }
 
-    [GeneratedRegex(@"(?<key>\b(?:password|passwort|kennwort|passwd|passphrase|secret|community|chap|private[ _-]?key|auth(?:entication)?[ _-]?key|priv(?:acy)?[ _-]?key|api[ _-]?key|token)\b[^:=\[\]\n]{0,40}?)(?<sep>\s*(?::|=)[ \t]*|\s*\[\s*)(?<value>[^\]\n]*?)(?<close>\s*\]|[ \t]*$)",
+    [GeneratedRegex(@"(?<key>\b(?:password|\w*passwort|\w*kennwort|geheimnis|passwd|passphrase|secret|community|chap|private[ _-]?key|auth(?:entication)?[ _-]?key|priv(?:acy)?[ _-]?key|api[ _-]?key|token)\b[^:=\[\]\n]{0,40}?)(?<sep>\s*(?::|=)[ \t]*|\s*\[\s*)(?<value>[^\]\n]*?)(?<close>\s*\]|[ \t]*$)",
         RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex SecretField();
 

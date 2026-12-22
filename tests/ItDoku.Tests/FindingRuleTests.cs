@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using ItDoku.Core;
 using ItDoku.Core.Model;
 using ItDoku.Report;
 
@@ -617,6 +618,18 @@ public sealed class FindingRuleTests
         Assert.Equal(DocumentBuilder.Chapters.Hardware, hit.Chapter);
 
         Assert.Empty(Run(Redfish(RedfishData())));
+    }
+
+    [Fact]
+    public void Keys_do_not_depend_on_the_language()
+    {
+        // Decisions are stored per customer; a run in the other language must find them again.
+        var outputs = Redfish(RedfishData(cpuHealth: "Critical", driveFailurePredicted: true));
+        FindingSuggestion english, german;
+        using (Texts.Use(Language.English)) english = Assert.Single(Run(outputs));
+        using (Texts.Use(Language.German)) german = Assert.Single(Run(outputs));
+        Assert.Equal(english.Key, german.Key);
+        Assert.NotEqual(english.Text, german.Text); // Counter-check: really two languages
     }
 
     [Fact]

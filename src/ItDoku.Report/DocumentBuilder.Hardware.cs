@@ -104,7 +104,7 @@ public static partial class DocumentBuilder
             (Tr("Queried"), DateTimeText(o.CollectedAt)));
 
         var faulty = Faulty(sys, chassis, manager).ToList();
-        if (faulty.Count > 0) s.Note(Tr($"Components with warning or error: {string.Join(", ", faulty)}."));
+        if (faulty.Count > 0) s.Note(Tr($"Components with warning or error: {string.Join(", ", faulty.Select(f => f.Text))}."));
 
         AddProcessorsAndMemory(s, sys);
         AddIfFilled(s, Tr("Storage"), sub => AddStorage(sub, sys));
@@ -131,17 +131,24 @@ public static partial class DocumentBuilder
         if (sub.Blocks.Count > 0 || sub.Subsections.Count > 0) parent.Subsections.Add(sub);
     }
 
-    private static IEnumerable<string> Faulty(JsonNode sys, List<JsonNode> chassis, JsonNode? manager)
+    /// <summary>Faulty components: text for the reader and key without texts in the language of the run.</summary>
+    private static IEnumerable<(string Text, string Key)> Faulty(JsonNode sys, List<JsonNode> chassis, JsonNode? manager)
     {
-        IEnumerable<(string Name, JsonNode Node)> parts = Rows(sys, "processors").Select(p => (Str(p, "socket") ?? "CPU", p))
-            .Concat(Rows(sys, "memory").Select(m => (Str(m, "slot") ?? "DIMM", m)))
+        IEnumerable<(string? Name, string Kind, JsonNode Node)> parts = Rows(sys, "processors").Select(p => (Str(p, "socket"), "CPU", p))
+            .Concat(Rows(sys, "memory").Select(m => (Str(m, "slot"), "DIMM", m)))
             .Concat(Rows(sys, "storage").SelectMany(st => Rows(st, "controllers").Concat(Rows(st, "drives")).Concat(Rows(st, "volumes")))
-                .Select(x => (Str(x, "name") ?? Tr("Storage"), x)))
+                .Select(x => (Str(x, "name"), "Storage", x)))
             .Concat(chassis.SelectMany(c => Rows(c, "powerSupplies").Concat(Rows(c, "fans")).Concat(Rows(c, "temperatures")))
-                .Select(x => (Str(x, "name") ?? Tr("Enclosure"), x)));
-        if (manager is not null) parts = parts.Append(("BMC", manager));
+                .Select(x => (Str(x, "name"), "Enclosure", x)));
+        if (manager is not null) parts = parts.Append(("BMC", "BMC", manager));
         return parts.Where(p => IsBad(Str(p.Node, "health")) || Bool(p.Node, "failurePredicted") == true)
-            .Select(p => $"{p.Name} ({(Bool(p.Node, "failurePredicted") == true ? Tr("failure predicted") : HealthText(Str(p.Node, "health")))})")
+            .Select(p =>
+            {
+                var predicted = Bool(p.Node, "failurePredicted") == true;
+                var health = Str(p.Node, "health");
+                var kind = p.Kind switch { "Storage" => Tr("Storage"), "Enclosure" => Tr("Enclosure"), var k => k };
+                return ($"{p.Name ?? kind} ({(predicted ? Tr("failure predicted") : HealthText(health))})", $"{p.Name ?? p.Kind} ({(predicted ? "predicted" : health)})");
+            })
             .Distinct();
     }
 

@@ -438,14 +438,15 @@ internal static class HpeWsapiReader
 
     // ---------- Problems reported by the system (no thresholds of our own) ----------
 
-    private static readonly HashSet<string> BadState = [State[2], State[3]];
-    private static readonly HashSet<string> BadLink = [LinkState[6], LinkState[11], LinkState[18]];
-    private static readonly HashSet<string> BadFailover = [Failover[3], Failover[5], Failover[6]];
+    // Properties, not fields: the texts depend on the language of the run.
+    private static HashSet<string> BadState => [State[2], State[3]];
+    private static HashSet<string> BadLink => [LinkState[6], LinkState[11], LinkState[18]];
+    private static HashSet<string> BadFailover => [Failover[3], Failover[5], Failover[6]];
     // "new" means inserted, not yet in use: not a problem.
-    private static readonly HashSet<string> BadDisk = [DiskState[2], DiskState[4]];
-    private static readonly HashSet<string> BadRcTarget = [RcTargetStatus[5], RcTargetStatus[6]];
-    private static readonly HashSet<string> BadRcGroup = [RcGroupState[5], RcGroupState[7], RcGroupState[8], RcGroupState[9]];
-    private static readonly HashSet<string> BadRcLink = [RcLinkStatus[4], RcLinkStatus[5], RcLinkStatus[7], RcLinkStatus[8]];
+    private static HashSet<string> BadDisk => [DiskState[2], DiskState[4]];
+    private static HashSet<string> BadRcTarget => [RcTargetStatus[5], RcTargetStatus[6]];
+    private static HashSet<string> BadRcGroup => [RcGroupState[5], RcGroupState[7], RcGroupState[8], RcGroupState[9]];
+    private static HashSet<string> BadRcLink => [RcLinkStatus[4], RcLinkStatus[5], RcLinkStatus[7], RcLinkStatus[8]];
 
     internal static JsonArray Problems(JsonObject data, JsonObject system)
     {

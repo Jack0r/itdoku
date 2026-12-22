@@ -18,6 +18,20 @@ public sealed partial class WizardViewModel
     /// <summary>Stored decisions at opening or last save: suggestions without a decision are "new".</summary>
     private List<FindingChoice> _savedFindings = [];
 
+    /// <summary>
+    /// Suggestions in the language of the run, like its document: the user interface may have another one, and texts and keys
+    /// would no longer match what the document shows.
+    /// </summary>
+    private Task<IReadOnlyList<FindingSuggestion>> SuggestInRunLanguage(CustomerRedaction redaction, IReadOnlyList<Target> targets, IReadOnlyList<CollectorOutput> outputs)
+    {
+        var language = _redactionRun?.Language ?? Texts.Current;
+        return Task.Run(() =>
+        {
+            using var _ = Texts.Use(language);
+            return DocumentRedaction.SuggestFindings(redaction, targets, outputs);
+        });
+    }
+
     public ObservableCollection<RedactionFindingItem> RedactionFindings { get; } = [];
     public ObservableCollection<ManualFindingItem> ManualFindings { get; } = [];
     public ObservableCollection<RedactionThresholdItem> RedactionThresholds { get; } = [];
@@ -97,7 +111,7 @@ public sealed partial class WizardViewModel
         RedactionBusy = true;
         try
         {
-            var suggestions = await Task.Run(() => DocumentRedaction.SuggestFindings(redaction, targets, outputs));
+            var suggestions = await SuggestInRunLanguage(redaction, targets, outputs);
             ShowSuggestions(suggestions, keepFromList: true);
             FindingsStatus = suggestions.Count == 0 ? Tr("Recalculated: no suggestions.") : suggestions.Count == 1 ? Tr("Recalculated: 1 suggestion.") : Tr($"Recalculated: {suggestions.Count} suggestions.");
         }

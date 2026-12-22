@@ -1,4 +1,6 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using ItDoku.Core;
 using ItDoku.Core.Model;
 using ItDoku.Report;
 using ItDoku.ViewModels;
@@ -114,6 +116,35 @@ public sealed partial class WizardViewModelTests
             Assert.StartsWith("Saved", vm.RedactionStatus, StringComparison.Ordinal);
             Assert.DoesNotContain(vm.RedactionFindings, f => f.Text.Contains("zzzqa-srv01", StringComparison.OrdinalIgnoreCase));
             Assert.Equal(FindingState.Reject, FindingOf(vm, "zzzqa-srv02").State);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Findings_of_a_german_run_stay_german_after_recalculating_and_saving()
+    {
+        var (vm, _, root) = CreateForRedaction();
+        try
+        {
+            var run = RedactionRun(root, RedactionSmb1("192.0.2.10", "zzzqa-srv01", "ZZZQA-SN-1"));
+            var path = Path.Combine(run, "run.json");
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(RunInfo.Read(run)! with { Language = Language.German }, RunStore.Json), TestContext.Current.CancellationToken);
+            vm.RunDirectory = run;
+            await vm.OpenRedactionCommand.ExecuteAsync(null);
+            var first = FindingOf(vm, "zzzqa-srv01");
+            var (key, text) = (first.Key, first.Text);
+            Assert.Contains("eingeschaltet", text, StringComparison.Ordinal);
+            first.State = FindingState.Accept;
+
+            await vm.RecalculateFindingsCommand.ExecuteAsync(null);
+            Assert.StartsWith("Recalculated", vm.FindingsStatus, StringComparison.Ordinal); // the interface stays English
+            Assert.Equal((key, text, FindingState.Accept), (FindingOf(vm, "zzzqa-srv01").Key, FindingOf(vm, "zzzqa-srv01").Text, FindingOf(vm, "zzzqa-srv01").State));
+
+            await vm.SaveRedactionCommand.ExecuteAsync(null);
+            Assert.Equal((key, text), (FindingOf(vm, "zzzqa-srv01").Key, FindingOf(vm, "zzzqa-srv01").Text));
         }
         finally
         {

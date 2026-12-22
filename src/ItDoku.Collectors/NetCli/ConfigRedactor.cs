@@ -18,9 +18,14 @@ internal static partial class ConfigRedactor
 
     /// <summary>Words followed by a secret. Whole words; "-" and "_" before them count as separators (message-digest-key, EEM
     /// "_password").</summary>
-    [GeneratedRegex(@"(?<![A-Za-z0-9])(password|passwd|passphrase|secret|secrets|key|key-string|key-hash|community|community-map|psk|pre-shared-key|pre-shared|wpa-psk|wpa-passphrase|cipher|ciphertext|simple|hash|md5|sha|sha1|sha256|sha384|sha512|sha-1|sha-256|sha-512|auth|priv|auth-key|authentication-key|authentication-mode|privacy-mode|encrypted|encrypted-password|encrypted-key|plaintext|private|auth-pass|priv-pass|securityname|shared-secret|local-password|token|authorized-key|public-key|credentials?|keystring|irreversible-cipher)(?=\s|$)",
+    [GeneratedRegex(@"(?<![A-Za-z0-9])(password|passwd|passphrase|secret|secrets|key|key-string|key-hash|community|community-map|psk|pre-shared-key|pre-shared|wpa-psk|wpa-passphrase|cipher|ciphertext|simple|hash|md5|sha|sha1|sha256|sha384|sha512|sha-1|sha-256|sha-512|auth|priv|auth-key|authentication-key|authentication-mode|privacy-mode|encrypted|encrypted-password|encrypted-key|plaintext|private|auth-pass|priv-pass|securityname|shared-secret|local-password|token|authorized-key|public-key|credentials?|keystring|irreversible-cipher|pwd|[a-zäöü]*kennwort|[a-zäöü]*passwort|geheimnis|schlüssel)(?=\s|$)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SecretWord();
+
+    /// <summary>In descriptions also with a separator ("Password: X", "PSK=X"). Only words that hardly mean anything else.</summary>
+    [GeneratedRegex(@"(?<![A-Za-z0-9])(?:[a-zäöü]*(?:password|passphrase|kennwort|passwort)|passwd|pwd|psk|secret|geheimnis|schlüssel)\s*[:=]\s*(?=\S)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SecretWithSeparator();
 
     /// <summary>Hash formats: $1$, $5$, $6$, $8$, $9$ (Cisco), $h$6$, $c$3$ (Comware), *ABC… (MySQL-like).</summary>
     [GeneratedRegex(@"(?:^|[\s""'])(\$[0-9a-z]{1,2}\$[^\s""']*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
@@ -149,6 +154,11 @@ internal static partial class ConfigRedactor
         if (SecretWord().Match(result) is { Success: true } m && result[(m.Index + m.Length)..].Trim().Length > 0)
         {
             result = result[..(m.Index + m.Length)] + " " + Mark;
+            count++;
+        }
+        if (SecretWithSeparator().Match(result) is { Success: true } s && !result.AsSpan(s.Index + s.Length).StartsWith(Mark))
+        {
+            result = result[..(s.Index + s.Length)] + Mark;
             count++;
         }
         var before = result;

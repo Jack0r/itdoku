@@ -131,8 +131,6 @@ public sealed partial class WizardViewModel
     private static RedactionChoices ReadRedactionChoices(string outputRoot, string runDirectory)
     {
         var run = RunInfo.Read(runDirectory) ?? throw new IOException(Tr($"{runDirectory} contains no readable run.json."));
-        // Chapters and suggestions go into the document of this run.
-        using var language = RunInfo.UseLanguage(runDirectory);
         var redaction = CustomerRedactions.Load(outputRoot, run.Customer) ?? new CustomerRedaction { Customer = run.Customer };
         var outputs = RunStore.ReadRaw(runDirectory);
         var targets = RunStore.ReadTargets(runDirectory);
@@ -148,6 +146,8 @@ public sealed partial class WizardViewModel
             globalProblem = Tr($"Company template not readable: {ex.Message} Until it is repaired, the document uses the template "
                                + $"last used for this run; the details here only take effect after that.");
         }
+        // Chapters and suggestions go into the document of this run; messages above are in the language of the user interface.
+        using var language = RunInfo.UseLanguage(runDirectory);
         var plain = DocumentBuilder.Build(run.Customer, outputs, run.Started, targets, ItDoku.Report.Compare.CompareWriter.ReadIndex(runDirectory));
         return new RedactionChoices(run, redaction, DocumentRedaction.ChapterChoices(plain),
             DocumentRedaction.DeviceChoices(redaction, targets, outputs), DocumentRedaction.Unmatched(redaction, targets, outputs),
@@ -368,7 +368,7 @@ public sealed partial class WizardViewModel
         var (runOutputs, runTargets) = (_redactionOutputs, _redactionTargets);
         try
         {
-            ShowSuggestions(await Task.Run(() => DocumentRedaction.SuggestFindings(savedForSuggestions, runTargets, runOutputs)), keepFromList: true);
+            ShowSuggestions(await SuggestInRunLanguage(savedForSuggestions, runTargets, runOutputs), keepFromList: true);
         }
         catch (Exception ex)
         {
@@ -475,7 +475,7 @@ public sealed partial class RedactionDeviceItem(string label, string addresses, 
         InRun ? null : Tr("not in this run"),
         DocumentRedaction.AddressOnly(Facts) ? Tr("identifiable only by its address") : null,
         EnvironmentOnly ? Tr("only queries for the whole environment, they remain in the document") : null,
-        Deselected ? Tr("deselected, only in the list \"Found, but not queried\"") : null,
+        Deselected ? Tr("deselected, only in the list \"Found but not queried\"") : null,
     }.OfType<string>());
     [ObservableProperty] public partial bool Hidden { get; set; }
 }

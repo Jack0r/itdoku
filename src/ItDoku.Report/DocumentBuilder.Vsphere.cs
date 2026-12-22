@@ -45,12 +45,12 @@ public static partial class DocumentBuilder
         var imported = read.Count(o => o.Collector == "rvtools");
         if (read.Count == 0)
         {
-            var tried = new[]
+            section.Paragraph((all.Any(o => o.Collector != "rvtools"), all.Any(o => o.Collector == "rvtools")) switch
             {
-                all.Any(o => o.Collector != "rvtools") ? Tr("not be read from any vCenter or ESXi host") : null,
-                all.Any(o => o.Collector == "rvtools") ? Tr("not be taken from any RVTools export") : null,
-            }.Where(x => x is not null);
-            section.Paragraph(Tr($"Virtualization could {string.Join(Tr(" and "), tried)}."));
+                (true, true) => Tr("Virtualization could not be read: neither from a vCenter or ESXi host nor from an RVTools export."),
+                (_, true) => Tr("Virtualization could not be taken from any RVTools export."),
+                _ => Tr("Virtualization could not be read from any vCenter or ESXi host."),
+            });
         }
         else
             section.Paragraph(ReadText(new[]
