@@ -9,7 +9,7 @@ ports, is described in the [data sheet](data-sheet.md).
 |---|---|
 | Read, never change | Enforced technically in the transport layer, not just by convention |
 | No data to the internet | No telemetry, no update check, no online resources; connections only to the entered address ranges |
-| Portable, no installation | A folder with an EXE, no admin rights needed to start, no traces in the system |
+| Portable, no installation | A folder with an EXE, no admin rights needed to start, leaves no files or settings of its own outside its folder (Windows itself notes started programs, see the data sheet) |
 | Used on a jump host at the customer | Kerberos with the signed-in domain account, suited to AppLocker, results stay on the USB stick |
 | Many vendors | Standards first (Redfish, SNMP, CIM/WinRM, SSH); vendor knowledge in declarative device profiles and small readers |
 | Visible progress | Stream of events "[12/48] srv-dc01 · Windows · reading services …" in the window and in the log |
