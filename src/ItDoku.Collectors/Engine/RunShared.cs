@@ -3,14 +3,14 @@ using System.Collections.Concurrent;
 namespace ItDoku.Collectors.Engine;
 
 /// <summary>
-/// Was ein Auftrag tut, während er auf einen anderen wartet: Parallel-Platz freigeben und das eigene Zeitlimit
-/// anhalten (vorher), beides zurückholen (nachher). Gewartet wird mit dem Abbruch des ganzen Laufs.
+/// What a job does while waiting for another one: release the parallel slot and pause its own time limit (before), get both
+/// back (after). Waiting uses the cancellation of the whole run.
 /// </summary>
 public sealed record SharedWait(Action BeforeWait, Func<Task> AfterWait, CancellationToken WaitToken);
 
 /// <summary>
-/// Abstimmung zwischen den Aufträgen eines Laufs, z. B. damit domänenweite AD-Daten bei mehreren
-/// Domänencontrollern nur einmal gelesen werden. Gilt genau für einen Lauf (keine statischen Daten).
+/// Coordination between the jobs of a run, e.g. so that domain-wide AD data is read only once with several domain controllers.
+/// Applies to exactly one run (no static data).
 /// </summary>
 public sealed class RunShared
 {
@@ -23,12 +23,11 @@ public sealed class RunShared
     private readonly ConcurrentDictionary<string, Slot> _slots = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Führt <paramref name="action"/> für einen Schlüssel höchstens einmal erfolgreich aus. Wer zuerst kommt,
-    /// liest; die übrigen warten. Meldet die Aktion „nicht geschafft“ (<c>false</c>, z. B. Kernabfrage gescheitert)
-    /// oder wirft sie, versucht es der nächste Auftrag selbst: So fehlen die Domänendaten nur, wenn kein
-    /// einziger DC sie liefern konnte.
+    /// Runs <paramref name="action"/> successfully at most once per key. Whoever comes first reads; the others wait. If the
+    /// action reports "not managed" (<c>false</c>, e.g. core query failed) or throws, the next job tries itself: so the domain
+    /// data is only missing if not a single DC could supply it.
     /// </summary>
-    /// <returns><c>true</c>, wenn dieser Aufruf die Aktion ausgeführt hat (auch wenn sie nicht geschafft wurde).</returns>
+    /// <returns><c>true</c> if this call ran the action (even if it did not succeed).</returns>
     public async Task<bool> OnceAsync(string key, Func<Task<bool>> action, CancellationToken ct, SharedWait? wait = null)
     {
         var slot = _slots.GetOrAdd(key, _ => new Slot());
@@ -48,7 +47,7 @@ public sealed class RunShared
                 }
                 finally
                 {
-                    // Auch bei Abbruch: Platz und Zeitlimit zurück, damit der Aufrufer im Gleichgewicht bleibt.
+                    // Also on cancel: slot and time limit back, so that the caller stays balanced.
                     await wait.AfterWait().ConfigureAwait(false);
                 }
             }
@@ -79,26 +78,27 @@ public sealed class RunShared
         }
     }
 
-    /// <summary>Vom Runner vor dem Start: So viele Aufträge dieses Collectors gibt es (siehe <see cref="WaitForAsync"/>).</summary>
+    /// <summary>By the runner before the start: there are this many jobs of this collector (see <see
+    /// cref="WaitForAsync"/>).</summary>
     public void Expect(string collector, int count)
     {
         var group = _groups.GetOrAdd(collector, _ => new CountdownTask(count));
         if (count <= 0) group.Done.TrySetResult();
     }
 
-    /// <summary>Vom Runner am Ende jedes Auftrags, gleich mit welchem Ergebnis.</summary>
+    /// <summary>By the runner at the end of every job, whatever the result.</summary>
     public void Finished(string collector)
     {
         if (_groups.TryGetValue(collector, out var group)) group.One();
     }
 
-    /// <summary>Wartet, bis alle Aufträge des Collectors fertig sind; sofort fertig, wenn es keine gibt.</summary>
+    /// <summary>Waits until all jobs of the collector are finished; done immediately if there are none.</summary>
     public Task WaitForAsync(string collector, CancellationToken ct) =>
         _groups.TryGetValue(collector, out var group) ? group.Done.Task.WaitAsync(ct) : Task.CompletedTask;
 
-    /// <summary>Hinterlegt einen Wert für andere Aufträge (z. B. die Adressen der Hosts, die ein vCenter verwaltet).</summary>
-    /// <param name="replace">Die Quelle eines schon hinterlegten Werts ersetzen (z. B. wer einen Cluster zuletzt gelesen hat,
-    /// nachdem ein verworfener Versuch freigegeben wurde); sonst gilt die erste.</param>
+    /// <summary>Stores a value for other jobs (e.g. the addresses of the hosts a vCenter manages).</summary>
+    /// <param name="replace">Replace the source of an already stored value (e.g. who last read a cluster after a discarded
+    /// attempt was released); otherwise the first applies.</param>
     public void Publish(string key, string value, string source, bool replace = false)
     {
         var values = _published.GetOrAdd(key, _ => new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase));
@@ -106,13 +106,13 @@ public sealed class RunShared
         else values.TryAdd(value, source);
     }
 
-    /// <summary>Hinterlegte Werte mit ihrer Quelle; leer, wenn keine.</summary>
+    /// <summary>Stored values with their source; empty if none.</summary>
     public IReadOnlyDictionary<string, string> Published(string key) =>
         _published.TryGetValue(key, out var values) ? values : new Dictionary<string, string>();
 
     /// <summary>
-    /// Gibt ein erledigtes Ergebnis wieder frei, wenn der Auftrag, der es gelesen hat, seine Daten verwirft
-    /// (Wechsel auf das nächste Zugangsprofil). Sonst fehlte es für den ganzen Lauf.
+    /// Releases a completed result again if the job that read it discards its data (switch to the next credential profile).
+    /// Otherwise it would be missing for the whole run.
     /// </summary>
     public void Release(string key)
     {

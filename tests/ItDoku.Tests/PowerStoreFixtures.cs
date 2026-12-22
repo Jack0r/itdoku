@@ -5,10 +5,10 @@ using ItDoku.Tests.Support;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Nachgebautes Dell PowerStore (REST an 443): Anmelden per GET login_session mit Basic, danach nur das Cookie „auth_cookie“;
-/// Abmelden per POST mit Cookie und Token. Antworten nach dem OpenAPI-Spec 4.1, anonymisiert. Es beachtet „select“ bewusst nicht
-/// und schickt Lockvögel mit (SNMP-Community, CHAP-Kennwort, Kennwort-Hash, unbekannte Felder in extra_details, Kennwort in einer
-/// Beschreibung), damit die Tests zeigen, dass der Leser nur benannte Felder übernimmt.
+/// Simulated Dell PowerStore (REST on 443): log on via GET login_session with Basic, afterwards only the cookie "auth_cookie";
+/// log off via POST with cookie and token. Responses follow the OpenAPI spec 4.1, anonymized. It deliberately ignores "select"
+/// and sends decoys along (SNMP community, CHAP password, password hash, unknown fields in extra_details, password in a
+/// description) so the tests show that the reader takes over only named fields.
 /// </summary>
 internal sealed class PowerStoreFake
 {
@@ -24,13 +24,14 @@ internal sealed class PowerStoreFake
     public ConcurrentQueue<(string Method, string Path, string Query, string Raw)> Requests { get; } = new();
     public ConcurrentQueue<string> Responses { get; } = new();
 
-    /// <summary>Eigene Antwort je Pfad ohne /api/rest/ (z. B. „volume“, auch „login_session“ und „logout“); null heißt die normale Antwort.</summary>
+    /// <summary>Custom response per path without /api/rest/ (e.g. "volume", also "login_session" and "logout"); null means the
+    /// normal response.</summary>
     public Func<string, string?>? Override { get; set; }
 
-    /// <summary>Version im software_installed (steuert, ob die Volumes mit Belegung gelesen werden).</summary>
+    /// <summary>Version in software_installed (controls whether the volumes are read with usage).</summary>
     public string Release { get; set; } = "3.6.0.0";
 
-    /// <summary>Ab der wievielten Anfrage (1 = Anmeldung) die Sitzung mit 401 abgelehnt wird; 0 = nie.</summary>
+    /// <summary>From which request on (1 = logon) the session is rejected with 401; 0 = never.</summary>
     public int RejectFrom { get; set; }
 
     public string Respond(string raw)

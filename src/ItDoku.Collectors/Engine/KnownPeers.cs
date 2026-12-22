@@ -5,17 +5,17 @@ using ItDoku.Transports.Ssh;
 
 namespace ItDoku.Collectors.Engine;
 
-/// <summary>Ein gespeicherter Fingerabdruck: TLS-Zertifikat (Adresse:Port) oder SSH-Host-Schlüssel (Adresse).</summary>
+/// <summary>A stored fingerprint: TLS certificate (address:port) or SSH host key (address).</summary>
 public sealed record KnownPeer(string Kind, string Key, string Fingerprint)
 {
-    public const string Tls = "TLS-Zertifikat";
-    public const string Ssh = "SSH-Host-Schlüssel";
+    public static string Tls => Tr("TLS certificate");
+    public static string Ssh => Tr("SSH host key");
 }
 
 /// <summary>
-/// Gespeicherte Zertifikate und Host-Schlüssel eines Kunden anzeigen und vergessen (Oberfläche und CLI über dieselbe Stelle).
-/// Vergessen heißt: Beim nächsten Kontakt gilt das Gerät wieder als neu und wird ungeprüft gespeichert. Nur, wenn der Wechsel
-/// bekannt ist (Firmware-Update, neues Zertifikat, HA-Partner); sonst bleibt der Abbruch der richtige Schutz.
+/// Show and forget a customer's stored certificates and host keys (UI and CLI through the same place).
+/// Forgetting means: on the next contact the device counts as new again and is stored unverified. Only if the change is known
+/// (firmware update, new certificate, HA partner); otherwise aborting remains the right protection.
 /// </summary>
 public static class KnownPeers
 {
@@ -29,7 +29,7 @@ public static class KnownPeers
         ];
     }
 
-    /// <returns>Zahl der vergessenen Einträge.</returns>
+    /// <returns>Number of forgotten entries.</returns>
     public static int Forget(string outputRoot, string customer, IEnumerable<KnownPeer> peers)
     {
         var dir = RunStore.CustomerDirectory(outputRoot, customer);
@@ -39,13 +39,13 @@ public static class KnownPeers
     }
 
     /// <summary>
-    /// Einträge zu einer Angabe aus der CLI: „Adresse:Port“ trifft genau ein Zertifikat, eine bloße Adresse alle Zertifikate
-    /// dieser Adresse und ihren SSH-Host-Schlüssel.
+    /// Entries for a CLI argument: "address:port" matches exactly one certificate, a bare address all certificates of this
+    /// address and its SSH host key.
     /// </summary>
     public static IReadOnlyList<KnownPeer> Matching(IReadOnlyList<KnownPeer> peers, string target)
     {
         var t = target.Trim();
-        // Genau nur bei Zertifikaten (Adresse:Port); eine bloße Adresse ist auch der Schlüssel des SSH-Eintrags und meint alles.
+        // Exact only for certificates (address:port); a bare address is also the key of the SSH entry and means everything.
         var exact = peers.Where(p => p.Kind == KnownPeer.Tls && string.Equals(p.Key, t, StringComparison.OrdinalIgnoreCase)).ToList();
         if (exact.Count > 0) return exact;
         var host = TlsCertificateStore.NormalizeHost(t);

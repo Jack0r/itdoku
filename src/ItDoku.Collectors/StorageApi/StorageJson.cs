@@ -8,17 +8,18 @@ using ItDoku.Collectors.StorageCli;
 namespace ItDoku.Collectors.StorageApi;
 
 /// <summary>
-/// JSON-Hilfen der Speicher-API-Leser: nur benannte Felder, Texte gekürzt und ohne Steuerzeichen, Freitexte geschwärzt wie
-/// bei den Speicher-CLIs. Gemeinsam für alle Hersteller, damit Kürzen, Schwärzen und Größenangaben überall gleich sind.
+/// JSON helpers of the storage API readers: only named fields, texts truncated and without control characters, free text
+/// redacted as with the storage CLIs. Shared across all vendors so that truncation, redaction and size values are the same
+/// everywhere.
 /// </summary>
 internal static class StorageJson
 {
     internal static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-    /// <summary>Höchstlänge eines übernommenen Textes (Kommentare, Ereignisse).</summary>
+    /// <summary>Maximum length of a text taken over (comments, events).</summary>
     internal const int MaxText = 500;
 
-    /// <summary>Wert unter einem Punkt-Pfad („space.block_storage.size“) durch Objekte hindurch; null, wenn ein Teil fehlt.</summary>
+    /// <summary>Value under a dot path ("space.block_storage.size") through objects; null if a part is missing.</summary>
     internal static JsonElement? At(JsonElement e, string path)
     {
         foreach (var part in path.Split('.'))
@@ -28,7 +29,7 @@ internal static class StorageJson
         return e;
     }
 
-    /// <summary>Text, Zahl oder Wahrheitswert als Text (gekürzt); Objekte und Listen nie.</summary>
+    /// <summary>Text, number or boolean as text (truncated); never objects and lists.</summary>
     internal static string? Text(JsonElement e, string path) => At(e, path) is { } v ? v.ValueKind switch
     {
         JsonValueKind.String => Clean(v.GetString()),
@@ -38,7 +39,8 @@ internal static class StorageJson
         _ => null,
     } : null;
 
-    /// <summary>Freitext geschwärzt wie die Kommentare der Firewalls (auch „Kennwort Sommer2024“ ohne Trennzeichen); geschwärzt wird vor dem Kürzen, damit kein halbes Geheimnis stehen bleibt.</summary>
+    /// <summary>Free text redacted like the firewall comments (including "Kennwort Sommer2024" without a separator); redaction
+    /// happens before truncation so that no half secret remains.</summary>
     internal static string? Redacted(JsonElement e, string path) =>
         At(e, path) is { ValueKind: JsonValueKind.String } v && v.GetString() is { } raw && !string.IsNullOrWhiteSpace(raw)
             ? Clean(Firewall.FirewallData.RedactFree(raw))
@@ -56,11 +58,11 @@ internal static class StorageJson
     internal static IEnumerable<JsonElement> Items(JsonElement e, string path) =>
         At(e, path) is { ValueKind: JsonValueKind.Array } a ? a.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object) : [];
 
-    /// <summary>Ein Feld aus jedem Eintrag einer Liste, verbunden.</summary>
+    /// <summary>One field from every entry of a list, joined.</summary>
     internal static string? Names(JsonElement e, string path, string field) =>
         string.Join(", ", Items(e, path).Select(x => Text(x, field)).Where(x => x is not null)) is { Length: > 0 } s ? s : null;
 
-    /// <summary>Liste einfacher Werte („dns_domains“, „services“), verbunden.</summary>
+    /// <summary>List of simple values ("dns_domains", "services"), joined.</summary>
     internal static string? Strings(JsonElement e, string path) =>
         At(e, path) is { ValueKind: JsonValueKind.Array } a
         && string.Join(", ", a.EnumerateArray().Where(x => x.ValueKind is JsonValueKind.String or JsonValueKind.Number)
@@ -78,10 +80,10 @@ internal static class StorageJson
     internal static string? Size(long? bytes) => bytes is >= 0 ? ProfileReader.Bytes(bytes.Value) : null;
 
     internal static string? Percent(long? used, long? size) =>
-        used is >= 0 && size is > 0 ? ((decimal)used.Value * 100 / size.Value).ToString("0", CultureInfo.GetCultureInfo("de-DE")) + " %" : null;
+        used is >= 0 && size is > 0 ? ((decimal)used.Value * 100 / size.Value).ToString("0", Texts.Culture) + " %" : null;
 
     internal static string? Uptime(long? seconds) => seconds is >= 0
-        ? (seconds.Value / 86400) is var days && days == 1 ? "1 Tag" : $"{days.ToString(Inv)} Tage"
+        ? (seconds.Value / 86400) is var days && days == 1 ? Tr("1 day") : Tr($"{days.ToString(Inv)} days")
         : null;
 
     internal static string? Join(string separator, params string?[] parts) =>

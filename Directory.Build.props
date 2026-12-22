@@ -5,17 +5,23 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>
-    <!-- Paketversionen über Lock-Dateien festnageln; CI/Release mit locked mode -->
+    <!-- Pin package versions via lock files; CI/release with locked mode -->
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <Company>ItDoku</Company>
     <Product>ItDoku</Product>
     <Version>0.1.0</Version>
-    <NeutralLanguage>de-DE</NeutralLanguage>
+    <NeutralLanguage>en</NeutralLanguage>
   </PropertyGroup>
-  <!-- Das Paket wird für win-x64 veröffentlicht (build/publish.ps1). Alle Projekte, die darin landen, halten die
-       RID-Pakete (PowerShell, MMI) in ihrer Lock-Datei fest; sonst schreibt erst der Paketbau sie in die Lock-Dateien
-       der Bibliotheken und Build und Paketbau wechseln die Dateien hin und her. Das Testprojekt wird nie veröffentlicht. -->
+  <!-- The package is published for win-x64 (build/publish.ps1). All projects that end up in it record the
+       RID packages (PowerShell, MMI) in their lock file; otherwise only the package build would write them into the
+       lock files of the libraries, and build and package build would switch the files back and forth. The test project
+       is never published. -->
   <PropertyGroup Condition="'$(MSBuildProjectName)' != 'ItDoku.Tests'">
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
   </PropertyGroup>
+  <!-- Tr("English text") without a class name in front, in every project of the program. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' != 'ItDoku.Tests'">
+    <Using Include="ItDoku.Core" />
+    <Using Include="ItDoku.Core.Texts" Static="true" />
+  </ItemGroup>
 </Project>

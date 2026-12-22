@@ -1,11 +1,11 @@
 namespace ItDoku.Core;
 
-/// <summary>Texte, an denen Transport, Collector und Bericht dieselbe Lage erkennen.</summary>
+/// <summary>Texts by which transport, collector and report recognize the same situation.</summary>
 public static class SnmpTexts
 {
     /// <summary>
-    /// Kennzeichen „das Gerät hat nicht geantwortet“ in Fehlermeldungen: Der Bericht fasst solche Ziele in einem Absatz
-    /// zusammen, statt jedes als Fehler aufzuführen (viele gefundene Systeme haben schlicht kein SNMP).
+    /// Marker "the device did not answer" in error messages: the report summarizes such targets in one paragraph instead of
+    /// listing each as an error (many discovered systems simply have no SNMP).
     /// </summary>
-    public const string NoAnswer = "keine SNMP-Antwort";
+    public static string NoAnswer => Tr("no SNMP response");
 }

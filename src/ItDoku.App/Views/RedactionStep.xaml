@@ -1,25 +1,26 @@
 <UserControl x:Class="ItDoku.App.Views.RedactionStep"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:ItDoku.App"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="clr-namespace:ItDoku.ViewModels;assembly=ItDoku.ViewModels"
              mc:Ignorable="d" d:DataContext="{d:DesignInstance Type=vm:WizardViewModel}">
     <ScrollViewer AutomationProperties.AutomationId="RedactionScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel MaxWidth="1060" HorizontalAlignment="Left" Margin="0,0,12,0">
-            <TextBlock Style="{StaticResource Eyebrow}" Text="SCHRITT 06" />
-            <TextBlock Style="{StaticResource Heading}" Text="Redaktion" />
+            <TextBlock Style="{StaticResource Eyebrow}" Text="{local:Tr 'STEP 06'}" />
+            <TextBlock Style="{StaticResource Heading}" Text="{local:Tr 'Editing'}" />
             <TextBlock AutomationProperties.AutomationId="RedactionRun" Style="{StaticResource Hint}" Text="{Binding RedactionRunLabel}" />
             <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap"
-                       Text="Gilt für alle Läufe dieses Kunden und wird im Kundenordner gespeichert (redaktion.json), nicht im Dokument: Ein neuer Lauf übernimmt sie. „Speichern und neu erzeugen“ schreibt das Dokument dieses Laufs neu." />
+                       Text="{local:Tr 'Applies to all runs of this customer and is stored in the customer folder (edits.json), not in the document: a new run takes it over. &quot;Save and regenerate&quot; rewrites the document of this run.'}" />
 
             <Border Style="{StaticResource Card}">
                 <StackPanel>
-                    <TextBlock Style="{StaticResource CardTitle}" Text="Einleitung" />
-                    <TextBox AutomationProperties.AutomationId="RedactionIntroduction" AutomationProperties.Name="Einleitung"
+                    <TextBlock Style="{StaticResource CardTitle}" Text="{local:Tr 'Introduction'}" />
+                    <TextBox AutomationProperties.AutomationId="RedactionIntroduction" AutomationProperties.Name="{local:Tr 'Introduction'}"
                              Text="{Binding RedactionIntroduction, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap"
                              MinHeight="84" VerticalScrollBarVisibility="Auto" Margin="0,4,0,4" />
-                    <TextBlock Style="{StaticResource Hint}" Text="Steht als erstes Kapitel im Dokument; leer: kein Kapitel. Jede Zeile wird ein Absatz." />
+                    <TextBlock Style="{StaticResource Hint}" Text="{local:Tr 'Appears as the first chapter in the document; empty: no chapter. Each line becomes a paragraph.'}" />
                 </StackPanel>
             </Border>
 
@@ -31,111 +32,111 @@
                 </Grid.ColumnDefinitions>
                 <Border Style="{StaticResource Card}" DataContext="{Binding CustomerContact}">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource CardTitle}" Text="Ansprechpartner beim Kunden" />
+                        <TextBlock Style="{StaticResource CardTitle}" Text="{local:Tr 'Contacts at the customer'}" />
                         <TextBlock Style="{StaticResource Label}" Text="Name" />
-                        <TextBox AutomationProperties.AutomationId="CustomerContactName" AutomationProperties.Name="Ansprechpartner Kunde Name" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" />
-                        <TextBlock Style="{StaticResource Label}" Text="Funktion" />
-                        <TextBox AutomationProperties.Name="Ansprechpartner Kunde Funktion" Text="{Binding Role, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" />
-                        <TextBlock Style="{StaticResource Label}" Text="Telefon" />
-                        <TextBox AutomationProperties.Name="Ansprechpartner Kunde Telefon" Text="{Binding Phone, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" />
+                        <TextBox AutomationProperties.AutomationId="CustomerContactName" AutomationProperties.Name="{local:Tr 'Customer contact name'}" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" />
+                        <TextBlock Style="{StaticResource Label}" Text="{local:Tr 'Job title'}" />
+                        <TextBox AutomationProperties.Name="{local:Tr 'Customer contact role'}" Text="{Binding Role, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" />
+                        <TextBlock Style="{StaticResource Label}" Text="{local:Tr 'Phone'}" />
+                        <TextBox AutomationProperties.Name="{local:Tr 'Customer contact phone'}" Text="{Binding Phone, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" />
                         <TextBlock Style="{StaticResource Label}" Text="E-Mail" />
-                        <TextBox AutomationProperties.Name="Ansprechpartner Kunde E-Mail" Text="{Binding Email, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" />
+                        <TextBox AutomationProperties.Name="{local:Tr 'Customer contact email'}" Text="{Binding Email, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" />
                     </StackPanel>
                 </Border>
                 <Border Grid.Column="2" Style="{StaticResource Card}" DataContext="{Binding ProviderContact}">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource CardTitle}" Text="Ansprechpartner beim Dienstleister" />
+                        <TextBlock Style="{StaticResource CardTitle}" Text="{local:Tr 'Contacts at the service provider'}" />
                         <TextBlock Style="{StaticResource Label}" Text="Name" />
-                        <TextBox AutomationProperties.Name="Ansprechpartner Dienstleister Name" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" />
-                        <TextBlock Style="{StaticResource Label}" Text="Funktion" />
-                        <TextBox AutomationProperties.Name="Ansprechpartner Dienstleister Funktion" Text="{Binding Role, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" />
-                        <TextBlock Style="{StaticResource Label}" Text="Telefon" />
-                        <TextBox AutomationProperties.Name="Ansprechpartner Dienstleister Telefon" Text="{Binding Phone, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" />
+                        <TextBox AutomationProperties.Name="{local:Tr 'Service provider contact name'}" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" />
+                        <TextBlock Style="{StaticResource Label}" Text="{local:Tr 'Job title'}" />
+                        <TextBox AutomationProperties.Name="{local:Tr 'Service provider contact role'}" Text="{Binding Role, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" />
+                        <TextBlock Style="{StaticResource Label}" Text="{local:Tr 'Phone'}" />
+                        <TextBox AutomationProperties.Name="{local:Tr 'Service provider contact phone'}" Text="{Binding Phone, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" />
                         <TextBlock Style="{StaticResource Label}" Text="E-Mail" />
-                        <TextBox AutomationProperties.Name="Ansprechpartner Dienstleister E-Mail" Text="{Binding Email, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" />
+                        <TextBox AutomationProperties.Name="{local:Tr 'Service provider contact email'}" Text="{Binding Email, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" />
                     </StackPanel>
                 </Border>
             </Grid>
-            <TextBlock Style="{StaticResource Hint}" Text="Ansprechpartner ohne Namen stehen nicht im Dokument. Die Angaben sind personenbezogen und bleiben im Kundenordner." Margin="0,0,0,8" />
+            <TextBlock Style="{StaticResource Hint}" Text="{local:Tr 'Contacts without a name do not appear in the document. The details are personal data and stay in the customer folder.'}" Margin="0,0,0,8" />
 
             <Border Style="{StaticResource Card}">
                 <StackPanel>
-                    <TextBlock Style="{StaticResource CardTitle}" Text="Logo des Kunden" />
+                    <TextBlock Style="{StaticResource CardTitle}" Text="{local:Tr 'Customer\'s logo'}" />
                     <TextBlock AutomationProperties.AutomationId="LogoStatus" Text="{Binding LogoStatus}" TextWrapping="Wrap" Margin="0,0,0,8" />
                     <WrapPanel>
-                        <Button Content="Logo wählen …" Command="{Binding ChooseLogoCommand}" Margin="0,0,8,6" />
-                        <Button Content="Logo entfernen" Command="{Binding RemoveLogoCommand}" Margin="0,0,8,6" />
+                        <Button Content="{local:Tr 'Choose logo …'}" Command="{Binding ChooseLogoCommand}" Margin="0,0,8,6" />
+                        <Button Content="{local:Tr 'Remove logo'}" Command="{Binding RemoveLogoCommand}" Margin="0,0,8,6" />
                     </WrapPanel>
-                    <TextBlock Style="{StaticResource Hint}" Text="PNG oder JPEG, höchstens 2 MB. Steht über dem Titel (Word höchstens 6 × 3 cm)." />
+                    <TextBlock Style="{StaticResource Hint}" Text="{local:Tr 'PNG or JPEG, at most 2 MB. Appears above the title (in Word at most 6 × 3 cm).'}" />
                 </StackPanel>
             </Border>
 
             <Border Style="{StaticResource Card}" AutomationProperties.AutomationId="RedactionCompany" DataContext="{Binding RedactionCompany}">
                 <StackPanel>
-                    <TextBlock Style="{StaticResource CardTitle}" Text="Firmenangaben für diesen Kunden" />
-                    <TextBlock Style="{StaticResource Hint}" Text="Überschreibt die Firmenvorlage nur für diesen Kunden (z. B. ein anderer Standort oder eine andere Farbe). Leere Felder übernehmen die Firmenvorlage." />
+                    <TextBlock Style="{StaticResource CardTitle}" Text="{local:Tr 'Company details for this customer'}" />
+                    <TextBlock Style="{StaticResource Hint}" Text="{local:Tr 'Overrides the company template for this customer only (e.g. a different location or color). Empty fields use the company template.'}" />
                     <TextBlock Style="{StaticResource HintWarning}" Text="{Binding GlobalProblem}" Visibility="{Binding GlobalProblem, Converter={StaticResource TextVisible}}" />
-                    <TextBlock Style="{StaticResource Label}" Text="Firmenname" />
-                    <TextBox AutomationProperties.AutomationId="RedactionCompanyName" AutomationProperties.Name="Firmenname für diesen Kunden" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,2" />
+                    <TextBlock Style="{StaticResource Label}" Text="{local:Tr 'Company name'}" />
+                    <TextBox AutomationProperties.AutomationId="RedactionCompanyName" AutomationProperties.Name="{local:Tr 'Company name for this customer'}" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,2" />
                     <TextBlock Style="{StaticResource Hint}" Text="{Binding NameHint}" Margin="0,0,0,8" />
-                    <TextBlock Style="{StaticResource Label}" Text="Anschrift" />
-                    <TextBox AutomationProperties.Name="Anschrift für diesen Kunden" Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="52" Margin="0,4,0,2" />
+                    <TextBlock Style="{StaticResource Label}" Text="{local:Tr 'Postal address'}" />
+                    <TextBox AutomationProperties.Name="{local:Tr 'Postal address for this customer'}" Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="52" Margin="0,4,0,2" />
                     <TextBlock Style="{StaticResource Hint}" Text="{Binding AddressHint}" Margin="0,0,0,8" />
-                    <TextBlock Style="{StaticResource Label}" Text="Telefon" />
-                    <TextBox AutomationProperties.Name="Telefon für diesen Kunden" Text="{Binding Phone, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,2" />
+                    <TextBlock Style="{StaticResource Label}" Text="{local:Tr 'Phone'}" />
+                    <TextBox AutomationProperties.Name="{local:Tr 'Phone for this customer'}" Text="{Binding Phone, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,2" />
                     <TextBlock Style="{StaticResource Hint}" Text="{Binding PhoneHint}" Margin="0,0,0,8" />
                     <TextBlock Style="{StaticResource Label}" Text="E-Mail" />
-                    <TextBox AutomationProperties.Name="E-Mail für diesen Kunden" Text="{Binding Email, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,2" />
+                    <TextBox AutomationProperties.Name="{local:Tr 'Email for this customer'}" Text="{Binding Email, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,2" />
                     <TextBlock Style="{StaticResource Hint}" Text="{Binding EmailHint}" Margin="0,0,0,8" />
                     <TextBlock Style="{StaticResource Label}" Text="Web" />
-                    <TextBox AutomationProperties.Name="Web für diesen Kunden" Text="{Binding Web, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,2" />
+                    <TextBox AutomationProperties.Name="{local:Tr 'Website for this customer'}" Text="{Binding Web, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,2" />
                     <TextBlock Style="{StaticResource Hint}" Text="{Binding WebHint}" Margin="0,0,0,8" />
-                    <TextBlock Style="{StaticResource Label}" Text="Akzentfarbe" />
+                    <TextBlock Style="{StaticResource Label}" Text="{local:Tr 'Accent color'}" />
                     <DockPanel Margin="0,4,0,2">
                         <Border DockPanel.Dock="Right" Width="28" Height="28" CornerRadius="4" Margin="8,0,0,0" BorderBrush="{StaticResource LsStroke}" BorderThickness="1"
-                                Background="{Binding UsedColor, TargetNullValue=Transparent}" ToolTip="Verwendete Farbe" AutomationProperties.Name="Verwendete Farbe" />
+                                Background="{Binding UsedColor, TargetNullValue=Transparent}" ToolTip="{local:Tr 'Color used'}" AutomationProperties.Name="{local:Tr 'Color used'}" />
                         <Border DockPanel.Dock="Right" Width="28" Height="28" CornerRadius="4" Margin="8,0,0,0" BorderBrush="{StaticResource LsStroke}" BorderThickness="1"
-                                Background="{Binding ColorPreview, TargetNullValue=Transparent}" ToolTip="Eingegebene Farbe" AutomationProperties.Name="Eingegebene Farbe" />
-                        <TextBox AutomationProperties.AutomationId="RedactionCompanyColor" AutomationProperties.Name="Akzentfarbe für diesen Kunden" Text="{Binding AccentColor, UpdateSourceTrigger=PropertyChanged}"
+                                Background="{Binding ColorPreview, TargetNullValue=Transparent}" ToolTip="{local:Tr 'Color entered'}" AutomationProperties.Name="{local:Tr 'Color entered'}" />
+                        <TextBox AutomationProperties.AutomationId="RedactionCompanyColor" AutomationProperties.Name="{local:Tr 'Accent color for this customer'}" Text="{Binding AccentColor, UpdateSourceTrigger=PropertyChanged}"
                                  FontFamily="{StaticResource Mono}" MaxWidth="160" HorizontalAlignment="Left" Margin="0" />
                     </DockPanel>
                     <TextBlock Style="{StaticResource Hint}" Text="{Binding ColorNote}" Margin="0,2,0,8" />
-                    <TextBlock Style="{StaticResource Label}" Text="Vertraulichkeitsvermerk" />
-                    <TextBox AutomationProperties.Name="Vertraulichkeitsvermerk für diesen Kunden" Text="{Binding Confidentiality, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding ConfidentialityEnabled}" Margin="0,4,0,2" />
+                    <TextBlock Style="{StaticResource Label}" Text="{local:Tr 'Confidentiality notice'}" />
+                    <TextBox AutomationProperties.Name="{local:Tr 'Confidentiality notice for this customer'}" Text="{Binding Confidentiality, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding ConfidentialityEnabled}" Margin="0,4,0,2" />
                     <TextBlock Style="{StaticResource Hint}" Text="{Binding ConfidentialityHint}" Margin="0,0,0,8" />
-                    <CheckBox AutomationProperties.AutomationId="RedactionNoConfidentiality" Content="Kein Vertraulichkeitsvermerk für diesen Kunden" IsChecked="{Binding NoConfidentiality}" Margin="0,0,0,6" />
-                    <CheckBox AutomationProperties.AutomationId="RedactionNoCompanyLogo" Content="Kein Firmenlogo für diesen Kunden" IsChecked="{Binding NoLogo}" Margin="0,0,0,10" />
-                    <TextBlock Style="{StaticResource Label}" Text="Eigenes Firmenlogo" />
+                    <CheckBox AutomationProperties.AutomationId="RedactionNoConfidentiality" Content="{local:Tr 'No confidentiality notice for this customer'}" IsChecked="{Binding NoConfidentiality}" Margin="0,0,0,6" />
+                    <CheckBox AutomationProperties.AutomationId="RedactionNoCompanyLogo" Content="{local:Tr 'No company logo for this customer'}" IsChecked="{Binding NoLogo}" Margin="0,0,0,10" />
+                    <TextBlock Style="{StaticResource Label}" Text="{local:Tr 'Separate company logo'}" />
                     <TextBlock AutomationProperties.AutomationId="CompanyLogoStatus" Text="{Binding DataContext.CompanyLogoStatus, RelativeSource={RelativeSource AncestorType=UserControl}}" TextWrapping="Wrap" Margin="0,4,0,8" />
                     <WrapPanel>
-                        <Button Content="Firmenlogo wählen …" Command="{Binding DataContext.ChooseCompanyLogoCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" Margin="0,0,8,6" />
-                        <Button Content="Firmenlogo entfernen" Command="{Binding DataContext.RemoveCompanyLogoCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" Margin="0,0,8,6" />
+                        <Button Content="{local:Tr 'Choose company logo …'}" Command="{Binding DataContext.ChooseCompanyLogoCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" Margin="0,0,8,6" />
+                        <Button Content="{local:Tr 'Remove company logo'}" Command="{Binding DataContext.RemoveCompanyLogoCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" Margin="0,0,8,6" />
                     </WrapPanel>
-                    <TextBlock Style="{StaticResource Hint}" Text="Wird mit „Speichern und neu erzeugen“ übernommen." Margin="0,0,0,0" />
+                    <TextBlock Style="{StaticResource Hint}" Text="{local:Tr 'Applied with &quot;Save and regenerate&quot;.'}" Margin="0,0,0,0" />
                 </StackPanel>
             </Border>
 
             <Border Style="{StaticResource Card}" AutomationProperties.AutomationId="RedactionChapters">
                 <StackPanel>
-                    <TextBlock Style="{StaticResource CardTitle}" Text="Kapitel" />
-                    <TextBlock Style="{StaticResource Hint}" Text="Kapitel dieses Laufs. Ausgeblendete Kapitel fehlen im Dokument; Einleitung und Bewertung stehen am Anfang bzw. am Ende des Kapitels." />
+                    <TextBlock Style="{StaticResource CardTitle}" Text="{local:Tr 'Chapters'}" />
+                    <TextBlock Style="{StaticResource Hint}" Text="{local:Tr 'Chapters of this run. Hidden chapters are left out of the document; introduction and assessment appear at the start and end of the chapter.'}" />
                     <ItemsControl ItemsSource="{Binding RedactionChapters}" Margin="0,6,0,0">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Expander Margin="0,0,0,6">
                                     <Expander.Header>
                                         <StackPanel Orientation="Horizontal">
-                                            <CheckBox Content="Ausblenden" IsChecked="{Binding Hidden}" AutomationProperties.Name="{Binding Title, StringFormat=Kapitel {0} ausblenden}" Margin="0,0,12,0" />
+                                            <CheckBox Content="{local:Tr 'Hide'}" IsChecked="{Binding Hidden}" AutomationProperties.Name="{Binding Title, StringFormat={local:Tr 'Hide {0} chapter'}}" Margin="0,0,12,0" />
                                             <TextBlock Text="{Binding Title}" VerticalAlignment="Center" FontWeight="SemiBold" />
                                         </StackPanel>
                                     </Expander.Header>
                                     <StackPanel Margin="0,6,0,0">
-                                        <TextBlock Style="{StaticResource Label}" Text="Einleitung des Kapitels" />
+                                        <TextBlock Style="{StaticResource Label}" Text="{local:Tr 'Chapter introduction'}" />
                                         <TextBox Text="{Binding Introduction, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="52"
-                                                 AutomationProperties.Name="{Binding Title, StringFormat=Einleitung {0}}" Margin="0,4,0,4" />
-                                        <TextBlock Style="{StaticResource Label}" Text="Bewertung" />
+                                                 AutomationProperties.Name="{Binding Title, StringFormat={local:Tr 'Introduction {0}'}}" Margin="0,4,0,4" />
+                                        <TextBlock Style="{StaticResource Label}" Text="{local:Tr 'Assessment'}" />
                                         <TextBox Text="{Binding Assessment, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="52"
-                                                 AutomationProperties.Name="{Binding Title, StringFormat=Bewertung {0}}" Margin="0,4,0,4" />
+                                                 AutomationProperties.Name="{Binding Title, StringFormat={local:Tr 'Assessment {0}'}}" Margin="0,4,0,4" />
                                     </StackPanel>
                                 </Expander>
                             </DataTemplate>
@@ -146,22 +147,22 @@
 
             <Border Style="{StaticResource Card}" AutomationProperties.AutomationId="RedactionDevices">
                 <StackPanel>
-                    <TextBlock Style="{StaticResource CardTitle}" Text="Geräte" />
+                    <TextBlock Style="{StaticResource CardTitle}" Text="{local:Tr 'Devices'}" />
                     <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap"
-                               Text="Ein ausgeblendetes Gerät verliert seinen eigenen Abschnitt, seine Zeilen in den Übersichten, seinen Knoten auf der Karte und seine Konfigurationsdateien neben dem Dokument. Listen anderer Systeme (vCenter-Hosts, Domänencontroller, Clusterknoten, LLDP-Nachbarn) können es weiter nennen; Kapitel für die ganze Umgebung (Active Directory, vSphere, Veeam, WLAN, Proxmox) bleiben, auch wenn sie über dieses Gerät gelesen wurden. Die Rohdaten im Laufordner bleiben unverändert; ein neuer Änderungsbericht zu diesem Lauf lässt ausgeblendete Geräte weg. Wiedererkannt wird wie im Laufvergleich (Seriennummer, MAC, Name, Adresse), auch nach einer neuen Adresse; unter derselben Adresse mit anderem Namen gilt ein Gerät als ein anderes." />
-                    <DataGrid AutomationProperties.AutomationId="RedactionDevicesGrid" AutomationProperties.Name="Geräte" ItemsSource="{Binding RedactionDevices}"
+                               Text="{local:Tr 'A hidden device loses its own section, its rows in the overviews, its node on the map and its configuration files next to the document. Lists from other systems (vCenter hosts, domain controllers, cluster nodes, LLDP neighbors) may still name it; chapters covering the whole environment (Active Directory, vSphere, Veeam, WLAN, Proxmox) remain, even if they were read through this device. The raw data in the run folder stays unchanged; a new change report for this run leaves out hidden devices. Devices are recognized as in the run comparison (serial number, MAC, name, address), even after getting a new address; a device at the same address with a different name counts as a different one.'}" />
+                    <DataGrid AutomationProperties.AutomationId="RedactionDevicesGrid" AutomationProperties.Name="{local:Tr 'Devices'}" ItemsSource="{Binding RedactionDevices}"
                               AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" MaxHeight="320" Margin="0,6,0,0">
                         <DataGrid.Columns>
-                            <DataGridTemplateColumn Header="Ausblenden" Width="Auto">
+                            <DataGridTemplateColumn Header="{local:Tr 'Hide'}" Width="Auto">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <CheckBox IsChecked="{Binding Hidden, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" MinWidth="0"
-                                                  AutomationProperties.Name="{Binding Label, StringFormat={}{0} ausblenden}" />
+                                                  AutomationProperties.Name="{Binding Label, StringFormat={local:Tr 'Hide {0} from document'}}" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTextColumn Header="Gerät" Binding="{Binding Label, Mode=OneWay}" Width="220" IsReadOnly="True" />
-                            <DataGridTextColumn Header="Adressen" Binding="{Binding Addresses, Mode=OneWay}" Width="*" IsReadOnly="True" />
+                            <DataGridTextColumn Header="{local:Tr 'Device'}" Binding="{Binding Label, Mode=OneWay}" Width="220" IsReadOnly="True" />
+                            <DataGridTextColumn Header="{local:Tr 'Addresses'}" Binding="{Binding Addresses, Mode=OneWay}" Width="*" IsReadOnly="True" />
                             <DataGridTextColumn Header="" Binding="{Binding Note, Mode=OneWay}" Width="150" IsReadOnly="True" />
                         </DataGrid.Columns>
                     </DataGrid>
@@ -170,49 +171,49 @@
 
             <Border Style="{StaticResource Card}" AutomationProperties.AutomationId="RedactionFindings">
                 <StackPanel>
-                    <TextBlock Style="{StaticResource CardTitle}" Text="Befunde" />
+                    <TextBlock Style="{StaticResource CardTitle}" Text="{local:Tr 'Findings'}" />
                     <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap"
-                               Text="Vorschläge aus den Daten dieses Laufs. Ins Kapitel „Befunde und Empfehlungen“ kommen nur übernommene und eigene Befunde. Die Entscheidung gilt auch für spätere Läufe; verworfene Vorschläge bleiben verworfen. „neu“: noch nicht entschieden." />
-                    <DataGrid AutomationProperties.AutomationId="RedactionFindingsGrid" AutomationProperties.Name="Befundvorschläge" ItemsSource="{Binding RedactionFindings}"
+                               Text="{local:Tr 'Suggestions from the data of this run. Only accepted findings and your own go into the &quot;Findings and recommendations&quot; chapter. The decision also applies to later runs; dismissed suggestions stay dismissed. &quot;new&quot;: not yet decided.'}" />
+                    <DataGrid AutomationProperties.AutomationId="RedactionFindingsGrid" AutomationProperties.Name="{local:Tr 'Suggested findings'}" ItemsSource="{Binding RedactionFindings}"
                               AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" IsReadOnly="True" SelectionUnit="FullRow"
                               MaxHeight="420" Margin="0,6,0,0">
                         <DataGrid.Columns>
-                            <DataGridTemplateColumn Header="Zustand" Width="Auto">
+                            <DataGridTemplateColumn Header="{local:Tr 'State'}" Width="Auto">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <ComboBox ItemsSource="{x:Static vm:FindingStateOption.Options}" SelectedValuePath="Value" DisplayMemberPath="Label"
                                                   SelectedValue="{Binding State, UpdateSourceTrigger=PropertyChanged}" MinWidth="110"
-                                                  AutomationProperties.Name="{Binding Text, StringFormat=Zustand {0}}" />
+                                                  AutomationProperties.Name="{Binding Text, StringFormat={local:Tr 'State {0}'}}" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="Priorität" Width="Auto">
+                            <DataGridTemplateColumn Header="{local:Tr 'Priority'}" Width="Auto">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <ComboBox ItemsSource="{x:Static vm:FindingPriorityOption.Options}" SelectedValuePath="Value" DisplayMemberPath="Label"
                                                   SelectedValue="{Binding Priority, UpdateSourceTrigger=PropertyChanged}" MinWidth="90"
-                                                  AutomationProperties.Name="{Binding Text, StringFormat=Priorität {0}}" />
+                                                  AutomationProperties.Name="{Binding Text, StringFormat={local:Tr 'Priority {0}'}}" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="Befund" Width="*">
+                            <DataGridTemplateColumn Header="{local:Tr 'Finding'}" Width="*">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <StackPanel Margin="0,2">
-                                            <TextBlock Text="neu" FontWeight="SemiBold" Foreground="{StaticResource LsAccentText}"
+                                            <TextBlock Text="{local:Tr 'new'}" FontWeight="SemiBold" Foreground="{StaticResource LsAccentText}"
                                                        Visibility="{Binding IsNew, Converter={StaticResource BoolVisible}}" />
                                             <TextBlock Text="{Binding Text, Mode=OneWay}" TextWrapping="Wrap" />
-                                            <TextBlock Text="Kapitel ausgeblendet: steht nicht im Dokument." Style="{StaticResource Hint}"
+                                            <TextBlock Text="{local:Tr 'Chapter hidden: not included in the document.'}" Style="{StaticResource Hint}"
                                                        Visibility="{Binding ChapterHidden, Converter={StaticResource BoolVisible}}" />
                                         </StackPanel>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="Empfehlung" Width="*">
+                            <DataGridTemplateColumn Header="{local:Tr 'Recommendation'}" Width="*">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <TextBox Text="{Binding Recommendation, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinWidth="0"
-                                                 AutomationProperties.Name="{Binding Text, StringFormat=Empfehlung {0}}" />
+                                                 AutomationProperties.Name="{Binding Text, StringFormat={local:Tr 'Recommendation {0}'}}" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
@@ -220,7 +221,7 @@
                     </DataGrid>
                     <TextBlock AutomationProperties.AutomationId="FindingsStatus" Style="{StaticResource Hint}" Text="{Binding FindingsStatus}" Margin="0,4,0,0" />
 
-                    <TextBlock Style="{StaticResource Label}" Text="Eigene Befunde" Margin="0,12,0,0" />
+                    <TextBlock Style="{StaticResource Label}" Text="{local:Tr 'Own findings'}" Margin="0,12,0,0" />
                     <ItemsControl ItemsSource="{Binding ManualFindings}" Margin="0,4,0,0">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
@@ -233,28 +234,28 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <ComboBox ItemsSource="{x:Static vm:FindingPriorityOption.Options}" SelectedValuePath="Value" DisplayMemberPath="Label"
-                                              SelectedValue="{Binding Priority}" MinWidth="90" AutomationProperties.Name="Priorität eigener Befund" Margin="0,0,6,0" />
-                                    <TextBox Grid.Column="1" Text="{Binding Subject, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Betrifft eigener Befund"
-                                             ToolTip="Betrifft (Gerät, Bereich)" Margin="0,0,6,0" />
+                                              SelectedValue="{Binding Priority}" MinWidth="90" AutomationProperties.Name="{local:Tr 'Priority of own finding'}" Margin="0,0,6,0" />
+                                    <TextBox Grid.Column="1" Text="{Binding Subject, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{local:Tr 'Subject of own finding'}"
+                                             ToolTip="{local:Tr 'Concerns (device, area)'}" Margin="0,0,6,0" />
                                     <TextBox Grid.Column="2" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True"
-                                             AutomationProperties.Name="Text eigener Befund" Margin="0,0,6,0" />
+                                             AutomationProperties.Name="{local:Tr 'Text of own finding'}" Margin="0,0,6,0" />
                                     <TextBox Grid.Column="3" Text="{Binding Recommendation, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True"
-                                             AutomationProperties.Name="Empfehlung eigener Befund" Margin="0,0,6,0" />
-                                    <Button Grid.Column="4" Content="Entfernen" AutomationProperties.Name="Eigenen Befund entfernen"
+                                             AutomationProperties.Name="{local:Tr 'Recommendation of own finding'}" Margin="0,0,6,0" />
+                                    <Button Grid.Column="4" Content="{local:Tr 'Remove'}" AutomationProperties.Name="{local:Tr 'Remove own finding'}"
                                             Command="{Binding DataContext.RemoveManualFindingCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                             CommandParameter="{Binding}" />
                                 </Grid>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <TextBlock Style="{StaticResource Hint}" Text="Spalten: Priorität, betrifft, Befund, Empfehlung. Eigene Befunde ohne Text stehen nicht im Dokument." />
+                    <TextBlock Style="{StaticResource Hint}" Text="{local:Tr 'Columns: priority, concerns, finding, recommendation. Own findings without text do not appear in the document.'}" />
                     <WrapPanel Margin="0,4,0,0">
-                        <Button Content="Eigenen Befund hinzufügen" Command="{Binding AddManualFindingCommand}" Margin="0,0,8,6" />
+                        <Button Content="{local:Tr 'Add own finding'}" Command="{Binding AddManualFindingCommand}" Margin="0,0,8,6" />
                     </WrapPanel>
 
-                    <Expander Header="Schwellen" AutomationProperties.Name="Schwellen" Margin="0,8,0,0">
+                    <Expander Header="{local:Tr 'Thresholds'}" AutomationProperties.Name="{local:Tr 'Thresholds'}" Margin="0,8,0,0">
                         <StackPanel Margin="0,6,0,0">
-                            <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Text="Gelten für alle Läufe dieses Kunden. Leer: Standardwert. Alter: Befund ab dieser Zahl Tage bzw. Jahre; Ablauf: Befund, wenn höchstens so viele Tage bleiben (abgelaufen immer); freier Platz: Befund unter diesem Wert. Die Hinweise in den Kapiteln bleiben bei den Standardwerten." />
+                            <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Text="{local:Tr 'Apply to all runs of this customer. Empty: default value. Age: finding from this number of days or years; expiry: finding if at most this many days remain (always if expired); free space: finding below this value. The notes in the chapters stay at the default values.'}" />
                             <ItemsControl ItemsSource="{Binding RedactionThresholds}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
@@ -272,9 +273,9 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                             <WrapPanel Margin="0,4,0,0">
-                                <Button Content="Vorschläge neu berechnen" Command="{Binding RecalculateFindingsCommand}" Margin="0,0,8,6" />
+                                <Button Content="{local:Tr 'Recalculate suggestions'}" Command="{Binding RecalculateFindingsCommand}" Margin="0,0,8,6" />
                             </WrapPanel>
-                            <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Text="Berechnet mit diesen Schwellen und den oben gewählten Geräten. Gespeichert wird erst mit „Speichern und neu erzeugen“." />
+                            <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Text="{local:Tr 'Calculated with these thresholds and the devices selected above. Nothing is saved until &quot;Save and regenerate&quot;.'}" />
                         </StackPanel>
                     </Expander>
                 </StackPanel>
@@ -283,10 +284,10 @@
             <Border Style="{StaticResource Card}">
                 <StackPanel>
                     <WrapPanel>
-                        <Button Style="{StaticResource PrimaryButton}" Content="Speichern und neu erzeugen" Command="{Binding SaveRedactionCommand}" Margin="0,0,8,6" />
-                        <Button Content="Word-Dokument öffnen" Command="{Binding OpenRedactionWordCommand}" Margin="0,0,8,6" />
-                        <Button Content="HTML-Ansicht öffnen" Command="{Binding OpenRedactionHtmlCommand}" Margin="0,0,8,6" />
-                        <Button Content="Schließen" Command="{Binding CloseRedactionCommand}" Margin="0,0,8,6" />
+                        <Button Style="{StaticResource PrimaryButton}" Content="{local:Tr 'Save and regenerate'}" Command="{Binding SaveRedactionCommand}" Margin="0,0,8,6" />
+                        <Button Content="{local:Tr 'Open Word document'}" Command="{Binding OpenRedactionWordCommand}" Margin="0,0,8,6" />
+                        <Button Content="{local:Tr 'Open HTML view'}" Command="{Binding OpenRedactionHtmlCommand}" Margin="0,0,8,6" />
+                        <Button Content="{local:Tr 'Close'}" Command="{Binding CloseRedactionCommand}" Margin="0,0,8,6" />
                     </WrapPanel>
                     <TextBlock AutomationProperties.AutomationId="RedactionStatus" Text="{Binding RedactionStatus}" TextWrapping="Wrap" LineHeight="20" Margin="0,6,0,0"
                                Visibility="{Binding RedactionStatus, Converter={StaticResource TextVisible}}" />

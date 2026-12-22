@@ -6,8 +6,9 @@ using ItDoku.Report.Compare;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Liegengebliebene Zwischendateien von <see cref="AtomicFile"/>: Nur genau deren Namen, nur alte, nur direkt im Ordner und nie
-/// über eine Verknüpfung werden entfernt. Alter über die Änderungszeit, nicht durch Warten.
+/// Leftover temporary files of <see cref="AtomicFile"/>: only exactly its names, only old ones, only directly in the folder and
+/// never
+/// via a link are removed. Age by modification time, not by waiting.
 /// </summary>
 public sealed class AtomicFileTempTests : IDisposable
 {
@@ -39,13 +40,13 @@ public sealed class AtomicFileTempTests : IDisposable
     public void Removes_only_old_temps_with_the_name_AtomicFile_gives()
     {
         var stale = Temp(_dir, $"bericht.html.{Hex}.tmp", Old);
-        var staleNoExtension = Temp(_dir, $"redaktion.json.{Guid.NewGuid():N}.tmp", Old);
+        var staleNoExtension = Temp(_dir, $"edits.json.{Guid.NewGuid():N}.tmp", Old);
         var fresh = Temp(_dir, $"bericht.docx.{Hex}.tmp", Fresh);
         var keep = new[]
         {
             Temp(_dir, "x.tmp", Old),
             Temp(_dir, "x.123.tmp", Old),
-            Temp(_dir, $"x.{Hex.ToUpperInvariant()}.tmp", Old),   // Guid "N" ist klein geschrieben: Großbuchstaben stammen nicht von AtomicFile
+            Temp(_dir, $"x.{Hex.ToUpperInvariant()}.tmp", Old),   // Guid "N" is lowercase: uppercase letters do not come from AtomicFile
             Temp(_dir, $"x.{Hex[..31]}.tmp", Old),
             Temp(_dir, $"x.{Hex}0.tmp", Old),
             Temp(_dir, $"x.{Hex}.tmp.bak", Old),
@@ -64,7 +65,7 @@ public sealed class AtomicFileTempTests : IDisposable
         Assert.False(File.Exists(staleNoExtension));
         Assert.True(File.Exists(fresh));
         Assert.All(keep, k => Assert.True(File.Exists(k), k));
-        Assert.True(File.Exists(nested));            // nicht rekursiv
+        Assert.True(File.Exists(nested));            // not recursive
         Assert.True(Directory.Exists(folderNamedLikeTemp));
     }
 
@@ -101,7 +102,7 @@ public sealed class AtomicFileTempTests : IDisposable
         AtomicFile.RemoveStaleTemps(link);
         Assert.True(File.Exists(target));
 
-        // Gegenprobe: derselbe Ordner direkt wird aufgeräumt.
+        // Counter-check: the same folder directly is cleaned up.
         AtomicFile.RemoveStaleTemps(outside);
         Assert.False(File.Exists(target));
     }
@@ -109,7 +110,7 @@ public sealed class AtomicFileTempTests : IDisposable
     [Fact]
     public void A_symbolic_link_with_a_temp_name_is_not_followed()
     {
-        // Schwach: Die Änderungszeit des Links selbst ist frisch; geprüft wird nur, dass das Ziel bleibt.
+        // Weak: the modification time of the link itself is fresh; only checks that the target remains.
         var outside = Path.Combine(_dir, "fremd");
         Directory.CreateDirectory(outside);
         var target = Temp(outside, "wichtig.txt", Old);
@@ -119,7 +120,7 @@ public sealed class AtomicFileTempTests : IDisposable
         Assert.Equal("ZZZ QA Zwischendatei", File.ReadAllText(target));
     }
 
-    // ---------- Aufrufer ----------
+    // ---------- Callers ----------
 
     private static CollectorOutput Win() => new()
     {
@@ -152,13 +153,13 @@ public sealed class AtomicFileTempTests : IDisposable
     {
         var old = NewRun(Start.AddDays(-7));
         var run = NewRun(Start);
-        var staleNew = Temp(run, $"vergleiche.json.{Hex}.tmp", Old);
+        var staleNew = Temp(run, $"comparisons.json.{Hex}.tmp", Old);
         var freshNew = Temp(run, $"a.{Hex}.tmp", Fresh);
-        var staleOld = Temp(old, $"vergleiche.json.{Hex}.tmp", Old);
+        var staleOld = Temp(old, $"comparisons.json.{Hex}.tmp", Old);
         CompareWriter.Write(old, run, TestContext.Current.CancellationToken);
         Assert.False(File.Exists(staleNew));
         Assert.True(File.Exists(freshNew));
-        Assert.True(File.Exists(staleOld)); // der ältere Lauf wird nur gelesen
+        Assert.True(File.Exists(staleOld)); // the older run is only read
     }
 
     [Fact]
@@ -166,9 +167,9 @@ public sealed class AtomicFileTempTests : IDisposable
     {
         var old = NewRun(Start.AddDays(-7));
         var run = NewRun(Start);
-        var stale = Temp(run, $"vergleiche.json.{Hex}.tmp", Old);
+        var stale = Temp(run, $"comparisons.json.{Hex}.tmp", Old);
         var ct = TestContext.Current.CancellationToken;
-        // Derselbe Lauf, vertauschte Reihenfolge, fremder Ordner: abgelehnt, nichts angefasst.
+        // The same run, swapped order, foreign folder: rejected, nothing touched.
         Assert.Throws<ArgumentException>(() => CompareWriter.Write(run, run, ct));
         Assert.Throws<ArgumentException>(() => CompareWriter.Write(run, old, ct));
         var notARun = Path.Combine(_dir, "kein-lauf");
@@ -178,7 +179,7 @@ public sealed class AtomicFileTempTests : IDisposable
         Assert.True(File.Exists(stale));
         Assert.True(File.Exists(foreign));
 
-        // Gegenprobe: gültiger Vergleich räumt auf.
+        // Counter-check: a valid comparison cleans up.
         CompareWriter.Write(old, run, ct);
         Assert.False(File.Exists(stale));
     }
@@ -188,8 +189,8 @@ public sealed class AtomicFileTempTests : IDisposable
     {
         var dir = RunStore.CustomerDirectory(_dir, "ZZZ QA Kunde");
         Directory.CreateDirectory(dir);
-        var stale = Temp(dir, $"redaktion.json.{Hex}.tmp", Old);
-        var fresh = Temp(dir, $"kunde.json.{Hex}.tmp", Fresh);
+        var stale = Temp(dir, $"edits.json.{Hex}.tmp", Old);
+        var fresh = Temp(dir, $"customer.json.{Hex}.tmp", Fresh);
         CustomerRedactions.Update(_dir, "ZZZ QA Kunde", r => r.Introduction = "ZZZ QA");
         Assert.False(File.Exists(stale));
         Assert.True(File.Exists(fresh));
@@ -200,8 +201,8 @@ public sealed class AtomicFileTempTests : IDisposable
     {
         var dir = RunStore.CustomerDirectory(_dir, "ZZZ QA Kunde");
         Directory.CreateDirectory(dir);
-        var stale = Temp(dir, $"kunde.json.{Hex}.tmp", Old);
-        var fresh = Temp(dir, $"redaktion.json.{Hex}.tmp", Fresh);
+        var stale = Temp(dir, $"customer.json.{Hex}.tmp", Old);
+        var fresh = Temp(dir, $"edits.json.{Hex}.tmp", Fresh);
         CustomerProfiles.Update(_dir, "ZZZ QA Kunde", _ => { });
         Assert.False(File.Exists(stale));
         Assert.True(File.Exists(fresh));

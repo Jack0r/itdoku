@@ -5,92 +5,92 @@ using System.Text.Json.Serialization;
 namespace ItDoku.Collectors.Snmp;
 
 /// <summary>
-/// Geräteprofil eines Herstellers: welche herstellereigenen Objekte zusätzlich zu den Standard-MIBs gelesen werden
-/// (Modell, Seriennummer, Firmware, Sensoren, HA, Lizenzen). Ein neuer Hersteller ist eine JSON-Datei unter
-/// Snmp/Profiles, eingebettet ins Programm. Jede OID muss zusätzlich in der Freigabeliste von SafeSnmp stehen; ein
-/// Test prüft beides in beide Richtungen. Unbekannte Felder in einer Datei sind ein Fehler (sonst ginge eine falsch
-/// geschriebene OID still verloren).
+/// Device profile of a vendor: which vendor-specific objects are read in addition to the standard MIBs (model, serial number,
+/// firmware, sensors, HA, licenses). A new vendor is a JSON file under Snmp/Profiles, embedded in the program. Every OID must
+/// also be in the allow list of SafeSnmp; a test checks both in both directions. Unknown fields in a file are an error
+/// (otherwise a misspelled OID would be lost silently).
 /// </summary>
 internal sealed record DeviceProfile
 {
-    /// <summary>Herstellername im Dokument.</summary>
+    /// <summary>Vendor name in the document.</summary>
     public required string Vendor { get; init; }
-    /// <summary>Produktfamilie, wenn ein Hersteller mehrere Profile hat (z. B. „EdgeOS“).</summary>
+    /// <summary>Product family if a vendor has several profiles (e.g. "EdgeOS").</summary>
     public string? Family { get; init; }
-    /// <summary>MIB-Datei, aus der die Objekte stammen.</summary>
+    /// <summary>MIB file the objects come from.</summary>
     public required string Mib { get; init; }
-    /// <summary>Wo die MIB gelesen wurde (Nachweis für Prüfung und Pflege).</summary>
+    /// <summary>Where the MIB was read (evidence for review and maintenance).</summary>
     public required string Source { get; init; }
-    /// <summary>network oder storage.</summary>
+    /// <summary>network or storage.</summary>
     public required string Class { get; init; }
     public required ProfileMatch Match { get; init; }
     public IReadOnlyList<ProfileValue> Values { get; init; } = [];
     public IReadOnlyList<ProfileTable> Tables { get; init; } = [];
-    /// <summary>Gefährliche Bäume dieses Herstellers (Wirkung beim Lesen, Geheimnisse); müssen in SafeSnmp.DeniedRoots stehen.</summary>
+    /// <summary>Dangerous subtrees of this vendor (side effects when read, secrets); must be in SafeSnmp.DeniedRoots.</summary>
     public IReadOnlyList<ProfileDenied> Denied { get; init; } = [];
 
     public string Name => Family is null ? Vendor : $"{Vendor} {Family}";
 }
 
 /// <summary>
-/// Zuordnung: Präfixe der sysObjectID; dazu optional eine Probe (ein Skalar des Herstellers). Hat ein passendes Profil
-/// eine Probe, wird sie immer gefragt (geteilte Präfixe wie FASTPATH 4413); mit <see cref="ProbeGeneric"/> auch bei
-/// Geräten mit allgemeiner Kennung (Net-SNMP 8072: Synology, QNAP, UniFi).
+/// Matching: prefixes of the sysObjectID; optionally also a probe (a scalar of the vendor). If a matching profile has a probe,
+/// it is always queried (shared prefixes such as FASTPATH 4413); with <see cref="ProbeGeneric"/> also on devices with a generic
+/// identifier (Net-SNMP 8072: Synology, QNAP, UniFi).
 /// </summary>
 internal sealed record ProfileMatch
 {
     public IReadOnlyList<string> ObjectIds { get; init; } = [];
     public string? Probe { get; init; }
-    /// <summary>Probe auch bei Geräten mit allgemeiner Kennung (Net-SNMP) versuchen.</summary>
+    /// <summary>Try the probe also on devices with a generic identifier (Net-SNMP).</summary>
     public bool ProbeGeneric { get; init; }
 }
 
-/// <summary>Ein Skalar (OID mit .0).</summary>
+/// <summary>A scalar (OID with .0).</summary>
 internal sealed record ProfileValue
 {
-    /// <summary>model, serial oder firmware: füllt die Eckdaten des Geräts; sonst null.</summary>
+    /// <summary>model, serial or firmware: fills the key data of the device; otherwise null.</summary>
     public string? Key { get; init; }
     public required string Label { get; init; }
     public required string Oid { get; init; }
-    /// <summary>Name des Objekts in der MIB (Nachweis; geprüft gegen eine Sperrliste von Wörtern).</summary>
+    /// <summary>Name of the object in the MIB (evidence; checked against a deny list of words).</summary>
     public required string Object { get; init; }
     public string? Unit { get; init; }
-    /// <summary>Faktor für den Rohwert (z. B. 0.1 für Zehntel).</summary>
+    /// <summary>Factor for the raw value (e.g. 0.1 for tenths).</summary>
     public decimal? Scale { get; init; }
-    /// <summary>Aufzählung: Rohwert → Text.</summary>
+    /// <summary>Enumeration: raw value → text.</summary>
     public IReadOnlyDictionary<string, string>? States { get; init; }
-    /// <summary>Rohwerte, die ein Problem bedeuten (Hinweis im Dokument); Textwerte ohne Beachtung der Großschreibung.</summary>
+    /// <summary>Raw values that indicate a problem (hint in the document); text values case-insensitive.</summary>
     public IReadOnlyList<string> Problems { get; init; } = [];
-    /// <summary>bytes oder kilobytes: als Größe mit Binärpräfix (KB, MB, GB …) statt als Zahl.</summary>
+    /// <summary>bytes or kilobytes: as a size with binary prefix (KB, MB, GB …) instead of a number.</summary>
     public string? Format { get; init; }
 }
 
 /// <summary>
-/// Eine Tabelle; gelesen werden nur die genannten Spalten. Wie, sagt <see cref="Read"/>: möglichst per GET mit bekannten
-/// Indizes, weil ein Walk am Ende stets ein Objekt hinter der Spalte vom Gerät holt (und manche Objekte schon beim
-/// Lesen etwas auslösen, z. B. MikroTik mtxrScriptRun).
+/// A table; only the named columns are read. <see cref="Read"/> says how: preferably via GET with known indexes, because a walk
+/// always fetches one object beyond the column from the device at the end (and some objects trigger something just by being
+/// read, e.g. MikroTik mtxrScriptRun).
 /// </summary>
 internal sealed record ProfileTable
 {
     public required string Title { get; init; }
-    /// <summary>Entry-OID (Tabelle + .1).</summary>
+    /// <summary>Entry OID (table + .1).</summary>
     public required string Entry { get; init; }
     public required string Object { get; init; }
     /// <summary>
-    /// entity: Index ist entPhysicalIndex (aus der ENTITY-MIB des Geräts); sequence: 0, 1, 2 … (oder ab
-    /// <see cref="Starts"/>) per GET, bis ein ganzer Block fehlt; walk: Walk in Einzelschritten, nur mit <see cref="Anchor"/>.
+    /// entity: the index is entPhysicalIndex (from the device's ENTITY-MIB); sequence: 0, 1, 2 … (or from <see cref="Starts"/>)
+    /// via GET until a whole block is missing; walk: walk in single steps, only with <see cref="Anchor"/>.
     /// </summary>
     public required string Read { get; init; }
     /// <summary>
-    /// Nur bei sequence: Startindizes, wenn der Hersteller in Lücken zählt (z. B. Cisco je Stack-Mitglied 1001, 2001 …);
-    /// je Start wird bis zum ersten leeren Block gelesen. Ohne Angabe ab 0.
+    /// For sequence only: start indexes if the vendor counts with gaps (e.g. Cisco per stack member 1001, 2001 …); from each
+    /// start it reads up to the first empty block. Without a value, from 0.
     /// </summary>
     public IReadOnlyList<int>? Starts { get; init; }
-    /// <summary>Nur bei entity: entPhysicalClass der Zeilen (z. B. 3 Gehäuse, 8 Sensor); ohne Angabe alle gelesenen.</summary>
+    /// <summary>For entity only: entPhysicalClass of the rows (e.g. 3 chassis, 8 sensor); without a value all that were
+    /// read.</summary>
     public IReadOnlyList<int>? EntityClasses { get; init; }
     /// <summary>
-    /// Nur bei walk: ein Skalar dieses Profils, der hinter der Tabelle liegt. Der Walk läuft nur, wenn der Anker im Lauf
-    /// geantwortet hat; dann landet der Überhang spätestens dort und nie in einem gesperrten Baum dazwischen.
+    /// For walk only: a scalar of this profile that lies after the table. The walk only runs if the anchor has answered in this
+    /// run; the overshoot then lands there at the latest and never in a blocked subtree in between.
     /// </summary>
     public string? Anchor { get; init; }
     public required IReadOnlyList<ProfileColumn> Columns { get; init; }
@@ -112,9 +112,9 @@ internal sealed record ProfileColumn
     public decimal? Scale { get; init; }
     public IReadOnlyDictionary<string, string>? States { get; init; }
     public IReadOnlyList<string> Problems { get; init; } = [];
-    /// <summary>Wie bei <see cref="ProfileValue.Format"/>.</summary>
+    /// <summary>As for <see cref="ProfileValue.Format"/>.</summary>
     public string? Format { get; init; }
-    /// <summary>Diese Spalte benennt die Zeile in Hinweisen (sonst die erste Textspalte).</summary>
+    /// <summary>This column names the row in hints (otherwise the first text column).</summary>
     public bool Name { get; init; }
 
     public string Oid(ProfileTable table) => $"{table.Entry}.{Column.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
@@ -123,7 +123,7 @@ internal sealed record ProfileColumn
 internal static class DeviceProfiles
 {
     internal const string NetSnmpPrefix = "1.3.6.1.4.1.8072.";
-    /// <summary>Höchstens so viele Proben je Gerät (je eine Anfrage; eine stumme Probe beendet das Proben ohnehin).</summary>
+    /// <summary>At most this many probes per device (one request each; a silent probe ends probing anyway).</summary>
     internal const int MaxProbes = 6;
     internal const int MaxRows = 200;
     internal static readonly string[] ReadModes = ["entity", "sequence", "walk"];
@@ -142,7 +142,7 @@ internal static class DeviceProfiles
 
     public static IReadOnlyList<DeviceProfile> All => Loaded.Value;
 
-    /// <summary>Liest die eingebetteten Profile; ein fehlerhaftes Profil ist ein Programmfehler (Test prüft alle).</summary>
+    /// <summary>Reads the embedded profiles; a faulty profile is a program error (a test checks all of them).</summary>
     internal static IReadOnlyList<DeviceProfile> Load()
     {
         var assembly = typeof(DeviceProfiles).Assembly;
@@ -160,56 +160,59 @@ internal static class DeviceProfiles
         return Parse(reader.ReadToEnd(), resource);
     }
 
-    /// <summary>Ein Profil aus JSON, streng: unbekannte Felder, fehlende Pflichtfelder und unbekannte Lesemodi sind Fehler.</summary>
+    /// <summary>A profile from JSON, strict: unknown fields, missing required fields and unknown read modes are
+    /// errors.</summary>
     internal static DeviceProfile Parse(string json, string name)
     {
         try
         {
-            var profile = JsonSerializer.Deserialize<DeviceProfile>(json, Options) ?? throw new JsonException("leer");
+            var profile = JsonSerializer.Deserialize<DeviceProfile>(json, Options) ?? throw new JsonException(Tr("empty"));
             foreach (var v in profile.Values)
             {
                 if (v.Format is { } f && (!Formats.Contains(f) || v.States is not null || v.Scale is not null || v.Unit is not null))
-                    throw new JsonException($"Wert {v.Object}: Format {f} unbekannt oder zusammen mit states/scale/unit");
+                    throw new JsonException(Tr($"Value {v.Object}: format {f} unknown or combined with states/scale/unit"));
                 if (v.States is not null && v.Problems.Any(p => !v.States.ContainsKey(p)))
-                    throw new JsonException($"Wert {v.Object}: Problemwert ohne Zustand");
+                    throw new JsonException(Tr($"Value {v.Object}: problem value without state"));
             }
             if (profile.Values.GroupBy(v => v.Oid).FirstOrDefault(g => g.Count() > 1) is { } dupValue)
-                throw new JsonException($"Wert {dupValue.Key} doppelt");
+                throw new JsonException(Tr($"Value {dupValue.Key} duplicated"));
             foreach (var t in profile.Tables)
             {
-                if (!ReadModes.Contains(t.Read)) throw new JsonException($"Tabelle {t.Object}: Lesemodus {t.Read} unbekannt");
-                if ((t.Read == "walk") != (t.Anchor is not null)) throw new JsonException($"Tabelle {t.Object}: Anker genau bei walk");
-                if (t.Anchor is { } a && profile.Values.All(v => v.Oid != a)) throw new JsonException($"Tabelle {t.Object}: Anker {a} fehlt unter values");
+                if (!ReadModes.Contains(t.Read)) throw new JsonException(Tr($"Table {t.Object}: read mode {t.Read} unknown"));
+                if ((t.Read == "walk") != (t.Anchor is not null)) throw new JsonException(Tr($"Table {t.Object}: anchor exactly with walk"));
+                if (t.Anchor is { } a && profile.Values.All(v => v.Oid != a)) throw new JsonException(Tr($"Table {t.Object}: anchor {a} is missing under values"));
                 if (t.Starts is not null && (t.Read != "sequence" || t.Starts.Count == 0 || t.Starts.Any(i => i < 0) || t.Starts.Distinct().Count() != t.Starts.Count))
-                    throw new JsonException($"Tabelle {t.Object}: starts nur bei sequence, nicht leer, nicht negativ, ohne Doppel");
+                    throw new JsonException(Tr($"Table {t.Object}: starts only with sequence, not empty, not negative, without "
+                                               + $"duplicates"));
                 if (t.EntityClasses is not null && (t.Read != "entity" || t.EntityClasses.Count == 0))
-                    throw new JsonException($"Tabelle {t.Object}: entityClasses nur bei entity, nicht leer");
+                    throw new JsonException(Tr($"Table {t.Object}: entityClasses only with entity, not empty"));
                 if (t.Columns.Count == 0 || t.Columns.GroupBy(c => c.Column).Any(g => g.Count() > 1))
-                    throw new JsonException($"Tabelle {t.Object}: Spalten fehlen oder doppelt");
+                    throw new JsonException(Tr($"Table {t.Object}: columns missing or duplicated"));
                 foreach (var c in t.Columns)
                 {
                     if (c.Format is { } f && (!Formats.Contains(f) || c.States is not null || c.Scale is not null || c.Unit is not null))
-                        throw new JsonException($"Spalte {c.Object}: Format {f} unbekannt oder zusammen mit states/scale/unit");
+                        throw new JsonException(Tr($"Column {c.Object}: format {f} unknown or combined with states/scale/unit"));
                     if (c.States is not null && c.Problems.Any(p => !c.States.ContainsKey(p)))
-                        throw new JsonException($"Spalte {c.Object}: Problemwert ohne Zustand");
+                        throw new JsonException(Tr($"Column {c.Object}: problem value without state"));
                 }
-                if (t.Columns.Count(c => c.Name) > 1) throw new JsonException($"Tabelle {t.Object}: mehr als eine Namensspalte");
+                if (t.Columns.Count(c => c.Name) > 1) throw new JsonException(Tr($"Table {t.Object}: more than one name column"));
             }
             return profile;
         }
         catch (JsonException ex)
         {
-            throw new InvalidOperationException($"Geräteprofil {name} ist fehlerhaft: {ex.Message}", ex);
+            throw new InvalidOperationException(Tr($"Device profile {name} is invalid: {ex.Message}"), ex);
         }
     }
 
-    /// <summary>Profile, deren sysObjectID-Präfix passt (längster Präfix zuerst).</summary>
+    /// <summary>Profiles whose sysObjectID prefix matches (longest prefix first).</summary>
     internal static IReadOnlyList<DeviceProfile> ByObjectId(string? objectId) =>
         objectId is null ? [] : All
             .Select(p => (Profile: p, Length: p.Match.ObjectIds.Where(prefix => Matches(objectId, prefix)).Select(x => x.Length).DefaultIfEmpty(-1).Max()))
             .Where(x => x.Length >= 0)
             .OrderByDescending(x => x.Length)
-            // Bei gleich langem Präfix zuerst die mit Probe: Ein Profil ohne Probe nimmt jedes Gerät und ist Rückfall.
+            // With prefixes of equal length, those with a probe first: a profile without a probe takes any device and is the
+            // fallback.
             .ThenBy(x => x.Profile.Match.Probe is null)
             .Select(x => x.Profile)
             .ToList();
@@ -220,7 +223,7 @@ internal static class DeviceProfiles
     private static bool Matches(string objectId, string prefix) =>
         objectId == prefix || objectId.StartsWith(prefix + ".", StringComparison.Ordinal);
 
-    /// <summary>Alle OIDs, die Profile lesen (Skalare und Tabellenspalten).</summary>
+    /// <summary>All OIDs that profiles read (scalars and table columns).</summary>
     internal static IEnumerable<string> Oids(DeviceProfile p) =>
         p.Values.Select(v => v.Oid)
             .Concat(p.Tables.SelectMany(t => t.Columns.Select(c => c.Oid(t))))

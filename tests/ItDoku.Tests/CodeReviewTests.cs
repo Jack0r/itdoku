@@ -10,7 +10,7 @@ using ItDoku.Transports.Windows;
 
 namespace ItDoku.Tests;
 
-/// <summary>Regressionstests zu den Befunden des Code-Reviews (jeweils mit Gegenprobe).</summary>
+/// <summary>Regression tests for the findings of the code review (each with a counter-check).</summary>
 public sealed class CodeReviewTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "itdoku-test-" + Guid.NewGuid().ToString("N"));
@@ -37,18 +37,18 @@ public sealed class CodeReviewTests : IDisposable
     private static CollectJob[] Jobs(ICollector collector, int count, params CredentialProfile?[] profiles) =>
         Enumerable.Range(1, count).Select(i => new CollectJob(new Target { Address = $"10.0.0.{i}" }, collector, profiles)).ToArray();
 
-    // K1: Verbindungstest muss scheitern, nicht still "false" liefern
+    // K1: connection test must fail, not silently return "false"
     [Fact]
     public async Task Cim_connect_to_unreachable_host_throws()
     {
         var settings = new TransportSettings(ScopePolicy.Parse(["192.0.2.0/24"], allowPublic: true), new MemoryAuditSink()) { Timeout = TimeSpan.FromSeconds(2) };
         await Assert.ThrowsAnyAsync<Exception>(() => SafeCim.ConnectAsync(settings, "192.0.2.1", CimProtocol.WsMan, null, Ct));
-        // Gegenprobe: der eigene Rechner verbindet
+        // Counter-check: the own machine connects
         using var local = await SafeCim.ConnectAsync(settings, "localhost", CimProtocol.Dcom, null, Ct);
         Assert.NotEmpty(local.Query(@"root\cimv2", "SELECT Caption FROM Win32_OperatingSystem"));
     }
 
-    // K2: Rohdaten-Pfad eindeutig, Schreibfehler bricht den Lauf nicht ab
+    // K2: raw data path unique, a write error does not abort the run
     [Fact]
     public void Raw_folder_contains_name_and_address()
     {
@@ -63,7 +63,7 @@ public sealed class CodeReviewTests : IDisposable
     {
         var (runner, store) = Runner();
         using var _ = store;
-        // Ein Ordner mit dem Namen der Rohdatei: Schreiben scheitert für genau dieses Ziel.
+        // A folder with the name of the raw file: writing fails for exactly this target.
         Directory.CreateDirectory(Path.Combine(store.RawDirectory, "10.0.0.1", "lambda.json"));
         var collector = new LambdaCollector(_ => Task.CompletedTask);
 
@@ -71,7 +71,7 @@ public sealed class CodeReviewTests : IDisposable
 
         Assert.Equal(CollectStatus.Failed, results[0].Status);
         Assert.Contains(results[0].Errors, e => e.Contains("nicht gespeichert", StringComparison.Ordinal));
-        Assert.Equal(CollectStatus.Ok, results[1].Status); // Gegenprobe
+        Assert.Equal(CollectStatus.Ok, results[1].Status); // Counter-check
     }
 
     [Fact]
@@ -90,7 +90,8 @@ public sealed class CodeReviewTests : IDisposable
     [Fact]
     public void Raw_file_with_null_required_field_becomes_failed_entry()
     {
-        // Gültiges JSON, aber null in Pflichtfeldern: würde sonst Bericht und Laufvergleich mit NullReferenceException abbrechen.
+        // Valid JSON but null in required fields: would otherwise abort report and run comparison with a
+        // NullReferenceException.
         var raw = Path.Combine(_dir, "run", "raw", "srv");
         Directory.CreateDirectory(raw);
         File.WriteAllText(Path.Combine(raw, "windows.json"), """{"Collector":"windows","Target":"srv","Data":null}""");
@@ -99,7 +100,7 @@ public sealed class CodeReviewTests : IDisposable
         var all = RunStore.ReadRaw(Path.Combine(_dir, "run"));
         Assert.Contains(all, o => o is { Collector: "windows", Status: CollectStatus.Failed } && o.Data is not null);
         Assert.Contains(all, o => o is { Collector: "firewall", Status: CollectStatus.Failed } && o.Target is not null);
-        Assert.Contains(all, o => o is { Collector: "linux", Status: CollectStatus.Ok }); // Gegenprobe
+        Assert.Contains(all, o => o is { Collector: "linux", Status: CollectStatus.Ok }); // Counter-check
     }
 
     [Fact]
@@ -110,7 +111,7 @@ public sealed class CodeReviewTests : IDisposable
         Assert.Equal(2, CollectorCatalog.Plan(targets, [Profile()], [collector]).Count);
     }
 
-    // 1/3: Zeitlimit des Auftrags vs. Abbruch durch den Nutzer
+    // 1/3: job time limit vs. cancellation by the user
     [Fact]
     public async Task Collector_timeout_marks_job_failed()
     {
@@ -147,7 +148,7 @@ public sealed class CodeReviewTests : IDisposable
         Assert.DoesNotContain("Zeitlimit von", results[0].Errors.Single(), StringComparison.Ordinal);
     }
 
-    // 2: Verstöße gegen Nur-Lesen und Zielbereich in einem Abschnitt sind Fehler, keine Hinweise
+    // 2: violations of read-only and target range in a section are errors, not warnings
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -164,7 +165,7 @@ public sealed class CodeReviewTests : IDisposable
     [Fact]
     public async Task Ordinary_error_inside_section_is_partial()
     {
-        // Gegenprobe zu oben
+        // Counter-check to the above
         var (runner, store) = Runner();
         using var _ = store;
         var collector = new LambdaCollector(ctx => ctx.SectionAsync("Teil", () => throw new InvalidOperationException("fehlt")));
@@ -172,7 +173,7 @@ public sealed class CodeReviewTests : IDisposable
         Assert.Equal(CollectStatus.Partial, results[0].Status);
     }
 
-    // 4: Nach bestätigter Anmeldung laufen weitere Aufträge, auch wenn der erste noch arbeitet
+    // 4: after a confirmed logon further jobs run, even while the first is still working
     [Fact]
     public async Task Profile_is_released_after_authentication_not_after_job()
     {
@@ -188,7 +189,7 @@ public sealed class CodeReviewTests : IDisposable
                 await firstMayFinish.Task.WaitAsync(TimeSpan.FromSeconds(10), ctx.Cancellation);
                 return;
             }
-            // Die übrigen laufen, während der erste noch hängt; der letzte gibt ihn frei.
+            // The others run while the first is still hanging; the last one releases it.
             if (Interlocked.Increment(ref others) == 3) firstMayFinish.TrySetResult();
         });
         var sw = Stopwatch.StartNew();
@@ -211,21 +212,21 @@ public sealed class CodeReviewTests : IDisposable
                 otherRan.TrySetResult();
                 return;
             }
-            // Unbestätigtes Profil, das lange braucht: hält die Profilsperre
+            // Unconfirmed profile that takes long: holds the profile lock
             await otherRan.Task.WaitAsync(TimeSpan.FromSeconds(10), ctx.Cancellation);
         });
         var slow = Profile();
         CollectJob[] jobs =
         [
             new(new Target { Address = "10.0.0.1" }, collector, [slow]),
-            new(new Target { Address = "10.0.0.2" }, collector, [slow]),  // wartet auf die Profilsperre
-            new(new Target { Address = "10.0.0.3" }, collector, [other]), // braucht den freigegebenen Platz
+            new(new Target { Address = "10.0.0.2" }, collector, [slow]),  // waits for the profile lock
+            new(new Target { Address = "10.0.0.3" }, collector, [other]), // needs the released slot
         ];
         var results = await runner.RunAsync(jobs, Ct);
         Assert.All(results, r => Assert.Equal(CollectStatus.Ok, r.Status));
     }
 
-    // 5: Warnungen eines verworfenen Versuchs fallen weg
+    // 5: warnings of a discarded attempt are dropped
     [Fact]
     public async Task Warnings_of_rejected_attempt_are_dropped()
     {
@@ -243,10 +244,10 @@ public sealed class CodeReviewTests : IDisposable
         var r = results[0];
         Assert.Equal(CollectStatus.Ok, r.Status);
         Assert.Single(r.Warnings, w => w.Contains("DCOM", StringComparison.Ordinal));
-        Assert.Contains(r.Warnings, w => w.Contains("abgelehnt", StringComparison.Ordinal)); // Gegenprobe: Hinweis bleibt
+        Assert.Contains(r.Warnings, w => w.Contains("abgelehnt", StringComparison.Ordinal)); // Counter-check: the warning remains
     }
 
-    // Entscheidung Nutzer: „Zugriff verweigert“ sperrt nur ein unbestätigtes Profil
+    // Owner's decision: "Access denied" disables only an unconfirmed profile
     [Fact]
     public void Access_denied_is_distinguished_from_logon_failure()
     {
@@ -256,8 +257,8 @@ public sealed class CodeReviewTests : IDisposable
         var profile = Profile();
         var ex = AuthErrors.Fail(profile, "srv", "CIM", new System.ComponentModel.Win32Exception(5));
         Assert.True(ex.AccessDenied);
-        Assert.False(profile.IsDisabled); // Transport sperrt bei Code 5 nicht selbst
-        // Gegenprobe: falsches Kennwort sperrt sofort
+        Assert.False(profile.IsDisabled); // Transport does not disable on code 5 itself
+        // Counter-check: a wrong password disables immediately
         var ex2 = AuthErrors.Fail(profile, "srv", "CIM", new System.ComponentModel.Win32Exception(1326));
         Assert.False(ex2.AccessDenied);
         Assert.True(profile.IsDisabled);
@@ -298,7 +299,7 @@ public sealed class CodeReviewTests : IDisposable
     [Fact]
     public async Task Access_denied_streak_disables_verified_profile()
     {
-        // Code 5 kann ein falsches Kennwort sein (NTLM/DCOM): nach MaxAccessDeniedStreak in Folge sperren.
+        // Code 5 can be a wrong password (NTLM/DCOM): disable after MaxAccessDeniedStreak in a row.
         var (runner, store) = Runner(parallelism: 1);
         using var _ = store;
         var profile = DomainProfile();
@@ -312,7 +313,7 @@ public sealed class CodeReviewTests : IDisposable
     [Fact]
     public async Task Success_resets_access_denied_streak()
     {
-        // Gegenprobe zum Zähler: Erfolge dazwischen setzen ihn zurück
+        // Counter-check to the counter: successes in between reset it
         var (runner, store) = Runner(parallelism: 1);
         using var _ = store;
         var profile = DomainProfile();
@@ -335,8 +336,8 @@ public sealed class CodeReviewTests : IDisposable
     [Fact]
     public async Task Job_success_without_reported_login_does_not_verify_profile()
     {
-        // Ein Lauf gegen den eigenen Rechner prüft kein Kennwort: ohne MarkAuthenticated bleibt das Profil unbestätigt,
-        // ein anschließendes „Zugriff verweigert“ sperrt dann sofort.
+        // A run against the own machine checks no password: without MarkAuthenticated the profile stays unconfirmed, a
+        // subsequent "Access denied" then disables immediately.
         var (runner, store) = Runner(parallelism: 1);
         using var _ = store;
         var profile = DomainProfile();
@@ -353,13 +354,13 @@ public sealed class CodeReviewTests : IDisposable
         Assert.True(AuthErrors.IsAuthFailure(new Exception("Fehler 0x8009030C bei der Anmeldung")));
         Assert.False(AuthErrors.IsAccessDeniedOnly(new Exception("x", new Exception("Code 0x8009030C")) { HResult = unchecked((int)0x80070005) }));
         Assert.True(AuthErrors.IsAuthFailure(new System.ComponentModel.Win32Exception(1793)));
-        Assert.False(AuthErrors.IsAuthFailure(new Exception("Fehler 0x80090301"))); // Gegenprobe: anderer SSPI-Code
+        Assert.False(AuthErrors.IsAuthFailure(new Exception("Fehler 0x80090301"))); // Counter-check: different SSPI code
     }
 
     [Fact]
     public async Task Access_denied_on_unverified_profile_disables_it()
     {
-        // Gegenprobe: ohne vorherigen Erfolg wird weiterhin gesperrt
+        // Counter-check: without a previous success it is still disabled
         var (runner, store) = Runner(parallelism: 1);
         using var _ = store;
         var profile = Profile();
@@ -375,7 +376,7 @@ public sealed class CodeReviewTests : IDisposable
         Assert.Equal(CollectStatus.Skipped, results[2].Status);
     }
 
-    // 10: Limit vor dem Aufzählen
+    // 10: limit before enumerating
     [Fact]
     public async Task Huge_range_is_refused_before_enumeration()
     {
@@ -386,7 +387,7 @@ public sealed class CodeReviewTests : IDisposable
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"dauerte {sw.Elapsed}");
     }
 
-    // 15: HRESULT-Codes aus CIM-Fehlerdaten
+    // 15: HRESULT codes from CIM error data
     [Theory]
     [InlineData(0x8007052EL, true)]
     [InlineData(1326L, true)]
@@ -396,17 +397,17 @@ public sealed class CodeReviewTests : IDisposable
     [InlineData(0x8004100EL, false)]
     public void Auth_codes(long code, bool expected) => Assert.Equal(expected, AuthErrors.IsAuthCode(code));
 
-    // JSON: Werte, die das Speichern verhindert hätten
+    // JSON: values that would have prevented saving
     [Fact]
     public void Json_conversion_handles_special_numbers()
     {
         Assert.Null(JsonConvert.ToNode(double.NaN));
         Assert.Null(JsonConvert.ToNode(float.PositiveInfinity));
         Assert.Equal("0.1", JsonConvert.ToNode(0.1f)!.ToJsonString());
-        Assert.Equal("1.5", JsonConvert.ToNode(1.5d)!.ToJsonString()); // Gegenprobe
+        Assert.Equal("1.5", JsonConvert.ToNode(1.5d)!.ToJsonString()); // Counter-check
     }
 
-    // SafeName: fremde Namen ergeben gültige, eindeutige Dateinamen
+    // SafeName: foreign names yield valid, unique file names
     [Theory]
     [InlineData("..\\..\\Windows", "_._.._Windows")]
     [InlineData("CON", "_CON")]

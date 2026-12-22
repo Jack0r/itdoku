@@ -16,19 +16,22 @@ internal static class CliMain
         using var cts = new CancellationTokenSource();
         ConsoleCancelEventHandler onCancel = (_, e) =>
         {
-            // Erstes Strg+C: geordnet abbrechen (Rohdaten bleiben erhalten); zweites: sofort beenden.
+            // First Ctrl+C: cancel in an orderly way (raw data is kept); second: terminate immediately.
             if (cts.IsCancellationRequested) return;
             e.Cancel = true;
             cts.Cancel();
-            Console.WriteLine("Abbruch angefordert … (nochmals Strg+C beendet sofort)");
+            Console.WriteLine(Tr("Cancellation requested … (press Ctrl+C again to exit immediately)"));
         };
         Console.CancelKeyPress += onCancel;
         try
         {
-            // "preflight <Ordner>" ist die dokumentierte Kurzform (Spurentest, CLAUDE.md).
+            // Before anything else, so that every message is already in this language.
+            var asked = AskedLanguage(args);
+            if (asked is { } language) Texts.SetDefault(language);
+            // "preflight <folder>" is the documented short form (trace test, CLAUDE.md).
             var rest = args.Skip(1).ToArray();
-            if (command == "preflight" && rest is [var folder] && !folder.StartsWith("--", StringComparison.Ordinal))
-                rest = ["--output", folder];
+            if (command == "preflight" && rest is [var folder, ..] and ([_] or [_, "--lang", _]) && !folder.StartsWith("--", StringComparison.Ordinal))
+                rest = ["--output", .. rest];
             if (!AllowedOptions.TryGetValue(command, out var allowed))
                 return command is "help" or "--help" or "-h" or "/?" ? Help() : Help(1);
             var opts = Options.Parse(rest, allowed);
@@ -43,13 +46,13 @@ internal static class CliMain
         }
         catch (OperationCanceledException)
         {
-            Console.WriteLine("Abgebrochen.");
+            Console.WriteLine(Tr("Canceled."));
             return 2;
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException
                                        or IOException or UnauthorizedAccessException)
         {
-            Console.Error.WriteLine("Fehler: " + ex.Message);
+            Console.Error.WriteLine(Tr($"Error: {ex.Message}"));
             return 1;
         }
         finally
@@ -58,14 +61,22 @@ internal static class CliMain
         }
     }
 
-    // Ein Tippfehler wie "--exlcude" darf nicht still ignoriert werden (der Host würde sonst abgefragt).
+    /// <summary>--lang en|de, for every command.</summary>
+    private static Language? AskedLanguage(string[] args)
+    {
+        var i = Array.FindIndex(args, a => a.Equals("--lang", StringComparison.OrdinalIgnoreCase));
+        if (i < 0) return null;
+        return Texts.Parse(args.ElementAtOrDefault(i + 1)) ?? throw new ArgumentException(Tr("--lang: allowed values are en, de"));
+    }
+
+    // A typo like "--exlcude" must not be silently ignored (the host would otherwise be queried).
     private static readonly Dictionary<string, string[]> AllowedOptions = new(StringComparer.Ordinal)
     {
-        ["preflight"] = ["output"],
-        ["run"] = ["customer", "kunde", "rueckfrage", "range", "exclude", "target", "user", "purpose", "storage-device", "token", "snmp-user", "snmp-auth", "snmp-priv", "snmp-community", "output", "rvtools", "ups-runtime", "ups-load", "ups-battery-age", "uplink-macs", "mitschnitt", "ssh-key", "linux-sudo", "network-device", "enable", "firewall-device", "firewall-key", "wlan-device", "wlan-key", "dns", "excel"],
-        ["report"] = ["run", "customer", "excel"],
-        ["forget"] = ["customer", "output", "target"],
-        ["compare"] = ["run", "old", "excel"],
+        ["preflight"] = ["output", "lang"],
+        ["run"] = ["customer", "profile", "confirm", "range", "exclude", "target", "user", "purpose", "storage-device", "token", "snmp-user", "snmp-auth", "snmp-priv", "snmp-community", "output", "rvtools", "ups-runtime", "ups-load", "ups-battery-age", "uplink-macs", "capture", "ssh-key", "linux-sudo", "network-device", "enable", "firewall-device", "firewall-key", "wlan-device", "wlan-key", "dns", "excel", "lang"],
+        ["report"] = ["run", "customer", "excel", "lang"],
+        ["forget"] = ["customer", "output", "target", "lang"],
+        ["compare"] = ["run", "old", "excel", "lang"],
     };
 
     private static int Preflight(Options o)
@@ -78,19 +89,19 @@ internal static class CliMain
     }
 
     /// <summary>
-    /// Gespeicherte TLS-Zertifikate und SSH-Host-Schlüssel eines Kunden anzeigen (ohne --target) oder vergessen.
-    /// Ein --target ohne Treffer ist ein Fehler, damit ein Tippfehler nicht still „erledigt“ meldet.
+    /// Show or forget a customer's stored TLS certificates and SSH host keys (without --target).
+    /// A --target without a match is an error, so that a typo does not silently report "done".
     /// </summary>
     private static int Forget(Options o)
     {
-        var customer = o.Single("customer") ?? throw new ArgumentException("--customer fehlt");
+        var customer = o.Single("customer") ?? throw new ArgumentException(Tr("--customer is missing"));
         var output = o.Single("output") ?? RunPlanning.DefaultOutputDirectory;
         var peers = KnownPeers.List(output, customer);
         var targets = o.Many("target");
-        Console.WriteLine($"Kundenordner: {Path.GetFullPath(RunStore.CustomerDirectory(output, customer))}");
+        Console.WriteLine(Tr($"Customer folder: {Path.GetFullPath(RunStore.CustomerDirectory(output, customer))}"));
         if (targets.Count == 0)
         {
-            if (peers.Count == 0) Console.WriteLine("Keine gespeicherten Zertifikate oder Host-Schlüssel.");
+            if (peers.Count == 0) Console.WriteLine(Tr("No stored certificates or host keys."));
             foreach (var p in peers) Console.WriteLine($"{p.Kind,-18} {p.Key,-28} {p.Fingerprint}");
             return 0;
         }
@@ -98,18 +109,20 @@ internal static class CliMain
         foreach (var target in targets)
         {
             var matches = KnownPeers.Matching(peers, target);
-            if (matches.Count == 0) throw new ArgumentException($"--target {target}: kein gespeicherter Eintrag (ohne --target werden alle aufgelistet)");
+            if (matches.Count == 0) throw new ArgumentException(Tr($"--target {target}: no stored entry (without --target, all are "
+                                                                   + $"listed)"));
             chosen.AddRange(matches);
         }
         chosen = [.. chosen.Distinct()];
-        foreach (var p in chosen) Console.WriteLine($"Vergessen: {p.Kind} {p.Key} ({p.Fingerprint})");
-        Console.WriteLine($"{KnownPeers.Forget(output, customer, chosen)} Einträge vergessen; beim nächsten Kontakt gelten diese Geräte wieder als neu.");
+        foreach (var p in chosen) Console.WriteLine(Tr($"Forgotten: {p.Kind} {p.Key} ({p.Fingerprint})"));
+        Console.WriteLine(Tr($"{KnownPeers.Forget(output, customer, chosen)} entries forgotten; on next contact these devices count "
+                             + $"as new again."));
         return 0;
     }
 
     /// <summary>
-    /// Einträge aus --network-device, --storage-device, --firewall-device bzw. --wlan-device; eine Plattform einer anderen Art ist ein
-    /// Tippfehler (unbekannte Plattformen meldet die Prüfung der Geräteliste).
+    /// Entries from --network-device, --storage-device, --firewall-device or --wlan-device; a platform of another kind is a
+    /// typo (unknown platforms are reported by the device list check).
     /// </summary>
     private static List<NetworkDeviceEntry> DeviceOption(Options o, string option)
     {
@@ -118,12 +131,12 @@ internal static class CliMain
         {
             var (belongs, what) = ItDoku.Collectors.Engine.DeviceList.CliOption(e.Platform) ?? (option, "");
             if (belongs != option)
-                throw new ArgumentException($"--{option} {e.Address}={e.Platform}: {what}, dafür --{belongs}");
+                throw new ArgumentException(Tr($"--{option} {e.Address}={e.Platform}: {what}, use --{belongs} for it"));
         }
         return entries;
     }
 
-    /// <summary>Geheimnisse nicht länger im Speicher als der Lauf, auch nach einem Fehler oder Abbruch.</summary>
+    /// <summary>Secrets do not stay in memory longer than the run, even after an error or cancel.</summary>
     private static async Task<int> RunAndForget(Options o, CancellationToken ct)
     {
         var profiles = new List<CredentialProfile>();
@@ -139,21 +152,24 @@ internal static class CliMain
 
     private static async Task<int> Run(Options o, List<CredentialProfile> profiles, CancellationToken ct)
     {
-        // --kunde: Projektangaben aus dem Kundenprofil (kunde.json); vor jeder Abfrage geladen, damit ein Fehler gleich auffällt.
-        var saved = o.Single("kunde") is { } kunde ? LoadProfile(o, kunde) : null;
-        // Vor dem Lauf geprüft: Ein Tippfehler soll nicht erst nach Stunden der Abfrage auffallen.
+        // --profile: project details from the customer profile (customer.json); loaded before any query so that an error shows
+        // up at once.
+        var saved = o.Single("profile") is { } profile ? LoadProfile(o, profile) : null;
+        // Same language as the earlier runs of the customer, otherwise they could not be compared; --lang takes precedence.
+        if (saved is not null && o.Single("lang") is null) Texts.SetDefault(saved.Language);
+        // Checked before the run: a typo should not only show up after hours of querying.
         var excel = Excel(o);
-        var confirm = o.Single("rueckfrage") switch
+        var confirm = o.Single("confirm") switch
         {
-            null or "ja" => true,
-            "nein" => false,
-            _ => throw new ArgumentException("--rueckfrage: erlaubt sind ja, nein"),
+            null or "yes" => true,
+            "no" => false,
+            _ => throw new ArgumentException(Tr("--confirm: allowed values are yes, no")),
         };
-        if (saved is null && o.Single("rueckfrage") is not null) throw new ArgumentException("--rueckfrage gilt nur mit --kunde");
+        if (saved is null && o.Single("confirm") is not null) throw new ArgumentException(Tr("--confirm only applies with --profile"));
         var overrides = new ProfileOverrides(Number(o, "ups-runtime"), Number(o, "ups-load"), Number(o, "ups-battery-age"), Number(o, "uplink-macs"));
         var project = new ProjectDefinition
         {
-            Customer = saved?.Customer ?? o.Single("customer") ?? throw new ArgumentException("--customer (oder --kunde) fehlt"),
+            Customer = saved?.Customer ?? o.Single("customer") ?? throw new ArgumentException(Tr("--customer (or --profile) is missing")),
             Ranges = o.Many("range"),
             Exclusions = o.Many("exclude"),
             DnsServers = o.Many("dns"),
@@ -166,62 +182,65 @@ internal static class CliMain
                 BatteryAgeYears = overrides.UpsBatteryAgeYears ?? UpsThresholds.DefaultBatteryAgeYears,
             },
             Map = new NetworkMapSettings { UplinkMacs = overrides.UplinkMacs ?? NetworkMapSettings.DefaultUplinkMacs },
-            SnmpCapture = o.Single("mitschnitt") switch
+            SnmpCapture = o.Single("capture") switch
             {
                 null => SnmpCaptureMode.Off,
-                "gelesen" => SnmpCaptureMode.Read,
-                "hersteller" => SnmpCaptureMode.VendorTree,
-                _ => throw new ArgumentException("--mitschnitt: erlaubt sind gelesen, hersteller"),
+                "read" => SnmpCaptureMode.Read,
+                "vendor" => SnmpCaptureMode.VendorTree,
+                _ => throw new ArgumentException(Tr("--capture: allowed values are read, vendor")),
             },
             LinuxSudo = o.Single("linux-sudo") switch
             {
-                null or "nein" => false,
-                "ja" => true,
-                _ => throw new ArgumentException("--linux-sudo: erlaubt sind ja, nein"),
+                null or "no" => false,
+                "yes" => true,
+                _ => throw new ArgumentException(Tr("--linux-sudo: allowed values are yes, no")),
             },
-            // Eine Liste für Netzwerkgeräte, Speichersysteme und Firewalls: die Plattform entscheidet; die Option muss zu ihr passen.
+            // One list for network devices, storage systems and firewalls: the platform decides; the option must match it.
             NetworkDevices = [.. DeviceOption(o, "network-device"), .. DeviceOption(o, "storage-device"), .. DeviceOption(o, "firewall-device"), .. DeviceOption(o, "wlan-device")],
         };
         var explicitTargets = o.Many("target");
         if (saved is not null) project = ProfileRun.Project(saved, project, overrides);
-        // Mit Profil: dessen Systeme von Hand plus --target (die Suche bleibt, wie im Profil vorgesehen).
+        // With a profile: its manually added systems plus --target (discovery stays as the profile provides).
         var manualTargets = saved is null ? explicitTargets : ProfileRun.ManualTargets(saved, explicitTargets);
-        // Vor Validate, das für einen reinen localhost-Lauf 127.0.0.1 als Zielbereich ergänzt (siehe ProfileRun.Discover).
+        // Before Validate, which adds 127.0.0.1 as the target range for a pure localhost run (see ProfileRun.Discover).
         var enteredRanges = project.Ranges.ToList();
         var problems = RunPlanning.Validate(project, manualTargets);
         if (problems.Count > 0)
             throw new ArgumentException(string.Join(" ", problems));
 
-        // Vor der Kennwortabfrage prüfen, damit ein Tippfehler nicht erst nach der Eingabe auffällt.
+        // Check before the password prompt, so that a typo does not only show up after typing.
         var purpose = CredentialPurposes.Parse(o.Single("purpose"))
-                      ?? throw new ArgumentException("--purpose: erlaubt sind alle, windows, bmc, virtualisierung, linux, netzwerk, speicher, firewall, wlan");
+                      ?? throw new ArgumentException(Tr("--purpose: allowed values are all, windows, bmc, virtualization, linux, "
+                                                        + "network, storage, firewall, wlan"));
         if (purpose != CredentialPurpose.All && o.Single("user") is null)
-            throw new ArgumentException("--purpose gilt für das Profil aus --user");
-        // SSH-Schlüssel gehen nur an Linux, Netzwerkgeräte oder Speichersysteme; ohne --purpose an Linux (bisheriges Verhalten).
+            throw new ArgumentException(Tr("--purpose applies to the profile from --user"));
+        // SSH keys only go to Linux, network devices or storage systems; without --purpose to Linux (previous behavior).
         var keyFile = o.Single("ssh-key") is { } key ? FullPath(key) : null;
         if (keyFile is not null && (o.Single("user") is null
                                     || o.Single("purpose") is not null && purpose is not (CredentialPurpose.Linux or CredentialPurpose.Network or CredentialPurpose.Storage)))
-            throw new ArgumentException("--ssh-key gilt für das Profil aus --user und nur für Linux, Netzwerkgeräte oder Speichersysteme (--purpose linux, netzwerk, speicher oder ohne --purpose)");
+            throw new ArgumentException(Tr("--ssh-key applies to the profile from --user and only to Linux, network devices or "
+                                           + "storage systems (--purpose linux, network, storage or no --purpose)"));
         if (keyFile is not null && o.Single("purpose") is null) purpose = CredentialPurpose.Linux;
         var withEnable = o.Single("enable") switch
         {
-            null or "nein" => false,
-            "ja" => true,
-            _ => throw new ArgumentException("--enable: erlaubt sind ja, nein"),
+            null or "no" => false,
+            "yes" => true,
+            _ => throw new ArgumentException(Tr("--enable: allowed values are yes, no")),
         };
         if (withEnable && (o.Single("user") is null || purpose != CredentialPurpose.Network))
-            throw new ArgumentException("--enable ja gilt nur für das Profil aus --user mit --purpose netzwerk");
-        // Name im Protokoll nach dem Zweck, damit Ablehnungen an BMCs nicht als „Windows“ erscheinen.
+            throw new ArgumentException(Tr("--enable yes only applies to the profile from --user with --purpose network"));
+        // Name in the log by purpose, so that rejections at BMCs do not appear as "Windows".
         var profileName = purpose switch
         {
-            CredentialPurpose.Bmc => "BMC", CredentialPurpose.Virtualization => "Virtualisierung", CredentialPurpose.Linux => "Linux",
-            CredentialPurpose.Network => "Netzwerk", CredentialPurpose.Storage => "Speicher", CredentialPurpose.Firewall => "Firewall", CredentialPurpose.Wlan => "WLAN-Controller", _ => "Windows",
+            CredentialPurpose.Bmc => "BMC", CredentialPurpose.Virtualization => Tr("Virtualization"), CredentialPurpose.Linux => "Linux",
+            CredentialPurpose.Network => Tr("Network"), CredentialPurpose.Storage => Tr("Storage"), CredentialPurpose.Firewall => "Firewall", CredentialPurpose.Wlan => Tr("WLAN controllers"), _ => "Windows",
         };
         var userKind = keyFile is null ? CredentialKind.UserPassword : CredentialKind.SshKey;
         if (o.Single("user") is { } u
             && CollectorCatalog.ProfileProblem(new CredentialProfile { Name = profileName, Kind = userKind, UserName = u, Purpose = purpose, KeyFile = keyFile }) is { } problem)
             throw new ArgumentException(problem);
-        // API-Schlüssel je Plattform (fortigate, panos, unifi bzw. omada), der Schlüssel wird abgefragt; geht nur an eingetragene Geräte dieser Plattform.
+        // API keys per platform (fortigate, panos, unifi or omada), the key is prompted for; goes only to listed devices of
+        // this platform.
         var apiKeys = new List<(string Option, string Platform, CredentialPurpose Purpose)>();
         foreach (var (option, keyPurpose) in new[] { ("firewall-key", CredentialPurpose.Firewall), ("wlan-key", CredentialPurpose.Wlan) })
         {
@@ -230,7 +249,7 @@ internal static class CliMain
                 if (CollectorCatalog.ProfileProblem(KeyProfile(platform, keyPurpose, null)) is { } keyKindProblem)
                     throw new ArgumentException($"--{option}: {keyKindProblem}");
             if (platforms.Distinct(StringComparer.Ordinal).Count() < platforms.Count)
-                throw new ArgumentException($"--{option}: je Plattform ein Schlüssel");
+                throw new ArgumentException(Tr($"--{option}: one key per platform"));
             apiKeys.AddRange(platforms.Select(p => (option, p, keyPurpose)));
         }
         var tokenIds = o.Many("token");
@@ -245,46 +264,51 @@ internal static class CliMain
         var snmpAuth = SnmpProfiles.DefaultAuth;
         var snmpPriv = SnmpProfiles.DefaultPriv;
         if (o.Single("snmp-auth") is { } authName && !SnmpProfiles.AuthNames.TryGetValue(authName, out snmpAuth))
-            throw new ArgumentException("--snmp-auth: erlaubt sind " + string.Join(", ", SnmpProfiles.AuthNames.Keys));
+            throw new ArgumentException(Tr($"--snmp-auth: allowed values are {string.Join(", ", SnmpProfiles.AuthNames.Keys)}"));
         if (o.Single("snmp-priv") is { } privName && !SnmpProfiles.PrivNames.TryGetValue(privName, out snmpPriv))
-            throw new ArgumentException("--snmp-priv: erlaubt sind " + string.Join(", ", SnmpProfiles.PrivNames.Keys));
+            throw new ArgumentException(Tr($"--snmp-priv: allowed values are {string.Join(", ", SnmpProfiles.PrivNames.Keys)}"));
         if ((o.Single("snmp-auth") ?? o.Single("snmp-priv")) is not null && snmpUsers.Count == 0)
-            throw new ArgumentException("--snmp-auth und --snmp-priv gelten für die Profile aus --snmp-user");
+            throw new ArgumentException(Tr("--snmp-auth and --snmp-priv apply to the profiles from --snmp-user"));
         foreach (var name in snmpUsers)
             if (CollectorCatalog.ProfileProblem(SnmpV3Profile(name, snmpAuth, snmpPriv, null, null)) is { } snmpProblem)
                 throw new ArgumentException("--snmp-user: " + snmpProblem);
         if (snmpUsers.Distinct(StringComparer.Ordinal).Count() < snmpUsers.Count || snmpCommunities.Distinct(StringComparer.OrdinalIgnoreCase).Count() < snmpCommunities.Count)
-            throw new ArgumentException("--snmp-user bzw. --snmp-community doppelt angegeben");
+            throw new ArgumentException(Tr("--snmp-user or --snmp-community specified twice"));
         if (snmpCommunities.Count > 0)
-            Console.Error.WriteLine("Hinweis: SNMPv2c überträgt Community und gelesene Daten unverschlüsselt; wo möglich --snmp-user (SNMPv3) verwenden.");
-        // Eine eingetragene Firewall bzw. ein Controller ohne passendes Profil fehlte sonst still im Dokument. Mit Kundenprofil
-        // kommen weitere Zugangsprofile aus Tresor und Vorlagen; der Hinweis wäre dort oft falsch.
+            Console.Error.WriteLine(Tr("Note: SNMPv2c transmits the community and the data read unencrypted; use --snmp-user "
+                                       + "(SNMPv3) where possible."));
+        // A listed firewall or controller without a matching profile would otherwise be silently missing from the document.
+        // With a customer profile further credential profiles come from the vault and templates; the hint would often be wrong
+        // there.
         if (saved is null)
             foreach (var hint in RunPlanning.ListingsWithoutProfile(project.NetworkDevices, apiKeys.Select(k => k.Platform).ToList(),
                          o.Single("user") is null ? null : purpose, o.Single("user")))
-                Console.Error.WriteLine("Hinweis: " + hint);
-        // Proxmox wird nur über die Suche erkannt (Kennung auf Port 8006); feste Ziele werden nicht abgetastet.
+                Console.Error.WriteLine(Tr($"Note: {hint}"));
+        // Proxmox is only recognized through discovery (identification on port 8006); fixed targets are not probed.
         if (saved is null && tokenIds.Count > 0 && explicitTargets.Count > 0)
-            Console.Error.WriteLine("Hinweis: Mit --target wird Proxmox nicht erkannt; für Proxmox die Server über --range angeben.");
+            Console.Error.WriteLine(Tr("Note: with --target, Proxmox is not detected; for Proxmox, specify the servers with --range."));
         if (project.SnmpCapture == SnmpCaptureMode.VendorTree)
-            Console.Error.WriteLine("Achtung: --mitschnitt hersteller liest den ganzen Herstellerbaum jedes SNMP-Geräts, auch Objekte, die ITDoku sonst "
-                                    + "nicht liest. Gesperrte Bereiche bleiben außen vor, bei unbekannten Herstellern kann es aber Objekte geben, die beim "
-                                    + "Lesen etwas auslösen. Nur mit Zustimmung des Kunden; Freitexte im Mitschnitt vor der Weitergabe prüfen.");
+            Console.Error.WriteLine(Tr("Warning: --capture vendor reads the entire vendor tree of every SNMP device, including "
+                                       + "objects that ITDoku does not otherwise read. Blocked areas stay excluded, but with unknown "
+                                       + "vendors there may be objects that trigger something when read. Only with the customer's "
+                                       + "consent; check free text in the capture before passing it on."));
         if (project.LinuxSudo)
-            Console.Error.WriteLine("Hinweis: --linux-sudo ja: Das Linux-Skript ruft einzelne Lesebefehle mit „sudo -n“ auf. Steht das Konto nicht in "
-                                    + "sudoers, meldet sudo jeden Versuch im Auth-Log und per Mail an root; nur nach Absprache mit dem Kunden.");
+            Console.Error.WriteLine(Tr("Note: --linux-sudo yes: the Linux script runs individual read commands with \"sudo -n\". If "
+                                       + "the account is not in sudoers, sudo reports every attempt in the auth log and by mail to "
+                                       + "root; only after agreeing this with the customer."));
 
-        // Was die Datei vorgibt, steht hier vor jeder Kennwortabfrage: kunde.json liegt auf dem Stick und kann verändert sein.
+        // What the file specifies is shown here before any password prompt: customer.json lies on the USB stick and may have
+        // been changed.
         var discover = saved is not null && ProfileRun.Discover(saved, enteredRanges, o.Many("range"));
         if (saved is not null) ShowPlan(saved, project, enteredRanges, manualTargets, discover, confirm);
         if (o.Single("user") is { } user)
         {
-            Console.Write(keyFile is null ? $"Kennwort für {user}: " : $"Passphrase des Schlüssels für {user} (leer, wenn keine): ");
+            Console.Write(keyFile is null ? Tr($"Password for {user}: ") : Tr($"Passphrase of the key for {user} (empty if none): "));
             var userSecret = ReadSecret();
             SecureString? enableSecret = null;
             if (withEnable)
             {
-                Console.Write("enable-Kennwort (Cisco IOS): ");
+                Console.Write(Tr("Enable password (Cisco IOS): "));
                 enableSecret = ReadSecret();
             }
             var userProfile = new CredentialProfile
@@ -300,7 +324,7 @@ internal static class CliMain
         }
         foreach (var (option, label, keyPurpose) in apiKeys)
         {
-            Console.Write($"API-Schlüssel für {label}: ");
+            Console.Write(Tr($"API key for {label}: "));
             var apiKey = ReadSecret();
             var keyProfile = KeyProfile(label, keyPurpose, apiKey);
             if (CollectorCatalog.ProfileProblem(keyProfile) is { } keyProblem)
@@ -312,7 +336,7 @@ internal static class CliMain
         }
         foreach (var id in tokenIds)
         {
-            Console.Write($"Secret für {id}: ");
+            Console.Write(Tr($"Secret for {id}: "));
             var secret = ReadSecret();
             if (!ProxmoxTokens.IsValidSecret(secret))
             {
@@ -323,9 +347,9 @@ internal static class CliMain
         }
         foreach (var name in snmpUsers)
         {
-            Console.Write($"Auth-Passphrase für SNMPv3-Benutzer {name}: ");
+            Console.Write(Tr($"Auth passphrase for SNMPv3 user {name}: "));
             var auth = ReadSecret();
-            Console.Write($"Privacy-Passphrase für SNMPv3-Benutzer {name}: ");
+            Console.Write(Tr($"Privacy passphrase for SNMPv3 user {name}: "));
             var priv = ReadSecret();
             if (!SnmpProfiles.IsValidPassphrase(auth) || !SnmpProfiles.IsValidPassphrase(priv))
             {
@@ -337,40 +361,41 @@ internal static class CliMain
         }
         foreach (var label in snmpCommunities)
         {
-            Console.Write($"Community für {label}: ");
+            Console.Write(Tr($"Community for {label}: "));
             var community = ReadSecret();
             if (community.Length == 0)
             {
                 community.Dispose();
-                throw new ArgumentException("--snmp-community: Community fehlt");
+                throw new ArgumentException(Tr("--snmp-community: community is missing"));
             }
-            // Die Bezeichnung wird Profilname (Protokoll, Rohdaten, Dokument): nicht die Community selbst.
+            // The label becomes the profile name (log, raw data, document): not the community itself.
             if (CredentialProfile.SecretEquals(community, label))
             {
                 community.Dispose();
-                throw new ArgumentException("--snmp-community: Bezeichnung ist gleich der Community. Bitte eine Bezeichnung wie „intern“ angeben, nicht die Community selbst.");
+                throw new ArgumentException(Tr("--snmp-community: the label is the same as the community. Enter a label such as "
+                                               + "\"internal\", not the community itself."));
             }
             profiles.Add(new CredentialProfile { Name = "SNMP " + label, Kind = CredentialKind.SnmpCommunity, Secret = community });
         }
-        // Nach den Profilen der Befehlszeile: Ein gleichnamiges von dort gilt für diesen Lauf statt Tresor oder Vorlage.
+        // After the command-line profiles: one of the same name from there applies to this run instead of vault or template.
         if (saved is not null)
         {
             ProfileCredentials(saved, project, profiles);
-            // Erst jetzt sind alle Profile bekannt (Befehlszeile, Tresor, Vorlagen).
+            // Only now are all profiles known (command line, vault, templates).
             foreach (var hint in ProfileRun.UnreadListings(project.NetworkDevices, profiles))
-                Console.Error.WriteLine("Hinweis: " + Shown(hint));
+                Console.Error.WriteLine(Tr($"Note: {Shown(hint)}"));
         }
 
         var progress = new ConsoleProgress();
         using var session = new RunSession(project, progress);
-        Console.WriteLine($"Laufordner: {session.Store.Directory}");
+        Console.WriteLine(Tr($"Run folder: {session.Store.Directory}"));
 
         IReadOnlyList<Target> targets;
         IReadOnlyCollection<string>? deselected = null;
         IReadOnlyList<NetworkDeviceEntry>? devices = null;
         if (saved is null)
         {
-            // Nur RVTools-Import (kein Bereich, kein Ziel): keine Suche, keine Verbindung.
+            // RVTools import only (no range, no target): no discovery, no connection.
             targets = explicitTargets.Count > 0 ? RunPlanning.ManualTargets(explicitTargets)
                 : project.Ranges.Count == 0 ? []
                 : await session.DiscoverAsync(new DiscoveryOptions(), ct);
@@ -380,12 +405,14 @@ internal static class CliMain
             var discovered = discover ? await session.DiscoverAsync(new DiscoveryOptions(), ct) : [];
             var skipped = ProfileRun.Deselected(saved, manualTargets, project);
             targets = ProfileRun.Targets(discovered, manualTargets, skipped);
-            // Nur gefundene: Wie im Assistenten sind abgewählt die Geräte, die gefunden, aber bewusst nicht gelesen wurden.
+            // Discovered ones only: as in the wizard, deselected means the devices that were found but deliberately not read.
             deselected = skipped.Where(a => discovered.Any(t => DeviceList.SameAddress(t.Address, a))).ToList();
             devices = ProfileRun.Devices(project, saved, targets);
             var known = ProfileRun.Known(discovered, manualTargets, project);
-            if (deselected.Count > 0) Console.WriteLine($"Laut Kundenprofil abgewählt (nicht gelesen): {Shown(string.Join(", ", deselected))}");
-            if (ProfileRun.NewAddresses(saved, known) is { Count: > 0 } fresh) Console.WriteLine($"Neu (nicht im Kundenprofil): {Shown(string.Join(", ", fresh))}");
+            if (deselected.Count > 0) Console.WriteLine(Tr($"Deselected according to the customer profile (not read): "
+                                                           + $"{Shown(string.Join(", ", deselected))}"));
+            if (ProfileRun.NewAddresses(saved, known) is { Count: > 0 } fresh) Console.WriteLine(Tr($"New (not in the customer profile): "
+                                                                         + $"{Shown(string.Join(", ", fresh))}"));
             SaveProfile(saved, project, enteredRanges, manualTargets, discover, known, profiles, session);
         }
 
@@ -398,75 +425,84 @@ internal static class CliMain
     private static CustomerProfile LoadProfile(Options o, string customer)
     {
         if (o.Single("customer") is not null)
-            throw new ArgumentException("--kunde und --customer nicht zusammen: --kunde nimmt den Kunden aus dem Kundenprofil");
+            throw new ArgumentException(Tr("--profile and --customer cannot be combined: --profile takes the customer from the "
+                                           + "customer profile"));
         var output = o.Single("output") ?? RunPlanning.DefaultOutputDirectory;
         var profile = CustomerProfiles.Load(output, customer)
-                      ?? throw new ArgumentException($"Kein Kundenprofil für „{customer}“ in {Path.GetFullPath(output)}: Das Profil legt der Assistent beim ersten Lauf an; ohne Profil --customer verwenden");
-        // Unbekannte Felder einer neueren Version gingen beim Zurückschreiben verloren; lieber gar nicht erst laufen.
+                      ?? throw new ArgumentException(Tr($"No customer profile for \"{customer}\" in {Path.GetFullPath(output)}: the "
+                                                        + $"wizard creates the profile on the first run; without a profile, use "
+                                                        + $"--customer"));
+        // Unknown fields of a newer version would be lost on writing back; better not run at all.
         if (profile.Version > CustomerProfile.CurrentVersion)
-            throw new IOException($"Das Kundenprofil stammt von einer neueren ITDoku-Version (Aufbau {profile.Version}); bitte diese verwenden.");
+            throw new IOException(Tr($"The customer profile was written by a newer ITDoku version (format {profile.Version}); use "
+                                     + $"that version."));
         return profile;
     }
 
     /// <summary>
-    /// Zeigt vollständig, was aus dem Profil kommt und wohin Zugangsdaten gehen können, und fragt vor jeder Kennworteingabe nach
-    /// (abschaltbar mit --rueckfrage nein, etwa für Skripte, die den Inhalt selbst prüfen). Im Assistenten steht all das sichtbar
-    /// in den Feldern; hier soll eine veränderte kunde.json nicht unbemerkt Geräte unterschieben.
+    /// Shows completely what comes from the profile and where credentials can go, and asks for confirmation before any password
+    /// entry (can be turned off with --confirm no, e.g. for scripts that check the content themselves). In the wizard all of
+    /// this is visible in the fields; here a changed customer.json must not slip in devices unnoticed.
     /// </summary>
     private static void ShowPlan(CustomerProfile saved, ProjectDefinition project, IReadOnlyCollection<string> ranges,
         IReadOnlyCollection<string> manualTargets, bool discover, bool confirm)
     {
         static string List(IEnumerable<string> items) => items.Any() ? Shown(string.Join(", ", items)) : "–";
-        Console.WriteLine($"Kundenprofil: {Shown(saved.Customer)}");
-        Console.WriteLine($"  Zielbereiche:     {List(ranges)}" + (ranges.Count == 0 ? "" : discover ? " (wird durchsucht)" : " (nur Zielbereich, keine Suche)"));
-        Console.WriteLine($"  Ausnahmen:        {List(project.Exclusions)}");
-        Console.WriteLine($"  Systeme von Hand: {List(manualTargets)}");
-        Console.WriteLine($"  Geräteliste:      {List(project.NetworkDevices.Select(e => $"{e.Address}={e.Platform}"))}");
-        Console.WriteLine($"  DNS-Server:       {List(project.DnsServers)}");
-        Console.WriteLine($"  Plattform je Gerät (aus dem Assistenten): {List(saved.DevicePlatforms.Where(e => DeviceList.Ids.Contains(e.Platform.Trim(), StringComparer.OrdinalIgnoreCase)).Select(e => $"{e.Address}={e.Platform}"))}");
-        Console.WriteLine($"  Abgewählt:        {List(saved.Deselected)}");
-        Console.WriteLine($"  Vorlagen:         {List(saved.Credentials.Select(c => $"{c.Name} [{Describe(c)}]"))}");
+        Console.WriteLine(Tr($"Customer profile: {Shown(saved.Customer)}"));
+        Console.WriteLine(Tr($"  Target ranges:          {List(ranges)}{(ranges.Count == 0 ? "" : discover ? Tr(" (will be searched)") : Tr(" (target range only, no discovery)"))}"));
+        Console.WriteLine(Tr($"  Exclusions:             {List(project.Exclusions)}"));
+        Console.WriteLine(Tr($"  Manually added systems: {List(manualTargets)}"));
+        Console.WriteLine(Tr($"  Device list:            {List(project.NetworkDevices.Select(e => $"{e.Address}={e.Platform}"))}"));
+        Console.WriteLine(Tr($"  DNS servers:            {List(project.DnsServers)}"));
+        Console.WriteLine(Tr($"  Platform per device (from the wizard): "
+                             + $"{List(saved.DevicePlatforms.Where(e => DeviceList.Ids.Contains(e.Platform.Trim(), StringComparer.OrdinalIgnoreCase)).Select(e => $"{e.Address}={e.Platform}"))}"));
+        Console.WriteLine(Tr($"  Deselected:             {List(saved.Deselected)}"));
+        Console.WriteLine(Tr($"  Templates:              {List(saved.Credentials.Select(c => $"{c.Name} [{Describe(c)}]"))}"));
         if (!confirm) return;
-        Console.Write("Mit diesen Angaben fortfahren (Zugangsdaten gehen an Geräte in diesen Bereichen)? [j/N] ");
+        Console.Write(Tr("Continue with these settings (credentials are sent to devices in these ranges)? [y/N] "));
         var answer = Console.ReadLine()?.Trim();
-        if (!string.Equals(answer, "j", StringComparison.OrdinalIgnoreCase) && !string.Equals(answer, "ja", StringComparison.OrdinalIgnoreCase))
+        // "j" and "ja" in every language: whoever knows the German program does not have to think about it.
+        if (answer?.ToLowerInvariant() is not ("y" or "yes" or "j" or "ja"))
             throw new OperationCanceledException();
     }
 
-    /// <summary>Art, Zweck, Benutzer, Schlüsseldatei und Bindung einer Vorlage, damit niemand ein Kennwort für den falschen Zweck eingibt.</summary>
+    /// <summary>Kind, purpose, user, key file and binding of a template, so that nobody enters a password for the wrong
+    /// purpose.</summary>
     private static string Describe(SavedCredential c)
     {
         var parts = new List<string> { KindText(c.Kind) };
-        if (c.Kind is CredentialKind.UserPassword or CredentialKind.SshKey) parts.Add("Zweck " + PurposeText(c.Purpose));
+        if (c.Kind is CredentialKind.UserPassword or CredentialKind.SshKey) parts.Add(Tr($"purpose {PurposeText(c.Purpose)}"));
         if (c.UserName is { Length: > 0 } u && c.Kind is not (CredentialKind.SnmpCommunity or CredentialKind.ApiKey)) parts.Add(u);
-        if (c.Kind == CredentialKind.ApiKey && c.UserName is { Length: > 0 } platform) parts.Add("für " + platform);
-        if (c.KeyFile is { Length: > 0 } key) parts.Add("Schlüssel " + key);
-        if (c.RestrictTo is { Count: > 0 } only) parts.Add("nur " + string.Join(", ", only));
+        if (c.Kind == CredentialKind.ApiKey && c.UserName is { Length: > 0 } platform) parts.Add(Tr($"for {platform}"));
+        if (c.KeyFile is { Length: > 0 } key) parts.Add(Tr($"key {key}"));
+        if (c.RestrictTo is { Count: > 0 } only) parts.Add(Tr($"only {string.Join(", ", only)}"));
         return string.Join(", ", parts);
     }
 
     private static string KindText(CredentialKind kind) => kind switch
     {
-        CredentialKind.ApiToken => "Proxmox-Token", CredentialKind.SnmpV3 => "SNMPv3", CredentialKind.SnmpCommunity => "SNMP-Community",
-        CredentialKind.SshKey => "SSH-Schlüssel", CredentialKind.ApiKey => "API-Schlüssel", _ => "Benutzer und Kennwort",
+        CredentialKind.ApiToken => Tr("Proxmox token"), CredentialKind.SnmpV3 => "SNMPv3", CredentialKind.SnmpCommunity => Tr("SNMP community"),
+        CredentialKind.SshKey => Tr("SSH key"), CredentialKind.ApiKey => Tr("API key"), _ => Tr("User and password"),
     };
 
     private static string PurposeText(CredentialPurpose purpose) => purpose switch
     {
-        CredentialPurpose.Windows => "Windows", CredentialPurpose.Bmc => "BMC", CredentialPurpose.Virtualization => "Virtualisierung",
-        CredentialPurpose.Linux => "Linux", CredentialPurpose.Network => "Netzwerk", CredentialPurpose.Storage => "Speicher",
-        CredentialPurpose.Firewall => "Firewall", CredentialPurpose.Wlan => "WLAN", _ => "alle",
+        CredentialPurpose.Windows => "Windows", CredentialPurpose.Bmc => "BMC", CredentialPurpose.Virtualization => Tr("Virtualization"),
+        CredentialPurpose.Linux => "Linux", CredentialPurpose.Network => Tr("Network"), CredentialPurpose.Storage => Tr("Storage"),
+        CredentialPurpose.Firewall => "Firewall", CredentialPurpose.Wlan => "WLAN", _ => Tr("all"),
     };
 
-    /// <summary>Text aus kunde.json für die Konsole: ohne Steuerzeichen, damit kein Name eine eigene Abfrage vortäuschen kann.</summary>
+    /// <summary>Text from customer.json for the console: without control characters, so that no name can fake a prompt of its
+    /// own.</summary>
     private static string Shown(string? text) =>
         string.Concat((text ?? "").Select(c => char.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format
             or System.Globalization.UnicodeCategory.LineSeparator or System.Globalization.UnicodeCategory.ParagraphSeparator ? '?' : c));
 
     /// <summary>
-    /// Zugangsprofile aus dem Tresor (Hauptkennwort wird abgefragt; leer: ohne Tresor) und für die übrigen Vorlagen des Profils
-    /// das Geheimnis abfragen. Der Tresor wird nur gelesen, nie geschrieben; Sitzung und Einträge gleich wieder freigegeben.
-    /// Gerätegebundene Vorlagen werden nicht verwendet (siehe <see cref="ProfileRun.Templates"/>).
+    /// Credential profiles from the vault (master password is prompted for; empty: without vault), and prompt for the secret
+    /// for the profile's remaining templates. The vault is only read, never written; session and entries are released right
+    /// away.
+    /// Device-bound templates are not used (see <see cref="ProfileRun.Templates"/>).
     /// </summary>
     private static void ProfileCredentials(CustomerProfile saved, ProjectDefinition project, List<CredentialProfile> profiles)
     {
@@ -474,11 +510,11 @@ internal static class CliMain
         var bound = boundTemplates.Select(b => b.Name).ToList();
         if (CustomerVaults.Exists(project.OutputDirectory, project.Customer))
         {
-            Console.Write("Hauptkennwort des Tresors (leer: ohne Tresor): ");
+            Console.Write(Tr("Vault master password (empty: without vault): "));
             using var master = ReadSecret();
             if (master.Length > 0)
             {
-                // Ein falsches Hauptkennwort ist ein Fehler (VaultUnlockException): kein stilles Weiter ohne die Profile.
+                // A wrong master password is an error (VaultUnlockException): no silently carrying on without the profiles.
                 var (session, entries) = CustomerVaults.Open(project.OutputDirectory, project.Customer, master);
                 try
                 {
@@ -490,11 +526,12 @@ internal static class CliMain
                     {
                         if (CredentialFactory.TryCreate(e.Credential, e.Secret ?? empty, e.Privacy, e.Enable, profiles, out var profile) is { } problem)
                         {
-                            Console.Error.WriteLine($"Hinweis: Profil „{Shown(e.Credential.Name)}“ aus dem Tresor nicht verwendet: {Shown(problem)}");
+                            Console.Error.WriteLine(Tr($"Note: profile \"{Shown(e.Credential.Name)}\" from the vault not used: "
+                                                       + $"{Shown(problem)}"));
                             continue;
                         }
                         profiles.Add(profile!);
-                        Console.WriteLine($"Aus dem Tresor: {Shown(e.Credential.Name)} [{Describe(e.Credential)}]");
+                        Console.WriteLine(Tr($"From the vault: {Shown(e.Credential.Name)} [{Describe(e.Credential)}]"));
                     }
                 }
                 finally
@@ -506,38 +543,41 @@ internal static class CliMain
         foreach (var t in ProfileRun.ToPrompt(usable, profiles.Select(p => p.Name)))
             if (PromptTemplate(t, profiles) is { } profile) profiles.Add(profile);
         if (bound.Count > 0)
-            Console.Error.WriteLine("Hinweis: Nur für bestimmte Geräte gespeichert und darum nicht verwendet (unter derselben Adresse kann inzwischen "
-                                    + $"ein anderes Gerät stehen; im Assistenten die Geräte markieren oder --user angeben): {Shown(string.Join(", ", bound))}");
+            Console.Error.WriteLine(Tr($"Note: stored for specific devices only and therefore not used (a different device may now be "
+                                       + $"at the same address; mark the devices in the wizard or specify --user): "
+                                       + $"{Shown(string.Join(", ", bound))}"));
     }
 
-    /// <summary>Geheimnis für eine Vorlage abfragen; null, wenn der Techniker sie auslässt (leer bzw. bei SSH-Schlüsseln Esc).</summary>
+    /// <summary>Prompt for the secret for a template; null if the technician skips it (empty, or Esc for SSH keys).</summary>
     private static CredentialProfile? PromptTemplate(SavedCredential t, IReadOnlyCollection<CredentialProfile> existing)
     {
-        // Vorab (Schlüsseldatei, Zweck): Wer ein Kennwort eintippt, soll nicht erst danach hören, dass die Vorlage nicht geht.
-        // Firewalls und WLAN-Controller prüft der Katalog nur mit Geheimnis, dort erst nach der Eingabe.
+        // Up front (key file, purpose): whoever types a password should not learn only afterwards that the template does not
+        // work.
+        // For firewalls and Wi-Fi controllers the catalog checks only with the secret, so there only after input.
         if (t.Purpose is not (CredentialPurpose.Firewall or CredentialPurpose.Wlan))
         {
             using var none = new SecureString();
             if (CollectorCatalog.ProfileProblem(CredentialFactory.Candidate(t, none, null)) is { } early)
             {
-                Console.Error.WriteLine($"Hinweis: Vorlage „{Shown(t.Name)}“ nicht verwendet: {Shown(early)}");
+                Console.Error.WriteLine(Tr($"Note: template \"{Shown(t.Name)}\" not used: {Shown(early)}"));
                 return null;
             }
         }
         var ssh = t.Kind == CredentialKind.SshKey;
         var label = t.Kind switch
         {
-            CredentialKind.ApiToken => "Secret", CredentialKind.SnmpV3 => "Auth-Passphrase", CredentialKind.SnmpCommunity => "Community",
-            CredentialKind.SshKey => "Passphrase des Schlüssels", CredentialKind.ApiKey => "API-Schlüssel", _ => "Kennwort",
+            CredentialKind.ApiToken => "Secret", CredentialKind.SnmpV3 => Tr("Auth passphrase"), CredentialKind.SnmpCommunity => "Community",
+            CredentialKind.SshKey => Tr("Passphrase of the key"), CredentialKind.ApiKey => Tr("API key"), _ => Tr("Password"),
         };
-        // Ein Schlüssel ohne Passphrase ist gültig: Dort lässt erst Esc die Vorlage aus.
-        // Art und Zweck sichtbar: Ein in der Datei veränderter Zweck schickte das Kennwort sonst an ganz andere Geräte.
-        Console.Write($"{label} für Vorlage „{Shown(t.Name)}“ [{Shown(Describe(t))}] ({(ssh ? "leer, wenn keine; Esc: auslassen" : "leer oder Esc: auslassen")}): ");
+        // A key without a passphrase is valid: there only Esc skips the template.
+        // Kind and purpose visible: a purpose changed in the file would otherwise send the password to completely different
+        // devices.
+        Console.Write(Tr($"{label} for template \"{Shown(t.Name)}\" [{Shown(Describe(t))}] ({(ssh ? Tr("empty if none; Esc: skip") : Tr("empty or Esc: skip"))}): "));
         var secret = ReadSecret(allowSkip: true);
         if (secret is null || (!ssh && secret.Length == 0))
         {
             secret?.Dispose();
-            Console.WriteLine($"  Vorlage „{Shown(t.Name)}“ ausgelassen.");
+            Console.WriteLine(Tr($"  Template \"{Shown(t.Name)}\" skipped."));
             return null;
         }
         SecureString? privacy = null, enable = null;
@@ -545,23 +585,23 @@ internal static class CliMain
         {
             if (t.Kind == CredentialKind.SnmpV3)
             {
-                Console.Write($"Privacy-Passphrase für Vorlage „{Shown(t.Name)}“ (Esc: auslassen): ");
+                Console.Write(Tr($"Privacy passphrase for template \"{Shown(t.Name)}\" (Esc: skip): "));
                 privacy = ReadSecret(allowSkip: true);
                 if (privacy is null)
                 {
-                    Console.WriteLine($"  Vorlage „{Shown(t.Name)}“ ausgelassen.");
+                    Console.WriteLine(Tr($"  Template \"{Shown(t.Name)}\" skipped."));
                     return null;
                 }
             }
             if (t.Purpose == CredentialPurpose.Network && t.Kind is CredentialKind.UserPassword or CredentialKind.SshKey)
             {
-                Console.Write("enable-Kennwort (Cisco IOS; leer, wenn keins): ");
+                Console.Write(Tr("enable password (Cisco IOS; empty if none): "));
                 enable = ReadSecret();
             }
-            // Wie bei einem Eintrag aus dem Tresor: Hinweis und weiter, statt alle schon eingegebenen Geheimnisse zu verwerfen.
+            // As with a vault entry: a hint and carry on, instead of discarding all secrets already entered.
             if (CredentialFactory.TryCreate(t, secret, privacy, enable, existing, out var profile) is { } problem)
             {
-                Console.Error.WriteLine($"Hinweis: Vorlage „{Shown(t.Name)}“ nicht verwendet: {Shown(problem)}");
+                Console.Error.WriteLine(Tr($"Note: template \"{Shown(t.Name)}\" not used: {Shown(problem)}"));
                 return null;
             }
             return profile;
@@ -575,8 +615,9 @@ internal static class CliMain
     }
 
     /// <summary>
-    /// Wie im Assistenten beim Laufstart: Projektangaben samt Ergänzungen der Befehlszeile, Vorlagen und den Lauf ins Kundenprofil.
-    /// Ein Fehler hier hält den Lauf nicht auf.
+    /// As in the wizard at run start: project details including command-line additions, templates and the run into the customer
+    /// profile.
+    /// An error here does not stop the run.
     /// </summary>
     private static void SaveProfile(CustomerProfile saved, ProjectDefinition project, IReadOnlyCollection<string> ranges, IReadOnlyCollection<string> manualTargets,
         bool discover, IReadOnlyCollection<string> known, IReadOnlyList<CredentialProfile> profiles, RunSession session)
@@ -591,24 +632,25 @@ internal static class CliMain
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            Console.Error.WriteLine("Hinweis: Kundenprofil nicht gespeichert: " + ex.Message);
+            Console.Error.WriteLine(Tr($"Note: customer profile not saved: {ex.Message}"));
         }
     }
 
     /// <summary>
-    /// Laufordner nur lokal und ohne Verknüpfung auf dem Weg (wie im Assistenten): Schon das Lesen einer Freigabe wäre eine Anmeldung
-    /// dort, und ITDoku schreibt das Dokument in den Ordner.
+    /// Run folder only local and without a link on the way (as in the wizard): merely reading a share would be a logon there,
+    /// and ITDoku writes the document into the folder.
     /// </summary>
     private static string LocalRun(string dir, string option) =>
-        LocalPaths.IsLocal(dir) ? dir : throw new ArgumentException($"{option}: {dir} liegt im Netzwerk oder hinter einer Verknüpfung; bitte zuerst lokal kopieren.");
+        LocalPaths.IsLocal(dir) ? dir : throw new ArgumentException(Tr($"{option}: {dir} is on the network or behind a link; copy it "
+                                                                       + $"locally first."));
 
     private static int Report(Options o)
     {
-        var dir = LocalRun(o.Single("run") ?? throw new ArgumentException("--run <Laufordner> fehlt"), "--run");
-        // Kunde und Datum aus run.json; der Ordner kann umbenannt oder kopiert sein (Erstelldatum ändert sich beim Kopieren).
+        var dir = LocalRun(o.Single("run") ?? throw new ArgumentException(Tr("--run <run folder> is missing")), "--run");
+        // Customer and date from run.json; the folder may have been renamed or copied (the creation date changes on copying).
         var info = RunInfo.Read(dir);
         var customer = o.Single("customer") ?? info?.Customer
-            ?? throw new ArgumentException("Kunde unbekannt (keine run.json im Laufordner): --customer angeben");
+            ?? throw new ArgumentException(Tr("Customer unknown (no run.json in the run folder): specify --customer"));
         var files = ReportWriter.WriteWithCustomerRedaction(dir, customer, info?.Started ?? DateTimeOffset.Now, excel: Excel(o));
         PrintFiles(files);
         return 0;
@@ -616,53 +658,55 @@ internal static class CliMain
 
     private static void PrintFiles(ReportFiles files)
     {
-        if (files.RedactionNote is { } note) Console.Error.WriteLine("Hinweis: " + note);
+        if (files.RedactionNote is { } note) Console.Error.WriteLine(Tr($"Note: {note}"));
         Console.WriteLine($"Word: {files.Word}");
         Console.WriteLine($"HTML: {files.Html}");
         if (files.Excel is { } excel) Console.WriteLine($"Excel: {excel}");
     }
 
-    /// <summary>--excel ja: auch die Excel-Datei (eine vorhandene wird ohnehin mitgeschrieben).</summary>
+    /// <summary>--excel yes: also the Excel file (an existing one is rewritten anyway).</summary>
     private static bool Excel(Options o) => o.Single("excel") switch
     {
-        null or "nein" => false,
-        "ja" => true,
-        _ => throw new ArgumentException("--excel: erlaubt sind ja, nein"),
+        null or "no" => false,
+        "yes" => true,
+        _ => throw new ArgumentException(Tr("--excel: allowed values are yes, no")),
     };
 
     private static int Compare(Options o, CancellationToken ct)
     {
         var excel = Excel(o);
-        var dir = LocalRun(o.Single("run") ?? throw new ArgumentException("--run <Laufordner> fehlt"), "--run");
-        if (RunInfo.Read(dir) is null) throw new ArgumentException($"Keine lesbare run.json in {dir}: kein Laufordner von ITDoku?");
+        var dir = LocalRun(o.Single("run") ?? throw new ArgumentException(Tr("--run <run folder> is missing")), "--run");
+        if (RunInfo.Read(dir) is null) throw new ArgumentException(Tr($"No readable run.json in {dir}: not an ITDoku run folder?"));
         var old = (o.Single("old") is { } given ? LocalRun(given, "--old") : null) ?? ItDoku.Report.Compare.CompareWriter.EarlierRuns(dir).FirstOrDefault()?.Directory
-            ?? throw new ArgumentException("Kein früherer Lauf desselben Kunden neben diesem Laufordner: --old <Laufordner> angeben");
+            ?? throw new ArgumentException(Tr("No earlier run of the same customer next to this run folder: specify --old <run "
+                                              + "folder>"));
         var files = ItDoku.Report.Compare.CompareWriter.Write(old, dir, ct, excel);
-        Console.WriteLine($"Verglichen mit: {Path.GetFullPath(old)}");
+        Console.WriteLine(Tr($"Compared with: {Path.GetFullPath(old)}"));
         Console.WriteLine(files.Comparison.SummaryText + ".");
         Console.WriteLine($"Word: {files.Word}");
         Console.WriteLine($"HTML: {files.Html}");
         if (files.Excel is { } excelFile) Console.WriteLine($"Excel: {excelFile}");
-        if (files.MainNote is { } note) Console.WriteLine("Hinweis: " + note);
+        if (files.MainNote is { } note) Console.WriteLine(Tr($"Note: {note}"));
         return 0;
     }
 
-    /// <summary>Proxmox-API-Token: geht nur an Proxmox, der Zweck steht damit fest.</summary>
+    /// <summary>Proxmox API token: goes only to Proxmox, so the purpose is fixed.</summary>
     private static CredentialProfile TokenProfile(string tokenId, System.Security.SecureString? secret) => new()
     {
         Name = "Proxmox " + tokenId, Kind = CredentialKind.ApiToken, UserName = tokenId, Secret = secret, Purpose = CredentialPurpose.Virtualization,
     };
 
     /// <summary>
-    /// API-Schlüssel einer Plattform (Plattform-ID im Benutzerfeld): geht nur an eingetragene Geräte dieser Plattform. Eine unbekannte
-    /// oder zur Option unpassende Plattform ergibt ein Profil, das <see cref="CollectorCatalog.ProfileProblem"/> mit Text ablehnt.
+    /// API key of a platform (platform ID in the user field): goes only to listed devices of this platform. An unknown
+    /// platform, or one not matching the option, yields a profile that <see cref="CollectorCatalog.ProfileProblem"/> rejects
+    /// with a text.
     /// </summary>
     private static CredentialProfile KeyProfile(string platform, CredentialPurpose purpose, System.Security.SecureString? secret) =>
         ApiKeyPlatforms.Find(platform) is { } known && known.Purpose == purpose
             ? ApiKeyPlatforms.Profile(known, secret)
             : new CredentialProfile { Name = platform, Kind = CredentialKind.ApiKey, UserName = platform, Secret = secret, Purpose = purpose };
 
-    /// <summary>SNMPv3 (authPriv): geht nur an Netzwerkgeräte, der Zweck steht mit der Art fest.</summary>
+    /// <summary>SNMPv3 (authPriv): goes only to network devices, the purpose is fixed with the kind.</summary>
     private static CredentialProfile SnmpV3Profile(string user, SnmpAuthProtocol auth, SnmpPrivProtocol priv, System.Security.SecureString? authSecret,
         System.Security.SecureString? privSecret) => new()
     {
@@ -677,13 +721,13 @@ internal static class CliMain
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
-            throw new ArgumentException($"--rvtools: ungültiger Pfad „{file}“");
+            throw new ArgumentException(Tr($"--rvtools: invalid path \"{file}\""));
         }
     }
 
     private static SecureString ReadSecret() => ReadSecret(allowSkip: false)!;
 
-    /// <param name="allowSkip">Esc bricht die Eingabe ab (null), z. B. um eine Vorlage auszulassen.</param>
+    /// <param name="allowSkip">Esc cancels the input (null), e.g. to skip a template.</param>
     private static SecureString? ReadSecret(bool allowSkip)
     {
         var s = new SecureString();
@@ -710,112 +754,19 @@ internal static class CliMain
         CheckStatus.Ok => " OK ",
         CheckStatus.Info => "INFO",
         CheckStatus.Warning => "WARN",
-        _ => "FEHL",
+        _ => Tr("FAIL"),
     };
 
     private static int Help(int exitCode = 0)
     {
-        Console.WriteLine($"""
-            itdoku-cli preflight [<Ordner> | --output <Ordner>]
-                Vorabprüfung dieses Rechners.
-            itdoku-cli run --customer <Name> --range <CIDR> [--range …] [--exclude <IP>] [--target <Host> …]
-                           [--user <Benutzer> [--purpose alle|windows|bmc|virtualisierung|linux|netzwerk|speicher|firewall|wlan]
-                            [--ssh-key <Datei>] [--enable ja|nein]]
-                           [--linux-sudo ja|nein] [--network-device <Adresse=Plattform> …]
-                           [--storage-device <Adresse=Plattform[:Port]> …] [--firewall-device <Adresse=Plattform[:Port]> …]
-                           [--firewall-key fortigate|panos …] [--wlan-device <Adresse=Plattform[:Port][@ID]> …]
-                           [--wlan-key unifi|omada …] [--output <Ordner>]
-                           [--token <benutzer@realm!name> …] [--rvtools <Datei.xlsx> …]
-                           [--snmp-user <Benutzer> … [--snmp-auth sha256|sha384|sha512|sha1|md5]
-                            [--snmp-priv aes128|aes192|aes256|des]] [--snmp-community <Bezeichnung> …]
-                           [--ups-runtime <Minuten>] [--ups-load <Prozent>] [--ups-battery-age <Jahre>]
-                           [--uplink-macs <Anzahl>] [--mitschnitt gelesen|hersteller] [--dns <IP> …] [--excel ja]
-                Systeme suchen (oder nur --target abfragen), auslesen und Dokumente erzeugen.
-            itdoku-cli run --kunde <Name> [--output <Ordner>] [--rueckfrage ja|nein] [weitere Optionen von run außer --customer]
-                Wiederholungslauf aus dem Kundenprofil (kunde.json im Kundenordner; legt der Assistent beim ersten Lauf
-                eines Kunden an, ein Lauf mit --customer nicht). Aus dem Profil kommen Bereiche, Ausnahmen, Systeme von
-                Hand, Geräteliste, DNS-Server, Einstellungen, Abwahl und je Gerät gewählte Plattformen. --range, --exclude, --target
-                und die Geräte-Optionen ergänzen sie, Schwellen überschreiben sie; alles wird ins Profil übernommen.
-                Gesucht wird, wenn das Profil es vorsieht oder --range angegeben ist, dann in allen Bereichen (--target
-                schaltet die Suche hier nicht ab). Vor jeder Kennworteingabe zeigt ITDoku, was aus dem Profil kommt, und
-                fragt nach (--rueckfrage nein: ohne Nachfrage). Zugangsdaten: Gibt es einen Tresor, wird sein
-                Hauptkennwort abgefragt (leer: ohne Tresor; er wird nur gelesen); für die übrigen Vorlagen wird das
-                Geheimnis abgefragt (leer oder Esc: auslassen; bei SSH-Schlüsseln leer = ohne Passphrase). Vorlagen nur
-                für bestimmte Geräte werden nicht verwendet. Beim Start wird das Profil wie im Assistenten aktualisiert
-                (Angaben dieses Laufs, Vorlagen ergänzt, Laufliste).
-                Ohne --user wird das angemeldete Konto verwendet (Kerberos). --purpose: wo das Profil
-                versucht wird (Standard alle; bmc = nur Management-Boards, Konto ohne Domäne;
-                virtualisierung (oder vsphere) = nur vCenter und ESXi; linux = nur Linux per SSH; netzwerk = nur
-                Switches und Router per SSH-CLI; speicher = nur Speichersysteme per SSH-CLI oder API; „alle“ geht nie per SSH
-                hinaus). --ssh-key: privater Schlüssel für das Profil aus --user (linux, netzwerk oder speicher; ohne
-                --purpose linux); die Passphrase wird abgefragt. --enable ja: zusätzlich ein enable-Kennwort für
-                Cisco IOS abfragen (nur mit --purpose netzwerk).
-                Linux wird nur an Systemen gelesen, die die Suche (--range) mit einem Linux-SSH-Banner gefunden hat.
-                --network-device / --storage-device <Adresse=Plattform>: Gerät für die SSH-CLI eintragen (auch ohne
-                Suche). Netzwerk: {string.Join(", ", ItDoku.Collectors.NetCli.NetPlatforms.Ids)};
-                Speicher: {string.Join(", ", ItDoku.Collectors.StorageCli.StoragePlatforms.Ids)}.
-                Ohne Eintrag erkennt ITDoku die Plattform über SNMP oder (Cisco, Comware) den SSH-Banner.
-                --storage-device <Adresse=Plattform[:Port]> mit {string.Join(", ", ItDoku.Collectors.StorageApi.StorageApiPlatforms.Ids)}:
-                Speichersystem für das Lesen über seine API eintragen (Port 443, wenn keiner angegeben ist); die API
-                wird nur an eingetragenen Systemen gelesen, mit einem Profil für speicher (Benutzer und Kennwort).
-                --firewall-device <Adresse=Plattform[:Port]>: Firewall für das Lesen über ihre API eintragen
-                ({string.Join(", ", ItDoku.Collectors.Firewall.FirewallPlatforms.All.Select(p => $"{p.Id}, Port {p.DefaultPort}"))}). Firewalls werden nur
-                gelesen, wenn sie eingetragen sind. --firewall-key fortigate|panos: API-Schlüssel für diese Plattform (wird
-                abgefragt); Sophos: --user mit --purpose firewall. Firewall-Profile gehen nur an eingetragene Firewalls.
-                --wlan-device <Adresse=Plattform[:Port][@ID]>: WLAN-Controller eintragen
-                ({string.Join(", ", ItDoku.Collectors.Wlan.WlanPlatforms.All.Select(p => $"{p.Id}, Port {p.DefaultPort}"))}; selbst betriebener UniFi-Controller meist
-                unifi:8443, Omada-Hardware-Controller meist omada:443; nennt der Omada-Controller seine Omada-ID nicht ohne
-                Anmeldung, sie anhängen: omada:443@<Omada-ID>; Aruba Instant mit der IPv4-Adresse des Conductor-AP).
-                Ein Controller auf einem Windows- oder Linux-Server wird dort weiter wie bisher gelesen.
-                --wlan-key unifi: API-Schlüssel (UniFi Network ab 10 für SSIDs und Netze; wird abgefragt); ältere Controller:
-                --user (lokales Lesekonto ohne Zwei-Faktor) mit --purpose wlan. --wlan-key omada: API-Schlüssel mit Recht
-                „View“ (ab Controller 6.4) oder Client-ID:Client-Secret einer Open-API-Anwendung mit Leserolle (wird abgefragt).
-                Aruba (aruba-os8, aruba-instant): --user (lokales Konto mit Rolle read-only) mit --purpose wlan; an Instant
-                nur, wenn die REST-API (allow-rest-api) antwortet. Cisco Catalyst 9800 (cisco-9800, RESTCONF): --user
-                (lokales Konto, ab IOS-XE 17.5 Privilege 1 mit NACM-Leseregeln) mit --purpose wlan. Geht nur an
-                eingetragene Controller.
-                --linux-sudo ja: einzelne Lesebefehle mit „sudo -n“ (Firewall-Regeln, LVM, Seriennummer, Crontabs,
-                Container); Standard nein. Ohne Eintrag in sudoers meldet sudo jeden Versuch an root.
-                --token: Proxmox-API-Token (Secret wird abgefragt), geht nur an Proxmox-Server.
-                --snmp-user: SNMPv3-Benutzer (Auth- und Privacy-Passphrase werden abgefragt; Standard
-                sha256/aes128). --snmp-community: SNMPv2c mit einer Bezeichnung (nicht der Community selbst);
-                die Community wird abgefragt; unverschlüsselt.
-                SNMP-Profile gehen nur an Netzwerkgeräte und nicht erkannte Systeme, v3 vor v2c.
-                --rvtools: RVTools-Export übernehmen; ohne --range und --target nur der Import.
-                --dns: DNS-Server des Kunden (IP-Adresse im Zielbereich) für die Namen der Geräte, mehrfach möglich, in
-                dieser Reihenfolge gefragt; mit --kunde ersetzt es die Server des Profils. Ohne: Windows-Resolver, aber nur,
-                wenn dieser Rechner private DNS-Server nutzt.
-                --ups-runtime <Minuten> (Standard {UpsThresholds.DefaultRuntimeMinutes}), --ups-load <Prozent> ({UpsThresholds.DefaultLoadPercent}), --ups-battery-age <Jahre> ({UpsThresholds.DefaultBatteryAgeYears}):
-                ab wann das Dokument bei USVs auf knappe Laufzeit, hohe Last oder alte Batterien hinweist.
-                --uplink-macs <Anzahl> (Standard {NetworkMapSettings.DefaultUplinkMacs}): Netzwerkkarte; ein Port ohne LLDP/CDP-Nachbarn mit so
-                vielen MAC-Adressen gilt als Uplink (bekannte Systeme werden ihm nur zugeordnet, wenn es keinen anderen Port gibt).
-                --mitschnitt: SNMP-Werte jedes SNMP-Geräts (Netzwerk, USV, Speicher) pseudonymisiert als snmprec-Datei im
-                Laufordner (mitschnitt\) ablegen, für neue Geräteprofile. gelesen = nur was ITDoku ohnehin liest;
-                hersteller = zusätzlich der ganze Herstellerbaum ohne die gesperrten Bereiche (liest mehr als sonst;
-                nur mit Zustimmung des Kunden).
-            itdoku-cli report --run <Laufordner> [--customer <Name>] [--excel ja]
-                Dokumente aus vorhandenen Rohdaten neu erzeugen.
-                --excel ja (auch bei run): zusätzlich alle Tabellen als Excel-Datei; gleiche Tabellen aller Geräte
-                stehen auf einem Blatt. Eine vorhandene Excel-Datei wird bei jedem Neuerzeugen mitgeschrieben; was
-                von Hand nur im Word-Dokument gelöscht wurde, steht weiter in ihr.
-            itdoku-cli compare --run <Laufordner> [--old <früherer Laufordner>] [--excel ja]
-                Änderungsbericht (Word und HTML, auf Wunsch Excel) zwischen zwei Läufen desselben Kunden im Ordner von --run anlegen.
-                Ohne --old: der vorherige Lauf im selben Kundenordner. Was in einem der Läufe nicht gelesen wurde,
-                gilt als „nicht vergleichbar“, nie als entfernt. --excel ja: zusätzlich als Excel-Datei (Grundlage,
-                alle Änderungen als Liste, geänderte Konfigurationszeilen); eine vorhandene wird mitgeschrieben.
-            itdoku-cli forget --customer <Name> [--output <Ordner>] [--target <Adresse[:Port]> …]
-                Gespeicherte TLS-Zertifikate und SSH-Host-Schlüssel des Kunden auflisten (ohne --target) oder
-                vergessen. Adresse:Port trifft ein Zertifikat, eine bloße Adresse alle Zertifikate dieser Adresse und
-                ihren SSH-Host-Schlüssel. Nur bei bekanntem Wechsel (Firmware-Update, neues Zertifikat, HA-Partner):
-                beim nächsten Kontakt gilt das Gerät wieder als neu. Nicht während eines Laufs desselben Kunden.
-            """);
+        Console.WriteLine(HelpText.Current);
         return exitCode;
     }
 
     private static int? Number(Options o, string key) =>
         o.Single(key) is not { } text ? null
         : int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n
-        : throw new ArgumentException($"--{key}: ganze Zahl erwartet");
+        : throw new ArgumentException(Tr($"--{key}: integer expected"));
 
     private sealed class ConsoleProgress : IProgress<RunEvent>
     {
@@ -852,10 +803,11 @@ internal static class CliMain
                 if (a.StartsWith("--", StringComparison.Ordinal))
                 {
                     if (key is not null && o._values[key].Count == 0)
-                        throw new ArgumentException($"--{key} ohne Wert");
+                        throw new ArgumentException(Tr($"--{key} without a value"));
                     key = a[2..];
                     if (!allowed.Contains(key, StringComparer.OrdinalIgnoreCase))
-                        throw new ArgumentException($"Unbekannte Option --{key} (erlaubt: {string.Join(", ", allowed.Select(k => "--" + k))})");
+                        throw new ArgumentException(Tr($"Unknown option --{key} (allowed: "
+                                                       + $"{string.Join(", ", allowed.Select(k => "--" + k))})"));
                     if (!o._values.ContainsKey(key)) o._values[key] = [];
                 }
                 else if (key is not null)
@@ -864,11 +816,11 @@ internal static class CliMain
                 }
                 else
                 {
-                    throw new ArgumentException($"Unerwartetes Argument: {a}");
+                    throw new ArgumentException(Tr($"Unexpected argument: {a}"));
                 }
             }
             if (key is not null && o._values[key].Count == 0)
-                throw new ArgumentException($"--{key} ohne Wert");
+                throw new ArgumentException(Tr($"--{key} without a value"));
             return o;
         }
 

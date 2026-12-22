@@ -1,20 +1,21 @@
 <Window x:Class="ItDoku.App.CompanyTemplateWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:ItDoku.App"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="clr-namespace:ItDoku.ViewModels;assembly=ItDoku.ViewModels"
         mc:Ignorable="d" d:DataContext="{d:DesignInstance Type=vm:CompanyTemplateViewModel}"
-        Title="Firmenvorlage – ITDoku" Width="640" Height="760" MinWidth="480" MinHeight="420"
+        Title="{local:Tr 'Company template – ITDoku'}" Width="640" Height="760" MinWidth="480" MinHeight="420"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False" ResizeMode="CanResizeWithGrip" FontSize="13"
         Background="{StaticResource LsBg}" Foreground="{StaticResource LsText}">
     <DockPanel>
-        <!-- Fußleiste: Status und Knöpfe -->
+        <!-- Footer: status and buttons -->
         <Border DockPanel.Dock="Bottom" Background="{StaticResource LsSurface}" BorderBrush="{StaticResource LsStroke}" BorderThickness="0,1,0,0" Padding="20,12">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
-                    <Button Content="Abbrechen" IsCancel="True" IsEnabled="{Binding Editable}" AutomationProperties.AutomationId="CompanyCancel" />
-                    <Button Content="Speichern" Style="{StaticResource PrimaryButton}" Command="{Binding SaveCommand}" AutomationProperties.AutomationId="CompanySave" />
+                    <Button Content="{local:Tr 'Cancel'}" IsCancel="True" IsEnabled="{Binding Editable}" AutomationProperties.AutomationId="CompanyCancel" />
+                    <Button Content="{local:Tr 'Save'}" Style="{StaticResource PrimaryButton}" Command="{Binding SaveCommand}" AutomationProperties.AutomationId="CompanySave" />
                 </StackPanel>
                 <TextBlock AutomationProperties.AutomationId="CompanyStatus" Text="{Binding Status}" TextWrapping="Wrap" VerticalAlignment="Center" LineHeight="19"
                            Foreground="{StaticResource LsAmber}" Visibility="{Binding Status, Converter={StaticResource TextVisible}}" />
@@ -23,16 +24,16 @@
 
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="20,16,20,4">
             <StackPanel IsEnabled="{Binding Editable}">
-                <TextBlock Style="{StaticResource Heading}" Text="Firmenvorlage" />
-                <TextBlock Style="{StaticResource Hint}" Text="{Binding OutputRoot, StringFormat=Gilt für alle künftigen Dokumente in {0} (firma.json). Je Kunde lassen sich die Angaben im Schritt Redaktion überschreiben.}" />
+                <TextBlock Style="{StaticResource Heading}" Text="{local:Tr 'Company template'}" />
+                <TextBlock Style="{StaticResource Hint}" Text="{Binding OutputRoot, StringFormat={local:Tr 'Applies to all future documents in {0} (company.json). The details can be overridden for each customer in the Edit document step.'}}" />
 
                 <Border Style="{StaticResource Card}">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource CardTitle}" Text="Ihre Firma" />
-                        <TextBlock Style="{StaticResource Label}" Text="Firmenname" />
-                        <TextBox AutomationProperties.AutomationId="CompanyName" AutomationProperties.Name="Firmenname" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,8" />
-                        <TextBlock Style="{StaticResource Label}" Text="Anschrift" />
-                        <TextBox AutomationProperties.AutomationId="CompanyAddress" AutomationProperties.Name="Anschrift" Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}"
+                        <TextBlock Style="{StaticResource CardTitle}" Text="{local:Tr 'Your company'}" />
+                        <TextBlock Style="{StaticResource Label}" Text="{local:Tr 'Company name'}" />
+                        <TextBox AutomationProperties.AutomationId="CompanyName" AutomationProperties.Name="{local:Tr 'Company name'}" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,8" />
+                        <TextBlock Style="{StaticResource Label}" Text="{local:Tr 'Postal address'}" />
+                        <TextBox AutomationProperties.AutomationId="CompanyAddress" AutomationProperties.Name="{local:Tr 'Postal address'}" Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}"
                                  AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" VerticalScrollBarVisibility="Auto" Margin="0,4,0,8" />
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -41,49 +42,49 @@
                                 <ColumnDefinition />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock Style="{StaticResource Label}" Text="Telefon" />
-                                <TextBox AutomationProperties.Name="Telefon" Text="{Binding Phone, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,8" />
+                                <TextBlock Style="{StaticResource Label}" Text="{local:Tr 'Phone'}" />
+                                <TextBox AutomationProperties.Name="{local:Tr 'Phone'}" Text="{Binding Phone, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,8" />
                             </StackPanel>
                             <StackPanel Grid.Column="2">
-                                <TextBlock Style="{StaticResource Label}" Text="E-Mail" />
-                                <TextBox AutomationProperties.Name="E-Mail" Text="{Binding Email, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,8" />
+                                <TextBlock Style="{StaticResource Label}" Text="{local:Tr 'Email'}" />
+                                <TextBox AutomationProperties.Name="{local:Tr 'Email'}" Text="{Binding Email, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,8" />
                             </StackPanel>
                         </Grid>
                         <TextBlock Style="{StaticResource Label}" Text="Web" />
                         <TextBox AutomationProperties.Name="Web" Text="{Binding Web, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" />
-                        <TextBlock Style="{StaticResource Hint}" Text="Name und Angaben stehen auf dem Deckblatt; der Name auch in der Kopfzeile." Margin="0,4,0,0" />
+                        <TextBlock Style="{StaticResource Hint}" Text="{local:Tr 'Name and details appear on the cover page; the name also appears in the header.'}" Margin="0,4,0,0" />
                     </StackPanel>
                 </Border>
 
                 <Border Style="{StaticResource Card}">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource CardTitle}" Text="Gestaltung" />
-                        <TextBlock Style="{StaticResource Label}" Text="Akzentfarbe" />
+                        <TextBlock Style="{StaticResource CardTitle}" Text="{local:Tr 'Design'}" />
+                        <TextBlock Style="{StaticResource Label}" Text="{local:Tr 'Accent color'}" />
                         <DockPanel Margin="0,4,0,4">
                             <Border DockPanel.Dock="Right" Width="28" Height="28" CornerRadius="4" Margin="8,0,0,0" BorderBrush="{StaticResource LsStroke}" BorderThickness="1"
-                                    Background="{Binding UsedColor, TargetNullValue=Transparent}" ToolTip="Verwendete Farbe" AutomationProperties.Name="Verwendete Farbe" />
+                                    Background="{Binding UsedColor, TargetNullValue=Transparent}" ToolTip="{local:Tr 'Color used'}" AutomationProperties.Name="{local:Tr 'Color used'}" />
                             <Border DockPanel.Dock="Right" Width="28" Height="28" CornerRadius="4" Margin="8,0,0,0" BorderBrush="{StaticResource LsStroke}" BorderThickness="1"
-                                    Background="{Binding ColorPreview, TargetNullValue=Transparent}" ToolTip="Eingegebene Farbe" AutomationProperties.Name="Eingegebene Farbe" />
-                            <TextBox AutomationProperties.AutomationId="CompanyColor" AutomationProperties.Name="Akzentfarbe" Text="{Binding AccentColor, UpdateSourceTrigger=PropertyChanged}"
+                                    Background="{Binding ColorPreview, TargetNullValue=Transparent}" ToolTip="{local:Tr 'Color entered'}" AutomationProperties.Name="{local:Tr 'Color entered'}" />
+                            <TextBox AutomationProperties.AutomationId="CompanyColor" AutomationProperties.Name="{local:Tr 'Accent color'}" Text="{Binding AccentColor, UpdateSourceTrigger=PropertyChanged}"
                                      FontFamily="{StaticResource Mono}" MaxWidth="160" HorizontalAlignment="Left" Margin="0" />
                         </DockPanel>
                         <TextBlock AutomationProperties.AutomationId="CompanyColorNote" Style="{StaticResource Hint}" Text="{Binding ColorNote}" Margin="0,2,0,8" />
-                        <TextBlock Style="{StaticResource Hint}" Text="Links die eingegebene, rechts die verwendete Farbe: Überschriften brauchen auf Weiß genug Kontrast, eine zu helle Farbe wird dafür abgedunkelt." Margin="0,0,0,8" />
-                        <TextBlock Style="{StaticResource Label}" Text="Vertraulichkeitsvermerk" />
-                        <TextBox AutomationProperties.AutomationId="CompanyConfidentiality" AutomationProperties.Name="Vertraulichkeitsvermerk" Text="{Binding Confidentiality, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" />
-                        <TextBlock Style="{StaticResource Hint}" Text="Steht in der Fußzeile jeder Seite, z. B. „Vertraulich – nur für den internen Gebrauch“." Margin="0,4,0,0" />
+                        <TextBlock Style="{StaticResource Hint}" Text="{local:Tr 'Left: the color entered, right: the color used. Headings need enough contrast on white, so a color that is too light is darkened for them.'}" Margin="0,0,0,8" />
+                        <TextBlock Style="{StaticResource Label}" Text="{local:Tr 'Confidentiality notice'}" />
+                        <TextBox AutomationProperties.AutomationId="CompanyConfidentiality" AutomationProperties.Name="{local:Tr 'Confidentiality notice'}" Text="{Binding Confidentiality, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" />
+                        <TextBlock Style="{StaticResource Hint}" Text="{local:Tr 'Appears in the footer of every page, e.g. &quot;Confidential – for internal use only&quot;.'}" Margin="0,4,0,0" />
                     </StackPanel>
                 </Border>
 
                 <Border Style="{StaticResource Card}">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource CardTitle}" Text="Firmenlogo" />
+                        <TextBlock Style="{StaticResource CardTitle}" Text="{local:Tr 'Company logo'}" />
                         <TextBlock AutomationProperties.AutomationId="CompanyLogoStatus" Text="{Binding LogoStatus}" TextWrapping="Wrap" Margin="0,0,0,8" />
                         <WrapPanel>
-                            <Button Content="Logo wählen …" Command="{Binding ChooseLogoCommand}" Margin="0,0,8,6" />
-                            <Button Content="Logo entfernen" Command="{Binding RemoveLogoCommand}" Margin="0,0,8,6" />
+                            <Button Content="{local:Tr 'Choose logo …'}" Command="{Binding ChooseLogoCommand}" Margin="0,0,8,6" />
+                            <Button Content="{local:Tr 'Remove logo'}" Command="{Binding RemoveLogoCommand}" Margin="0,0,8,6" />
                         </WrapPanel>
-                        <TextBlock Style="{StaticResource Hint}" Text="PNG oder JPEG, höchstens 2 MB, von diesem Rechner oder dem Stick. Steht auf dem Deckblatt." Margin="0,0,0,0" />
+                        <TextBlock Style="{StaticResource Hint}" Text="{local:Tr 'PNG or JPEG, at most 2 MB, from this computer or the USB stick. Appears on the cover page.'}" Margin="0,0,0,0" />
                     </StackPanel>
                 </Border>
             </StackPanel>

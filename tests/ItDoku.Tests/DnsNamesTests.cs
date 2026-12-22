@@ -12,18 +12,18 @@ using static ItDoku.Tests.Support.DnsWire;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// DNS-Namen der Geräte (<see cref="DnsNames"/>), Vorschläge für DNS-Server (<see cref="DnsSuggestions"/>) und Anzeige
-/// (<see cref="TargetFacts"/>). Gefragt wird nur ein Fake auf localhost. Der PTR-Name heißt in den Lookup-Tests „localhost“: Als
-/// einteiliger Name wird er nie Verbindungsname, also fragt <see cref="DnsNames"/> dafür nie den Windows-Resolver (kein echtes Netz).
-/// Nie mit leerer Serverliste bauen: Dann ginge die Rückwärtsabfrage über Windows ins echte Netz.
-/// Testdaten: 192.0.2.x, 10.0.0.x, example.invalid, ZZZ QA.
+/// DNS names of the devices (<see cref="DnsNames"/>), suggestions for DNS servers (<see cref="DnsSuggestions"/>) and display
+/// (<see cref="TargetFacts"/>). Only a fake on localhost is queried. In the lookup tests the PTR name is "localhost": as a
+/// single-label name it never becomes a connection name, so <see cref="DnsNames"/> never asks the Windows resolver for it (no
+/// real network). Never build with an empty server list: the reverse lookup would then go through Windows to the real network.
+/// Test data: 192.0.2.x, 10.0.0.x, example.invalid, ZZZ QA.
 /// </summary>
 public sealed class DnsNamesTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private static readonly IPAddress Device = IPAddress.Parse("192.0.2.10");
     private const string DeviceRev = "10.2.0.192.in-addr.arpa";
-    // Großzügig genug, dass auch der antwortende Server im vollen, parallelen Testlauf rechtzeitig antwortet.
+    // Generous enough that the answering server also replies in time in the full, parallel test run.
     private static readonly TimeSpan Short = TimeSpan.FromSeconds(1);
 
     private static TransportSettings Loopback(MemoryAuditSink? audit = null) => new(ScopePolicy.Parse(["127.0.0.0/8"]), audit ?? new MemoryAuditSink());
@@ -38,23 +38,23 @@ public sealed class DnsNamesTests
         var (servers, problems) = DnsNames.Usable(Scope(), ["10.0.0.3", " 10.0.0.2 ", "", "10.0.0.3", "::ffff:10.0.0.2"]);
         Assert.Empty(problems);
         Assert.Equal([IPAddress.Parse("10.0.0.3"), IPAddress.Parse("10.0.0.2")], servers);
-        // IPv6 im Bereich geht auch.
+        // IPv6 within the range works too.
         var (v6, none) = DnsNames.Usable(Scope("fd00::/64"), ["fd00::53"]);
         Assert.Empty(none);
         Assert.Equal([IPAddress.Parse("fd00::53")], v6);
     }
 
     [Theory]
-    [InlineData("10.1")] // läse Windows als 10.0.0.1
+    [InlineData("10.1")] // Windows would read it as 10.0.0.1
     [InlineData("10.0.1")]
-    [InlineData("167772162")] // 10.0.0.2 als Zahl
+    [InlineData("167772162")] // 10.0.0.2 as a number
     [InlineData("dc01.example.invalid")]
     [InlineData("10.0.0.2:53")]
     [InlineData("10.0.0.2 10.0.0.3")]
     public void Usable_refuses_short_forms_and_names(string entry)
     {
         var (servers, problems) = DnsNames.Usable(Scope(), [entry, "10.0.0.4"]);
-        Assert.Equal([IPAddress.Parse("10.0.0.4")], servers); // Positivkontrolle in derselben Liste
+        Assert.Equal([IPAddress.Parse("10.0.0.4")], servers); // Positive control in the same list
         Assert.Contains("bitte als IP-Adresse", Assert.Single(problems));
     }
 
@@ -72,7 +72,7 @@ public sealed class DnsNamesTests
         Assert.Contains("Bereich ergänzen", p);
     }
 
-    // ---------- Lookup gegen Fake-Server ----------
+    // ---------- Lookup against a fake server ----------
 
     [Fact]
     public async Task Ptr_with_matching_a_record_is_ok()
@@ -88,9 +88,9 @@ public sealed class DnsNamesTests
         Assert.Equal("127.0.0.1", r.Server);
         Assert.Equal(TargetFacts.DnsOk, r.Check);
         Assert.Equal("localhost", r.Name);
-        // Einteiliger Name: nie Verbindungsname.
+        // Single-label name: never a connection name.
         Assert.False(r.Connectable);
-        // PTR und Gegenprüfung beim selben Server, A für eine IPv4-Adresse.
+        // PTR and cross-check on the same server, A for an IPv4 address.
         Assert.Equal([(DeviceRev, DnsRecordType.Ptr), ("localhost", DnsRecordType.A)], server.Queries.Select(q => (q.Name, q.Type)));
         Assert.Equal(2, audit.Entries.Count(e => e.Transport == "DNS"));
     }
@@ -98,8 +98,8 @@ public sealed class DnsNamesTests
     [Fact]
     public async Task Single_label_name_is_never_connectable_and_windows_is_not_asked()
     {
-        // PTR „localhost“, Gegenprüfung ok: Einen einteiligen Namen beantwortet Windows auch über LLMNR/NetBIOS, deshalb nie
-        // Verbindungsname, und Windows wird gar nicht erst gefragt (kein Audit-Eintrag „DNS (Windows)“).
+        // PTR "localhost", cross-check ok: Windows also answers a single-label name via LLMNR/NetBIOS, so it never becomes a
+        // connection name, and Windows is not even asked (no audit entry "DNS (Windows)").
         await using var server = DnsTestServer.Start();
         server.Ptrs[DeviceRev] = ["localhost"];
         server.Addresses["localhost"] = [Device];
@@ -110,7 +110,7 @@ public sealed class DnsNamesTests
         Assert.Equal(TargetFacts.DnsOk, r.Check);
         Assert.False(r.Connectable);
         Assert.DoesNotContain(audit.Entries, e => e.Transport == "DNS (Windows)");
-        Assert.Equal(2, audit.Entries.Count); // Positivkontrolle: PTR und A beim Kunden-Server stehen drin
+        Assert.Equal(2, audit.Entries.Count); // Positive control: PTR and A at the customer server are in it
     }
 
     [Theory]
@@ -124,7 +124,7 @@ public sealed class DnsNamesTests
         var names = new DnsNames(Loopback(), [IPAddress.Loopback], TimeSpan.FromSeconds(5), server.Port);
         Assert.Null(await names.LookupAsync(IPAddress.Parse(address), Ct));
         Assert.Empty(server.Queries);
-        // Positivkontrolle: eine andere Adresse an denselben Server wird gefragt.
+        // Positive control: a different address to the same server is queried.
         Assert.NotNull(await names.LookupAsync(Device, Ct));
         Assert.Single(server.Queries);
     }
@@ -132,7 +132,7 @@ public sealed class DnsNamesTests
     [Fact]
     public async Task Server_outside_the_scope_is_not_swallowed()
     {
-        // Wer an Usable vorbei einen Server außerhalb des Bereichs übergibt, bekommt die Zielbereich-Verletzung, nicht „kein Name“.
+        // Whoever bypasses Usable and passes a server outside the range gets the target range violation, not "no name".
         var names = new DnsNames(Loopback(), [IPAddress.Parse("10.0.0.2")], Short);
         await Assert.ThrowsAsync<ScopeViolationException>(() => names.LookupAsync(Device, Ct));
     }
@@ -149,10 +149,10 @@ public sealed class DnsNamesTests
         var r = await names.LookupAsync(Device, Ct);
         Assert.Equal(TargetFacts.DnsOk, r!.Check);
         Assert.Equal("zzzqa-neu", r.Name);
-        // Nach dem Treffer keine weitere Gegenprüfung.
+        // No further cross-check after the hit.
         Assert.DoesNotContain(server.Queries, q => q.Name == "zzzqa-dritt");
 
-        // Zeigt keiner zurück: der erste, als abweichend.
+        // If none points back: the first one, as mismatched.
         server.Addresses["zzzqa-neu"] = [IPAddress.Parse("192.0.2.98")];
         server.Addresses["zzzqa-dritt"] = [IPAddress.Parse("192.0.2.97")];
         var none = await names.LookupAsync(Device, Ct);
@@ -165,13 +165,13 @@ public sealed class DnsNamesTests
     {
         await using var server = DnsTestServer.Start();
         server.Ptrs[DeviceRev] = ["zzzqa-a", "zzzqa-b", "zzzqa-c", "zzzqa-d"];
-        server.Addresses["zzzqa-d"] = [Device]; // erst der vierte zeigt zurück
+        server.Addresses["zzzqa-d"] = [Device]; // only the fourth points back
         var names = new DnsNames(Loopback(), [IPAddress.Loopback], TimeSpan.FromSeconds(5), server.Port);
         var r = await names.LookupAsync(Device, Ct);
         Assert.Equal(TargetFacts.DnsDiffers, r!.Check);
         Assert.Equal("zzzqa-a", r.Name);
         Assert.Equal(["zzzqa-a", "zzzqa-b", "zzzqa-c"], server.Queries.Where(q => q.Type == DnsRecordType.A).Select(q => q.Name));
-        // Gegenprobe: an dritter Stelle wird er gefunden.
+        // Counter-check: in third place it is found.
         server.Ptrs[DeviceRev] = ["zzzqa-a", "zzzqa-b", "zzzqa-d"];
         Assert.Equal("zzzqa-d", (await names.LookupAsync(Device, Ct))!.Name);
     }
@@ -179,12 +179,12 @@ public sealed class DnsNamesTests
     [Fact]
     public async Task Non_recursive_empty_answer_is_no_answer_not_missing()
     {
-        // NXDOMAIN ohne AA und RA (z. B. ein Server, der nur verweist): kein „ohne PTR“, also auch kein Befund.
+        // NXDOMAIN without AA and RA (e.g. a server that only refers): not "no PTR", hence no finding either.
         await using var server = DnsTestServer.Start();
         server.Udp = q => Answer(q.Id, q.Name, q.Type, rcode: 3, flags: 0x8100);
         var names = new DnsNames(Loopback(), [IPAddress.Loopback], TimeSpan.FromSeconds(5), server.Port);
         Assert.Equal(TargetFacts.DnsNoAnswer, (await names.LookupAsync(Device, Ct))!.Check);
-        server.Udp = q => Answer(q.Id, q.Name, q.Type, rcode: 3, flags: 0x8100 | 0x0400); // Gegenprobe mit AA
+        server.Udp = q => Answer(q.Id, q.Name, q.Type, rcode: 3, flags: 0x8100 | 0x0400); // Counter-check with AA
         Assert.Equal(TargetFacts.DnsMissing, (await names.LookupAsync(Device, Ct))!.Check);
     }
 
@@ -206,11 +206,11 @@ public sealed class DnsNamesTests
     [Theory]
     [InlineData("zzzqa-srv01.example.invalid", true)]
     [InlineData("zzzqa-srv01.example.invalid.", true)]
-    [InlineData("zzzqa-srv01", false)] // einteilig: LLMNR/NetBIOS
+    [InlineData("zzzqa-srv01", false)] // single-label: LLMNR/NetBIOS
     [InlineData("zzzqa-srv01.", false)]
     [InlineData("zzzqa-srv01.local", false)] // mDNS
     [InlineData("zzzqa-srv01.LOCAL.", false)]
-    [InlineData("zzzqa-srv01.local.example.invalid", true)] // .local nur am Ende
+    [InlineData("zzzqa-srv01.local.example.invalid", true)] // .local only at the end
     [InlineData("zzzqa-srv01.localdomain", true)]
     public void Only_full_names_outside_local_can_become_connect_names(string name, bool ok) =>
         Assert.Equal(ok, DnsNames.IsConnectableName(name));
@@ -226,11 +226,11 @@ public sealed class DnsNamesTests
     [InlineData("172.15.0.1", false)]
     [InlineData("172.32.0.1", false)]
     [InlineData("192.169.0.1", false)]
-    [InlineData("127.0.0.1", false)] // lokaler Weiterleiter: wohin er fragt, ist unbekannt
+    [InlineData("127.0.0.1", false)] // local forwarder: where it asks is unknown
     [InlineData("::1", false)]
     [InlineData("169.254.0.1", false)]
     [InlineData("fe80::1", false)]
-    [InlineData("100.100.100.100", false)] // CGNAT (z. B. Tailscale)
+    [InlineData("100.100.100.100", false)] // CGNAT (e.g. Tailscale)
     [InlineData("8.8.8.8", false)]
     [InlineData("2001:4860:4860::8888", false)]
     [InlineData("11.0.0.1", false)]
@@ -274,10 +274,10 @@ public sealed class DnsNamesTests
         Assert.Equal("localhost", r.Name);
         Assert.False(r.Connectable);
 
-        // Verbindlich kein A-Eintrag (NOERROR ohne Daten): ebenfalls abweichend.
+        // Authoritatively no A record (NOERROR without data): also mismatched.
         server.Addresses["localhost"] = [];
         Assert.Equal(TargetFacts.DnsDiffers, (await names.LookupAsync(Device, Ct))!.Check);
-        // NXDOMAIN für den Namen: abweichend.
+        // NXDOMAIN for the name: mismatched.
         server.Addresses.Remove("localhost");
         Assert.Equal(TargetFacts.DnsDiffers, (await names.LookupAsync(Device, Ct))!.Check);
     }
@@ -291,7 +291,7 @@ public sealed class DnsNamesTests
         var r = await names.LookupAsync(Device, Ct);
         Assert.Equal(TargetFacts.DnsUnverified, r!.Check);
         Assert.Equal("localhost", r.Name);
-        // SERVFAIL bei der Gegenprüfung: ebenso ungeprüft, nicht abweichend.
+        // SERVFAIL on the cross-check: likewise unverified, not mismatched.
         server.Udp = q => q.Type == DnsRecordType.Ptr ? Answer(q.Id, q.Name, q.Type, records: [Ptr("localhost")]) : Answer(q.Id, q.Name, q.Type, rcode: 2);
         Assert.Equal(TargetFacts.DnsUnverified, (await names.LookupAsync(Device, Ct))!.Check);
     }
@@ -299,11 +299,11 @@ public sealed class DnsNamesTests
     [Fact]
     public async Task Nxdomain_and_no_data_mean_missing_ptr()
     {
-        await using var server = DnsTestServer.Start(); // ohne Einträge: NXDOMAIN
+        await using var server = DnsTestServer.Start(); // without entries: NXDOMAIN
         var names = new DnsNames(Loopback(), [IPAddress.Loopback], TimeSpan.FromSeconds(5), server.Port);
         var r = await names.LookupAsync(Device, Ct);
         Assert.Equal(new DnsNames.Result("127.0.0.1", TargetFacts.DnsMissing, null, false), r);
-        Assert.Single(server.Queries); // ohne Namen keine Gegenprüfung
+        Assert.Single(server.Queries); // no cross-check without a name
         server.Ptrs[DeviceRev] = [];
         Assert.Equal(TargetFacts.DnsMissing, (await names.LookupAsync(Device, Ct))!.Check);
     }
@@ -331,7 +331,7 @@ public sealed class DnsNamesTests
     [Fact]
     public async Task First_authoritative_server_wins_and_answers_the_forward_check()
     {
-        // 127.0.0.1 verweigert, 127.0.0.2 antwortet: Name und Gegenprüfung von 127.0.0.2.
+        // 127.0.0.1 refuses, 127.0.0.2 answers: name and cross-check from 127.0.0.2.
         await using var refusing = DnsTestServer.Start();
         await using var answering = DnsTestServer.Start(IPAddress.Parse("127.0.0.2"), refusing.Port);
         refusing.Udp = q => Answer(q.Id, q.Name, q.Type, rcode: 5);
@@ -341,10 +341,10 @@ public sealed class DnsNamesTests
         var r = await names.LookupAsync(Device, Ct);
         Assert.Equal("127.0.0.2", r!.Server);
         Assert.Equal(TargetFacts.DnsOk, r.Check);
-        Assert.Single(refusing.Queries); // nur der PTR, die Gegenprüfung nicht
+        Assert.Single(refusing.Queries); // only the PTR, not the cross-check
         Assert.Equal(2, answering.Queries.Count);
 
-        // Gegenprobe: Antwortet schon der erste verbindlich (NXDOMAIN), wird der zweite nicht gefragt.
+        // Counter-check: if the first one already answers authoritatively (NXDOMAIN), the second is not asked.
         refusing.Udp = q => Answer(q.Id, q.Name, q.Type, rcode: 3);
         var second = await names.LookupAsync(Device, Ct);
         Assert.Equal(new DnsNames.Result("127.0.0.1", TargetFacts.DnsMissing, null, false), second);
@@ -368,7 +368,7 @@ public sealed class DnsNamesTests
         }
         Assert.Equal(DnsNames.SkipAfterTimeouts, silent.Queries.Count);
 
-        // Ab jetzt direkt der zweite Server: Der stumme bekommt keine Anfrage mehr.
+        // From now on the second server directly: the silent one gets no more requests.
         var third = await names.LookupAsync(Device, Ct);
         Assert.Equal("127.0.0.2", third!.Server);
         Assert.Equal(DnsNames.SkipAfterTimeouts + 1, answering.Queries.Count);
@@ -383,7 +383,7 @@ public sealed class DnsNamesTests
         var names = new DnsNames(Loopback(), [IPAddress.Loopback], Short, silent.Port);
         for (var i = 0; i < DnsNames.SkipAfterTimeouts; i++) await names.LookupAsync(Device, Ct);
         await silent.WaitForQueries(DnsNames.SkipAfterTimeouts);
-        // Übersprungen: ohne Wartezeit „keine Antwort“ (die Abfrage geht gar nicht mehr hinaus).
+        // Skipped: "no response" without waiting (the query is not even sent any more).
         var r = await names.LookupAsync(Device, Ct);
         Assert.Equal(TargetFacts.DnsNoAnswer, r!.Check);
         Assert.Equal(DnsNames.SkipAfterTimeouts, silent.Queries.Count);
@@ -402,9 +402,9 @@ public sealed class DnsNamesTests
         Assert.Equal("zzzqa-srv01.example.invalid", t.Fingerprint(TargetFacts.DnsName));
         Assert.Equal("10.0.0.2", t.Fingerprint(TargetFacts.DnsServer));
         Assert.Equal(TargetFacts.DnsOk, t.Fingerprint(TargetFacts.DnsCheck));
-        Assert.Equal("192.0.2.10", t.ConnectName); // verbunden wird weiter über die Adresse
+        Assert.Equal("192.0.2.10", t.ConnectName); // the connection still uses the address
 
-        // Gegenprobe: verbindbar → Verbindungsname.
+        // Counter-check: connectable → connection name.
         var c = Ip();
         DnsNames.Apply(c, new DnsNames.Result("10.0.0.2", TargetFacts.DnsOk, "zzzqa-srv01.example.invalid", true));
         Assert.Equal("zzzqa-srv01.example.invalid", c.HostName);
@@ -440,7 +440,7 @@ public sealed class DnsNamesTests
         await names.ResolveAsync(checkedBefore, Ct);
         await names.ResolveAsync(Ip("zzzqa-srv01"), Ct);
         Assert.Empty(server.Queries);
-        // Positivkontrolle: ein ungeprüftes IP-Ziel wird gefragt.
+        // Positive control: an unverified IP target is queried.
         var open = Ip();
         await names.ResolveAsync(open, Ct);
         Assert.Single(server.Queries);
@@ -458,7 +458,7 @@ public sealed class DnsNamesTests
         var set = 0;
         foreach (var p in properties.Where(p => p.Name != nameof(DiscoveryOptions.DnsServers)))
         {
-            // Jede Einstellung vorher auf einen anderen Wert als den Standard: Sonst bestünde der Test auch ohne Kopie.
+            // Set every option to a value other than the default first: otherwise the test would pass even without a copy.
             object value = p.GetValue(defaults) switch
             {
                 int i => i + 7,
@@ -485,10 +485,10 @@ public sealed class DnsNamesTests
         }
         Assert.Equal(properties.Length - 1, compared);
         Assert.Equal(set, compared);
-        Assert.Contains(properties, p => p.Name == "DnsPort"); // die interne Einstellung ist dabei
+        Assert.Contains(properties, p => p.Name == "DnsPort"); // the internal option is included
     }
 
-    // ---------- Vorschläge ----------
+    // ---------- Suggestions ----------
 
     private static Target Known(string address, params int[] ports) => new() { Address = address, OpenPorts = [.. ports] };
 
@@ -500,17 +500,17 @@ public sealed class DnsNamesTests
         var known = new[]
         {
             Known("10.0.0.5", 53),
-            dc20, // DC ohne Port 53 (älterer Lauf)
+            dc20, // DC without port 53 (older run)
             Known("10.0.0.3", 53, 88, 389),
-            Known("10.0.0.7", 88), // nur Kerberos: kein DC
-            Known("zzzqa-srv", 53), // kein IP-Ziel
+            Known("10.0.0.7", 88), // Kerberos only: not a DC
+            Known("zzzqa-srv", 53), // not an IP target
         };
         var s = DnsSuggestions.Suggest(Scope(), [IPAddress.Parse("10.0.0.1"), IPAddress.Parse("10.0.0.20")], known, []);
-        // Numerisch, nicht als Text: 10.0.0.3 vor 10.0.0.20.
+        // Numerically, not as text: 10.0.0.3 before 10.0.0.20.
         Assert.Equal(["10.0.0.3", "10.0.0.20", "10.0.0.5", "10.0.0.1"], s.Select(x => x.Address));
         Assert.StartsWith("Domänencontroller", s[0].Reason);
         Assert.Contains("DNS-Port offen", s[0].Reason);
-        // Steht der DC auch an der Netzwerkkarte, bleibt er DC; ohne Port 53 steht das nicht da.
+        // If the DC is also on the network card, it stays a DC; without port 53 it does not say so.
         Assert.Equal("Domänencontroller zzzqa-dc02.example.invalid (Kerberos und LDAP offen)", s[1].Reason);
         Assert.Equal("DNS-Port offen", s[2].Reason);
         Assert.Equal("DNS-Server dieses Rechners", s[3].Reason);
@@ -525,7 +525,7 @@ public sealed class DnsNamesTests
         var s = DnsSuggestions.Suggest(Scope(), [IPAddress.Loopback, IPAddress.Parse("10.0.0.1")],
             [Known("10.0.0.5", 53), Known("10.0.0.6", 53), deselected, Known("127.0.0.1", 53, 88, 389)], [" 10.0.0.5 ", "::ffff:10.0.0.1"]);
         Assert.Equal(["10.0.0.6"], s.Select(x => x.Address));
-        // Gegenprobe: ohne Einträge in der Liste kommen beide wieder.
+        // Counter-check: without entries in the list both come back.
         var all = DnsSuggestions.Suggest(Scope(), [IPAddress.Loopback, IPAddress.Parse("10.0.0.1")], [Known("10.0.0.5", 53), Known("10.0.0.6", 53)], []);
         Assert.Equal(["10.0.0.5", "10.0.0.6", "10.0.0.1"], all.Select(x => x.Address));
     }
@@ -537,7 +537,7 @@ public sealed class DnsNamesTests
         Assert.Null(s.Single(x => x.Address == "10.0.0.5").Problem);
         Assert.Contains("Bereich ergänzen", s.Single(x => x.Address == "10.0.0.20").Problem);
         Assert.Contains("Bereich ergänzen", s.Single(x => x.Address == "192.168.178.1").Problem);
-        // Ohne lesbaren Bereich: alle mit Hinweis.
+        // Without a readable range: all of them with a hint.
         var noScope = DnsSuggestions.Suggest(null, [], [Known("10.0.0.5", 53)], []);
         Assert.Equal("Zielbereiche prüfen", Assert.Single(noScope).Problem);
     }
@@ -549,11 +549,11 @@ public sealed class DnsNamesTests
         known.Add(Known("10.0.0.200", 88, 389));
         var s = DnsSuggestions.Suggest(Scope(), [], known, []);
         Assert.Equal(DnsSuggestions.MaxSuggestions, s.Count);
-        Assert.Equal("10.0.0.200", s[0].Address); // der DC fällt nicht der Grenze zum Opfer
+        Assert.Equal("10.0.0.200", s[0].Address); // the DC does not fall victim to the limit
         Assert.Equal("10.0.0.1", s[1].Address);
     }
 
-    // ---------- Anzeige ----------
+    // ---------- Display ----------
 
     private static Target WithDns(string check, string? name = "zzzqa-srv01.example.invalid")
     {

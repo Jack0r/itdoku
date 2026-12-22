@@ -5,40 +5,40 @@ using ItDoku.Core.Model;
 namespace ItDoku.Collectors.Redfish;
 
 /// <summary>
-/// Server-Hardware über Redfish am BMC (iDRAC, iLO, iRMC, XClarity …). Anmeldung per Basic über HTTPS, nur GET.
-/// BMCs haben eigene Konten: Domänenprofile gehen nie dorthin (jeder Fehlversuch zählte sonst am DC), und eine
-/// Ablehnung gilt nur für dieses Gerät (siehe <see cref="AuthenticationFailedException.TargetOnly"/>).
+/// Server hardware via Redfish on the BMC (iDRAC, iLO, iRMC, XClarity …). Logon via Basic over HTTPS, GET only.
+/// BMCs have their own accounts: domain profiles never go there (otherwise every failed attempt would count at the DC), and a
+/// rejection applies only to this device (see <see cref="AuthenticationFailedException.TargetOnly"/>).
 /// </summary>
 public sealed class RedfishCollector : ICollector
 {
     public string Name => "redfish";
-    public string DisplayName => "Server-Hardware (Redfish)";
+    public string DisplayName => Tr("Server hardware (Redfish)");
     public CollectorCategory Category => CollectorCategory.Hardware;
     public CredentialPurpose Purpose => CredentialPurpose.Bmc;
     public IReadOnlySet<CredentialKind> CredentialKinds { get; } = new HashSet<CredentialKind> { CredentialKind.UserPassword };
 
     /// <summary>
-    /// Die Erkennung hat das Redfish-Stammverzeichnis (ohne Anmeldung) schon gelesen. Eingetragene Speichersysteme nicht (z. B.
-    /// PowerVault ME5 mit Redfish): Sie sind kein Server-BMC, und BMC- oder „alle“-Profile sollen ihre Konten nicht belasten.
+    /// Detection has already read the Redfish root (without logon). Not listed storage systems (e.g. PowerVault ME5 with
+    /// Redfish): they are not a server BMC, and BMC or "all" profiles should not burden their accounts.
     /// </summary>
     public bool AppliesTo(Target target) =>
         target.Fingerprints.ContainsKey("redfish.version") && target.Fingerprint(StorageCli.StoragePlatforms.ListedFingerprint) is null;
 
-    /// <summary>Weder Domänenkonten noch ausdrücklich lokale Windows-Konten („.\Administrator“).</summary>
+    /// <summary>Neither domain accounts nor explicitly local Windows accounts (".\Administrator").</summary>
     public bool Accepts(CredentialProfile profile) => !CollectionRunner.IsDomainAccount(profile) && !CollectionRunner.IsWindowsLocalAccount(profile);
 
     public async Task CollectAsync(CollectContext ctx, CancellationToken ct)
     {
         var credential = ctx.Credential is { Kind: CredentialKind.UserPassword } c
             ? c
-            : throw new InvalidOperationException("Redfish braucht ein Profil mit Benutzer und Kennwort.");
+            : throw new InvalidOperationException(Tr("Redfish needs a profile with user and password."));
         await RedfishReader.ReadAsync(ctx, credential, BaseUri(ctx.Target), ct).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Die Adresse, an der die Erkennung Redfish gefunden hat, nicht der Name aus der Rückwärtsauflösung: Ein veralteter
-    /// oder auf das Betriebssystem zeigender DNS-Eintrag schickte das Kennwort sonst an einen anderen Rechner.
-    /// Basic braucht keinen Namen (anders als Kerberos).
+    /// The address where detection found Redfish, not the name from reverse lookup: a stale DNS entry or one pointing to the
+    /// operating system would otherwise send the password to another machine.
+    /// Basic needs no name (unlike Kerberos).
     /// </summary>
     internal static Uri BaseUri(Target target) => RedfishReader.BaseUri(target.Address);
 }

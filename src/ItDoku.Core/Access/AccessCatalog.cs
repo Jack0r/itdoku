@@ -2,57 +2,58 @@ using ItDoku.Core.Model;
 
 namespace ItDoku.Core.Access;
 
-/// <summary>Warum eine Abfrage scheiterte, soweit sich daraus eine Behebung ableiten lässt (gespeichert in den Rohdaten).</summary>
+/// <summary>Why a query failed, as far as a remedy can be derived from it (stored in the raw data).</summary>
 public enum CollectProblem
 {
-    /// <summary>Anmeldung abgelehnt (Benutzer, Kennwort, Schlüssel oder Freigabe am Gerät).</summary>
+    /// <summary>Logon rejected (user, password, key or approval on the device).</summary>
     Rejected,
-    /// <summary>Angemeldet, aber ohne Rechte.</summary>
+    /// <summary>Logged on, but without permissions.</summary>
     AccessDenied,
-    /// <summary>Kein Profil passte (z. B. Zwei-Faktor-Konto, Schlüssel für eine andere API).</summary>
+    /// <summary>No profile was suitable (e.g. two-factor account, key for a different API).</summary>
     NotSuitable,
-    /// <summary>Keine Verbindung oder Zeitüberschreitung einer Verbindung.</summary>
+    /// <summary>No connection or a connection timeout.</summary>
     Unreachable,
-    /// <summary>Zeitlimit je System überschritten.</summary>
+    /// <summary>Time limit per system exceeded.</summary>
     TimeLimit,
-    /// <summary>Zertifikat oder SSH-Host-Schlüssel weicht vom gespeicherten ab.</summary>
+    /// <summary>Certificate or SSH host key differs from the saved one.</summary>
     IdentityChanged,
 }
 
 /// <summary>
-/// Ein Eintrag „Konten und Rechte“: welches Konto ein System braucht, wie man es einrichtet und was bei Ablehnung oder
-/// fehlenden Rechten hilft. <see cref="Setup"/> steht wörtlich so im Datenblatt (ein Test hält beide gleich).
+/// One "Accounts and permissions" entry: which account a system needs, how to set it up and what helps in case of rejection or
+/// missing permissions. <see cref="Setup"/> appears verbatim in the data sheet (a test keeps the two identical).
 /// </summary>
-/// <param name="Account">Kurzangabe des Kontos für die Liste („braucht: …“) und das Formular.</param>
-/// <param name="Purpose">Zweck des Profils; null, wenn die Art ihn festlegt (Token, SNMP).</param>
-/// <param name="Platforms">Plattform-IDs (Geräteliste), für die der Eintrag gilt; leer heißt „je Collector“.</param>
-/// <param name="Collectors">Collector-Namen, deren Abfragen dieser Eintrag erklärt.</param>
-/// <param name="Rejected">Zusätzlicher Hinweis, wenn die Anmeldung abgelehnt wird.</param>
-/// <param name="Denied">Hinweis, wenn Rechte fehlen; sonst gilt <paramref name="Account"/>.</param>
-/// <param name="OnlyOwnPurpose">Ein Profil „Alle Systeme“ geht hier nicht hin (vCenter verlangt den Zweck „Virtualisierung“).</param>
+/// <param name="Account">Short description of the account for the list ("needs: …") and the form.</param>
+/// <param name="Purpose">Purpose of the profile; null if the kind determines it (token, SNMP).</param>
+/// <param name="Platforms">Platform IDs (device list) the entry applies to; empty means "per collector".</param>
+/// <param name="Collectors">Collector names whose queries this entry explains.</param>
+/// <param name="Rejected">Additional hint if the logon is rejected.</param>
+/// <param name="Denied">Hint if permissions are missing; otherwise <paramref name="Account"/> applies.</param>
+/// <param name="OnlyOwnPurpose">An "All systems" profile does not go here (vCenter requires the purpose
+/// "Virtualization").</param>
 public sealed record AccessGuide(
     string Key, string Title, string Account, CredentialPurpose? Purpose, CredentialKind[] Kinds,
     string[] Platforms, string[] Collectors, string? Ports, string? Rejected, string? Denied, string Setup, bool OnlyOwnPurpose = false);
 
-/// <summary>Eine Behebung und die Abfragen, für die sie gilt.</summary>
+/// <summary>A remedy and the queries it applies to.</summary>
 public sealed record AccessFix(string Text, string Affected);
 
 /// <summary>
-/// Eine Stelle für Rolle, Rechte, Einrichtung und Behebung je System: Hinweis „braucht: …“ in der Geräteliste, Hinweise im
-/// Formular, Spalte „Behebung“ im Abfrageprotokoll und die Liste im Ergebnis-Schritt lesen alle hier.
+/// One place for role, permissions, setup and remedy per system: the "needs: …" hint in the device list, hints in the form, the
+/// "Remedy" column in the query log and the list in the results step all read from here.
 /// </summary>
 public static partial class AccessCatalog
 {
     public static AccessGuide? ByKey(string? key) => key is null ? null : All.FirstOrDefault(g => g.Key == key);
 
-    /// <summary>Eintrag für eine Plattform der Geräteliste (z. B. „fortigate“), sonst null.</summary>
+    /// <summary>Entry for a platform of the device list (e.g. "fortigate"), otherwise null.</summary>
     public static AccessGuide? ForPlatform(string? platform) =>
         platform is null ? null : All.FirstOrDefault(g => g.Platforms.Contains(platform, StringComparer.OrdinalIgnoreCase));
 
     /// <summary>
-    /// Eintrag für eine Abfrage: der einzige des Collectors, sonst der mit passender Plattform, sonst der allgemeine (ohne
-    /// Plattformen). Ohne passenden Eintrag null: Ein geratener Eintrag (z. B. FortiGate für eine unbekannte Firewall) gäbe eine
-    /// falsche Behebung.
+    /// Entry for a query: the collector's only one, otherwise the one with a matching platform, otherwise the general one
+    /// (without platforms). Without a matching entry null: a guessed entry (e.g. FortiGate for an unknown firewall) would give
+    /// a wrong remedy.
     /// </summary>
     public static AccessGuide? Find(string collector, string? platform)
     {
@@ -62,22 +63,22 @@ public static partial class AccessCatalog
                ?? candidates.FirstOrDefault(g => g.Platforms.Length == 0);
     }
 
-    /// <summary>Einrichtung als Fließtext für die Oberfläche (ohne Markdown-Auszeichnung des Datenblatts).</summary>
+    /// <summary>Setup as running text for the user interface (without the data sheet's Markdown formatting).</summary>
     public static string PlainSetup(AccessGuide guide) =>
         guide.Setup.Replace("`", "", StringComparison.Ordinal).Replace("**", "", StringComparison.Ordinal);
 
-    /// <summary>Was das System braucht, in einer Zeile: Konto und, wo es darauf ankommt, der Zweck des Profils.</summary>
+    /// <summary>What the system needs, in one line: account and, where it matters, the purpose of the profile.</summary>
     public static string Need(AccessGuide guide) =>
-        // Für Windows reicht auch „Alle Systeme“; dort wäre der Zweck nur Ballast.
-        guide.Purpose is { } p && p != CredentialPurpose.Windows ? $"{guide.Account}, Zweck „{CredentialPurposes.Label(p)}“" : guide.Account;
+        // For Windows "All systems" is enough too; there the purpose would only be ballast.
+        guide.Purpose is { } p && p != CredentialPurpose.Windows ? Tr($"{guide.Account}, purpose \"{CredentialPurposes.Label(p)}\"") : guide.Account;
 
-    /// <summary>Behebung zu einer gescheiterten Abfrage; null, wenn die Fehlerart nichts Bestimmtes nahelegt.</summary>
+    /// <summary>Remedy for a failed query; null if the kind of error suggests nothing specific.</summary>
     public static string? Fix(CollectorOutput output) =>
         output.Status is CollectStatus.Failed or CollectStatus.Skipped && output.Problem is { } problem ? Fix(problem, ByKey(output.AccessGuide)) : null;
 
     /// <summary>
-    /// Behebungen eines Laufs für den Ergebnis-Schritt: gleiche Behebung einmal, mit den betroffenen Abfragen
-    /// („System (Bereich)“, höchstens <paramref name="maxAffected"/>, dann „und n weitere“), nach System sortiert.
+    /// Remedies of a run for the results step: the same remedy once, with the affected queries ("system (area)", at most
+    /// <paramref name="maxAffected"/>, then "and n more"), sorted by system.
     /// </summary>
     public static IReadOnlyList<AccessFix> Fixes(IEnumerable<CollectorOutput> outputs, int maxAffected = 8) =>
         [.. outputs.OrderBy(o => o.HostName ?? o.Target, StringComparer.OrdinalIgnoreCase)
@@ -88,33 +89,35 @@ public static partial class AccessCatalog
             {
                 var affected = g.Select(x => $"{x.Output.HostName ?? x.Output.Target} ({x.Output.Collector})").Distinct().ToList();
                 var text = string.Join(", ", affected.Take(maxAffected));
-                return new AccessFix(g.Key, affected.Count > maxAffected ? $"{text} und {affected.Count - maxAffected} weitere" : text);
+                return new AccessFix(g.Key, affected.Count > maxAffected ? Tr($"{text} and {affected.Count - maxAffected} more") : text);
             })];
 
     public static string Fix(CollectProblem problem, AccessGuide? guide) => problem switch
     {
-        // Hat der Eintrag einen eigenen Text (SNMP, Token, Schlüssel), passt „Benutzer und Kennwort“ nicht.
+        // If the entry has its own text (SNMP, token, key), "user and password" does not fit.
         CollectProblem.Rejected => guide is null
-            ? "Benutzer und Kennwort (bzw. Schlüssel) prüfen."
-            : $"{guide.Rejected ?? "Benutzer und Kennwort (bzw. Schlüssel) prüfen."} Nötig: {Need(guide)}.",
+            ? Tr("Check user and password (or key).")
+            : Tr($"{guide.Rejected ?? Tr("Check user and password (or key).")} Required: {Need(guide)}."),
         CollectProblem.AccessDenied => guide is null
-            ? "Dem Konto Leserechte auf dem System geben."
-            : guide.Denied ?? $"Dem Konto die nötige Rolle geben: {guide.Account}.",
+            ? Tr("Give the account read permissions on the system.")
+            : guide.Denied ?? Tr($"Give the account the required role: {guide.Account}."),
         CollectProblem.NotSuitable => guide is null
-            ? "Ein passendes Profil anlegen."
-            : $"Ein passendes Profil anlegen: {Need(guide)}.",
+            ? Tr("Create a suitable profile.")
+            : Tr($"Create a suitable profile: {Need(guide)}."),
         CollectProblem.Unreachable => guide?.Ports is { } ports
-            ? $"Erreichbarkeit und Firewall zwischen diesem Rechner und dem System prüfen (Ports {ports})."
-            : "Erreichbarkeit und Firewall zwischen diesem Rechner und dem System prüfen.",
-        CollectProblem.TimeLimit => "Das System antwortet langsam: im Schritt Projekt unter „Erweitert“ das „Zeitlimit je System“ erhöhen.",
-        CollectProblem.IdentityChanged => "Zertifikat oder SSH-Host-Schlüssel hat sich geändert. Ist das gewollt (z. B. neues Zertifikat), im Schritt Projekt "
-            + "unter „Erweitert“ den Eintrag bei „Gespeicherte Zertifikate und SSH-Host-Schlüssel“ vergessen (bzw. itdoku-cli forget); sonst die Ursache klären.",
+            ? Tr($"Check reachability and the firewall between this computer and the system (ports {ports}).")
+            : Tr("Check reachability and the firewall between this computer and the system."),
+        CollectProblem.TimeLimit => Tr("The system responds slowly: in the Project step, increase the \"Time limit per system\" "
+                                       + "under \"Advanced\"."),
+        CollectProblem.IdentityChanged => Tr("Certificate or SSH host key has changed. If this is intended (e.g. new certificate), "
+                                             + "forget the entry under \"Saved certificates and SSH host keys\" in the Project step "
+                                             + "under \"Advanced\" (or itdoku-cli forget); otherwise clarify the cause."),
         _ => "",
     };
 
     /// <summary>
-    /// Einträge, zu denen ein neues Profil passt: gleiche Art, passender Zweck („Alle Systeme“ gilt für Windows, BMC und
-    /// ESXi, nicht für das vCenter), bei API-Schlüsseln nur die gewählte Plattform.
+    /// Entries a new profile fits: same kind, matching purpose ("All systems" applies to Windows, BMC and ESXi, not to
+    /// vCenter), for API keys only the selected platform.
     /// </summary>
     public static IReadOnlyList<AccessGuide> ForProfile(CredentialKind kind, CredentialPurpose purpose, string? platform = null) =>
         All.Where(g => g.Kinds.Contains(kind)
@@ -123,30 +126,40 @@ public static partial class AccessCatalog
                        && (platform is null || g.Platforms.Contains(platform, StringComparer.OrdinalIgnoreCase)))
            .ToList();
 
-    /// <summary>Regeln einer Profilart: wohin das Profil geht und was dabei zu beachten ist (Hinweise im Formular).</summary>
+    /// <summary>Rules of a profile kind: where the profile goes and what to consider (hints in the form).</summary>
     public static IReadOnlyList<string> KindNotes(CredentialKind kind, CredentialPurpose purpose) => kind switch
     {
         CredentialKind.UserPassword => purpose == CredentialPurpose.Network ? [PasswordNote, NetworkNote] : [PasswordNote],
         CredentialKind.SshKey => purpose == CredentialPurpose.Network ? [SshKeyNote, NetworkNote] : [SshKeyNote],
-        CredentialKind.ApiKey => ["Der Schlüssel geht nur an Geräte, bei denen in der Liste die passende Plattform gewählt ist (oder die unter „Erweitert“ eingetragen sind, z. B. 10.0.0.1=fortigate), nur über HTTPS und nur mit festen Leseanfragen. Bitte einen Schlüssel nur mit Leserechten anlegen."],
-        CredentialKind.ApiToken => ["Das Token geht nur an Systeme, die sich bei der Suche als Proxmox VE ausgeben (Port 8006). Ein Gerät im Netz kann das vortäuschen, daher ein Token anlegen, das nur lesen darf: Benutzer (z. B. itdoku@pve) mit der Rolle PVEAuditor auf „/“, Token mit Rechtetrennung und dieselbe Rolle am Token."],
-        CredentialKind.SnmpV3 => [SnmpNote + " Am Gerät einen v3-Benutzer mit Leserechten (read view) und authPriv anlegen."],
+        CredentialKind.ApiKey => [Tr("The key only goes to devices for which the matching platform is selected in the list (or that "
+                                     + "are entered under \"Advanced\", e.g. 10.0.0.1=fortigate), only via HTTPS and only with fixed "
+                                     + "read requests. Create a key with read permissions only.")],
+        CredentialKind.ApiToken => [Tr("The token only goes to systems that present themselves as Proxmox VE during discovery (port "
+                                       + "8006). A device on the network can fake this, so create a token that may only read: user "
+                                       + "(e.g. itdoku@pve) with the PVEAuditor role on \"/\", token with privilege separation and the "
+                                       + "same role on the token.")],
+        CredentialKind.SnmpV3 => [Tr($"{SnmpNote} Create a v3 user with read permissions (read view) and authPriv on the device.")],
         CredentialKind.SnmpCommunity => [SnmpNote],
         _ => [],
     };
 
-    private const string SnmpNote =
-        "SNMP-Profile gehen nur an Netzwerkgeräte und Systeme, die die Suche nicht als Windows, Hypervisor oder Management-Board erkannt hat, SNMPv3 vor SNMPv2c. Nur lesend (GET).";
+    private static string SnmpNote => Tr("SNMP profiles only go to network devices and systems that discovery has not identified as Windows, hypervisor or "
+           + "management board, SNMPv3 before SNMPv2c. Read only (GET).");
 
-    private const string PasswordNote =
-        "Konten ohne Domäne (z. B. root) auf den Zweck ihres Systems stellen: An Windows-Servern abgelehnt, wären sie für den ganzen Lauf gesperrt. "
-        + "Linux-Konten auf „Nur Linux (SSH)“, Switch-Konten auf „Nur Netzwerkgeräte (SSH)“ stellen; „Alle Systeme“ geht nie per SSH hinaus. "
-        + "Ans vCenter gehen nur Konten mit Domäne und Zweck „Nur Virtualisierung“, an ESXi und Management-Boards nur Konten ohne Domäne. "
-        + "Kennwörter für Speichersysteme gehen nur an eingetragene Systeme oder per SNMP erkannte mit Host-Schlüssel aus einem früheren Lauf, für Firewalls und WLAN-Controller nur an Geräte mit gewählter Plattform.";
+    private static string PasswordNote => Tr("Set accounts without a domain (e.g. root) to the purpose of their system: if rejected on Windows servers, they would be "
+           + "disabled for the whole run. Set Linux accounts to \"Linux only (SSH)\" and switch accounts to \"Network devices only "
+           + "(SSH)\"; \"All systems\" never goes out via SSH. Only accounts with a domain and the purpose \"Virtualization only\" go "
+           + "to vCenter, only accounts without a domain to ESXi and management boards. Passwords for storage systems only go to "
+           + "entered systems or to systems detected via SNMP with a host key from an earlier run, for firewalls and WLAN controllers "
+           + "only to devices with a selected platform.");
 
-    private const string SshKeyNote =
-        "SSH-Profile für Linux gehen nur an Systeme, die die Suche mit einem Linux-SSH-Banner gefunden hat, solche für Netzwerkgeräte nur an erkannte Switches und Router, solche für Speichersysteme nur an eingetragene oder per SNMP erkannte Systeme. Beim ersten Kontakt wird der Host-Schlüssel gespeichert (je Kunde), ein späterer abweichender Schlüssel bricht ab. Ein Schlüssel ist sicherer als ein Kennwort: Beim ersten Kontakt ist der Server noch nicht bestätigt.";
+    private static string SshKeyNote => Tr("SSH profiles for Linux only go to systems that discovery found with a Linux SSH banner, those for network devices only "
+           + "to detected switches and routers, those for storage systems only to entered systems or systems detected via SNMP. On "
+           + "first contact the host key is saved (per customer); a different key later aborts. A key is safer than a password: on "
+           + "first contact the server is not yet confirmed.");
 
-    private const string NetworkNote =
-        "Netzwerkgeräte: nur Switches und Router mit gewählter Plattform oder solche, die SNMP oder ihr SSH-Banner erkennen lassen. ITDoku sendet nur feste show-/display-Befehle. Am besten ein Konto, das die Konfiguration schon lesen darf (z. B. privilege 15 oder Read-only-Rolle). Das enable-Kennwort geht nur an Geräte mit gewählter Plattform oder solche, deren Host-Schlüssel aus einem früheren Lauf bekannt ist, höchstens einmal je Verbindung und nach zwei Ablehnungen an kein weiteres Gerät.";
+    private static string NetworkNote => Tr("Network devices: only switches and routers with a selected platform, or those that SNMP or their SSH banner identify. "
+           + "ITDoku sends only fixed show/display commands. Preferably use an account that may already read the configuration (e.g. "
+           + "privilege 15 or a read-only role). The enable password only goes to devices with a selected platform or those whose host "
+           + "key is known from an earlier run, at most once per connection, and after two rejections to no further device.");
 }

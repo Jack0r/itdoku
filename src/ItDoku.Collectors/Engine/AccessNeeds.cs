@@ -11,26 +11,26 @@ using ItDoku.Core.Model;
 namespace ItDoku.Collectors.Engine;
 
 /// <summary>
-/// Was ein Gerät braucht, damit ITDoku es auslesen kann (Hinweis „braucht: …“ im Assistenten), aus dem
-/// <see cref="AccessCatalog"/>. Gefragt wird mit dem Ziel nach Anwendung der Geräteliste (Plattform je Gerät).
+/// What a device needs so that ITDoku can read it (hint "needs: …" in the wizard), from the <see cref="AccessCatalog"/>. Asked
+/// with the target after applying the device list (platform per device).
 /// </summary>
 public static class AccessNeeds
 {
     public static string For(Target target)
     {
         var guides = Guides(target);
-        var text = string.Join(" oder ", guides.Select(AccessCatalog.Need));
-        // Ohne gewählte Plattform werden Firewalls, WLAN-Controller und Speicher-APIs nie gelesen: darauf hinweisen.
+        var text = string.Join(Tr(" or "), guides.Select(AccessCatalog.Need));
+        // Without a chosen platform, firewalls, Wi-Fi controllers and storage APIs are never read: point that out.
         return PlatformOf(target) is null && target.Kind is TargetKind.Unknown or TargetKind.Printer or TargetKind.Other or TargetKind.Storage or TargetKind.NetworkDevice
-            ? text + ", oder in der Liste die Plattform wählen"
+            ? Tr($"{text}, or choose the platform in the list")
             : text;
     }
 
-    /// <summary>Passende Katalogeinträge, der wahrscheinlichste zuerst (Hinweis zum markierten Gerät zeigt deren Einrichtung).</summary>
+    /// <summary>Matching catalog entries, the most likely first (the hint for the marked device shows its setup).</summary>
     public static IReadOnlyList<AccessGuide> Guides(Target target)
     {
         var listed = AccessCatalog.ForPlatform(PlatformOf(target));
-        // Ein WLAN-Controller auf einem Windows- oder Linux-Server behält seine Art (DeviceList.ApplyWlan): beides nennen.
+        // A Wi-Fi controller on a Windows or Linux server keeps its kind (DeviceList.ApplyWlan): name both.
         if (listed is not null && !(target.Fingerprint(WlanPlatforms.ListedFingerprint) is not null && target.Kind is TargetKind.Windows or TargetKind.Linux))
             return [listed];
         var byKind = ByKind(target);
@@ -43,7 +43,7 @@ public static class AccessNeeds
         if (target.Fingerprint(VsphereFingerprints.ApiType) is { } api) return Keys(api == "HostAgent" ? "esxi" : "vcenter");
         return target.Kind switch
         {
-            // Am Domänencontroller gelten nur Domänenkonten (AD vor Windows).
+            // On a domain controller only domain accounts apply (AD before Windows).
             TargetKind.Windows => CollectorCatalog.IsDomainController(target) ? Keys("activedirectory", "windows") : Keys("windows"),
             TargetKind.Linux => Keys("linux"),
             TargetKind.Bmc => Keys("bmc"),
@@ -54,10 +54,10 @@ public static class AccessNeeds
         };
     }
 
-    /// <summary>Katalogeintrag für eine Abfrage dieses Collectors an diesem Ziel (Behebung im Protokoll).</summary>
+    /// <summary>Catalog entry for a query of this collector on this target (remedy in the log).</summary>
     public static string? GuideKey(string collector, Target target) => AccessCatalog.Find(collector, PlatformOf(target))?.Key;
 
-    /// <summary>In der Geräteliste gewählte Plattform (Firewall, WLAN, Speicher, Netzwerkgerät), sonst null.</summary>
+    /// <summary>Platform chosen in the device list (firewall, Wi-Fi, storage, network device), otherwise null.</summary>
     public static string? PlatformOf(Target target) =>
         target.Fingerprint(FirewallPlatforms.ListedFingerprint)
         ?? target.Fingerprint(WlanPlatforms.ListedFingerprint)

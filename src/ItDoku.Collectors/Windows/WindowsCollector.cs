@@ -9,16 +9,15 @@ using ItDoku.Transports.Windows;
 namespace ItDoku.Collectors.Windows;
 
 /// <summary>
-/// Windows-Basis über CIM (WinRM, Rückfall DCOM): System, Hardware-Eckdaten, Datenträger,
-/// Netzwerk, Updates, Dienste, Software (Registry), Freigaben, lokale Administratoren,
-/// Virenschutz (Defender), Firewall-Profile, ausstehender Neustart, Serverrollen.
+/// Windows basics via CIM (WinRM, fallback DCOM): system, hardware key data, disks, network, updates, services, software
+/// (registry), shares, local administrators, antivirus (Defender), firewall profiles, pending reboot, server roles.
 /// </summary>
 public sealed class WindowsCollector : ICollector
 {
     private const string Cimv2 = @"root\cimv2";
 
     public string Name => "windows";
-    public string DisplayName => "Windows-Basis";
+    public string DisplayName => Tr("Windows basics");
     public CollectorCategory Category => CollectorCategory.Windows;
     public CredentialPurpose Purpose => CredentialPurpose.Windows;
     public IReadOnlySet<CredentialKind> CredentialKinds { get; } = new HashSet<CredentialKind> { CredentialKind.CurrentUser, CredentialKind.UserPassword };
@@ -31,14 +30,14 @@ public sealed class WindowsCollector : ICollector
     public async Task CollectAsync(CollectContext ctx, CancellationToken ct)
     {
         var credential = ctx.Credential is { Kind: CredentialKind.UserPassword } ? ctx.Credential : null;
-        ctx.Step("Verbindung aufbauen");
+        ctx.Step(Tr("Connect"));
         using var cim = await ConnectAsync(ctx, credential, ct).ConfigureAwait(false);
         var data = ctx.Output.Data;
-        // Unbekannt (null), wenn "System lesen" scheitert: dann lieber auslassen als auf einem DC die Domäne aufzählen.
+        // Unknown (null) if "Read system" fails: then rather skip than enumerate the domain on a DC.
         uint? domainRole = null;
-        uint? productType = null; // 1 = Arbeitsstation, 2 = Domänencontroller, 3 = Server
+        uint? productType = null; // 1 = workstation, 2 = domain controller, 3 = server
 
-        await ctx.SectionAsync("System lesen", () =>
+        await ctx.SectionAsync(Tr("Read system"), () =>
         {
             var os = cim.Query(Cimv2, "SELECT Caption, Version, BuildNumber, OSArchitecture, InstallDate, LastBootUpTime, SystemDrive, TotalVisibleMemorySize, FreePhysicalMemory, ProductType, OSLanguage, Organization, RegisteredUser FROM Win32_OperatingSystem");
             var cs = cim.Query(Cimv2, "SELECT Name, DNSHostName, Domain, PartOfDomain, DomainRole, Manufacturer, Model, TotalPhysicalMemory, NumberOfProcessors, NumberOfLogicalProcessors, HypervisorPresent FROM Win32_ComputerSystem");
@@ -52,104 +51,105 @@ public sealed class WindowsCollector : ICollector
                 domainRole = Convert.ToUInt32(role);
             if (os.Count > 0 && os[0].TryGetValue("ProductType", out var pt) && pt is not null)
                 productType = Convert.ToUInt32(pt);
-            // Bestätigt ist das Profil erst nach einer echten Abfrage: Der Verbindungstest könnte ohne
-            // Anmeldung laufen. Der eigene Rechner zählt nie (lokal werden Zugangsdaten nicht geprüft).
+            // The profile is only confirmed after a real query: the connection test could run without a logon. The local
+            // computer never counts (credentials are not checked locally).
             if (os.Count > 0 && !ScopedResolver.IsLocalName(ctx.Target.ConnectName))
                 ctx.MarkAuthenticated();
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("Prozessoren und Arbeitsspeicher lesen", () =>
+        await ctx.SectionAsync(Tr("Read processors and memory"), () =>
         {
             data["processors"] = JsonConvert.ToArray(cim.Query(Cimv2, "SELECT Name, NumberOfCores, NumberOfLogicalProcessors, MaxClockSpeed, SocketDesignation FROM Win32_Processor"));
             data["memoryModules"] = JsonConvert.ToArray(cim.Query(Cimv2, "SELECT Capacity, Speed, Manufacturer, PartNumber, DeviceLocator FROM Win32_PhysicalMemory"));
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("Datenträger lesen", () =>
+        await ctx.SectionAsync(Tr("Read disks"), () =>
         {
             data["volumes"] = JsonConvert.ToArray(cim.Query(Cimv2, "SELECT DeviceID, VolumeName, FileSystem, Size, FreeSpace FROM Win32_LogicalDisk WHERE DriveType = 3"));
             data["disks"] = JsonConvert.ToArray(cim.Query(Cimv2, "SELECT Model, Size, InterfaceType, MediaType, SerialNumber, Partitions FROM Win32_DiskDrive"));
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("Netzwerk lesen", () =>
+        await ctx.SectionAsync(Tr("Read network"), () =>
         {
             data["networkAdapters"] = JsonConvert.ToArray(cim.Query(Cimv2,
                 "SELECT Description, MACAddress, IPAddress, IPSubnet, DefaultIPGateway, DNSServerSearchOrder, DHCPEnabled, DNSDomain FROM Win32_NetworkAdapterConfiguration WHERE IPEnabled = TRUE"));
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("Updates lesen", () =>
+        await ctx.SectionAsync(Tr("Read updates"), () =>
         {
             data["hotfixes"] = JsonConvert.ToArray(cim.Query(Cimv2, "SELECT HotFixID, Description, InstalledOn, InstalledBy FROM Win32_QuickFixEngineering"));
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("Dienste lesen", () =>
+        await ctx.SectionAsync(Tr("Read services"), () =>
         {
             data["services"] = JsonConvert.ToArray(cim.Query(Cimv2, "SELECT Name, DisplayName, State, StartMode, StartName, DelayedAutoStart FROM Win32_Service"));
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("Freigaben lesen", () =>
+        await ctx.SectionAsync(Tr("Read shares"), () =>
         {
             data["shares"] = JsonConvert.ToArray(cim.Query(Cimv2, "SELECT Name, Path, Description, Type FROM Win32_Share"));
         }).ConfigureAwait(false);
 
-        // Auf Domänencontrollern (DomainRole 4/5) würde das die ganze Domäne aufzählen.
+        // On domain controllers (DomainRole 4/5) this would enumerate the whole domain.
         if (domainRole is < 4)
         {
-            await ctx.SectionAsync("Lokale Administratoren lesen", () => data["localAdministrators"] = ReadLocalAdmins(cim)).ConfigureAwait(false);
+            await ctx.SectionAsync(Tr("Read local administrators"), () => data["localAdministrators"] = ReadLocalAdmins(cim)).ConfigureAwait(false);
         }
         else if (domainRole is null)
         {
-            ctx.Output.Warnings.Add("Lokale Administratoren nicht gelesen: Rolle des Systems unbekannt (auf einem Domänencontroller wäre das die ganze Domäne)");
+            ctx.Output.Warnings.Add(Tr("Local administrators not read: system role unknown (on a domain controller this would be the "
+                                       + "whole domain)"));
         }
 
-        await ctx.SectionAsync("Installierte Software lesen", () =>
+        await ctx.SectionAsync(Tr("Read installed software"), () =>
         {
             var warnings = new List<string>();
             data["software"] = ReadSoftware(cim, warnings);
             if (warnings.Count == 0) return;
-            // Unvollständige Liste: wie ein Abschnittsfehler kennzeichnen.
+            // Incomplete list: mark it like a section error.
             ctx.Output.Warnings.AddRange(warnings);
             ctx.Output.Status = CollectStatus.Partial;
         }).ConfigureAwait(false);
 
-        // Win32_ServerFeature gibt es nur auf Windows Server; auf Clients wäre "Ungültige Klasse" ein Fehlhinweis.
+        // Win32_ServerFeature only exists on Windows Server; on clients "Invalid class" would be a misleading message.
         if (productType is not null and not 1)
         {
-            await ctx.SectionAsync("Serverrollen lesen", () =>
+            await ctx.SectionAsync(Tr("Read server roles"), () =>
                 data["serverFeatures"] = JsonConvert.ToArray(cim.Query(Cimv2, "SELECT ID, ParentID, Name FROM Win32_ServerFeature"))).ConfigureAwait(false);
         }
 
-        await ctx.SectionAsync("Virenschutz lesen", () => data["antivirus"] = ReadAntivirus(cim)).ConfigureAwait(false);
+        await ctx.SectionAsync(Tr("Read antivirus"), () => data["antivirus"] = ReadAntivirus(cim)).ConfigureAwait(false);
 
-        await ctx.SectionAsync("Firewall lesen", () =>
+        await ctx.SectionAsync(Tr("Read firewall"), () =>
         {
             data["firewallProfiles"] = JsonConvert.ToArray(cim.Query(@"root\StandardCimv2",
                 "SELECT Name, Enabled, DefaultInboundAction, DefaultOutboundAction, LogFileName FROM MSFT_NetFirewallProfile"));
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("Ausstehenden Neustart prüfen", () => data["pendingReboot"] = ReadPendingReboot(cim)).ConfigureAwait(false);
+        await ctx.SectionAsync(Tr("Check pending restart"), () => data["pendingReboot"] = ReadPendingReboot(cim)).ConfigureAwait(false);
         await ReadDetailsAsync(ctx, cim, productType, DateTimeOffset.Now).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Abschnitte aus Etappe 1a. Eigene Methode auf <see cref="ICimReader"/>, damit sie mit Beispieldaten testbar ist.
+    /// Sections from stage 1a. Separate method on <see cref="ICimReader"/> so that it can be tested with sample data.
     /// </summary>
     internal static async Task ReadDetailsAsync(CollectContext ctx, ICimReader cim, uint? productType, DateTimeOffset now)
     {
         var data = ctx.Output.Data;
-        await ctx.SectionAsync("Geplante Aufgaben lesen", () => data["scheduledTasks"] = WindowsDetails.ReadScheduledTasks(cim)).ConfigureAwait(false);
-        await ctx.SectionAsync("Zertifikate lesen", () => data["certificates"] = WindowsDetails.ReadCertificates(cim)).ConfigureAwait(false);
-        await ctx.SectionAsync("Fehler der letzten 7 Tage lesen", () => data["events"] = WindowsDetails.ReadEvents(cim, now)).ConfigureAwait(false);
-        await ctx.SectionAsync("BitLocker lesen", () => data["bitlocker"] = WindowsDetails.ReadBitLocker(cim)).ConfigureAwait(false);
-        await ctx.SectionAsync("SMB-Einstellungen lesen", () => data["smbServer"] = WindowsDetails.ReadSmbServer(cim)).ConfigureAwait(false);
-        // Drei getrennte Abschnitte: ein unlesbarer SCHANNEL-Schlüssel soll RDP und Updatequelle nicht mitreißen.
+        await ctx.SectionAsync(Tr("Read scheduled tasks"), () => data["scheduledTasks"] = WindowsDetails.ReadScheduledTasks(cim)).ConfigureAwait(false);
+        await ctx.SectionAsync(Tr("Read certificates"), () => data["certificates"] = WindowsDetails.ReadCertificates(cim)).ConfigureAwait(false);
+        await ctx.SectionAsync(Tr("Read errors of the last 7 days"), () => data["events"] = WindowsDetails.ReadEvents(cim, now)).ConfigureAwait(false);
+        await ctx.SectionAsync(Tr("Read BitLocker"), () => data["bitlocker"] = WindowsDetails.ReadBitLocker(cim)).ConfigureAwait(false);
+        await ctx.SectionAsync(Tr("Read SMB settings"), () => data["smbServer"] = WindowsDetails.ReadSmbServer(cim)).ConfigureAwait(false);
+        // Three separate sections: an unreadable SCHANNEL key should not take RDP and update source down with it.
         var security = new JsonObject();
         data["security"] = security;
-        await ctx.SectionAsync("TLS/SSL-Einstellungen lesen", () => security["schannel"] = WindowsDetails.ReadSchannel(cim)).ConfigureAwait(false);
-        await ctx.SectionAsync("Remotedesktop-Einstellungen lesen", () => security["rdp"] = WindowsDetails.ReadRdp(cim)).ConfigureAwait(false);
-        await ctx.SectionAsync("Updatequelle lesen", () => security["updateSource"] = WindowsDetails.ReadUpdateSource(cim)).ConfigureAwait(false);
+        await ctx.SectionAsync(Tr("Read TLS/SSL settings"), () => security["schannel"] = WindowsDetails.ReadSchannel(cim)).ConfigureAwait(false);
+        await ctx.SectionAsync(Tr("Read Remote Desktop settings"), () => security["rdp"] = WindowsDetails.ReadRdp(cim)).ConfigureAwait(false);
+        await ctx.SectionAsync(Tr("Read update source"), () => security["updateSource"] = WindowsDetails.ReadUpdateSource(cim)).ConfigureAwait(false);
 
-        // Rollen nur auf Servern; welche es gibt, zeigen die Dienste (vorher gelesen). Ohne Dienstliste keine Fehlversuche.
-        // Je Rolle ein eigener Abschnitt: Fehlt z. B. das Recht auf den DNS-Namespace, bleiben SQL und CA erhalten.
+        // Roles only on servers; the services (read before) show which exist. Without a service list, no failed attempts.
+        // A separate section per role: if e.g. the permission for the DNS namespace is missing, SQL and CA are kept.
         if (productType is not null and not 1 && data["services"] is JsonArray services)
         {
             var names = services.Select(s => (s?["Name"] as JsonValue)?.TryGetValue<string>(out var n) == true ? n : null)
@@ -157,29 +157,29 @@ public sealed class WindowsCollector : ICollector
             var roles = new JsonObject { ["notCollected"] = WindowsDetails.NotCollectedRoles(names) };
             data["roles"] = roles;
             if (WindowsDetails.HasDns(names))
-                await ctx.SectionAsync("DNS-Server lesen", () =>
+                await ctx.SectionAsync(Tr("Read DNS server"), () =>
                 {
                     var (zones, forwarders) = WindowsDetails.ReadDns(cim);
                     roles["dnsZones"] = zones;
                     roles["dnsForwarders"] = forwarders;
                 }).ConfigureAwait(false);
             if (WindowsDetails.HasSql(names))
-                await ctx.SectionAsync("SQL-Server-Instanzen lesen", () => roles["sqlInstances"] = WindowsDetails.ReadSql(cim)).ConfigureAwait(false);
+                await ctx.SectionAsync(Tr("Read SQL Server instances"), () => roles["sqlInstances"] = WindowsDetails.ReadSql(cim)).ConfigureAwait(false);
             if (WindowsDetails.HasCa(names))
-                await ctx.SectionAsync("Zertifizierungsstelle lesen", () => roles["certificateAuthority"] = WindowsDetails.ReadCertificateAuthority(cim)).ConfigureAwait(false);
+                await ctx.SectionAsync(Tr("Read certification authority"), () => roles["certificateAuthority"] = WindowsDetails.ReadCertificateAuthority(cim)).ConfigureAwait(false);
             if (WindowsDetails.HasWsus(names))
-                await ctx.SectionAsync("WSUS lesen", () => roles["wsus"] = WindowsDetails.ReadWsus(cim)).ConfigureAwait(false);
+                await ctx.SectionAsync(Tr("Read WSUS"), () => roles["wsus"] = WindowsDetails.ReadWsus(cim)).ConfigureAwait(false);
         }
 
-        await ctx.SectionAsync("Hyper-V lesen", () =>
+        await ctx.SectionAsync(Tr("Read Hyper-V"), () =>
         {
             if (HyperVReader.IsInstalled(cim)) data["hyperV"] = HyperVReader.Read(cim);
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("Failover-Cluster lesen", async () =>
+        await ctx.SectionAsync(Tr("Read failover cluster"), async () =>
         {
             if (!ClusterReader.IsInstalled(cim) || ClusterReader.ReadName(cim) is not { Length: > 0 } name) return;
-            // Jeder Knoten zeigt denselben Cluster: einmal je Lauf lesen; scheitert es, holt der nächste Knoten nach.
+            // Every node shows the same cluster: read it once per run; if that fails, the next node makes up for it.
             data["clusterName"] = name;
             await ctx.OnceAsync("cluster:" + name, async () =>
             {
@@ -200,15 +200,15 @@ public sealed class WindowsCollector : ICollector
         }
         catch (Exception ex) when (!CollectContext.IsFatal(ex))
         {
-            ctx.Output.Warnings.Add($"WinRM nicht erreichbar ({ex.Message}); Rückfall auf DCOM");
-            ctx.Step("Rückfall auf DCOM");
+            ctx.Output.Warnings.Add(Tr($"WinRM not reachable ({ex.Message}); falling back to DCOM"));
+            ctx.Step(Tr("falling back to DCOM"));
             return await SafeCim.ConnectAsync(ctx.Transport, name, CimProtocol.Dcom, credential, ct).ConfigureAwait(false);
         }
     }
 
     private static JsonArray ReadLocalAdmins(ICimReader cim)
     {
-        // Gruppenname ist sprachabhängig ("Administratoren"), daher über die bekannte SID.
+        // The group name depends on the language ("Administratoren"), hence via the well-known SID.
         var group = cim.Query(Cimv2, "SELECT Name, Domain FROM Win32_Group WHERE LocalAccount = TRUE AND SID = 'S-1-5-32-544'");
         if (group.Count == 0) return [];
         var gName = Escape((string?)group[0]["Name"]);
@@ -223,12 +223,12 @@ public sealed class WindowsCollector : ICollector
         _ => part?.ToString() ?? "",
     };
 
-    // WQL-Zeichenkette in '…', die selbst in "…" steht (GroupComponent): alle drei Sonderzeichen maskieren.
+    // WQL string in '…' that itself sits inside "…" (GroupComponent): escape all three special characters.
     private static string Escape(string? s) => (s ?? "").Replace("\\", "\\\\").Replace("'", "\\'").Replace("\"", "\\\"");
 
     /// <summary>
-    /// Installierte Software aus den Uninstall-Schlüsseln. Ein unlesbarer Eintrag kostet nur sich selbst;
-    /// wie viele fehlen, steht als Hinweis in <paramref name="warnings"/>, damit die Liste nicht vollständig wirkt.
+    /// Installed software from the uninstall keys. An unreadable entry only costs itself; how many are missing is given as a
+    /// note in <paramref name="warnings"/> so that the list does not look complete.
     /// </summary>
     internal static JsonArray ReadSoftware(ICimReader cim, ICollection<string> warnings)
     {
@@ -238,8 +238,8 @@ public sealed class WindowsCollector : ICollector
         string? firstError = null;
         foreach (var root in new[] { @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall" })
         {
-            // Fehlt der Schlüssel (kein WOW6432Node), ist das kein Fehler; „Zugriff verweigert“ dagegen wirft,
-            // sonst stünde „keine Software“ im Bericht.
+            // A missing key (no WOW6432Node) is not an error; "access denied", however, throws, otherwise the report would say
+            // "no software".
             foreach (var sub in CimRegistry.SubKeys(cim, root) ?? [])
             {
                 var path = $@"{root}\{sub}";
@@ -266,7 +266,7 @@ public sealed class WindowsCollector : ICollector
                 }
             }
         }
-        if (failed > 0) warnings.Add($"Installierte Software: {failed} Einträge nicht lesbar ({firstError})");
+        if (failed > 0) warnings.Add(Tr($"Installed software: {failed} entries not readable ({firstError})"));
         return result;
     }
 
@@ -299,7 +299,7 @@ public sealed class WindowsCollector : ICollector
         }
         try
         {
-            // SecurityCenter2 gibt es nur auf Client-Windows; auf Servern ist das Fehlen normal.
+            // SecurityCenter2 only exists on client Windows; on servers its absence is normal.
             result["securityCenter"] = JsonConvert.ToArray(cim.Query(@"root\SecurityCenter2", "SELECT displayName, productState, pathToSignedProductExe FROM AntiVirusProduct"));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

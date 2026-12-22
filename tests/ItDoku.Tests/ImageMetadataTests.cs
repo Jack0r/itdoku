@@ -8,9 +8,9 @@ using ItDoku.ViewModels;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Metadaten aus Logos: PNG-Textabschnitte und EXIF, JPEG-APP-Abschnitte und Kommentare, angehängte Bytes fallen weg; die
-/// Bilddaten bleiben bytegleich; kaputte Bilder ergeben null ohne Ausnahme; im fertigen Dokument (Word und HTML) steht nichts davon.
-/// Alle Markierungen beginnen mit <see cref="Secret"/>; was bleiben muss, nicht.
+/// Metadata from logos: PNG text chunks and EXIF, JPEG APP segments and comments, appended bytes are removed; the image data
+/// stays byte-identical; broken images yield null without an exception; none of it is in the finished document (Word and HTML).
+/// All markers begin with <see cref="Secret"/>; what must stay does not.
 /// </summary>
 public sealed partial class ImageMetadataTests : IDisposable
 {
@@ -26,7 +26,7 @@ public sealed partial class ImageMetadataTests : IDisposable
         if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
     }
 
-    // ---------- Testdaten: PNG ----------
+    // ---------- Test data: PNG ----------
 
     private static readonly byte[] PngSignature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
 
@@ -40,7 +40,7 @@ public sealed partial class ImageMetadataTests : IDisposable
         return s.ToArray();
     }
 
-    /// <summary>Abschnitte eines PNG; prüft Länge und Prüfsumme jedes Abschnitts (wie ein Betrachter).</summary>
+    /// <summary>Chunks of a PNG; checks length and checksum of every chunk (like a viewer).</summary>
     private static List<(string Type, byte[] Data)> Chunks(byte[] png)
     {
         Assert.Equal(PngSignature, png[..8]);
@@ -60,7 +60,7 @@ public sealed partial class ImageMetadataTests : IDisposable
         return list;
     }
 
-    /// <summary>Echtes kleines PNG (6 × 4), zerlegt; IDAT in zwei Abschnitte geteilt (beide gehören zum Bild).</summary>
+    /// <summary>Real small PNG (6 × 4), taken apart; IDAT split into two chunks (both belong to the image).</summary>
     private static ((string, byte[]) Ihdr, (string, byte[]) Idat1, (string, byte[]) Idat2, (string, byte[]) Iend) Parts()
     {
         var c = Chunks(TestImages.Png(6, 4, 200, 40, 10));
@@ -69,7 +69,8 @@ public sealed partial class ImageMetadataTests : IDisposable
         return (c[0], ("IDAT", idat[..(idat.Length / 2)]), ("IDAT", idat[(idat.Length / 2)..]), c[2]);
     }
 
-    /// <summary>PNG mit Metadaten (Text, EXIF, Zeit, unbekannter Hilfsabschnitt), mit Darstellungsangaben, ohne Anhang.</summary>
+    /// <summary>PNG with metadata (text, EXIF, time, unknown ancillary chunk), with display information, without
+    /// appendix.</summary>
     private static byte[] PngWithMetadata()
     {
         var (ihdr, idat1, idat2, iend) = Parts();
@@ -87,7 +88,7 @@ public sealed partial class ImageMetadataTests : IDisposable
             iend);
     }
 
-    /// <summary>Was vom PNG mit Metadaten bleiben muss: unabhängig zusammengesetzt, nicht aus Strip abgeleitet.</summary>
+    /// <summary>What must remain of the PNG with metadata: assembled independently, not derived from Strip.</summary>
     private static byte[] PngExpected()
     {
         var (ihdr, idat1, idat2, iend) = Parts();
@@ -96,7 +97,7 @@ public sealed partial class ImageMetadataTests : IDisposable
 
     private static byte[] Trailing => Ascii(Secret + "-ANHANG nach dem Bildende");
 
-    // ---------- Testdaten: JPEG ----------
+    // ---------- Test data: JPEG ----------
 
     private static byte[] Seg(byte marker, byte[] data) =>
         [0xFF, marker, (byte)((data.Length + 2) >> 8), (byte)(data.Length + 2), .. data];
@@ -111,10 +112,11 @@ public sealed partial class ImageMetadataTests : IDisposable
     private static byte[] IccApp2 => Seg(0xE2, [.. Ascii("ICC_PROFILE\0"), 1, 1, .. Ascii("ZZZQA-Farbprofil-bleibt")]);
     private static byte[] AdobeApp14 => Seg(0xEE, [.. Ascii("Adobe"), 0, 100, 0, 0, 0, 0, 1]);
 
-    /// <summary>Bilddaten nach SOS: Stopfbyte FF 00, Restart-Marker FF D3 und ein Füllbyte FF vor dem Bildende.</summary>
+    /// <summary>Image data after SOS: stuffed byte FF 00, restart marker FF D3 and a fill byte FF before the end of
+    /// image.</summary>
     private static readonly byte[] Scan = [0x12, 0x34, 0xFF, 0x00, 0x56, 0xFF, 0xD3, 0x78, 0x9A, 0xFF, 0x00, 0xBC, 0xFF];
 
-    /// <summary>JPEG mit EXIF, XMP, Fremd-APP2, APP3, IPTC (APP13), APP15 und zwei Kommentaren; ohne Anhang.</summary>
+    /// <summary>JPEG with EXIF, XMP, foreign APP2, APP3, IPTC (APP13), APP15 and two comments; without appendix.</summary>
     private static byte[] JpegWithMetadata() =>
     [
         .. Soi, .. App0,
@@ -132,7 +134,7 @@ public sealed partial class ImageMetadataTests : IDisposable
         .. Sos, .. Scan, .. Eoi,
     ];
 
-    /// <summary>Was vom JPEG bleiben muss (unabhängig zusammengesetzt).</summary>
+    /// <summary>What must remain of the JPEG (assembled independently).</summary>
     private static byte[] JpegExpected() =>
         [.. Soi, .. App0, .. IccApp2, .. AdobeApp14, .. Dqt, .. Sof0, .. Dht, .. Sos, .. Scan, .. Eoi];
 
@@ -144,7 +146,7 @@ public sealed partial class ImageMetadataTests : IDisposable
     public void Png_metadata_and_appended_bytes_are_removed_and_the_image_stays()
     {
         byte[] input = [.. PngWithMetadata(), .. Trailing];
-        // Gegenprobe zur Eingabe: Die Markierungen stehen wirklich drin.
+        // Counter-check of the input: the markers really are in it.
         Assert.True(Contains(input, Secret + "-PNG-Autor"));
         Assert.True(Contains(input, Secret + "-PNG-EXIF"));
         Assert.True(Contains(input, Secret + "-ANHANG"));
@@ -154,7 +156,7 @@ public sealed partial class ImageMetadataTests : IDisposable
         Assert.Equal(PngExpected(), stripped);
         Assert.False(Contains(stripped, Secret));
 
-        // Gültiger Aufbau: Prüfsummen stimmen, IHDR zuerst, IEND zuletzt, die Bilddaten entpacken zur vollen Größe.
+        // Valid structure: checksums match, IHDR first, IEND last, the image data decompresses to full size.
         var chunks = Chunks(stripped);
         Assert.Equal(["IHDR", "pHYs", "gAMA", "IDAT", "IDAT", "IEND"], chunks.Select(c => c.Type));
         using (var packed = new MemoryStream(chunks.Where(c => c.Type == "IDAT").SelectMany(c => c.Data).ToArray()))
@@ -173,7 +175,7 @@ public sealed partial class ImageMetadataTests : IDisposable
     {
         foreach (var png in new[] { TestImages.Png(6, 4, 200, 40, 10), TestImages.Png(60, 24, 227, 0, 122), PngExpected() })
             Assert.Equal(png, ImageMetadata.Strip(png));
-        // Alle erlaubten Hilfsabschnitte bleiben, in ihrer Reihenfolge.
+        // All permitted ancillary chunks stay, in their order.
         var (ihdr, idat1, idat2, iend) = Parts();
         var all = Png(ihdr, ("iCCP", Ascii("ZZZQA\0\0x")), ("sBIT", [8, 8, 8]), ("sRGB", [0]), ("cHRM", new byte[32]), ("gAMA", [0, 0, 0xB1, 0x8F]),
             ("cICP", [1, 13, 0, 1]), ("bKGD", [0, 0, 0, 0, 0, 0]), ("pHYs", new byte[9]), ("tRNS", [0, 0, 0, 0, 0, 0]), idat1, idat2, iend);
@@ -196,7 +198,7 @@ public sealed partial class ImageMetadataTests : IDisposable
     {
         var (ihdr, idat1, idat2, iend) = Parts();
         Assert.Null(ImageMetadata.Strip(Png(ihdr, ("ZZQA", [1, 2, 3]), idat1, idat2, iend)));
-        // Gegenprobe: derselbe Abschnitt als Hilfsabschnitt (Kleinbuchstabe vorn) fällt still weg.
+        // Counter-check: the same chunk as an ancillary chunk (lowercase letter first) is silently removed.
         Assert.Equal(Png(ihdr, idat1, idat2, iend), ImageMetadata.Strip(Png(ihdr, ("zZQA", [1, 2, 3]), idat1, idat2, iend)));
     }
 
@@ -205,19 +207,19 @@ public sealed partial class ImageMetadataTests : IDisposable
     {
         var (ihdr, idat1, idat2, iend) = Parts();
         var ok = Png(ihdr, idat1, idat2, iend);
-        Assert.NotNull(ImageMetadata.Strip(ok)); // Positivkontrolle
+        Assert.NotNull(ImageMetadata.Strip(ok)); // Positive control
 
         Assert.Null(ImageMetadata.Strip([]));
         Assert.Null(ImageMetadata.Strip(PngSignature));
         Assert.Null(ImageMetadata.Strip("GIF89a"u8));
-        // Ohne IEND.
+        // Without IEND.
         Assert.Null(ImageMetadata.Strip(Png(ihdr, idat1, idat2)));
-        // IHDR nicht zuerst (auch ein erlaubter Abschnitt davor zählt nicht).
+        // IHDR not first (even a permitted chunk before it does not count).
         Assert.Null(ImageMetadata.Strip(Png(("tEXt", Ascii("a\0b")), ihdr, idat1, idat2, iend)));
         Assert.Null(ImageMetadata.Strip(Png(("gAMA", [0, 0, 0xB1, 0x8F]), ihdr, idat1, idat2, iend)));
         Assert.Null(ImageMetadata.Strip(Png(idat1, iend)));
 
-        // Länge 0xFFFFFFFF und eine Länge hinter das Ende, im IHDR und in einem späteren Abschnitt.
+        // Length 0xFFFFFFFF and a length past the end, in the IHDR and in a later chunk.
         foreach (var at in new[] { 8, 8 + 12 + ihdr.Item2.Length })
         {
             foreach (var length in new uint[] { 0xFFFFFFFF, 0x80000000, 0x7FFFFFFF, (uint)ok.Length })
@@ -233,7 +235,7 @@ public sealed partial class ImageMetadataTests : IDisposable
     public void Every_truncated_png_gives_null()
     {
         var full = PngWithMetadata();
-        Assert.NotNull(ImageMetadata.Strip(full)); // Positivkontrolle: vollständig wird gelesen
+        Assert.NotNull(ImageMetadata.Strip(full)); // Positive control: complete is read
         for (var n = 0; n < full.Length; n++)
             Assert.True(ImageMetadata.Strip(full.AsSpan(0, n)) is null, $"Abgeschnitten nach {n} von {full.Length} Bytes ergab ein Bild.");
     }
@@ -251,7 +253,7 @@ public sealed partial class ImageMetadataTests : IDisposable
         Assert.NotNull(stripped);
         Assert.Equal(JpegExpected(), stripped);
         Assert.False(Contains(stripped, Secret));
-        // Farbprofil und Adobe-Abschnitt bleiben, ebenso die Bilddaten samt FF 00 und Restart-Marker.
+        // Color profile and Adobe segment stay, as does the image data including FF 00 and restart marker.
         Assert.True(Contains(stripped, "ICC_PROFILE\0"));
         Assert.True(Contains(stripped, "Adobe"));
         Assert.True(stripped.AsSpan().IndexOf(Scan) >= 0);
@@ -265,7 +267,7 @@ public sealed partial class ImageMetadataTests : IDisposable
         Assert.Equal(TestImages.Jpeg, ImageMetadata.Strip(TestImages.Jpeg));
         var expected = JpegExpected();
         Assert.Equal(expected, ImageMetadata.Strip(expected));
-        // Füllbytes zwischen Abschnitten und ein Restart-Marker außerhalb der Bilddaten (TEM ebenso) stören nicht.
+        // Fill bytes between segments and a restart marker outside the image data (TEM likewise) do no harm.
         byte[] fill = [.. Soi, .. App0, 0xFF, .. Dqt, 0xFF, 0x01, .. Sof0, .. Sos, .. Scan, .. Eoi];
         Assert.Equal((byte[])[.. Soi, .. App0, .. Dqt, 0xFF, 0x01, .. Sof0, .. Sos, .. Scan, .. Eoi], ImageMetadata.Strip(fill));
     }
@@ -273,7 +275,7 @@ public sealed partial class ImageMetadataTests : IDisposable
     [Fact]
     public void Jfif_thumbnail_jfxx_and_foreign_app14_are_removed()
     {
-        // JFIF mit Vorschaubild 2 × 1 (6 Bytes RGB, die Markierung darin): gekürzt auf 16 Bytes, Vorschaugröße 0 × 0.
+        // JFIF with a 2 × 1 thumbnail (6 bytes RGB, the marker in it): truncated to 16 bytes, thumbnail size 0 × 0.
         byte[] jfifHead = [.. Ascii("JFIF\0"), 1, 2, 1, 0, 72, 0, 72];
         byte[] withThumb = [.. Soi, .. Seg(0xE0, [.. jfifHead, 2, 1, .. Ascii("ZZZQA-")]), .. Sof0, .. Eoi];
         Assert.True(Contains(withThumb, "ZZZQA-"));
@@ -282,26 +284,26 @@ public sealed partial class ImageMetadataTests : IDisposable
         Assert.Equal(expected, stripped);
         Assert.False(Contains(stripped!, "ZZZQA-"));
 
-        // JFXX-Erweiterung (Vorschaubild als JPEG), anderes APP0 und APP14 ohne „Adobe“: weg.
+        // JFXX extension (thumbnail as JPEG), other APP0 and APP14 without "Adobe": removed.
         byte[] other = [.. Soi, .. App0, .. Seg(0xE0, Ascii("JFXX\0\u0010" + Secret)), .. Seg(0xE0, Ascii("AVI1" + Secret)),
             .. Seg(0xEE, Ascii("NotAdobe" + Secret)), .. AdobeApp14, .. Sof0, .. Eoi];
         Assert.Equal((byte[])[.. Soi, .. App0, .. AdobeApp14, .. Sof0, .. Eoi], ImageMetadata.Strip(other));
-        // Zu kurzes JFIF (unter 14 Bytes Daten) fällt weg, das Bild bleibt lesbar.
+        // A too short JFIF (under 14 bytes of data) is removed, the image stays readable.
         Assert.Equal((byte[])[.. Soi, .. Sof0, .. Eoi], ImageMetadata.Strip([.. Soi, .. Seg(0xE0, Ascii("JFIF\0")), .. Sof0, .. Eoi]));
-        // Gegenprobe: Der JFIF-Kopf ohne Vorschaubild bleibt bytegleich.
+        // Counter-check: the JFIF header without a thumbnail stays byte-identical.
         Assert.Equal(TestImages.Jpeg, ImageMetadata.Strip(TestImages.Jpeg));
     }
 
     [Fact]
     public void Unknown_and_reserved_jpeg_markers_are_removed_known_ones_stay()
     {
-        // Reservierte Marker (02–BF, C8, F0–FD) mit Nutzdaten: weg.
+        // Reserved markers (02–BF, C8, F0–FD) with payload: removed.
         byte[] input = [.. Soi, .. App0, .. Seg(0x02, Ascii(Secret + "-02")), .. Seg(0xBF, Ascii(Secret + "-BF")), .. Seg(0xC8, Ascii(Secret + "-C8")),
             .. Seg(0xF0, Ascii(Secret + "-F0")), .. Seg(0xFD, Ascii(Secret + "-FD")), .. Dqt, .. Sof0, .. Sos, .. Scan, .. Eoi];
         var stripped = ImageMetadata.Strip(input);
         Assert.Equal((byte[])[.. Soi, .. App0, .. Dqt, .. Sof0, .. Sos, .. Scan, .. Eoi], stripped);
         Assert.False(Contains(stripped!, Secret));
-        // Gegenprobe: bekannte Abschnitte (DRI, DAC, DNL, EXP, Huffman) bleiben bytegleich.
+        // Counter-check: known segments (DRI, DAC, DNL, EXP, Huffman) stay byte-identical.
         byte[] known = [.. Soi, .. App0, .. Dqt, .. Seg(0xDD, [0, 4]), .. Seg(0xCC, [0, 0x10]), .. Sof0, .. Dht, .. Seg(0xDF, [0x11]),
             .. Sos, .. Scan, .. Seg(0xDC, [0, 20]), .. Eoi];
         Assert.Equal(known, ImageMetadata.Strip(known));
@@ -310,13 +312,13 @@ public sealed partial class ImageMetadataTests : IDisposable
     [Fact]
     public void Second_soi_inside_the_jpeg_gives_null()
     {
-        // Ein eingebettetes zweites Bild (etwa ein Vorschaubild mit eigenen Metadaten) mitten im Strom.
+        // An embedded second image (such as a thumbnail with its own metadata) in the middle of the stream.
         byte[] nested = [.. Soi, .. App0, .. Soi, .. Seg(0xE1, Ascii("Exif\0\0" + Secret)), .. Sof0, .. Eoi, .. Sof0, .. Eoi];
         Assert.Null(ImageMetadata.Strip(nested));
         Assert.Null(ImageMetadata.Strip([.. Soi, .. App0, .. Sof0, .. Soi, .. Eoi]));
-        // Gegenprobe: ohne das zweite SOI ist es ein Bild.
+        // Counter-check: without the second SOI it is an image.
         Assert.NotNull(ImageMetadata.Strip([.. Soi, .. App0, .. Sof0, .. Eoi]));
-        // FF D8 in den Bilddaten gibt es nicht gestopft; es beendet den Scan und ergibt ebenso null.
+        // FF D8 does not occur unstuffed in image data; it ends the scan and likewise yields null.
         Assert.Null(ImageMetadata.Strip([.. Soi, .. App0, .. Sof0, .. Sos, 0x12, 0xFF, 0xD8, 0x34, .. Eoi]));
     }
 
@@ -324,7 +326,7 @@ public sealed partial class ImageMetadataTests : IDisposable
     public void Png_chunks_with_a_fixed_length_must_have_it()
     {
         var (ihdr, idat1, idat2, iend) = Parts();
-        // IEND mit Inhalt (dort reisten sonst beliebige Daten mit), falsche Längen bei behaltenen Abschnitten: null.
+        // IEND with content (arbitrary data would otherwise travel along there), wrong lengths in kept chunks: null.
         Assert.Null(ImageMetadata.Strip(Png(ihdr, idat1, idat2, ("IEND", Ascii("Z")))));
         Assert.Null(ImageMetadata.Strip(Png(ihdr, idat1, idat2, ("IEND", Ascii(Secret)))));
         Assert.Null(ImageMetadata.Strip(Png(("IHDR", [.. ihdr.Item2, 0]), idat1, idat2, iend)));
@@ -333,7 +335,7 @@ public sealed partial class ImageMetadataTests : IDisposable
         {
             Assert.Null(ImageMetadata.Strip(Png(ihdr, (type, new byte[length + 1]), idat1, idat2, iend)));
             Assert.Null(ImageMetadata.Strip(Png(ihdr, (type, new byte[length - 1]), idat1, idat2, iend)));
-            // Gegenprobe: mit der richtigen Länge bleibt der Abschnitt.
+            // Counter-check: with the correct length the chunk stays.
             var ok = Png(ihdr, (type, new byte[length]), idat1, idat2, iend);
             Assert.Equal(ok, ImageMetadata.Strip(ok));
         }
@@ -342,7 +344,7 @@ public sealed partial class ImageMetadataTests : IDisposable
     [Fact]
     public void Jpeg_with_two_scans_keeps_both()
     {
-        // Progressiv: zwischen zwei Scans eine Huffman-Tabelle und ein Kommentar.
+        // Progressive: a Huffman table and a comment between two scans.
         byte[] input = [.. Soi, .. App0, .. Dqt, .. Seg(0xC2, Sof0[4..]), .. Dht, .. Sos, .. Scan, .. Dht, .. Seg(0xFE, Ascii(Secret)), .. Sos, 0x01, 0x02, .. Eoi];
         byte[] expected = [.. Soi, .. App0, .. Dqt, .. Seg(0xC2, Sof0[4..]), .. Dht, .. Sos, .. Scan, .. Dht, .. Sos, 0x01, 0x02, .. Eoi];
         Assert.Equal(expected, ImageMetadata.Strip(input));
@@ -351,22 +353,22 @@ public sealed partial class ImageMetadataTests : IDisposable
     [Fact]
     public void Broken_jpeg_gives_null_without_exception()
     {
-        Assert.NotNull(ImageMetadata.Strip(JpegExpected())); // Positivkontrolle
+        Assert.NotNull(ImageMetadata.Strip(JpegExpected())); // Positive control
 
         Assert.Null(ImageMetadata.Strip([0xFF, 0xD8, 0xFF]));
         Assert.Null(ImageMetadata.Strip([.. Soi, .. Eoi]));
-        // Ohne SOF (auch mit Bilddaten; eine Huffman-Tabelle C4 ist kein Frame).
+        // Without SOF (even with image data; a Huffman table C4 is not a frame).
         Assert.Null(ImageMetadata.Strip([.. Soi, .. App0, .. Eoi]));
         Assert.Null(ImageMetadata.Strip([.. Soi, .. App0, .. Dht, .. Eoi]));
         Assert.Null(ImageMetadata.Strip([.. Soi, .. App0, .. Dqt, .. Sos, .. Scan, .. Eoi]));
-        // Ohne Bildende, auch nach den Bilddaten.
+        // Without end of image, also after the image data.
         Assert.Null(ImageMetadata.Strip([.. Soi, .. App0, .. Sof0]));
         Assert.Null(ImageMetadata.Strip([.. Soi, .. App0, .. Sof0, .. Sos, .. Scan]));
-        // Segmentlänge 0, 1, hinter das Ende.
+        // Segment length 0, 1, past the end.
         Assert.Null(ImageMetadata.Strip([.. Soi, 0xFF, 0xE1, 0x00, 0x00, .. Sof0, .. Eoi]));
         Assert.Null(ImageMetadata.Strip([.. Soi, 0xFF, 0xE1, 0x00, 0x01, .. Sof0, .. Eoi]));
         Assert.Null(ImageMetadata.Strip([.. Soi, 0xFF, 0xE1, 0xFF, 0xFF, .. Sof0, .. Eoi]));
-        // Fremdes Byte statt eines Markers zwischen den Abschnitten.
+        // Foreign byte instead of a marker between the segments.
         Assert.Null(ImageMetadata.Strip([.. Soi, .. App0, 0x00, .. Sof0, .. Eoi]));
     }
 
@@ -374,7 +376,7 @@ public sealed partial class ImageMetadataTests : IDisposable
     public void Every_truncated_jpeg_gives_null()
     {
         var full = JpegWithMetadata();
-        Assert.NotNull(ImageMetadata.Strip(full)); // Positivkontrolle
+        Assert.NotNull(ImageMetadata.Strip(full)); // Positive control
         for (var n = 0; n < full.Length; n++)
             Assert.True(ImageMetadata.Strip(full.AsSpan(0, n)) is null, $"Abgeschnitten nach {n} von {full.Length} Bytes ergab ein Bild.");
     }
@@ -392,11 +394,11 @@ public sealed partial class ImageMetadataTests : IDisposable
         {
             var tail = new byte[random.Next(0, 400)];
             random.NextBytes(tail);
-            // Zufällige Bytes nach gültigem Kopf: nie ein vollständiges Bild.
+            // Random bytes after a valid header: never a complete image.
             Assert.Null(ImageMetadata.Strip([.. pngHead, .. tail]));
             Assert.Null(ImageMetadata.Strip([.. jpegHead, .. tail]));
 
-            // Zufällig veränderte Bytes eines gültigen Bilds: keine Ausnahme; was herauskommt, ist wieder lesbar.
+            // Randomly modified bytes of a valid image: no exception; whatever comes out is readable again.
             var flipped = (byte[])images[round % 2].Clone();
             for (var k = random.Next(1, 4); k > 0; k--) flipped[random.Next(2, flipped.Length)] = (byte)random.Next(256);
             if (ImageMetadata.Strip(flipped) is { } result)
@@ -405,11 +407,11 @@ public sealed partial class ImageMetadataTests : IDisposable
                 Assert.Equal(result, ImageMetadata.Strip(result));
             }
         }
-        // Gegenprobe: Ein Teil der veränderten Bilder bleibt lesbar (sonst prüfte die Schleife oben nichts).
+        // Counter-check: some of the modified images stay readable (otherwise the loop above would check nothing).
         Assert.True(found > 0);
     }
 
-    // ---------- Lesen gespeicherter Logos und Logo wählen ----------
+    // ---------- Reading stored logos and choosing a logo ----------
 
     [Fact]
     public void Stored_logos_are_read_without_metadata_and_unreadable_ones_unchanged()
@@ -418,20 +420,21 @@ public sealed partial class ImageMetadataTests : IDisposable
         var dir = Path.Combine(_root, "kunde");
         Directory.CreateDirectory(dir);
         File.WriteAllBytes(Path.Combine(dir, "logo.png"), [.. png, .. Trailing]);
-        File.WriteAllBytes(Path.Combine(dir, "firmenlogo.png"), [.. png, .. Trailing]);
-        File.WriteAllBytes(Path.Combine(dir, "vorlage-logo.png"), [.. png, .. Trailing]);
+        File.WriteAllBytes(Path.Combine(dir, "company-logo.png"), [.. png, .. Trailing]);
+        File.WriteAllBytes(Path.Combine(dir, "template-logo.png"), [.. png, .. Trailing]);
         var redaction = new CustomerRedaction { Customer = Customer, Logo = "logo.png" };
-        var template = new CompanyTemplate { Logo = "firmenlogo.png" };
+        var template = new CompanyTemplate { Logo = "company-logo.png" };
 
         Assert.Equal(PngExpected(), CustomerRedactions.ReadLogo(dir, redaction));
         Assert.Equal(PngExpected(), CompanyTemplates.ReadLogo(dir, template));
         Assert.Equal(PngExpected(), CompanyTemplates.ReadCopyLogo(dir));
 
-        // Aufbau nicht lesbar (abgeschnitten, mit Metadaten): gilt als ungültig, sonst kämen gerade dann die Metadaten mit.
+        // Structure not readable (truncated, with metadata): counts as invalid, otherwise the metadata would come along
+        // precisely then.
         var cut = png[..^5];
         File.WriteAllBytes(Path.Combine(dir, "logo.png"), cut);
-        File.WriteAllBytes(Path.Combine(dir, "firmenlogo.png"), cut);
-        File.WriteAllBytes(Path.Combine(dir, "vorlage-logo.png"), cut);
+        File.WriteAllBytes(Path.Combine(dir, "company-logo.png"), cut);
+        File.WriteAllBytes(Path.Combine(dir, "template-logo.png"), cut);
         Assert.Null(CustomerRedactions.ReadLogo(dir, redaction));
         Assert.Null(CompanyTemplates.ReadLogo(dir, template));
         Assert.Null(CompanyTemplates.ReadCopyLogo(dir));
@@ -444,10 +447,10 @@ public sealed partial class ImageMetadataTests : IDisposable
         Assert.Equal("logo.jpg", CustomerRedactions.ImportLogo(_root, Customer, jpeg));
         var customerDir = RunStore.CustomerDirectory(_root, Customer);
         Assert.Equal(JpegExpected(), File.ReadAllBytes(Path.Combine(customerDir, "logo.jpg")));
-        Assert.Equal("firmenlogo.png", CompanyTemplates.ImportLogo(_root, [.. PngWithMetadata(), .. Trailing]));
-        Assert.Equal(PngExpected(), File.ReadAllBytes(Path.Combine(_root, "firmenlogo.png")));
+        Assert.Equal("company-logo.png", CompanyTemplates.ImportLogo(_root, [.. PngWithMetadata(), .. Trailing]));
+        Assert.Equal(PngExpected(), File.ReadAllBytes(Path.Combine(_root, "company-logo.png")));
 
-        // Kopf stimmt, Aufbau nicht: abgelehnt, die gespeicherten Logos bleiben.
+        // Header is right, structure is not: rejected, the stored logos remain.
         foreach (var broken in new[] { PngWithMetadata()[..^1], JpegWithMetadata()[..^2] })
         {
             var ex = Assert.Throws<InvalidDataException>(() => CustomerRedactions.ImportLogo(_root, Customer, broken));
@@ -456,7 +459,7 @@ public sealed partial class ImageMetadataTests : IDisposable
             Assert.Equal("Das Logo ist kein vollständiges PNG- oder JPEG-Bild.", ex.Message);
         }
         Assert.Equal(JpegExpected(), File.ReadAllBytes(Path.Combine(customerDir, "logo.jpg")));
-        Assert.Equal(PngExpected(), File.ReadAllBytes(Path.Combine(_root, "firmenlogo.png")));
+        Assert.Equal(PngExpected(), File.ReadAllBytes(Path.Combine(_root, "company-logo.png")));
     }
 
     [Fact]
@@ -470,7 +473,7 @@ public sealed partial class ImageMetadataTests : IDisposable
         Assert.Equal(JpegExpected(), bytes);
         Assert.Equal("Neues Logo gewählt (foto.jpg); wird beim Speichern übernommen.", message);
 
-        // Kopf stimmt, Rest kaputt: die neue Meldung, kein Logo.
+        // Header is right, the rest broken: the new message, no logo.
         foreach (var broken in new[] { [.. PngSignature, .. Ascii("ZZZ QA kaputt")], JpegWithMetadata()[..^2], PngWithMetadata()[..^1] })
         {
             File.WriteAllBytes(path, broken);
@@ -478,7 +481,7 @@ public sealed partial class ImageMetadataTests : IDisposable
             Assert.Null(bytes);
             Assert.Equal("Das Logo ist kein vollständiges PNG- oder JPEG-Bild.", message);
         }
-        // Gegenprobe: gar kein Bild bleibt bei der alten Meldung.
+        // Counter-check: not an image at all keeps the old message.
         File.WriteAllBytes(path, Ascii("ZZZ QA kein Bild"));
         Assert.Equal("Das Logo muss ein PNG- oder JPEG-Bild sein.", LogoFile.Read(path).Message);
     }

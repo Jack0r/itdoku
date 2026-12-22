@@ -3,12 +3,12 @@ using ItDoku.Core.Model;
 
 namespace ItDoku.Tests;
 
-/// <summary>Grenzen der Redaktion: Prüfung je Feld, Speichern ohne Schreiben bei Überschreitung, Lesen übergroßer Dateien.</summary>
+/// <summary>Limits of the edits: per-field check, saving without writing when exceeded, reading oversized files.</summary>
 public sealed partial class RedactionTests
 {
     public static TheoryData<string> Limits => new()
     {
-        "einleitung", "kapitel-anzahl", "kapitel-id", "kapitel-einleitung", "kapitel-bewertung",
+        "introduction", "kapitel-anzahl", "kapitel-id", "kapitel-einleitung", "kapitel-bewertung",
         "geraete-anzahl", "geraet-serien", "geraet-macs", "geraet-namen", "geraet-adressen",
         "kontakte-anzahl", "kontakt-name", "kontakt-rolle", "kontakt-telefon", "kontakt-mail", "logo",
         "entscheidungen-anzahl", "entscheidung-empfehlung",
@@ -19,7 +19,8 @@ public sealed partial class RedactionTests
 
     private static List<string> Facts(int n) => Enumerable.Range(0, n).Select(i => "ZZZQA-" + i).ToList();
 
-    /// <summary>Redaktion mit genau einer Grenze auf <paramref name="limit"/> + <paramref name="over"/>; alles andere klein.</summary>
+    /// <summary>Edits with exactly one limit at <paramref name="limit"/> + <paramref name="over"/>; everything else
+    /// small.</summary>
     private static (CustomerRedaction Redaction, string Label) AtLimit(string which, int over)
     {
         var r = new CustomerRedaction { Customer = Customer };
@@ -45,7 +46,7 @@ public sealed partial class RedactionTests
         const int L = RedactionLimits.MaxLongText, S = RedactionLimits.MaxShortText, F = RedactionLimits.MaxFindingText;
         switch (which)
         {
-            case "einleitung": r.Introduction = Chars(L + over); return (r, "Einleitung:");
+            case "introduction": r.Introduction = Chars(L + over); return (r, "Einleitung:");
             case "kapitel-anzahl":
                 r.Chapters = Enumerable.Range(0, RedactionLimits.MaxChapters + over).Select(i => new ChapterRedaction { Id = "k" + i, Hidden = true }).ToList();
                 return (r, "Kapitel:");
@@ -102,8 +103,8 @@ public sealed partial class RedactionTests
     [InlineData("entscheidung-schluessel")]
     public void Lengths_that_come_from_devices_are_not_limited(string which)
     {
-        // Bezeichnung und Merkmale ausgeblendeter Geräte sowie Schlüssel von Vorschlägen stammen vom Gerät: Ein überlanger Wert
-        // darf das Speichern nicht verhindern (für sie gilt nur die Größe der Datei).
+        // Label and traits of hidden devices and keys of suggestions come from the device: an overlong value must not prevent
+        // saving (only the file size applies to them).
         var (r, _) = AtLimit(which, 1000);
         Assert.Empty(r.LimitProblems());
     }
@@ -118,7 +119,7 @@ public sealed partial class RedactionTests
         var problem = Assert.Single(r.LimitProblems());
         Assert.Contains("5-mal", problem, StringComparison.Ordinal);
         Assert.Contains(RedactionLimits.MaxShortText.ToString(System.Globalization.CultureInfo.InvariantCulture), problem, StringComparison.Ordinal);
-        // Gegenprobe: eine andere Feldart ist eine eigene Meldung.
+        // Counter-check: a different field type is its own message.
         r.Logo = Chars(RedactionLimits.MaxShortText + 1);
         Assert.Equal(2, r.LimitProblems().Count);
     }
@@ -130,13 +131,13 @@ public sealed partial class RedactionTests
     [Fact]
     public void Update_over_a_limit_throws_and_writes_nothing()
     {
-        // Ohne vorhandene Datei: keine angelegt.
+        // Without an existing file: none created.
         var ex = Assert.Throws<InvalidDataException>(() =>
             CustomerRedactions.Update(_root, Customer, r => r.Introduction = Chars(RedactionLimits.MaxLongText + 1)));
         Assert.Contains("Einleitung", ex.Message, StringComparison.Ordinal);
         Assert.False(File.Exists(RedactionFile));
 
-        // Mit vorhandener Datei: bleibt Byte für Byte, keine Zwischendatei.
+        // With an existing file: stays byte for byte, no temporary file.
         CustomerRedactions.Update(_root, Customer, r => r.Introduction = "ZZZ QA vorher");
         var before = File.ReadAllBytes(RedactionFile);
         Assert.Throws<InvalidDataException>(() =>
@@ -159,7 +160,7 @@ public sealed partial class RedactionTests
         Assert.Equal(RedactionLimits.MaxFindingText, loaded.ManualFindings.Single().Text.Length);
     }
 
-    /// <summary>Gültige Redaktion, mit Leerraum genau auf <paramref name="size"/> Bytes aufgefüllt.</summary>
+    /// <summary>Valid edits, padded with whitespace to exactly <paramref name="size"/> bytes.</summary>
     private void WriteRedactionOfSize(int size)
     {
         var json = Encoding.UTF8.GetBytes(new CustomerRedaction { Customer = Customer, Introduction = "ZZZ QA groß" }.ToJson());
@@ -192,7 +193,7 @@ public sealed partial class RedactionTests
     [Fact]
     public void A_file_with_too_long_text_is_not_read_and_not_overwritten()
     {
-        // Von Hand verlängert: Die Datei bleibt, statt beim nächsten Speichern still gekürzt zu werden.
+        // Lengthened by hand: the file stays instead of being silently truncated on the next save.
         Directory.CreateDirectory(Path.GetDirectoryName(RedactionFile)!);
         File.WriteAllText(RedactionFile, new CustomerRedaction { Customer = Customer, Introduction = Chars(RedactionLimits.MaxLongText + 1) }.ToJson());
         var before = File.ReadAllBytes(RedactionFile);
@@ -202,7 +203,7 @@ public sealed partial class RedactionTests
         Assert.Throws<IOException>(() => CustomerRedactions.Update(_root, Customer, r => r.Introduction = "ZZZ QA neu"));
         Assert.Equal(before, File.ReadAllBytes(RedactionFile));
 
-        // Gegenprobe: genau an der Grenze wird gelesen.
+        // Counter-check: exactly at the limit is read.
         File.WriteAllText(RedactionFile, new CustomerRedaction { Customer = Customer, Introduction = Chars(RedactionLimits.MaxLongText) }.ToJson());
         Assert.Equal(RedactionLimits.MaxLongText, CustomerRedactions.Load(_root, Customer)!.Introduction!.Length);
     }
@@ -215,7 +216,7 @@ public sealed partial class RedactionTests
         File.WriteAllBytes(RedactionFile, [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(json)]);
         Assert.Equal(0xEF, File.ReadAllBytes(RedactionFile)[0]);
         Assert.Equal("ZZZ QA Prüfung äöü ß", CustomerRedactions.Load(_root, Customer)!.Introduction);
-        // Gegenprobe ohne BOM: gleiches Ergebnis.
+        // Counter-check without BOM: same result.
         File.WriteAllBytes(RedactionFile, Encoding.UTF8.GetBytes(json));
         Assert.Equal("ZZZ QA Prüfung äöü ß", CustomerRedactions.Load(_root, Customer)!.Introduction);
     }
@@ -225,7 +226,7 @@ public sealed partial class RedactionTests
     {
         CustomerRedactions.Update(_root, Customer, r => r.Introduction = "ZZZ QA vorher");
         var before = File.ReadAllBytes(RedactionFile);
-        // Jede Angabe für sich in den Grenzen, zusammen aber weit über 8 MB.
+        // Each entry on its own within the limits, but together far above 8 MB.
         var ex = Assert.Throws<InvalidDataException>(() => CustomerRedactions.Update(_root, Customer, r =>
             r.Findings = Enumerable.Range(0, RedactionLimits.MaxFindingChoices)
                 .Select(i => new FindingChoice { Key = "frei|zzzqa-" + i + "|c:", Recommendation = Chars(RedactionLimits.MaxFindingText) }).ToList()));
@@ -233,7 +234,7 @@ public sealed partial class RedactionTests
         Assert.Equal(before, File.ReadAllBytes(RedactionFile));
         Assert.Empty(TempsIn(Path.GetDirectoryName(RedactionFile)!));
 
-        // Gegenprobe: dieselbe Zahl Entscheidungen mit kurzer Empfehlung passt.
+        // Counter-check: the same number of decisions with a short recommendation fits.
         CustomerRedactions.Update(_root, Customer, r =>
             r.Findings = Enumerable.Range(0, RedactionLimits.MaxFindingChoices)
                 .Select(i => new FindingChoice { Key = "frei|zzzqa-" + i + "|c:", Recommendation = "ZZZ QA" }).ToList());

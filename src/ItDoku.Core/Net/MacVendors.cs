@@ -4,20 +4,20 @@ using System.Text;
 namespace ItDoku.Core.Net;
 
 /// <summary>
-/// MAC-Adressen als Text (Form „AA-BB-CC-DD-EE-FF“) und Hersteller der Netzwerkkarte aus der eingebauten Liste der IEEE
-/// (mac-vendors.tsv, erzeugt mit build/update-oui.ps1). Die Liste wird nur aus der Programmdatei gelesen: kein Download,
-/// keine Datei auf dem Kundenrechner.
+/// MAC addresses as text (form "AA-BB-CC-DD-EE-FF") and vendor of the network card from the built-in IEEE list
+/// (mac-vendors.tsv, generated with build/update-oui.ps1). The list is only read from the program file: no download, no file on
+/// the customer computer.
 /// </summary>
 public static class MacVendors
 {
-    /// <summary>Angezeigter „Hersteller“ für lokal vergebene Adressen: Die haben keinen Hersteller (zufällige MAC, manche VMs).</summary>
-    public const string LocallyAdministered = "lokal vergeben (kein Hersteller)";
+    /// <summary>Displayed "vendor" for locally administered addresses: they have no vendor (random MAC, some VMs).</summary>
+    public static string LocallyAdministered => Tr("locally administered (no vendor)");
 
     private const string RegistrationAuthority = "IEEE Registration Authority";
 
     private static readonly Lazy<(FrozenDictionary<string, string> Map, string? Date)> Table = new(Load);
 
-    /// <summary>Einheitliche Form „AA-BB-CC-DD-EE-FF“ für 6 Bytes in üblicher Schreibweise, sonst null.</summary>
+    /// <summary>Uniform form "AA-BB-CC-DD-EE-FF" for 6 bytes in a common notation, otherwise null.</summary>
     public static string? Normalize(string? mac)
     {
         if (string.IsNullOrWhiteSpace(mac)) return null;
@@ -31,23 +31,23 @@ public static class MacVendors
         return string.Join('-', Enumerable.Range(0, 6).Select(i => hex.ToString(i * 2, 2)));
     }
 
-    /// <summary>Text für 6 Bytes, sonst null.</summary>
+    /// <summary>Text for 6 bytes, otherwise null.</summary>
     public static string? Format(ReadOnlySpan<byte> bytes) =>
         bytes.Length == 6 ? string.Join('-', bytes.ToArray().Select(b => b.ToString("X2"))) : null;
 
     /// <summary>
-    /// Adresse einer einzelnen Netzwerkkarte: nicht 00-00-00-00-00-00, keine Gruppen- oder Broadcast-Adresse
-    /// (niedrigstes Bit des ersten Bytes). Andere Einträge der Nachbartabelle (Multicast, unvollständig) sind kein Gerät.
+    /// Address of a single network card: not 00-00-00-00-00-00, no group or broadcast address (lowest bit of the first byte).
+    /// Other neighbour table entries (multicast, incomplete) are not a device.
     /// </summary>
     public static bool IsUnicast(string? mac) =>
         Normalize(mac) is { } m && m != "00-00-00-00-00-00" && (Convert.ToByte(m[..2], 16) & 0x01) == 0;
 
-    /// <summary>Zweitniedrigstes Bit des ersten Bytes: vom Gerät selbst vergeben (zufällige MAC), nicht von einem Hersteller.</summary>
+    /// <summary>Second lowest bit of the first byte: assigned by the device itself (random MAC), not by a vendor.</summary>
     public static bool IsLocallyAdministered(string mac) => (Convert.ToByte(Normalize(mac)![..2], 16) & 0x02) != 0;
 
     /// <summary>
-    /// Hersteller der Netzwerkkarte, längstes passendes Präfix zuerst (36, 28, dann 24 Bit). Lokal vergebene Adressen:
-    /// <see cref="LocallyAdministered"/>. Unbekannt, nur als Block der IEEE eingetragen oder ungültig: null.
+    /// Vendor of the network card, longest matching prefix first (36, 28, then 24 bits). Locally administered addresses: <see
+    /// cref="LocallyAdministered"/>. Unknown, only registered as an IEEE block, or invalid: null.
     /// </summary>
     public static string? Vendor(string? mac)
     {
@@ -56,21 +56,21 @@ public static class MacVendors
         if (IsLocallyAdministered(hex)) return LocallyAdministered;
         foreach (var length in (int[])[9, 7, 6])
             if (Table.Value.Map.TryGetValue(hex[..length], out var vendor))
-                // Blöcke, die die IEEE in kleinere Präfixe aufteilt: ohne passendes kleineres Präfix ist der Hersteller unbekannt.
+                // Blocks that the IEEE splits into smaller prefixes: without a matching smaller prefix the vendor is unknown.
                 return vendor == RegistrationAuthority ? null : vendor;
         return null;
     }
 
-    /// <summary>Anzahl der eingebauten Präfixe.</summary>
+    /// <summary>Number of built-in prefixes.</summary>
     public static int Count => Table.Value.Map.Count;
 
-    /// <summary>Stand der Liste („Stand 2026-12-03“) aus ihrer Kopfzeile, sonst null.</summary>
+    /// <summary>Date of the list ("as of 2026-12-03") from its header line, otherwise null.</summary>
     public static string? ListDate => Table.Value.Date;
 
     private static (FrozenDictionary<string, string>, string?) Load()
     {
         using var stream = typeof(MacVendors).Assembly.GetManifestResourceStream("ItDoku.Core.mac-vendors.tsv")
-            ?? throw new InvalidOperationException("Herstellerliste fehlt in der Programmdatei");
+            ?? throw new InvalidOperationException(Tr("Vendor list missing from the program file"));
         using var reader = new StreamReader(stream, Encoding.UTF8);
         var table = new Dictionary<string, string>(StringComparer.Ordinal);
         string? date = null;
@@ -78,7 +78,7 @@ public static class MacVendors
         {
             if (line.StartsWith('#'))
             {
-                if (System.Text.RegularExpressions.Regex.Match(line, @"Stand \d{4}-\d{2}-\d{2}") is { Success: true } m) date = m.Value;
+                if (System.Text.RegularExpressions.Regex.Match(line, @"as of (\d{4}-\d{2}-\d{2})") is { Success: true } m) date = m.Groups[1].Value;
                 continue;
             }
             var tab = line.IndexOf('\t');

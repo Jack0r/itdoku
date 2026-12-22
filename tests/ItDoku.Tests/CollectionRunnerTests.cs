@@ -40,7 +40,7 @@ public sealed class CollectionRunnerTests : IDisposable
     [Fact]
     public async Task After_a_rejection_a_ssh_like_collector_tries_no_further_profile_on_that_system()
     {
-        // Linux/SSH: Ein Server, der alles ablehnt, soll nicht nacheinander alle Kennwörter bekommen.
+        // Linux/SSH: a server that rejects everything should not receive all passwords one after another.
         var (runner, store, _) = Create();
         using var _s = store;
         var bad = Profile("ZZZ QA A");
@@ -57,7 +57,7 @@ public sealed class CollectionRunnerTests : IDisposable
         Assert.Equal(["ZZZ QA A"], tried);
         Assert.False(other.IsDisabled);
 
-        // Gegenprobe: ohne die Eigenschaft wird das nächste Profil versucht.
+        // Counter-check: without the property the next profile is tried.
         var (runner2, store2, _) = Create();
         using var _s2 = store2;
         tried.Clear();
@@ -98,7 +98,7 @@ public sealed class CollectionRunnerTests : IDisposable
         await runner.RunAsync([Job("10.0.0.1", collector), Job("10.0.0.2", collector), Job("10.0.0.3", collector)], TestContext.Current.CancellationToken);
         Assert.Equal(1, reads);
 
-        // Gegenprobe: Ein neuer Lauf hat eine eigene Abstimmung und liest erneut.
+        // Counter-check: a new run has its own coordination and reads again.
         await runner.RunAsync([Job("10.0.0.1", collector)], TestContext.Current.CancellationToken);
         Assert.Equal(2, reads);
     }
@@ -119,7 +119,7 @@ public sealed class CollectionRunnerTests : IDisposable
                 ctx.Output.Data["domain"] = ctx.Credential!.Name;
                 return Task.FromResult(true);
             });
-            // Anmeldefehler erst nach dem gemeinsamen Teil (z. B. LDAP 49 mitten im Lesen).
+            // Logon error only after the shared part (e.g. LDAP 49 in the middle of reading).
             if (ctx.Credential == bad) throw new AuthenticationFailedException("abgelehnt");
         });
 
@@ -132,8 +132,8 @@ public sealed class CollectionRunnerTests : IDisposable
     [Fact]
     public async Task Waiting_for_shared_data_frees_the_parallel_slot_and_pauses_the_time_limit()
     {
-        // Zwei Plätze: A liest und wartet auf C; B wartet auf A. Hielte B seinen Platz, käme C nie dran (Test liefe ins Leere);
-        // liefe Bs Zeitlimit beim Warten weiter, wäre B danach abgebrochen.
+        // Two slots: A reads and waits for C; B waits for A. If B held its slot, C would never get its turn (test would run
+        // into nothing); if B's time limit kept running while waiting, B would have been canceled afterwards.
         var (runner, store, _) = Create(parallelism: 2, timeout: TimeSpan.FromMilliseconds(300));
         using var _s = store;
         var holding = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -143,7 +143,7 @@ public sealed class CollectionRunnerTests : IDisposable
             switch (ctx.Target.Address)
             {
                 case "10.0.0.1":
-                    // A ignoriert sein Zeitlimit bewusst, damit nur B geprüft wird.
+                    // A deliberately ignores its time limit so that only B is checked.
                     await ctx.OnceAsync("domain", async () =>
                     {
                         holding.SetResult();
@@ -158,7 +158,7 @@ public sealed class CollectionRunnerTests : IDisposable
                     ctx.Output.Data["b"] = true;
                     break;
                 default:
-                    // C simuliert Arbeit, die länger dauert als Bs Zeitlimit, und gibt A dann frei.
+                    // C simulates work that takes longer than B's time limit and then releases A.
                     await Task.Delay(TimeSpan.FromMilliseconds(600), TestContext.Current.CancellationToken);
                     gate.SetResult();
                     break;
@@ -185,12 +185,12 @@ public sealed class CollectionRunnerTests : IDisposable
 
         var jobs = CollectorCatalog.Plan([dc, member], [local, plain, domain, upn]);
 
-        // Ein DC hat keine lokalen Konten: Jeder Versuch mit „admin“ zählte am gleichnamigen Domänenkonto.
+        // A DC has no local accounts: every attempt with "admin" counted against the domain account of the same name.
         Assert.Equal(["Domäne", "UPN"], jobs.Single(j => j.Collector.Name == "activedirectory").Credentials.Select(c => c!.Name));
         Assert.Equal(["Domäne", "UPN"], jobs.Single(j => j.Collector.Name == "windows" && j.Target == dc).Credentials.Select(c => c!.Name));
-        // Gegenprobe: Ein Mitgliedsserver bekommt weiterhin alle Profile, auch die lokalen.
+        // Counter-check: a member server still gets all profiles, including the local ones.
         Assert.Equal(4, jobs.Single(j => j.Collector.Name == "windows" && j.Target == member).Credentials.Count);
-        // Nur lokale Profile: am DC das angemeldete Konto statt eines aussichtslosen Versuchs, auch für Windows.
+        // Only local profiles: on the DC the signed-in account instead of a hopeless attempt, also for Windows.
         var onlyLocal = CollectorCatalog.Plan([dc], [local, plain]);
         Assert.All(onlyLocal, j => Assert.Equal([null], j.Credentials));
         Assert.Equal(["activedirectory", "windows"], onlyLocal.Select(j => j.Collector.Name).Order());
@@ -207,7 +207,7 @@ public sealed class CollectionRunnerTests : IDisposable
         var local = Profile("ZZZ QA BMC alt");
         var other = Profile("ZZZ QA BMC neu");
         var attempts = new List<string>();
-        // Das erste BMC kennt nur das zweite Profil, das zweite BMC nur das erste.
+        // The first BMC knows only the second profile, the second BMC only the first.
         var collector = new FakeCollector(ctx =>
         {
             lock (attempts) attempts.Add($"{ctx.Target.Address}:{ctx.Credential!.Name}");
@@ -225,7 +225,7 @@ public sealed class CollectionRunnerTests : IDisposable
     [Fact]
     public async Task Device_rejections_on_several_devices_in_a_row_disable_the_profile()
     {
-        // Ein unqualifizierter Name kann an BMCs mit Verzeichnisanbindung doch ein Domänenkonto sein.
+        // An unqualified name can still be a domain account on BMCs with directory integration.
         var (runner, store, _) = Create();
         using var _s = store;
         var profile = Profile("ZZZ QA BMC");
@@ -256,8 +256,9 @@ public sealed class CollectionRunnerTests : IDisposable
     [Fact]
     public async Task Api_token_rejected_at_many_clusters_stays_usable()
     {
-        // Ein Token gilt nur in seinem Proxmox-Cluster: Fremde Cluster lehnen es zu Recht ab; das sperrt es nicht für den Lauf
-        // (Gegenprobe mit Kennwort-Profil: Device_rejections_on_several_devices_in_a_row_disable_the_profile oben).
+        // A token is only valid in its Proxmox cluster: foreign clusters rightly reject it; that does not disable it for the
+        // run (counter-check with a password profile: Device_rejections_on_several_devices_in_a_row_disable_the_profile
+        // above).
         var (runner, store, _) = Create();
         using var _s = store;
         var token = new CredentialProfile
@@ -274,10 +275,10 @@ public sealed class CollectionRunnerTests : IDisposable
 
         Assert.False(token.IsDisabled);
         Assert.Equal(count, collector.Calls);
-        // Positivkontrolle: Im eigenen Cluster (letztes Ziel) wird mit dem Token gelesen.
+        // Positive control: in its own cluster (last target) reading uses the token.
         Assert.Equal(CollectStatus.Ok, results.Single(r => r.Target == $"10.0.0.{count}").Status);
 
-        // Gegenprobe im selben Ablauf: Ein Kennwortprofil wird nach MaxDeviceRejections Ablehnungen gesperrt.
+        // Counter-check in the same flow: a password profile is disabled after MaxDeviceRejections rejections.
         var (runner2, store2, _) = Create();
         using var _s2 = store2;
         var password = Profile("ZZZ QA BMC");
@@ -292,7 +293,7 @@ public sealed class CollectionRunnerTests : IDisposable
     [Fact]
     public async Task A_success_in_between_resets_the_device_rejection_count()
     {
-        // Gegenprobe: abwechselnd abgelehnt und angenommen – nie drei Ablehnungen in Folge, also keine Sperre.
+        // Counter-check: alternately rejected and accepted – never three rejections in a row, so no disabling.
         var (runner, store, _) = Create();
         using var _s = store;
         var profile = Profile("ZZZ QA BMC");
@@ -325,7 +326,8 @@ public sealed class CollectionRunnerTests : IDisposable
     [Fact]
     public async Task Device_rejection_of_a_domain_account_still_disables_the_profile()
     {
-        // Gegenprobe zur Ausnahme oben: Domänenkonten dürfen gar nicht an ein BMC; kommt doch eine Ablehnung, gilt die alte Sperre.
+        // Counter-check to the exception above: domain accounts may not go to a BMC at all; if a rejection comes anyway, the
+        // old disabling applies.
         var (runner, store, _) = Create();
         using var _s = store;
         var domain = new CredentialProfile { Name = "ZZZ QA Domäne", Kind = CredentialKind.UserPassword, UserName = @"ZZZQA\svc-doku", Secret = CredentialProfile.ToSecure("x") };
@@ -349,7 +351,7 @@ public sealed class CollectionRunnerTests : IDisposable
 
         var results = await runner.RunAsync(jobs, TestContext.Current.CancellationToken);
 
-        Assert.Equal(1, collector.Calls); // nur ein einziger Anmeldeversuch
+        Assert.Equal(1, collector.Calls); // only a single logon attempt
         Assert.True(profile.IsDisabled);
         Assert.Equal(CollectStatus.Failed, results[0].Status);
         Assert.All(results.Skip(1), r => Assert.Equal(CollectStatus.Skipped, r.Status));
@@ -375,7 +377,7 @@ public sealed class CollectionRunnerTests : IDisposable
         Assert.Equal(CollectStatus.Ok, results[0].Status);
         Assert.Equal("Neu", results[0].CredentialProfile);
         Assert.Empty(results[0].Errors);
-        // Positivkontrolle: das gute Profil bleibt nutzbar
+        // Positive control: the good profile remains usable
         Assert.False(good.IsDisabled);
     }
 
@@ -397,7 +399,7 @@ public sealed class CollectionRunnerTests : IDisposable
         Assert.NotNull(results[0].Data["a"]);
         Assert.NotNull(results[0].Data["c"]);
         Assert.Contains(results[0].Warnings, w => w.Contains("Klasse fehlt", StringComparison.Ordinal));
-        // Rohdaten wurden geschrieben und lassen sich wieder lesen
+        // Raw data was written and can be read back
         Assert.Single(store.ReadAllRaw());
     }
 
@@ -418,8 +420,9 @@ public sealed class CollectionRunnerTests : IDisposable
         Assert.NotNull(r.Data["pendingReboot"]?["pending"]);
     }
 
-    // ---------- SNMP über den Runner (Test-Agent auf freiem Port, siehe SnmpCollectorTests) ----------
-    // Ein Profil ohne Antwort kostet 2 × SnmpReader.RequestTimeout (3 s, fest): stille Fälle sind deshalb sparsam gewählt.
+    // ---------- SNMP via the runner (test agent on a free port, see SnmpCollectorTests) ----------
+    // A profile without a response costs 2 × SnmpReader.RequestTimeout (3 s, fixed): silent cases are therefore chosen
+    // sparingly.
 
     private static Section SnmpDoc(IReadOnlyList<CollectorOutput> outputs) =>
         DocumentBuilder.Build("ZZZ QA Kunde", outputs, DateTimeOffset.Now).Sections.Single(s => s.Title == "Netzwerkgeräte (SNMP)");
@@ -442,15 +445,15 @@ public sealed class CollectionRunnerTests : IDisposable
         Assert.False(v3.IsDisabled);
         Assert.NotEmpty(result.Errors);
         Assert.All(result.Errors, e => Assert.Contains(SnmpTexts.NoAnswer, e, StringComparison.Ordinal));
-        // Je Profil zwei Versuche; bei v3 nur die Engine-Erkennung ohne Geheimnis, keine Anmeldung.
+        // Two attempts per profile; with v3 only the engine discovery without a secret, no logon.
         await agent.WaitForRequestsAsync(4, TestContext.Current.CancellationToken);
         Assert.Equal(2, agent.Requests.Count(r => r.Version == VersionCode.V3));
         Assert.All(agent.Requests.Where(r => r.Version == VersionCode.V3), r => Assert.True(r.IsDiscovery));
         Assert.Equal(2, agent.Requests.Count(r => r.Version == VersionCode.V2));
-        // „abgelehnt“ stimmte nicht: Es hat niemand geantwortet.
+        // "rejected" was not correct: nobody answered.
         Assert.Equal(["Keine Antwort (versucht: ZZZ QA SNMP v3, ZZZ QA SNMP v2c)"], result.Warnings);
 
-        // Das Dokument nennt das Ziel im Sammelsatz, nicht als Hinweis zur Abfrage (Vertrag IsAbsent ↔ Bericht).
+        // The document names the target in the summary sentence, not as a note on the query (contract IsAbsent ↔ report).
         var section = SnmpDoc([result]);
         Assert.Contains("Ohne SNMP-Antwort (kein SNMP, Port 161 gefiltert oder Zugang falsch): 127.0.0.1.", WindowsDetailsTests.Texts(section));
         Assert.DoesNotContain(section.Subsections, s => s.Title == "Hinweise zur Abfrage");
@@ -459,8 +462,8 @@ public sealed class CollectionRunnerTests : IDisposable
     [Fact]
     public async Task Snmp_profile_is_tried_at_several_silent_devices_at_once()
     {
-        // Ohne Kontosperre gibt es keinen Grund, ein unbestätigtes SNMP-Profil nacheinander zu versuchen: Sonst kostete
-        // jedes stumme System im Bereich zwei Zeitlimits, bevor das nächste drankommt.
+        // Without account lockout there is no reason to try an unconfirmed SNMP profile one at a time: otherwise every silent
+        // system in the range would cost two time limits before the next one gets its turn.
         var (runner, store, _) = Create(parallelism: 2);
         using var _s = store;
         await using var agent = SnmpCollectorTests.MinimalAgent();
@@ -470,8 +473,8 @@ public sealed class CollectionRunnerTests : IDisposable
         Assert.Equal(2, jobs.Count);
 
         var run = runner.RunAsync(jobs, TestContext.Current.CancellationToken);
-        // Parallel: Beide Ziele bekommen ihre erste Anfrage sofort. Nacheinander käme die zweite Anfrage erst nach 5 s
-        // (Wiederholung beim ersten Ziel); gewartet wird hier höchstens 3 s.
+        // In parallel: both targets get their first request immediately. One after another the second request would come only
+        // after 5 s (retry on the first target); here the wait is at most 3 s.
         await agent.WaitForRequestsAsync(2, TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(3), TestContext.Current.CancellationToken);
         var results = await run;
 
@@ -481,7 +484,7 @@ public sealed class CollectionRunnerTests : IDisposable
     [Fact]
     public void Only_snmp_profiles_skip_the_one_at_a_time_rule()
     {
-        // Gegenprobe zur Parallelität: Kennwort- und Token-Profile bleiben bis zur Bestätigung nacheinander.
+        // Counter-check to the parallelism: password and token profiles stay one at a time until confirmed.
         Assert.False(CollectionRunner.TriedOneAtATime(CredentialKind.SnmpCommunity));
         Assert.False(CollectionRunner.TriedOneAtATime(CredentialKind.SnmpV3));
         Assert.True(CollectionRunner.TriedOneAtATime(CredentialKind.UserPassword));
@@ -491,7 +494,8 @@ public sealed class CollectionRunnerTests : IDisposable
     [Fact]
     public async Task Snmp_v3_rejection_shows_snmp_is_there_and_the_job_fails()
     {
-        // Gegenprobe zum stillen Gerät: Der v3-Benutzer ist unbekannt (Report vom Agenten), die Community falsch (keine Antwort).
+        // Counter-check to the silent device: the v3 user is unknown (report from the agent), the community wrong (no
+        // response).
         var (runner, store, _) = Create();
         using var _s = store;
         await using var agent = SnmpCollectorTests.MinimalAgent();
@@ -529,10 +533,10 @@ public sealed class CollectionRunnerTests : IDisposable
         Assert.Equal(CollectStatus.Ok, result.Status);
         Assert.Equal(v3.Name, result.CredentialProfile);
         Assert.Equal("v3", result.Data["snmp"]?["version"]?.GetValue<string>());
-        // Keine Community im Klartext, wo v3 geht.
+        // No community in plain text where v3 works.
         Assert.DoesNotContain(agent.Requests, r => r.Version == VersionCode.V2);
 
-        // Gegenprobe: Kann das Gerät kein v3 (Benutzer unbekannt), wird danach v2c verwendet.
+        // Counter-check: if the device cannot do v3 (user unknown), v2c is used afterwards.
         await using var old = SnmpCollectorTests.MinimalAgent();
         var v3Unknown = SnmpCollectorTests.V3(user: "zzzqa-unbekannt", name: "ZZZ QA SNMP v3 alt");
         var fallback = Assert.Single(await runner.RunAsync(
@@ -554,20 +558,20 @@ public sealed class CollectionRunnerTests : IDisposable
         var v3 = SnmpCollectorTests.V3(user: lateUser);
         var collector = new SnmpCollector { Port = agent.Port };
         var count = CollectionRunner.MaxDeviceRejections + 2;
-        // Gleiche Adresse, eigene Aufträge: Der Runner zählt Ablehnungen je Auftrag, nicht je Adresse.
+        // Same address, separate jobs: the runner counts rejections per job, not per address.
         var jobs = Enumerable.Range(1, count).Select(_ => Job("127.0.0.1", collector, v3)).ToList();
 
         var results = await runner.RunAsync(jobs, TestContext.Current.CancellationToken);
 
         Assert.False(v3.IsDisabled);
-        Assert.Equal(count, agent.Reports.UnknownUser); // jedes Gerät wurde gefragt
+        Assert.Equal(count, agent.Reports.UnknownUser); // every device was asked
         Assert.All(results, r => Assert.Equal(CollectStatus.Failed, r.Status));
-        // Positivkontrolle: Kennt ein Gerät den Benutzer, liest dasselbe Profil im selben Runner.
+        // Positive control: if a device knows the user, the same profile reads in the same runner.
         agent.AddUser(lateUser, SnmpCollectorTests.AuthPass, SnmpCollectorTests.PrivPass);
         var ok = Assert.Single(await runner.RunAsync([Job("127.0.0.1", collector, v3)], TestContext.Current.CancellationToken));
         Assert.Equal(CollectStatus.Ok, ok.Status);
 
-        // Gegenprobe: Ein Kennwortprofil an Geräten mit eigenen Konten (BMC) wird nach MaxDeviceRejections gesperrt.
+        // Counter-check: a password profile on devices with their own accounts (BMC) is disabled after MaxDeviceRejections.
         var (runner2, store2, _) = Create();
         using var _s2 = store2;
         var password = Profile("ZZZ QA BMC");
@@ -584,7 +588,7 @@ public sealed class CollectionRunnerTests : IDisposable
         Assert.False(CollectionRunner.CountsRejectionsAcrossDevices(CredentialKind.SnmpCommunity));
         Assert.False(CollectionRunner.CountsRejectionsAcrossDevices(CredentialKind.ApiToken));
         Assert.True(CollectionRunner.CountsRejectionsAcrossDevices(CredentialKind.UserPassword));
-        // Ein SNMPv3-Benutzer mit @ ist kein Domänenkonto (sonst gälte die Sofortsperre).
+        // An SNMPv3 user with @ is not a domain account (otherwise immediate disabling would apply).
         Assert.False(CollectionRunner.IsDomainAccount(SnmpCollectorTests.V3(user: "zzzqa@netz")));
         Assert.True(CollectionRunner.IsDomainAccount(new CredentialProfile { Name = "ZZZ QA", Kind = CredentialKind.UserPassword, UserName = "zzzqa@netz" }));
     }
@@ -611,7 +615,7 @@ public sealed class CollectionRunnerTests : IDisposable
         Assert.Contains($"Weitere Adressen bereits dokumentierter Geräte (gleiche Bridge-MAC, siehe Protokoll): {covered.Target}.", WindowsDetailsTests.Texts(section));
         Assert.DoesNotContain(section.Subsections, s => s.Title == "Hinweise zur Abfrage");
 
-        // Gegenprobe: ohne Bridge-MAC zwei Geräte; gleiche Namen werden mit der Adresse unterschieden.
+        // Counter-check: without bridge MAC two devices; equal names are distinguished by the address.
         var (runner2, store2, _) = Create();
         using var _s2 = store2;
         await using var router = SnmpCollectorTests.MinimalAgent(bridgeMac: false);
@@ -628,7 +632,8 @@ public sealed class CollectionRunnerTests : IDisposable
         var first = Profile("ZZZ QA A");
         var second = Profile("ZZZ QA B");
         var tried = new List<string>();
-        // Im Abschnitt geworfen, wie aus einem Collector: Darf weder zum Hinweis („Teilergebnis“) werden noch das nächste Profil holen.
+        // Thrown in the section, as from a collector: must neither become a warning ("partial result") nor fetch the next
+        // profile.
         var collector = new FakeCollector(ctx => ctx.SectionAsync("lesen", () =>
         {
             lock (tried) tried.Add(ctx.Credential!.Name);
@@ -644,7 +649,7 @@ public sealed class CollectionRunnerTests : IDisposable
         Assert.False(second.IsDisabled);
         Assert.Contains(events, e => e.Level == RunEventLevel.Error && e.Message.Contains("TLS-Zertifikat", StringComparison.Ordinal));
 
-        // Gegenprobe: ein gewöhnlicher Lesefehler im Abschnitt bleibt ein Hinweis mit Teilergebnis.
+        // Counter-check: an ordinary read error in the section remains a warning with a partial result.
         var (runner2, store2, _) = Create();
         using var _s2 = store2;
         var partial = new FakeCollector(ctx => ctx.SectionAsync("lesen", () => throw new IOException("Lesefehler")));
@@ -653,7 +658,7 @@ public sealed class CollectionRunnerTests : IDisposable
     }
 }
 
-/// <summary>IProgress ohne SynchronizationContext: meldet sofort im aufrufenden Thread.</summary>
+/// <summary>IProgress without SynchronizationContext: reports immediately in the calling thread.</summary>
 internal sealed class SyncProgress<T>(Action<T> action) : IProgress<T>
 {
     public void Report(T value) => action(value);

@@ -11,47 +11,49 @@ using static ItDoku.Collectors.Wlan.WlanJson;
 namespace ItDoku.Collectors.Wlan;
 
 /// <summary>
-/// UniFi Network ins gemeinsame Modell. Mit API-Schlüssel über die Integration-API (Geräte ab Network 9, SSIDs, Netze und
-/// RADIUS-Profile ab 10; Administratoren gar nicht), mit Benutzer und Kennwort über die alte Sitzungs-API (alle Versionen, auch
-/// Administratoren). Die Antworten der Sitzungs-API enthalten Geheimnisse (x_passphrase, x_secret, x_authkey, PSK der VPNs);
-/// übernommen werden nur benannte Felder. Antwortformate nach der aus dem Controller gezogenen OpenAPI-Beschreibung
-/// (Integration) bzw. verbreiteten Clients (Sitzung); an einem echten Controller ist nichts geprüft.
+/// UniFi Network into the common model. With an API key via the Integration API (devices from Network 9, SSIDs, networks and
+/// RADIUS profiles from 10; administrators not at all), with user and password via the old session API (all versions, including
+/// administrators). The responses of the session API contain secrets (x_passphrase, x_secret, x_authkey, PSK of the VPNs); only
+/// named fields are taken over. Response formats per the OpenAPI description pulled from the controller (Integration) or common
+/// clients (session); nothing has been verified on a real controller.
 /// </summary>
 internal static class UniFiReader
 {
-    /// <summary>Höchstzahl der Einzelabfragen (Gerät, Netz) je Lauf: Details sind Zugabe, die Liste steht auch ohne sie.</summary>
+    /// <summary>Maximum number of single queries (device, network) per run: details are a bonus, the list exists without
+    /// them.</summary>
     internal const int MaxDetails = 500;
 
     public static async Task ReadAsync(CollectContext ctx, SafeUniFiApi api, WlanData data, CancellationToken ct)
     {
-        ctx.Step("Bauart erkennen (ohne Zugangsdaten)");
+        ctx.Step(Tr("Detect type (without credentials)"));
         await api.DetectAsync(ct).ConfigureAwait(false);
-        SetText(data.System, "controller", api.Flavor == UniFiFlavor.UniFiOs ? "UniFi OS" : "UniFi Network Application (selbst betrieben)");
+        SetText(data.System, "controller", api.Flavor == UniFiFlavor.UniFiOs ? "UniFi OS" : Tr("UniFi Network Application (self-hosted)"));
         SetText(data.System, "version", api.Version);
         if (ctx.Credential!.Kind == CredentialKind.ApiKey) await ReadIntegrationAsync(ctx, api, data, ct).ConfigureAwait(false);
         else await ReadSessionAsync(ctx, api, data, ct).ConfigureAwait(false);
     }
 
-    // ---------- Integration-API ----------
+    // ---------- Integration API ----------
 
     private static async Task ReadIntegrationAsync(CollectContext ctx, SafeUniFiApi api, WlanData data, CancellationToken ct)
     {
-        SetText(data.System, "api", "Integration-API (API-Schlüssel)");
-        // Erste Anfrage mit Schlüssel außerhalb eines Abschnitts: Eine Ablehnung beendet den Auftrag.
-        ctx.Step("Anwendung lesen");
+        SetText(data.System, "api", Tr("Integration API (API key)"));
+        // First request with the key outside a section: a rejection ends the job.
+        ctx.Step(Tr("Read application"));
         var info = await api.IntegrationGetAsync("info", ct).ConfigureAwait(false)
-                   // Kein Fehler des Schlüssels: Ein Profil mit Benutzer und Kennwort kann hier trotzdem lesen.
-                   ?? throw new ProfileNotSuitableException("UniFi: Integration-API nicht gefunden (vor UniFi Network 9 gibt es sie nicht; dann Benutzer und Kennwort verwenden)");
+                   // Not an error of the key: a profile with user and password may still be able to read here.
+                   ?? throw new ProfileNotSuitableException(Tr("UniFi: Integration API not found (it does not exist before UniFi "
+                                                               + "Network 9; use user and password then)"));
         ctx.MarkLoginAccepted();
         if (Text(info, "applicationVersion") is { } version) SetText(data.System, "version", version);
 
         var sites = new List<(string Id, string Name)>();
-        await ctx.SectionAsync("Sites lesen", async () =>
+        await ctx.SectionAsync(Tr("Read Omada sites"), async () =>
         {
             foreach (var s in await List(api, "sites", data, "Sites", ctx, ct).ConfigureAwait(false) ?? [])
             {
                 if (Text(s, "id") is not { } id || !WlanApiPolicy.IsUuid(id)) continue;
-                // Bereinigt, weil der Name auch in Fortschritt und Abschnittsmeldungen steht.
+                // Sanitized because the name also appears in progress and section messages.
                 var name = Clean(Text(s, "name")) ?? Clean(Text(s, "internalReference")) ?? id;
                 sites.Add((id, name));
                 var row = new JsonObject();
@@ -65,7 +67,8 @@ internal static class UniFiReader
         var details = 0;
         var detailFailures = 0;
         var detailsCapped = false;
-        // Einzelansicht als Zugabe: Fehlt sie (Grenze, Fehler), gilt der Listeneintrag; die übrigen Einträge werden weiter gelesen.
+        // Single view as a bonus: if it is missing (limit, error), the list entry applies; the remaining entries are still
+        // read.
         async Task<JsonElement> Detail(string path, JsonElement fallback)
         {
             if (details++ >= MaxDetails)
@@ -85,9 +88,9 @@ internal static class UniFiReader
         }
         foreach (var (siteId, site) in sites)
         {
-            await ctx.SectionAsync($"Geräte lesen (Site {site})", async () =>
+            await ctx.SectionAsync(Tr($"Read devices (site {site})"), async () =>
             {
-                foreach (var d in await List(api, $"sites/{siteId}/devices", data, "Geräte", ctx, ct).ConfigureAwait(false) ?? [])
+                foreach (var d in await List(api, $"sites/{siteId}/devices", data, Tr("Devices"), ctx, ct).ConfigureAwait(false) ?? [])
                 {
                     var detail = Text(d, "id") is { } id && WlanApiPolicy.IsUuid(id) ? await Detail($"sites/{siteId}/devices/{id}", d).ConfigureAwait(false) : d;
                     Add(data.Devices, IntegrationDevice(site, d, detail));
@@ -95,11 +98,11 @@ internal static class UniFiReader
             }).ConfigureAwait(false);
 
             var networks = new Dictionary<string, (string? Name, long? Vlan)>(StringComparer.OrdinalIgnoreCase);
-            await ctx.SectionAsync($"Netze lesen (Site {site})", async () =>
+            await ctx.SectionAsync(Tr($"Read networks (site {site})"), async () =>
             {
-                if (await List(api, $"sites/{siteId}/networks", data, "Netze", ctx, ct).ConfigureAwait(false) is not { } list)
+                if (await List(api, $"sites/{siteId}/networks", data, Tr("Networks"), ctx, ct).ConfigureAwait(false) is not { } list)
                 {
-                    missing.Add("Netze");
+                    missing.Add(Tr("Networks"));
                     return;
                 }
                 foreach (var n in list)
@@ -112,7 +115,7 @@ internal static class UniFiReader
                     SetNumber(row, "vlan", Number(n, "vlanId"));
                     SetText(row, "purpose", Text(n, "management") switch
                     {
-                        "GATEWAY" => "vom Gateway verwaltet", "SWITCH" => "vom Switch verwaltet", "UNMANAGED" => "nicht verwaltet", var m => m,
+                        "GATEWAY" => Tr("managed by the gateway"), "SWITCH" => Tr("managed by the switch"), "UNMANAGED" => Tr("not managed"), var m => m,
                     });
                     SetBool(row, "enabled", Bool(n, "enabled"));
                     SetBool(row, "default", Bool(n, "default"));
@@ -123,11 +126,11 @@ internal static class UniFiReader
             }).ConfigureAwait(false);
 
             var radius = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            await ctx.SectionAsync($"RADIUS-Profile lesen (Site {site})", async () =>
+            await ctx.SectionAsync(Tr($"Read RADIUS profiles (site {site})"), async () =>
             {
-                if (await List(api, $"sites/{siteId}/radius/profiles", data, "RADIUS-Profile", ctx, ct).ConfigureAwait(false) is not { } list)
+                if (await List(api, $"sites/{siteId}/radius/profiles", data, Tr("RADIUS profiles"), ctx, ct).ConfigureAwait(false) is not { } list)
                 {
-                    missing.Add("RADIUS-Profile");
+                    missing.Add(Tr("RADIUS profiles"));
                     return;
                 }
                 foreach (var r in list)
@@ -137,9 +140,9 @@ internal static class UniFiReader
                 }
             }).ConfigureAwait(false);
 
-            await ctx.SectionAsync($"SSIDs lesen (Site {site})", async () =>
+            await ctx.SectionAsync(Tr($"Read SSIDs (site {site})"), async () =>
             {
-                // Nur die Liste: Die Einzelansicht enthält die Passphrase und steht nicht auf der Freigabeliste.
+                // The list only: the single view contains the passphrase and is not on the allow list.
                 if (await List(api, $"sites/{siteId}/wifi/broadcasts", data, "SSIDs", ctx, ct).ConfigureAwait(false) is not { } list)
                 {
                     missing.Add("SSIDs");
@@ -150,23 +153,27 @@ internal static class UniFiReader
         }
 
         if (detailFailures > 0)
-            ctx.Output.Warnings.Add($"Einzelansicht von {detailFailures} Gerät(en) bzw. Netz(en) nicht lesbar; dort fehlen Funkmodule bzw. Subnetz");
+            ctx.Output.Warnings.Add(Tr($"Detail view of {detailFailures} device(s) or network(s) not readable; radios or subnet are "
+                                       + $"missing there"));
         if (detailsCapped)
-            ctx.Output.Warnings.Add($"Mehr als {MaxDetails} Geräte und Netze: Funkmodule bzw. Subnetz nur für die ersten {MaxDetails} gelesen");
+            ctx.Output.Warnings.Add(Tr($"More than {MaxDetails} devices and networks: radios or subnet read only for the first "
+                                       + $"{MaxDetails}"));
         if (missing.Count > 0)
-            ctx.Output.Warnings.Add($"{string.Join(", ", missing.Distinct())}: liefert die Integration-API erst ab UniFi Network 10"
-                                    + $"{(Text(data.System, "version") is { } v ? $" (hier {v})" : "")}. Für ältere Versionen ein lokales Lesekonto "
-                                    + "(Benutzer und Kennwort, ohne Zwei-Faktor) mit dem Zweck „Nur WLAN-Controller (API)“ verwenden; gibt es das Profil "
-                                    + "schon, es vor den API-Schlüssel stellen.");
-        ctx.Output.Warnings.Add("Administratoren: liefert die Integration-API nicht; mit einem Lesekonto (Benutzer und Kennwort) liest ITDoku Namen und Rollen.");
+            ctx.Output.Warnings.Add(Tr($"{string.Join(", ", missing.Distinct())}: the Integration API provides this only from UniFi "
+                                       + $"Network 10{(Text(data.System, "version") is { } v ? Tr($" (here {v})") : "")}. For older "
+                                       + $"versions use a local read-only account (user and password, without two-factor) with the "
+                                       + $"purpose \"WLAN controllers only (API)\"; if the profile already exists, put it before the "
+                                       + $"API key."));
+        ctx.Output.Warnings.Add(Tr("Administrators: the Integration API does not provide them; with a read-only account (user and "
+                                   + "password) ITDoku reads names and roles."));
     }
 
     private static async Task<IReadOnlyList<JsonElement>?> List(SafeUniFiApi api, string path, WlanData data, string label, CollectContext ctx, CancellationToken ct)
     {
         if (await api.IntegrationListAsync(path, ct).ConfigureAwait(false) is not { } result) return null;
         if (result.Truncated)
-            ctx.Output.Warnings.Add($"{label}: Liste nicht vollständig (mehr als {SafeUniFiApi.MaxPages * WlanApiPolicy.UniFiPageLimit} Einträge oder Folgeseite fehlt), "
-                                    + $"nur die ersten {result.Items.Count} übernommen");
+            ctx.Output.Warnings.Add(Tr($"{label}: list not complete (more than {SafeUniFiApi.MaxPages * WlanApiPolicy.UniFiPageLimit} "
+                                       + $"entries or next page missing), only the first {result.Items.Count} included"));
         return result.Items;
     }
 
@@ -183,9 +190,9 @@ internal static class UniFiReader
         var state = Text(detail, "state") ?? Text(list, "state");
         SetText(row, "state", state switch
         {
-            "ONLINE" => "verbunden", "OFFLINE" => "getrennt", "PENDING_ADOPTION" => "wartet auf Übernahme", "UPDATING" => "Update läuft",
-            "GETTING_READY" => "wird vorbereitet", "ADOPTING" => "wird übernommen", "DELETING" => "wird entfernt", "CONNECTION_INTERRUPTED" => "Verbindung unterbrochen",
-            "ISOLATED" => "isoliert", var s => s,
+            "ONLINE" => Tr("connected"), "OFFLINE" => Tr("disconnected"), "PENDING_ADOPTION" => Tr("waiting for adoption"), "UPDATING" => Tr("update in progress"),
+            "GETTING_READY" => Tr("getting ready"), "ADOPTING" => Tr("being adopted"), "DELETING" => Tr("being removed"), "CONNECTION_INTERRUPTED" => Tr("connection interrupted"),
+            "ISOLATED" => Tr("isolated"), var s => s,
         });
         SetBool(row, "connected", state switch { "ONLINE" or "UPDATING" or "GETTING_READY" => true, "OFFLINE" or "CONNECTION_INTERRUPTED" or "ISOLATED" => false, _ => null });
         SetBool(row, "updateAvailable", Bool(detail, "firmwareUpdatable") ?? Bool(list, "firmwareUpdatable"));
@@ -196,14 +203,14 @@ internal static class UniFiReader
                 var band = Band(Prop(r, "frequencyGHz") ?? default);
                 var channel = Number(r, "channel");
                 var width = Number(r, "channelWidthMHz");
-                return band is null ? null : $"{band}{(channel is { } c ? $" Kanal {c}" : "")}{(width is { } w ? $" ({w} MHz)" : "")}{(Text(r, "wlanStandard") is { } std ? $", {std}" : "")}";
+                return band is null ? null : $"{band}{(channel is { } c ? Tr($" channel {c}") : "")}{(width is { } w ? $" ({w} MHz)" : "")}{(Text(r, "wlanStandard") is { } std ? $", {std}" : "")}";
             }).OfType<string>().ToList();
             if (parts.Count > 0) SetText(row, "radios", string.Join("; ", parts));
         }
         return row;
     }
 
-    /// <summary>„features“ als Liste („accessPoint“) oder als Objekt mit diesen Schlüsseln (je nach Version).</summary>
+    /// <summary>"features" as a list ("accessPoint") or as an object with these keys (depending on the version).</summary>
     private static IEnumerable<string> Features(JsonElement e) => Prop(e, "features") switch
     {
         { ValueKind: JsonValueKind.Array } a => a.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!),
@@ -230,7 +237,7 @@ internal static class UniFiReader
         var type = security is { } sc ? Text(sc, "type") : null;
         SetText(row, "security", type switch
         {
-            "OPEN" => "offen", "WPA2_PERSONAL" => "WPA2-Personal", "WPA3_PERSONAL" => "WPA3-Personal", "WPA2_WPA3_PERSONAL" => "WPA2/WPA3-Personal",
+            "OPEN" => Tr("open"), "WPA2_PERSONAL" => "WPA2-Personal", "WPA3_PERSONAL" => "WPA3-Personal", "WPA2_WPA3_PERSONAL" => "WPA2/WPA3-Personal",
             "WPA2_ENTERPRISE" => "WPA2-Enterprise", "WPA3_ENTERPRISE" => "WPA3-Enterprise", "WPA2_WPA3_ENTERPRISE" => "WPA2/WPA3-Enterprise", var t => t,
         });
         SetText(row, "securityClass", type switch
@@ -239,10 +246,10 @@ internal static class UniFiReader
             { } t when t.EndsWith("_ENTERPRISE", StringComparison.Ordinal) => "enterprise", _ => null,
         });
         if (security is { } s2 && Prop(s2, "radiusConfiguration") is { } rc && Text(rc, "profileId") is { } profile)
-            SetText(row, "radiusProfile", radius.GetValueOrDefault(profile) ?? "(Profil)");
+            SetText(row, "radiusProfile", radius.GetValueOrDefault(profile) ?? Tr("(profile)"));
         if (Prop(w, "network") is { } net)
         {
-            if (Text(net, "type") == "NATIVE") SetText(row, "network", "Standardnetz");
+            if (Text(net, "type") == "NATIVE") SetText(row, "network", Tr("Default network"));
             else if (Text(net, "networkId") is { } id && networks.TryGetValue(id, out var n))
             {
                 SetText(row, "network", n.Name);
@@ -257,20 +264,20 @@ internal static class UniFiReader
         return row;
     }
 
-    // ---------- Sitzungs-API ----------
+    // ---------- Session API ----------
 
     private static async Task ReadSessionAsync(CollectContext ctx, SafeUniFiApi api, WlanData data, CancellationToken ct)
     {
-        SetText(data.System, "api", "Sitzung (Benutzer und Kennwort)");
-        ctx.Step("Anmelden");
+        SetText(data.System, "api", Tr("Session (user and password)"));
+        ctx.Step(Tr("Log on"));
         await api.LoginAsync(ct).ConfigureAwait(false);
         ctx.MarkLoginAccepted();
         try
         {
-            ctx.Step("Sites lesen");
+            ctx.Step(Tr("Read Omada sites"));
             var sites = new List<(string Key, string Name)>();
             foreach (var s in await api.SessionListAsync("self/sites", ct).ConfigureAwait(false)
-                              ?? throw new IOException("UniFi: Sites nicht lesbar (Konto ohne Rechte?)"))
+                              ?? throw new IOException(Tr("UniFi: sites not readable (account without permissions?)")))
             {
                 if (Text(s, "name") is not { } key || !WlanApiPolicy.IsSiteName(key)) continue;
                 var name = Clean(Text(s, "desc")) ?? key;
@@ -283,7 +290,7 @@ internal static class UniFiReader
 
             foreach (var (key, site) in sites)
             {
-                await ctx.SectionAsync($"Systeminfo lesen (Site {site})", async () =>
+                await ctx.SectionAsync(Tr($"Read system info (site {site})"), async () =>
                 {
                     if (data.System["hostname"] is not null) return;
                     var info = (await api.SessionListAsync($"s/{key}/stat/sysinfo", ct).ConfigureAwait(false))?.FirstOrDefault();
@@ -292,16 +299,16 @@ internal static class UniFiReader
                     SetText(data.System, "hostname", Text(i, "hostname") ?? Text(i, "name"));
                 }).ConfigureAwait(false);
 
-                await ctx.SectionAsync($"Geräte lesen (Site {site})", async () =>
+                await ctx.SectionAsync(Tr($"Read devices (site {site})"), async () =>
                 {
-                    foreach (var d in await Need(api, $"s/{key}/stat/device", "Geräte", ct).ConfigureAwait(false))
+                    foreach (var d in await Need(api, $"s/{key}/stat/device", Tr("Devices"), ct).ConfigureAwait(false))
                         Add(data.Devices, SessionDevice(site, d));
                 }).ConfigureAwait(false);
 
                 var networks = new Dictionary<string, (string? Name, long? Vlan)>(StringComparer.OrdinalIgnoreCase);
-                await ctx.SectionAsync($"Netze lesen (Site {site})", async () =>
+                await ctx.SectionAsync(Tr($"Read networks (site {site})"), async () =>
                 {
-                    foreach (var n in await Need(api, $"s/{key}/rest/networkconf", "Netze", ct).ConfigureAwait(false))
+                    foreach (var n in await Need(api, $"s/{key}/rest/networkconf", Tr("Networks"), ct).ConfigureAwait(false))
                     {
                         var vlan = Bool(n, "vlan_enabled") != false ? Number(n, "vlan") : null;
                         if (Text(n, "_id") is { } id) networks[id] = (Text(n, "name"), vlan);
@@ -311,8 +318,8 @@ internal static class UniFiReader
                         SetNumber(row, "vlan", vlan);
                         SetText(row, "purpose", Text(n, "purpose") switch
                         {
-                            "corporate" => "Firmennetz", "guest" => "Gastnetz", "wan" => "WAN", "vlan-only" => "nur VLAN", "remote-user-vpn" => "VPN (Benutzer)",
-                            "site-vpn" => "VPN (Standorte)", var p => p,
+                            "corporate" => Tr("Corporate network"), "guest" => Tr("guest network"), "wan" => "WAN", "vlan-only" => Tr("VLAN only"), "remote-user-vpn" => Tr("VPN (users)"),
+                            "site-vpn" => Tr("VPN (sites)"), var p => p,
                         });
                         SetText(row, "subnet", Text(n, "ip_subnet"));
                         SetBool(row, "enabled", Bool(n, "enabled"));
@@ -322,28 +329,28 @@ internal static class UniFiReader
                 }).ConfigureAwait(false);
 
                 var radius = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                await ctx.SectionAsync($"RADIUS-Profile lesen (Site {site})", async () =>
+                await ctx.SectionAsync(Tr($"Read RADIUS profiles (site {site})"), async () =>
                 {
-                    foreach (var r in await Need(api, $"s/{key}/rest/radiusprofile", "RADIUS-Profile", ct).ConfigureAwait(false))
+                    foreach (var r in await Need(api, $"s/{key}/rest/radiusprofile", Tr("RADIUS profiles"), ct).ConfigureAwait(false))
                     {
                         if (Text(r, "_id") is { } id && Text(r, "name") is { } name) radius[id] = name;
                         Add(data.Radius, RadiusRow(site, Text(r, "name"), r));
                     }
                 }).ConfigureAwait(false);
 
-                await ctx.SectionAsync($"SSIDs lesen (Site {site})", async () =>
+                await ctx.SectionAsync(Tr($"Read SSIDs (site {site})"), async () =>
                 {
                     foreach (var w in await Need(api, $"s/{key}/rest/wlanconf", "SSIDs", ct).ConfigureAwait(false))
                         Add(data.Ssids, SessionSsid(site, w, networks, radius));
                 }).ConfigureAwait(false);
             }
 
-            await ctx.SectionAsync("Administratoren lesen", async () =>
+            await ctx.SectionAsync(Tr("Read administrators"), async () =>
             {
-                // Nur Super-Administratoren sehen die Liste; sonst ein Hinweis statt „keine Administratoren“.
+                // Only super administrators see the list; otherwise a note instead of "no administrators".
                 if (await api.SessionListAsync("stat/admin", ct).ConfigureAwait(false) is not { } admins)
                 {
-                    ctx.Output.Warnings.Add("Administratoren: nur mit einem Konto mit Super-Administrator-Rechten lesbar");
+                    ctx.Output.Warnings.Add(Tr("Administrators: readable only with an account with super administrator permissions"));
                     return;
                 }
                 data.Admins = [];
@@ -351,9 +358,9 @@ internal static class UniFiReader
                 {
                     var row = new JsonObject();
                     SetText(row, "name", Text(a, "name"));
-                    SetText(row, "role", Bool(a, "is_super") == true ? "Super-Administrator" : Text(a, "role") switch
+                    SetText(row, "role", Bool(a, "is_super") == true ? Tr("Super administrator") : Text(a, "role") switch
                     {
-                        "admin" => "Administrator", "readonly" => "nur lesen", var r => r,
+                        "admin" => "Administrator", "readonly" => Tr("read access only"), var r => r,
                     });
                     Add(data.Admins, row);
                 }
@@ -366,7 +373,7 @@ internal static class UniFiReader
     }
 
     private static async Task<IReadOnlyList<JsonElement>> Need(SafeUniFiApi api, string path, string label, CancellationToken ct) =>
-        await api.SessionListAsync(path, ct).ConfigureAwait(false) ?? throw new IOException($"{label}: keine Rechte oder in dieser Version nicht vorhanden");
+        await api.SessionListAsync(path, ct).ConfigureAwait(false) ?? throw new IOException(Tr($"{label}: no permissions or not present in this version"));
 
     private static JsonObject SessionDevice(string site, JsonElement d)
     {
@@ -385,8 +392,8 @@ internal static class UniFiReader
         var state = Number(d, "state");
         SetText(row, "state", state switch
         {
-            0 => "getrennt", 1 => "verbunden", 2 => "wartet auf Übernahme", 4 => "Update läuft", 5 => "wird bereitgestellt", 6 => "Heartbeat verpasst",
-            null => null, var s => $"Zustand {s}",
+            0 => Tr("disconnected"), 1 => Tr("connected"), 2 => Tr("waiting for adoption"), 4 => Tr("update in progress"), 5 => Tr("being provisioned"), 6 => Tr("missed heartbeat"),
+            null => null, var s => Tr($"status {s}"),
         });
         SetBool(row, "connected", state switch { 1 or 4 or 5 => true, 0 or 6 => false, _ => null });
         SetBool(row, "updateAvailable", Bool(d, "upgradable"));
@@ -394,9 +401,9 @@ internal static class UniFiReader
         {
             var parts = radios.EnumerateArray().Select(r =>
             {
-                var band = Text(r, "radio") switch { "ng" => "2,4 GHz", "na" => "5 GHz", "6e" => "6 GHz", _ => null };
+                var band = Text(r, "radio") switch { "ng" => Tr("2.4 GHz"), "na" => "5 GHz", "6e" => "6 GHz", _ => null };
                 var channel = Text(r, "channel") ?? Number(r, "channel")?.ToString(CultureInfo.InvariantCulture);
-                return band is null ? null : $"{band}{(channel is { } c ? $" Kanal {c}" : "")}{(Number(r, "ht") is { } ht ? $" ({ht} MHz)" : "")}";
+                return band is null ? null : $"{band}{(channel is { } c ? Tr($" channel {c}") : "")}{(Number(r, "ht") is { } ht ? $" ({ht} MHz)" : "")}";
             }).OfType<string>().ToList();
             if (parts.Count > 0) SetText(row, "radios", string.Join("; ", parts));
         }
@@ -416,7 +423,7 @@ internal static class UniFiReader
         var version = wpa3 ? (transition ? "WPA2/WPA3" : "WPA3") : mode switch { "wpa1" => "WPA", "wpa2" => "WPA2", "auto" => "WPA/WPA2", _ => "WPA2" };
         SetText(row, "security", security switch
         {
-            "open" => "offen", "wep" => "WEP", "wpapsk" => $"{version}-Personal", "wpaeap" => $"{version}-Enterprise", "osen" => "OSEN (Hotspot 2.0)", var s => s,
+            "open" => Tr("open"), "wep" => "WEP", "wpapsk" => $"{version}-Personal", "wpaeap" => $"{version}-Enterprise", "osen" => "OSEN (Hotspot 2.0)", var s => s,
         });
         SetText(row, "securityClass", security switch { "open" => "open", "wep" => "wep", "wpapsk" => "personal", "wpaeap" => "enterprise", _ => null });
         SetBool(row, "legacyWpa", security is "wpapsk" or "wpaeap" ? !wpa3 && (mode is "wpa1" or "auto" || Text(w, "wpa_enc") is "tkip" or "auto") : null);
@@ -426,11 +433,11 @@ internal static class UniFiReader
             SetNumber(row, "vlan", n.Vlan);
         }
         else if (Bool(w, "vlan_enabled") == true) SetNumber(row, "vlan", Number(w, "vlan"));
-        if (Text(w, "radiusprofile_id") is { } rid) SetText(row, "radiusProfile", radius.GetValueOrDefault(rid) ?? "(Profil)");
+        if (Text(w, "radiusprofile_id") is { } rid) SetText(row, "radiusProfile", radius.GetValueOrDefault(rid) ?? Tr("(profile)"));
         var bands = Prop(w, "wlan_bands") is { ValueKind: JsonValueKind.Array } list
             ? list.EnumerateArray().Select(b => b.ValueKind == JsonValueKind.String ? b.GetString() : null).ToList()
             : Text(w, "wlan_band") switch { "both" => ["2g", "5g"], { } one => [one], null => [] };
-        var bandNames = bands.Select(b => b switch { "2g" => "2,4 GHz", "5g" => "5 GHz", "6e" => "6 GHz", _ => null }).OfType<string>().ToList();
+        var bandNames = bands.Select(b => b switch { "2g" => Tr("2.4 GHz"), "5g" => "5 GHz", "6e" => "6 GHz", _ => null }).OfType<string>().ToList();
         if (bandNames.Count > 0) row["bands"] = new JsonArray(bandNames.Select(b => (JsonNode)JsonValue.Create(b)!).ToArray());
         SetBool(row, "hidden", Bool(w, "hide_ssid"));
         SetBool(row, "guest", Bool(w, "is_guest"));
@@ -438,11 +445,11 @@ internal static class UniFiReader
         return row;
     }
 
-    // ---------- Gemeinsam ----------
+    // ---------- Common ----------
 
     /// <summary>
-    /// RADIUS-Profil: Name und je Server nur Adresse und Port (Integration-API: unbekannte Form, daher nur Felder mit diesen
-    /// Namen in Listen, deren Name „server“ enthält). Das Secret steht in denselben Objekten und wird nie übernommen.
+    /// RADIUS profile: name and per server only address and port (Integration API: unknown shape, therefore only fields with
+    /// these names in lists whose name contains "server"). The secret is in the same objects and is never taken over.
     /// </summary>
     private static JsonObject RadiusRow(string site, string? name, JsonElement r)
     {
@@ -468,7 +475,7 @@ internal static class UniFiReader
         return row;
     }
 
-    /// <summary>Frequenz als Zahl (11.x) oder Text (9.x/10.x): „2,4 GHz“.</summary>
+    /// <summary>Frequency as a number (11.x) or text (9.x/10.x): "2.4 GHz".</summary>
     private static string? Band(JsonElement f)
     {
         double? ghz = f.ValueKind switch
@@ -477,6 +484,6 @@ internal static class UniFiReader
             JsonValueKind.String when double.TryParse(f.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) => d,
             _ => null,
         };
-        return ghz is { } g ? g.ToString("0.#", CultureInfo.GetCultureInfo("de-DE")) + " GHz" : null;
+        return ghz is { } g ? g.ToString("0.#", Texts.Culture) + " GHz" : null;
     }
 }

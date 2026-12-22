@@ -1,28 +1,29 @@
 <UserControl x:Class="ItDoku.App.Views.ResultStep"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:ItDoku.App"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="clr-namespace:ItDoku.ViewModels;assembly=ItDoku.ViewModels"
              mc:Ignorable="d" d:DataContext="{d:DesignInstance Type=vm:WizardViewModel}">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel MaxWidth="900" HorizontalAlignment="Left" Margin="0,0,12,0">
-            <TextBlock Style="{StaticResource Eyebrow}" Text="SCHRITT 05" />
-            <TextBlock Style="{StaticResource Heading}" Text="Ergebnis" />
+            <TextBlock Style="{StaticResource Eyebrow}" Text="{local:Tr 'STEP 05'}" />
+            <TextBlock Style="{StaticResource Heading}" Text="{local:Tr 'Result'}" />
             <Border Style="{StaticResource Card}">
                 <StackPanel>
                     <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" Margin="0,0,0,14" LineHeight="20" />
                     <WrapPanel>
-                        <Button Style="{StaticResource PrimaryButton}" Content="Word-Dokument öffnen" Command="{Binding OpenWordCommand}" Margin="0,0,8,6" />
-                        <Button Content="HTML-Ansicht öffnen" Command="{Binding OpenHtmlCommand}" Margin="0,0,8,6" />
-                        <Button Content="Laufordner öffnen" Command="{Binding OpenFolderCommand}" Margin="0,0,8,6" />
-                        <Button Content="Redaktion …" Command="{Binding OpenRedactionCommand}" Margin="0,0,8,6" />
+                        <Button Style="{StaticResource PrimaryButton}" Content="{local:Tr 'Open Word document'}" Command="{Binding OpenWordCommand}" Margin="0,0,8,6" />
+                        <Button Content="{local:Tr 'Open HTML view'}" Command="{Binding OpenHtmlCommand}" Margin="0,0,8,6" />
+                        <Button Content="{local:Tr 'Open run folder'}" Command="{Binding OpenFolderCommand}" Margin="0,0,8,6" />
+                        <Button Content="{local:Tr 'Edit …'}" Command="{Binding OpenRedactionCommand}" Margin="0,0,8,6" />
                     </WrapPanel>
                     <WrapPanel Margin="0,6,0,0">
-                        <Button AutomationProperties.AutomationId="CreateExcel" Content="Excel-Tabellen erzeugen" Command="{Binding CreateExcelCommand}" Margin="0,0,8,6" />
-                        <Button AutomationProperties.AutomationId="OpenExcel" Content="Excel öffnen" Command="{Binding OpenExcelCommand}" Margin="0,0,8,6" />
+                        <Button AutomationProperties.AutomationId="CreateExcel" Content="{local:Tr 'Create Excel tables'}" Command="{Binding CreateExcelCommand}" Margin="0,0,8,6" />
+                        <Button AutomationProperties.AutomationId="OpenExcel" Content="{local:Tr 'Open Excel'}" Command="{Binding OpenExcelCommand}" Margin="0,0,8,6" />
                     </WrapPanel>
-                    <TextBlock Style="{StaticResource Hint}" Text="Alle Tabellen des Dokuments zum Filtern und Sortieren; gleiche Tabellen aller Geräte stehen auf einem Blatt. Ausgeblendetes fehlt wie im Dokument; was Sie von Hand nur im Word-Dokument löschen, steht weiter in der Excel-Datei." />
+                    <TextBlock Style="{StaticResource Hint}" Text="{local:Tr 'All tables of the document for filtering and sorting; matching tables of all devices are on one sheet. Hidden content is left out as in the document; anything you delete by hand only in the Word document remains in the Excel file.'}" />
                     <TextBlock AutomationProperties.AutomationId="ExcelStatus" Text="{Binding ExcelStatus}" TextWrapping="Wrap" Margin="0,4,0,0"
                                Visibility="{Binding ExcelStatus, Converter={StaticResource TextVisible}}" />
                     <TextBlock Text="{Binding RunDirectory}" FontFamily="{StaticResource Mono}" FontSize="12" Foreground="{StaticResource LsFaint}"
@@ -35,48 +36,48 @@
             </Border>
             <Border Style="{StaticResource Card}" AutomationProperties.AutomationId="ResultFixes" Visibility="{Binding HasFixes, Converter={StaticResource BoolVisible}}">
                 <StackPanel>
-                    <TextBlock Style="{StaticResource Label}" Text="Was gefehlt hat und wie es sich beheben lässt" Margin="0,0,0,8" />
+                    <TextBlock Style="{StaticResource Label}" Text="{local:Tr 'What was missing and how to fix it'}" Margin="0,0,0,8" />
                     <ItemsControl ItemsSource="{Binding Fixes}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <StackPanel Margin="0,0,0,10">
                                     <TextBlock Text="{Binding Text}" TextWrapping="Wrap" LineHeight="20" />
-                                    <TextBlock Style="{StaticResource Hint}" Text="{Binding Affected, StringFormat=betrifft: {0}}" />
+                                    <TextBlock Style="{StaticResource Hint}" Text="{Binding Affected, StringFormat={local:Tr 'concerns: {0}'}}" />
                                 </StackPanel>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <TextBlock Style="{StaticResource Hint}" Text="Dieselben Hinweise stehen im Dokument in der Spalte „Behebung“ des Abfrageprotokolls. Nach der Änderung einfach einen neuen Lauf starten." />
+                    <TextBlock Style="{StaticResource Hint}" Text="{local:Tr 'The same hints are in the document in the &quot;Remedy&quot; column of the query log. After making the change, simply start a new run.'}" />
                 </StackPanel>
             </Border>
             <Border Style="{StaticResource Card}" AutomationProperties.AutomationId="ResultCompare" Visibility="{Binding HasEarlierRuns, Converter={StaticResource BoolVisible}}">
                 <StackPanel>
-                    <TextBlock Style="{StaticResource Label}" Text="Mit früherem Lauf vergleichen" Margin="0,0,0,8" />
+                    <TextBlock Style="{StaticResource Label}" Text="{local:Tr 'Compare with a previous run'}" Margin="0,0,0,8" />
                     <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,0,0,8"
-                               Text="Legt einen eigenen Bericht „Änderungen“ (Word und HTML, auf Wunsch auch als Excel-Liste; eine vorhandene wird beim erneuten Vergleich mitgeschrieben) in diesem Laufordner an: neue und verschwundene Geräte, geänderte Versionen, Active Directory, Firewall-Regeln und Konfigurationen. Was in einem der Läufe nicht gelesen wurde, gilt als nicht vergleichbar." />
+                               Text="{local:Tr 'Creates a separate &quot;Changes&quot; report (Word and HTML, optionally also as an Excel list; an existing one is updated when comparing again) in this run folder: new and disappeared devices, changed versions, Active Directory, firewall rules and configurations. Anything not read in one of the runs counts as not comparable.'}" />
                     <WrapPanel>
-                        <ComboBox AutomationProperties.AutomationId="EarlierRun" AutomationProperties.Name="Früherer Lauf" ItemsSource="{Binding EarlierRuns}"
+                        <ComboBox AutomationProperties.AutomationId="EarlierRun" AutomationProperties.Name="{local:Tr 'Previous run'}" ItemsSource="{Binding EarlierRuns}"
                                   SelectedItem="{Binding SelectedEarlierRun}" DisplayMemberPath="Label" MinWidth="320" Margin="0,0,8,6" />
-                        <CheckBox AutomationProperties.AutomationId="CompareExcel" Content="auch als Excel-Datei" IsChecked="{Binding CompareExcel}"
+                        <CheckBox AutomationProperties.AutomationId="CompareExcel" Content="{local:Tr 'also as an Excel file'}" IsChecked="{Binding CompareExcel}"
                                   VerticalAlignment="Center" Margin="0,0,8,6" />
-                        <Button Style="{StaticResource PrimaryButton}" Content="Vergleichen" Command="{Binding CompareCommand}" Margin="0,0,8,6" />
+                        <Button Style="{StaticResource PrimaryButton}" Content="{local:Tr 'Compare'}" Command="{Binding CompareCommand}" Margin="0,0,8,6" />
                     </WrapPanel>
                     <TextBlock Text="{Binding CompareSummary}" TextWrapping="Wrap" LineHeight="20" Margin="0,6,0,6" />
                     <WrapPanel>
-                        <Button Content="Änderungen in Word öffnen" Command="{Binding OpenChangesWordCommand}" Margin="0,0,8,6" />
-                        <Button Content="Änderungen als HTML öffnen" Command="{Binding OpenChangesHtmlCommand}" Margin="0,0,8,6" />
-                        <Button AutomationProperties.AutomationId="OpenChangesExcel" Content="Änderungen in Excel öffnen" Command="{Binding OpenChangesExcelCommand}" Margin="0,0,8,6" />
+                        <Button Content="{local:Tr 'Open changes in Word'}" Command="{Binding OpenChangesWordCommand}" Margin="0,0,8,6" />
+                        <Button Content="{local:Tr 'Open changes as HTML'}" Command="{Binding OpenChangesHtmlCommand}" Margin="0,0,8,6" />
+                        <Button AutomationProperties.AutomationId="OpenChangesExcel" Content="{local:Tr 'Open changes in Excel'}" Command="{Binding OpenChangesExcelCommand}" Margin="0,0,8,6" />
                     </WrapPanel>
                 </StackPanel>
             </Border>
-            <TextBlock Style="{StaticResource Hint}" Text="PDF für den Kunden: das Word-Dokument nach dem Feinschliff in Word über „Speichern unter → PDF“ ablegen." />
+            <TextBlock Style="{StaticResource Hint}" Text="{local:Tr 'PDF for the customer: after final polishing in Word, save the Word document via &quot;Save as → PDF&quot;.'}" />
             <Border Style="{StaticResource CalloutWarning}">
                 <StackPanel>
-                    <TextBlock Style="{StaticResource HintWarning}" Text="Der Laufordner enthält Kundendaten (Rohdaten, Audit-Log, Dokumente). Nach dem Einsatz vom Jump-Host entfernen." />
-                    <TextBlock Style="{StaticResource HintWarning}" Text="Hinweis: ITDoku selbst hinterlässt keine Spuren im Profil, Word, Browser und Explorer aber schon (zuletzt verwendete Dateien, Verlauf). Dokumente möglichst erst auf dem eigenen Rechner öffnen." />
+                    <TextBlock Style="{StaticResource HintWarning}" Text="{local:Tr 'The run folder contains customer data (raw data, audit log, documents). Remove it from the jump host after the job.'}" />
+                    <TextBlock Style="{StaticResource HintWarning}" Text="{local:Tr 'Note: ITDoku itself leaves no traces in the user profile, but Word, the browser and Explorer do (recently used files, history). If possible, open documents only on your own computer.'}" />
                 </StackPanel>
             </Border>
-            <Button Content="Neuer Lauf" Command="{Binding NewRunCommand}" HorizontalAlignment="Left" Margin="0,8,0,0" />
+            <Button Content="{local:Tr 'New run'}" Command="{Binding NewRunCommand}" HorizontalAlignment="Left" Margin="0,8,0,0" />
         </StackPanel>
     </ScrollViewer>
 </UserControl>

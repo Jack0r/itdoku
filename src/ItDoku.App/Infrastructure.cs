@@ -8,15 +8,18 @@ using Microsoft.Win32;
 
 namespace ItDoku.App;
 
-/// <summary>Explorer und Ordnerauswahl für das ViewModel.</summary>
-internal sealed class WpfShell(Window owner) : IShell
+/// <summary>Explorer and folder selection for the ViewModel.</summary>
+internal sealed class WpfShell : IShell
 {
+    /// <summary>Current main window; changes with the language.</summary>
+    public Window Owner { get; set; } = null!;
+
     public void Open(string path)
     {
-        // Welche Pfade erlaubt sind (nur der Laufordner und seine Dokumente), prüft das ViewModel.
+        // Which paths are allowed (only the run folder and its documents) is checked by the ViewModel.
         if (!File.Exists(path) && !Directory.Exists(path)) return;
-        // Über explorer.exe statt direkt: Word bzw. Browser starten dann nicht als unser Kindprozess und erben
-        // nicht das umgelenkte TEMP (sonst legt Word seine Temp-Dateien in den Arbeitsordner und blockiert den Stick).
+        // Via explorer.exe instead of directly: Word or the browser then do not start as our child process and do not inherit
+        // the redirected TEMP (otherwise Word puts its temp files into the working folder and blocks the USB stick).
         var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
         var start = new ProcessStartInfo(explorer) { UseShellExecute = false };
         start.ArgumentList.Add(path);
@@ -25,48 +28,49 @@ internal sealed class WpfShell(Window owner) : IShell
 
     public string? PickFolder(string initialDirectory, string? title = null)
     {
-        // AddToRecent = false: keine Liste zuletzt benutzter Ordner im Profil des Jump-Hosts.
-        var dialog = new OpenFolderDialog { Title = title ?? "Ausgabeordner wählen", AddToRecent = false };
+        // AddToRecent = false: no list of recently used folders in the jump host's profile.
+        var dialog = new OpenFolderDialog { Title = title ?? Tr("Select output folder"), AddToRecent = false };
         if (Directory.Exists(initialDirectory)) dialog.InitialDirectory = initialDirectory;
-        return dialog.ShowDialog(owner) == true ? dialog.FolderName : null;
+        return dialog.ShowDialog(Owner) == true ? dialog.FolderName : null;
     }
 
     public IReadOnlyList<string> PickRvToolsFiles()
     {
-        // Nur lesen; AddToRecent = false wie oben (keine Spuren in den zuletzt benutzten Dateien).
+        // Read only; AddToRecent = false as above (no traces in the recently used files).
         var dialog = new OpenFileDialog
         {
-            Title = "RVTools-Export wählen",
-            Filter = "RVTools-Export (*.xlsx)|*.xlsx",
+            Title = Tr("Select RVTools export"),
+            Filter = Tr("RVTools export (*.xlsx)|*.xlsx"),
             Multiselect = true,
             AddToRecent = false,
             CheckFileExists = true,
         };
-        return dialog.ShowDialog(owner) == true ? dialog.FileNames : [];
+        return dialog.ShowDialog(Owner) == true ? dialog.FileNames : [];
     }
 
     public string? PickImageFile()
     {
         var dialog = new OpenFileDialog
         {
-            Title = "Logo wählen",
-            Filter = "Bild (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg",
+            Title = Tr("Select logo"),
+            Filter = Tr("Image (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg"),
             AddToRecent = false,
-            // Eine .lnk nicht schon im Dialog auflösen (ihr Ziel könnte im Netzwerk liegen); sie scheitert danach am Bildformat.
+            // Do not resolve a .lnk already in the dialog (its target could be on the network); it then fails on the image
+            // format.
             DereferenceLinks = false,
             CheckFileExists = true,
         };
-        return dialog.ShowDialog(owner) == true ? dialog.FileName : null;
+        return dialog.ShowDialog(Owner) == true ? dialog.FileName : null;
     }
 
     public bool Confirm(string message) =>
-        MessageBox.Show(owner, message, "ITDoku", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+        MessageBox.Show(Owner, message, "ITDoku", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
 
     public bool EditCompanyTemplate(CompanyTemplateViewModel template) =>
-        new CompanyTemplateWindow(template) { Owner = owner }.ShowDialog() == true;
+        new CompanyTemplateWindow(template) { Owner = Owner }.ShowDialog() == true;
 }
 
-/// <summary>Sichtbar, wenn der aktuelle Schritt dem Parameter entspricht.</summary>
+/// <summary>Visible when the current step matches the parameter.</summary>
 public sealed class StepVisibilityConverter : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
@@ -77,7 +81,7 @@ public sealed class StepVisibilityConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
-/// <summary>Schrittanzeige: "current", "done" oder "todo" für den Schritt im Parameter.</summary>
+/// <summary>Step indicator: "current", "done" or "todo" for the step in the parameter.</summary>
 public sealed class StepStateConverter : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
@@ -89,14 +93,14 @@ public sealed class StepStateConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
-/// <summary>Feste bool-Werte für CommandParameter in XAML.</summary>
+/// <summary>Fixed bool values for CommandParameter in XAML.</summary>
 public static class Boxes
 {
     public static readonly object True = true;
     public static readonly object False = false;
 }
 
-/// <summary>Meldung als Zeile wie in run.log.</summary>
+/// <summary>Message as a line like in run.log.</summary>
 public sealed class EventTextConverter : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
@@ -105,7 +109,7 @@ public sealed class EventTextConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
-/// <summary>Farbe einer Meldung; die Farben stehen im Leitstand-Design (Themes/Leitstand.xaml).</summary>
+/// <summary>Color of a message; the colors are in the Control Room design (Themes/ControlRoom.xaml).</summary>
 public sealed class LevelBrushConverter : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => ThemeBrush(value switch
@@ -128,15 +132,15 @@ public sealed class CheckStatusConverter : IValueConverter
     {
         ItDoku.Core.CheckStatus.Ok => "OK",
         ItDoku.Core.CheckStatus.Info => "Info",
-        ItDoku.Core.CheckStatus.Warning => "Warnung",
-        ItDoku.Core.CheckStatus.Error => "Fehler",
+        ItDoku.Core.CheckStatus.Warning => Tr("Warning"),
+        ItDoku.Core.CheckStatus.Error => Tr("Error"),
         _ => "",
     };
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
-/// <summary>Farbe des Prüfergebnisses der Vorabprüfung.</summary>
+/// <summary>Color of the preflight check result.</summary>
 public sealed class CheckStatusBrushConverter : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => LevelBrushConverter.ThemeBrush(value switch
@@ -150,7 +154,7 @@ public sealed class CheckStatusBrushConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
-/// <summary>Sichtbar bei 0 (Hinweis „noch keine …“), sonst ausgeblendet; mit Parameter "invert" umgekehrt.</summary>
+/// <summary>Visible at 0 (hint "no … yet"), otherwise hidden; reversed with the parameter "invert".</summary>
 public sealed class ZeroVisibilityConverter : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
@@ -159,7 +163,7 @@ public sealed class ZeroVisibilityConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
-/// <summary>Sichtbar nur mit Text: Leere Hinweiszeilen sollen keinen Platz belegen.</summary>
+/// <summary>Visible only with text: empty hint lines should not take up space.</summary>
 public sealed class TextVisibilityConverter : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
@@ -168,7 +172,7 @@ public sealed class TextVisibilityConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
-/// <summary>Umgekehrte Sichtbarkeit zu einem Wahrheitswert (z. B. Text statt Auswahlfeld, wenn die Plattform gesperrt ist).</summary>
+/// <summary>Inverse visibility of a boolean value (e.g. text instead of a selection box when the platform is fixed).</summary>
 public sealed class InverseBoolVisibilityConverter : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value is true ? Visibility.Collapsed : Visibility.Visible;

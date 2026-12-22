@@ -5,8 +5,8 @@ namespace ItDoku.Collectors.Windows;
 internal static class CimNamespaces
 {
     /// <summary>
-    /// Gibt es den Namespace (z. B. root\virtualization\v2)? Schritt für Schritt über __NAMESPACE, damit eine
-    /// fehlende Rolle ohne Fehlversuch und ohne Hinweis „Ungültiger Namespace“ übersprungen wird.
+    /// Does the namespace exist (e.g. root\virtualization\v2)? Step by step via __NAMESPACE, so that a missing role is skipped
+    /// without a failed attempt and without an "Invalid namespace" hint.
     /// </summary>
     public static bool Exists(ICimReader cim, string path)
     {

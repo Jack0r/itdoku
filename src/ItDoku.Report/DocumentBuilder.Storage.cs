@@ -4,7 +4,8 @@ using static ItDoku.Report.Fmt;
 
 namespace ItDoku.Report;
 
-/// <summary>Kapitel Speichersysteme (SNMP): NAS mit Herstellerprofil (Synology, QNAP), dazu Volumes aus HOST-RESOURCES.</summary>
+/// <summary>Storage systems chapter (SNMP): NAS with vendor profile (Synology, QNAP), plus volumes from
+/// HOST-RESOURCES.</summary>
 public static partial class DocumentBuilder
 {
     private static bool IsStorage(CollectorOutput o) => o.Collector == "snmp" && Str(o.Data["snmp"], "class") == "storage";
@@ -13,8 +14,8 @@ public static partial class DocumentBuilder
     {
         var read = outputs.Where(IsStorage).OrderBy(SnmpTitle, StringComparer.OrdinalIgnoreCase).ToList();
         if (read.Count == 0) return null;
-        var section = new Section("Speichersysteme (SNMP)");
-        section.Paragraph(read.Count == 1 ? "1 Speichersystem über SNMP gelesen." : $"{read.Count} Speichersysteme über SNMP gelesen.");
+        var section = new Section(Tr("Storage systems (SNMP)"));
+        section.Paragraph(read.Count == 1 ? Tr("1 storage system read via SNMP.") : Tr($"{read.Count} storage systems read via SNMP."));
         AddV2cNote(section, read);
         var duplicateTitles = read.GroupBy(SnmpTitle, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1)
             .Select(g => g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -28,14 +29,14 @@ public static partial class DocumentBuilder
 
         var messages = read.Where(o => o.Errors.Count + o.Warnings.Count > 0).ToList();
         if (messages.Count > 0)
-            section.Sub("Hinweise zur Abfrage").Table(["System", "Hinweis"],
+            section.Sub(Tr("Query notes")).Table(["System", Tr("Note")],
                 messages.Select(o => (IReadOnlyList<string>)[SnmpTitle(o), string.Join("; ", o.Errors.Concat(o.Warnings))]));
         return section;
     }
 
-    /// <summary>Volumes aus hrStorageTable (nur bei Speichersystemen gelesen).</summary>
+    /// <summary>Volumes from hrStorageTable (only read for storage systems).</summary>
     private static void AddHostStorage(Section s, JsonNode snmp) =>
-        AddIfFilled(s, "Datenträger (HOST-RESOURCES)", sub => sub.Table(["Datenträger", "Art", "Größe", "Belegt", "Belegt %"],
+        AddIfFilled(s, Tr("Volumes (HOST-RESOURCES)"), sub => sub.Table([Tr("Disks"), Tr("Kind"), Tr("Size"), Tr("Used"), Tr("Used %")],
             Rows(snmp, "storage").Select(v =>
             {
                 var size = Num(v, "sizeBytes");
@@ -43,7 +44,7 @@ public static partial class DocumentBuilder
                 return (IReadOnlyList<string>)
                 [
                     Str(v, "description") ?? Str(v, "index") ?? "", Str(v, "kind") ?? "", Bytes(size), Bytes(used),
-                    size is > 0 && used is { } u ? $"{(u * 100 / size.Value).ToString("0", De)} %" : "",
+                    size is > 0 && used is { } u ? $"{(u * 100 / size.Value).ToString("0", Texts.Culture)} %" : "",
                 ];
             })));
 }

@@ -5,9 +5,9 @@ using ItDoku.Tests.Support;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Nachgebautes NetApp-ONTAP-System (REST an 443): Basic bei jeder Anfrage, Antworten nach der REST-Referenz von ONTAP;
-/// anonymisiert. Es beachtet „fields“ bewusst nicht und schickt Lockvögel mit (Kennwort-Hash am Konto, Kennwort der AD-Domäne an
-/// der SVM, SNMP-Community, Schlüssel), damit die Tests zeigen, dass der Leser nur benannte Felder übernimmt.
+/// Simulated NetApp ONTAP system (REST on 443): Basic on every request, responses follow the ONTAP REST reference; anonymized.
+/// It deliberately ignores "fields" and sends decoys along (password hash on the account, AD domain password on the SVM, SNMP
+/// community, keys) so the tests show that the reader takes over only named fields.
 /// </summary>
 internal sealed class OntapFake
 {
@@ -21,10 +21,10 @@ internal sealed class OntapFake
     public ConcurrentQueue<(string Method, string Path, string Query, string Raw)> Requests { get; } = new();
     public ConcurrentQueue<string> Responses { get; } = new();
 
-    /// <summary>Eigene Antwort je Pfad ohne /api/ (z. B. „storage/volumes“); null heißt die normale Antwort.</summary>
+    /// <summary>Custom response per path without /api/ (e.g. "storage/volumes"); null means the normal response.</summary>
     public Func<string, string?>? Override { get; set; }
 
-    /// <summary>Ab der wievielten Anfrage (1 = erste) das Konto mit 401 abgelehnt wird; 0 = nie.</summary>
+    /// <summary>From which request on (1 = first) the account is rejected with 401; 0 = never.</summary>
     public int RejectFrom { get; set; }
 
     public string Respond(string raw)

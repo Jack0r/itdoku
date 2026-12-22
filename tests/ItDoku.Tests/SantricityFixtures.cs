@@ -5,10 +5,10 @@ using ItDoku.Tests.Support;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Nachgebauter Controller einer Lenovo DE / NetApp E-Series mit eingebetteten SANtricity Web Services (HTTPS): GET
-/// /devmgr/utils/about ohne Anmeldung, alles andere nur mit Basic (sonst 401). Listen als nackte JSON-Arrays, Größen teils als Text
-/// aus Ziffern (wie laut SDK bei capacity und usableCapacity). Antworten nach SDK und Ansible-Collection, anonymisiert. Lockvögel:
-/// CHAP-Daten der Initiatoren, Metadaten der Volumes, Objektdaten der Ausfälle und Texte in Fehlerantworten.
+/// Simulated controller of a Lenovo DE / NetApp E-Series with embedded SANtricity Web Services (HTTPS): GET /devmgr/utils/about
+/// without logon, everything else only with Basic (otherwise 401). Lists as bare JSON arrays, sizes partly as text of digits
+/// (as per the SDK for capacity and usableCapacity). Responses per SDK and Ansible collection, anonymized. Decoys: CHAP data of
+/// the initiators, volume metadata, object data of the failures and texts in error responses.
 /// </summary>
 internal sealed class SantricityFake
 {
@@ -31,10 +31,11 @@ internal sealed class SantricityFake
     public ConcurrentQueue<(string Method, string Path, string Query, string Raw)> Requests { get; } = new();
     public ConcurrentQueue<string> Responses { get; } = new();
 
-    /// <summary>Eigene Antwort je Endpunkt (Pfad ohne /devmgr/v2/storage-systems/1/, dazu „about“, „systems“ und „firmware“); null heißt die normale.</summary>
+    /// <summary>Custom response per endpoint (path without /devmgr/v2/storage-systems/1/, plus "about", "systems" and
+    /// "firmware"); null means the normal one.</summary>
     public Func<string, string?>? Override { get; set; }
 
-    /// <summary>Ab der wievielten Anfrage (1 = Erkennung) jede angemeldete Anfrage mit 401 abgelehnt wird; 0 = nie.</summary>
+    /// <summary>From which request on (1 = detection) every authenticated request is rejected with 401; 0 = never.</summary>
     public int RejectFrom { get; set; }
 
     public string SystemWwn { get; set; } = Wwn;
@@ -161,7 +162,7 @@ internal sealed class SantricityFake
     internal static string Json(int status, string body) =>
         TestHttpServer.Response(status, body, ["Content-Type: application/json"]);
 
-    /// <summary>Fehlerantwort wie bei SANtricity; der Text ist ein Lockvogel (ITDoku übernimmt nur „retcode“).</summary>
+    /// <summary>Error response as with SANtricity; the text is a decoy (ITDoku only takes over "retcode").</summary>
     internal static string Error(int status, string retcode) =>
         Json(status, $$$"""{"errorMessage":"ZZZQA-echo-geheim","localizedMessage":"ZZZQA-echo-geheim","retcode":"{{{retcode}}}","codeType":"devicemgrerror"}""");
 }

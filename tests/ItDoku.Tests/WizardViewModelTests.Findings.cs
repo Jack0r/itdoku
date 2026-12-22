@@ -5,7 +5,7 @@ using ItDoku.ViewModels;
 
 namespace ItDoku.Tests;
 
-/// <summary>Karte „Befunde“ im Schritt „Redaktion“: Entscheidungen, eigene Befunde, Schwellen und Neuberechnen.</summary>
+/// <summary>"Findings" card in the "Edit document" step: decisions, own findings, thresholds and recalculation.</summary>
 public sealed partial class WizardViewModelTests
 {
     private static CollectorOutput RedactionSmb1(string target, string name, string serial)
@@ -25,7 +25,7 @@ public sealed partial class WizardViewModelTests
         try
         {
             var run = RedactionRun(root, RedactionSmb1("192.0.2.10", "zzzqa-srv01", "ZZZQA-SN-1"), RedactionSmb1("192.0.2.11", "zzzqa-srv02", "ZZZQA-SN-2"));
-            // Entscheidung zu einem Vorschlag, den dieser Lauf nicht hat: muss das Speichern überstehen.
+            // Decision on a suggestion this run does not have: must survive saving.
             CustomerRedactions.Update(root, "ZZZ QA Kunde", r =>
                 r.Findings.Add(new FindingChoice { Key = "smb1|zzzqa-alt|server", Decision = FindingDecision.Rejected }));
             vm.RunDirectory = run;
@@ -46,7 +46,7 @@ public sealed partial class WizardViewModelTests
             FindingOf(vm, "zzzqa-srv02").State = FindingState.Reject;
             vm.AddManualFindingCommand.Execute(null);
             vm.ManualFindings[0].Text = "ZZZ QA eigener Befund";
-            vm.AddManualFindingCommand.Execute(null); // ohne Text: wird nicht gespeichert
+            vm.AddManualFindingCommand.Execute(null); // without text: not saved
             vm.RedactionThresholds.Single(t => t.Label == "Snapshot-Alter").Value = "14";
             await vm.SaveRedactionCommand.ExecuteAsync(null);
 
@@ -64,13 +64,13 @@ public sealed partial class WizardViewModelTests
             var accepted = saved.Finding(srv01.Key)!;
             Assert.Equal(FindingDecision.Accepted, accepted.Decision);
             Assert.Equal("ZZZ QA eigene Empfehlung", accepted.Recommendation);
-            Assert.Null(accepted.Priority); // unverändert: gilt die Priorität der Regel
+            Assert.Null(accepted.Priority); // unchanged: the rule's priority applies
             Assert.Equal("ZZZ QA eigener Befund", Assert.Single(saved.ManualFindings).Text);
             Assert.Equal(14, saved.Thresholds.SnapshotDays);
             Assert.All(vm.RedactionFindings, f => Assert.False(f.IsNew));
 
-            // Zurück auf „offen“: Die Entscheidung verschwindet, die zum fremden Vorschlag bleibt.
-            // Nach dem Speichern ist die Liste neu berechnet: den Eintrag neu holen; die Entscheidung ist erhalten.
+            // Back to "open": the decision disappears, the one on the foreign suggestion stays.
+            // After saving, the list is recalculated: fetch the entry anew; the decision is retained.
             srv01 = FindingOf(vm, "zzzqa-srv01");
             Assert.Equal(FindingState.Accept, srv01.State);
             Assert.Equal("ZZZ QA eigene Empfehlung", srv01.Recommendation);
@@ -100,14 +100,14 @@ public sealed partial class WizardViewModelTests
             var windows = vm.RedactionChapters.Single(c => c.Id == DocumentBuilder.Chapters.Windows);
             windows.Hidden = true;
             Assert.All(vm.RedactionFindings, f => Assert.True(f.ChapterHidden));
-            // Neu aufgebaute Einträge tragen die Markierung ebenfalls.
+            // Rebuilt entries carry the mark too.
             await vm.RecalculateFindingsCommand.ExecuteAsync(null);
             Assert.Equal(2, vm.RedactionFindings.Count);
             Assert.All(vm.RedactionFindings, f => Assert.True(f.ChapterHidden));
-            windows.Hidden = false; // Gegenprobe
+            windows.Hidden = false; // Counter-check
             Assert.All(vm.RedactionFindings, f => Assert.False(f.ChapterHidden));
 
-            // Gerät ausgeblendet und gespeichert, ohne neu zu berechnen: Die Liste folgt dem gespeicherten Stand.
+            // Device hidden and saved, without recalculating: the list follows the saved state.
             FindingOf(vm, "zzzqa-srv02").State = FindingState.Reject;
             vm.RedactionDevices.Single(d => d.Label.Contains("zzzqa-srv01", StringComparison.OrdinalIgnoreCase)).Hidden = true;
             await vm.SaveRedactionCommand.ExecuteAsync(null);
@@ -130,14 +130,14 @@ public sealed partial class WizardViewModelTests
             var run = RedactionRun(root, RedactionSmb1("192.0.2.10", "zzzqa-srv01", "ZZZQA-SN-1"));
             vm.RunDirectory = run;
             await vm.OpenRedactionCommand.ExecuteAsync(null);
-            // Word-Dokument „bearbeitet“ (deutlich jünger als die HTML-Fassung): Speichern würde nachfragen.
+            // Word document "edited" (noticeably newer than the HTML version): saving would ask.
             var (word, _) = ReportWriter.MainFiles(run, "ZZZ QA Kunde", RedactionDate);
             File.SetLastWriteTimeUtc(word, DateTime.UtcNow.AddHours(1));
             vm.RedactionThresholds.Single(t => t.Label == "Snapshot-Alter").Value = "-5";
             await vm.SaveRedactionCommand.ExecuteAsync(null);
             Assert.StartsWith("Nicht gespeichert: Snapshot-Alter", vm.RedactionStatus, StringComparison.Ordinal);
             Assert.Empty(shell.Confirmations);
-            // Gegenprobe: gültig fragt es wegen des bearbeiteten Dokuments nach.
+            // Counter-check: valid, it asks because of the edited document.
             vm.RedactionThresholds.Single(t => t.Label == "Snapshot-Alter").Value = "14";
             await vm.SaveRedactionCommand.ExecuteAsync(null);
             Assert.Single(shell.Confirmations);
@@ -165,16 +165,16 @@ public sealed partial class WizardViewModelTests
             await vm.RecalculateFindingsCommand.ExecuteAsync(null);
             Assert.StartsWith("Neu berechnet", vm.FindingsStatus, StringComparison.Ordinal);
             Assert.DoesNotContain(vm.RedactionFindings, f => f.Text.Contains("zzzqa-srv01", StringComparison.OrdinalIgnoreCase));
-            // Noch nicht gespeicherte Entscheidung bleibt beim Neuberechnen.
+            // A not yet saved decision stays when recalculating.
             Assert.Equal(FindingState.Reject, FindingOf(vm, "zzzqa-srv02").State);
             Assert.Equal(FindingPriority.Low, FindingOf(vm, "zzzqa-srv02").Priority);
 
-            // Gegenprobe: wieder eingeblendet ist der Vorschlag zurück (offen: nicht gespeichert).
+            // Counter-check: shown again, the suggestion is back (open: not saved).
             vm.RedactionDevices.Single(d => d.Label.Contains("zzzqa-srv01", StringComparison.OrdinalIgnoreCase)).Hidden = false;
             await vm.RecalculateFindingsCommand.ExecuteAsync(null);
             Assert.Equal(FindingState.Open, FindingOf(vm, "zzzqa-srv01").State);
 
-            // Ungültige Schwelle: nicht berechnet, nicht gespeichert.
+            // Invalid threshold: not calculated, not saved.
             var file = CustomerRedactions.PathIn(RunStore.CustomerDirectory(root, "ZZZ QA Kunde"));
             Assert.False(File.Exists(file));
             vm.RedactionThresholds.Single(t => t.Label == "Freier Platz").Value = "abc";
@@ -184,7 +184,7 @@ public sealed partial class WizardViewModelTests
             await vm.SaveRedactionCommand.ExecuteAsync(null);
             Assert.StartsWith("Nicht gespeichert: Freier Platz", vm.RedactionStatus, StringComparison.Ordinal);
             Assert.False(File.Exists(file));
-            // Positivkontrolle: gültig wird gespeichert.
+            // Positive control: a valid one is saved.
             vm.RedactionThresholds.Single(t => t.Label == "Freier Platz").Value = "20";
             await vm.SaveRedactionCommand.ExecuteAsync(null);
             Assert.StartsWith("Gespeichert", vm.RedactionStatus, StringComparison.Ordinal);

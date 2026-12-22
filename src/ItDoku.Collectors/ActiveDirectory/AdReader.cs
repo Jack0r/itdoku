@@ -5,16 +5,16 @@ using static ItDoku.Collectors.ActiveDirectory.AdValues;
 
 namespace ItDoku.Collectors.ActiveDirectory;
 
-/// <summary>Grunddaten eines DC aus RootDSE.</summary>
+/// <summary>Basic data of a DC from RootDSE.</summary>
 internal sealed record RootDse(string DomainDn, string ForestDn, string ConfigDn, string SchemaDn, IReadOnlyList<string> NamingContexts);
 
 /// <summary>
-/// Liest Active Directory über <see cref="ILdapReader"/>. Jede Methode ist eine Abfragegruppe und liefert JSON
-/// für die Rohdaten. Es werden nur benannte, harmlose Attribute gelesen (Sperrliste in SafeLdap).
+/// Reads Active Directory via <see cref="ILdapReader"/>. Each method is a query group and returns JSON for the raw data. Only
+/// named, harmless attributes are read (block list in SafeLdap).
 /// </summary>
 internal static class AdReader
 {
-    /// <summary>Konten ohne Anmeldung seit so vielen Tagen gelten als inaktiv (steht mit in den Rohdaten).</summary>
+    /// <summary>Accounts without a logon for this many days count as inactive (also recorded in the raw data).</summary>
     public const int InactiveDays = 90;
 
     private const string InChain = "1.2.840.113556.1.4.1941";
@@ -27,13 +27,13 @@ internal static class AdReader
             "defaultNamingContext", "configurationNamingContext", "schemaNamingContext", "rootDomainNamingContext", "namingContexts",
             "dnsHostName", "dsServiceName", "domainFunctionality", "forestFunctionality", "domainControllerFunctionality",
             "isGlobalCatalogReady", "isSynchronized",
-        ]).SingleOrDefault() ?? throw new InvalidOperationException($"{ldap.Server}: RootDSE nicht lesbar");
+        ]).SingleOrDefault() ?? throw new InvalidOperationException(Tr($"{ldap.Server}: RootDSE not readable"));
         var domain = e.String("defaultNamingContext");
         var forest = e.String("rootDomainNamingContext");
         var config = e.String("configurationNamingContext");
         var schema = e.String("schemaNamingContext");
         if (domain is null || forest is null || config is null || schema is null)
-            throw new InvalidOperationException($"{ldap.Server}: kein Domänencontroller (RootDSE ohne Namenskontexte)");
+            throw new InvalidOperationException(Tr($"{ldap.Server}: not a domain controller (RootDSE without naming contexts)"));
         var json = new JsonObject
         {
             ["dnsHostName"] = e.String("dnsHostName"),
@@ -52,9 +52,9 @@ internal static class AdReader
     }
 
     /// <summary>
-    /// Eingehende Replikationspartner dieses DC je Namenskontext (wie „repadmin /showrepl“). Ein nicht lesbarer
-    /// Namenskontext oder ein unlesbarer Eintrag wird als Hinweis gemeldet, nie still ausgelassen: Sonst sähe eine
-    /// gestörte Replikation vollständig aus.
+    /// Inbound replication partners of this DC per naming context (like "repadmin /showrepl"). A naming context that cannot be
+    /// read or an unreadable entry is reported as a note, never silently omitted: otherwise broken replication would look
+    /// complete.
     /// </summary>
     public static JsonArray ReadReplication(ILdapReader ldap, RootDse root, ICollection<string> warnings)
     {
@@ -68,7 +68,7 @@ internal static class AdReader
             }
             catch (Exception ex) when (!Engine.CollectContext.IsFatal(ex))
             {
-                warnings.Add($"Replikation für {nc} nicht lesbar: {ex.Message}");
+                warnings.Add(Tr($"Replication for {nc} not readable: {ex.Message}"));
                 continue;
             }
             var invalid = 0;
@@ -77,7 +77,7 @@ internal static class AdReader
                 if (ReplicationNeighbor(xml) is { } n) result.Add(n);
                 else invalid++;
             }
-            if (invalid > 0) warnings.Add($"Replikation für {nc}: {invalid} Partnereinträge nicht auswertbar");
+            if (invalid > 0) warnings.Add(Tr($"Replication for {nc}: {invalid} partner entries could not be evaluated"));
         }
         return result;
     }
@@ -136,7 +136,7 @@ internal static class AdReader
             }).ToArray());
     }
 
-    /// <summary>Alle DCs der Gesamtstruktur aus der Standortkonfiguration (Server + NTDS-Einstellungen).</summary>
+    /// <summary>All DCs of the forest from the site configuration (server + NTDS settings).</summary>
     public static JsonArray ReadDomainControllers(ILdapReader ldap, RootDse root)
     {
         var sites = $"CN=Sites,{root.ConfigDn}";
@@ -146,7 +146,7 @@ internal static class AdReader
         var result = new JsonArray();
         foreach (var s in servers.OrderBy(s => s.String("cn"), StringComparer.OrdinalIgnoreCase))
         {
-            // Server ohne NTDS-Einstellungen sind keine DCs (z. B. Reste nach einer Herabstufung).
+            // Servers without NTDS settings are not DCs (e.g. leftovers after a demotion).
             if (!dsas.TryGetValue($"CN=NTDS Settings,{s.DistinguishedName}", out var dsa)) continue;
             result.Add(new JsonObject
             {
@@ -171,7 +171,8 @@ internal static class AdReader
                 ["enabled"] = f.Values("msDS-EnabledFeatureBL").Count > 0,
             }).ToArray());
 
-    /// <summary>Ob das LAPS-Schema vorhanden ist (alt und Windows LAPS); gelesen wird nur der Schemaeintrag der Ablaufzeit.</summary>
+    /// <summary>Whether the LAPS schema is present (legacy and Windows LAPS); only the schema entry of the expiration time is
+    /// read.</summary>
     public static JsonObject ReadLapsSchema(ILdapReader ldap, RootDse root)
     {
         var names = ldap.Search(root.SchemaDn, "(|(lDAPDisplayName=ms-Mcs-AdmPwdExpirationTime)(lDAPDisplayName=msLAPS-PasswordExpirationTime))",
@@ -191,7 +192,7 @@ internal static class AdReader
             "objectSid", "msDS-Behavior-Version", "fSMORoleOwner", "whenCreated", "ms-DS-MachineAccountQuota",
             "minPwdLength", "pwdHistoryLength", "maxPwdAge", "minPwdAge", "pwdProperties",
             "lockoutThreshold", "lockoutDuration", "lockOutObservationWindow", "gPLink", "gPOptions",
-        ]).SingleOrDefault() ?? throw new InvalidOperationException($"Domänenobjekt {root.DomainDn} nicht lesbar");
+        ]).SingleOrDefault() ?? throw new InvalidOperationException(Tr($"Domain object {root.DomainDn} not readable"));
         var rid = ldap.Search($"CN=RID Manager$,CN=System,{root.DomainDn}", "(objectClass=*)", LdapScope.Base, ["fSMORoleOwner"]).SingleOrDefault();
         var infra = ldap.Search($"CN=Infrastructure,{root.DomainDn}", "(objectClass=*)", LdapScope.Base, ["fSMORoleOwner"]).SingleOrDefault();
         var crossRef = ldap.Search($"CN=Partitions,{root.ConfigDn}", $"(&(objectClass=crossRef)(nCName={Escape(root.DomainDn)}))", LdapScope.OneLevel, ["nETBIOSName"]).FirstOrDefault();
@@ -228,7 +229,8 @@ internal static class AdReader
         };
     }
 
-    /// <summary>Feingranulare Kennwortrichtlinien. Ohne Rechte auf den Container liefert AD still nichts (Hinweis im Dokument).</summary>
+    /// <summary>Fine-grained password policies. Without permissions on the container, AD silently returns nothing (note in the
+    /// document).</summary>
     public static JsonArray ReadFineGrainedPolicies(ILdapReader ldap, RootDse root) =>
         new(ldap.Search($"CN=Password Settings Container,CN=System,{root.DomainDn}", "(objectClass=msDS-PasswordSettings)", LdapScope.OneLevel,
             [
@@ -239,7 +241,7 @@ internal static class AdReader
             .OrderBy(p => p.Long("msDS-PasswordSettingsPrecedence"))
             .Select(p =>
             {
-                // Spalten wie bei der Domänenrichtlinie, damit beide vergleichbar sind.
+                // Columns as for the domain policy, so that both are comparable.
                 var o = new JsonObject
                 {
                     ["name"] = p.String("cn"),
@@ -249,7 +251,7 @@ internal static class AdReader
                     ["complexity"] = Bool(p.String("msDS-PasswordComplexityEnabled")),
                     ["reversibleEncryption"] = Bool(p.String("msDS-PasswordReversibleEncryptionEnabled")),
                     ["lockoutThreshold"] = p.Long("msDS-LockoutThreshold"),
-                    // Kann direkt Benutzer nennen (dann Personennamen): Hinweis im Dokument.
+                    // Can name users directly (then personal names): note in the document.
                     ["appliesTo"] = new JsonArray(p.Strings("msDS-PSOAppliesTo").Select(FirstValue).Select(x => (JsonNode?)x).ToArray()),
                 };
                 SetInterval(o, "maxAgeMinutes", p.Long("msDS-MaximumPasswordAge"));
@@ -280,7 +282,7 @@ internal static class AdReader
             .Select(o => (JsonNode)new JsonObject
             {
                 ["dn"] = o.DistinguishedName,
-                // "OU=B,OU=A,DC=…" → "A / B", wie in der Verwaltungskonsole von oben nach unten.
+                // "OU=B,OU=A,DC=…" → "A / B", top-down as in the management console.
                 ["path"] = string.Join(" / ", DnParts(o.DistinguishedName).Where(p => p.Type.Equals("OU", StringComparison.OrdinalIgnoreCase)).Select(p => p.Value).Reverse()),
                 ["name"] = o.String("name"),
                 ["description"] = o.String("description"),
@@ -299,7 +301,7 @@ internal static class AdReader
                 {
                     ["guid"] = g.String("cn")?.ToUpperInvariant(),
                     ["name"] = g.String("displayName"),
-                    // 0 = aktiv, 1 = Benutzerteil deaktiviert, 2 = Computerteil deaktiviert, 3 = ganz deaktiviert
+                    // 0 = active, 1 = user part disabled, 2 = computer part disabled, 3 = fully disabled
                     ["flags"] = g.Long("flags"),
                     ["userVersion"] = version >> 16,
                     ["computerVersion"] = version & 0xFFFF,
@@ -310,8 +312,8 @@ internal static class AdReader
             }).ToArray());
 
     /// <summary>
-    /// Privilegierte Gruppen über ihre festen SIDs (sprachunabhängig, auch bei umbenannten Gruppen) und DnsAdmins
-    /// (ohne feste RID) über den Namen. Mitglieder: effektiv, also auch über verschachtelte Gruppen.
+    /// Privileged groups by their fixed SIDs (language-independent, also for renamed groups) and DnsAdmins (without a fixed
+    /// RID) by name. Members: effective, i.e. also through nested groups.
     /// </summary>
     public static JsonArray ReadPrivilegedGroups(ILdapReader ldap, RootDse root, string? domainSid)
     {
@@ -319,7 +321,7 @@ internal static class AdReader
         if (domainSid is not null)
         {
             sids.AddRange(new[] { 512, 520, 525, 526 }.Select(rid => $"{domainSid}-{rid}"));
-            // Organisations-, Schema- und Organisationsschlüssel-Admins gibt es nur in der Stammdomäne.
+            // Enterprise, Schema and Enterprise Key Admins exist only in the forest root domain.
             if (root.DomainDn.Equals(root.ForestDn, StringComparison.OrdinalIgnoreCase))
                 sids.AddRange(new[] { 518, 519, 527 }.Select(rid => $"{domainSid}-{rid}"));
         }
@@ -332,8 +334,8 @@ internal static class AdReader
         {
             var sid = Sid(g.Bytes("objectSid"));
             var members = ldap.Search(root.DomainDn, $"(memberOf:{InChain}:={Escape(g.DistinguishedName)})", LdapScope.Subtree, memberAttributes).ToList();
-            // memberOf kennt die primäre Gruppe nicht: Ein Konto mit primaryGroupID 512 ist Domänen-Admin, ohne in
-            // "member" zu stehen (bekannte Verschleierung). Für Domänengruppen deshalb zusätzlich danach suchen.
+            // memberOf does not know the primary group: an account with primaryGroupID 512 is a domain admin without being
+            // in "member" (a known way of hiding it). So search for that as well for domain groups.
             if (domainSid is not null && sid is not null && sid.StartsWith(domainSid + "-", StringComparison.OrdinalIgnoreCase)
                 && long.TryParse(sid[(domainSid.Length + 1)..], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var rid))
             {
@@ -345,7 +347,7 @@ internal static class AdReader
             {
                 ["name"] = g.String("sAMAccountName"),
                 ["sid"] = sid,
-                // Protected Users verleiht keine Rechte, sondern schützt: im Dokument getrennt ausweisen.
+                // Protected Users grants no permissions but protects: show it separately in the document.
                 ["protective"] = sid is not null && sid.EndsWith("-525", StringComparison.Ordinal),
                 ["members"] = new JsonArray(members
                     .OrderBy(m => m.String("sAMAccountName") ?? m.String("cn"), StringComparer.OrdinalIgnoreCase)
@@ -364,10 +366,10 @@ internal static class AdReader
 
     private static string MemberType(IReadOnlyList<string> classes) =>
         classes.Contains("computer", StringComparer.OrdinalIgnoreCase) ? "Computer"
-        : classes.Contains("group", StringComparer.OrdinalIgnoreCase) ? "Gruppe"
-        : classes.Contains("foreignSecurityPrincipal", StringComparer.OrdinalIgnoreCase) ? "fremde Domäne"
-        : classes.Contains("msDS-GroupManagedServiceAccount", StringComparer.OrdinalIgnoreCase) || classes.Contains("msDS-ManagedServiceAccount", StringComparer.OrdinalIgnoreCase) ? "Dienstkonto"
-        : "Benutzer";
+        : classes.Contains("group", StringComparer.OrdinalIgnoreCase) ? Tr("Group")
+        : classes.Contains("foreignSecurityPrincipal", StringComparer.OrdinalIgnoreCase) ? Tr("Foreign domain")
+        : classes.Contains("msDS-GroupManagedServiceAccount", StringComparer.OrdinalIgnoreCase) || classes.Contains("msDS-ManagedServiceAccount", StringComparer.OrdinalIgnoreCase) ? Tr("Service account")
+        : Tr("User");
 
     public static IReadOnlyList<LdapEntry> SearchUsers(ILdapReader ldap, RootDse root) =>
         ldap.Search(root.DomainDn, "(&(objectCategory=person)(objectClass=user))", LdapScope.Subtree,
@@ -381,8 +383,8 @@ internal static class AdReader
         ]);
 
     /// <summary>
-    /// Inaktiv: aktiviert und seit <see cref="InactiveDays"/> Tagen keine Anmeldung; nie angemeldete Konten nur, wenn sie
-    /// älter sind (ein gestern angelegtes Konto ist nicht inaktiv). lastLogonTimestamp hinkt bis zu 14 Tage nach.
+    /// Inactive: enabled and no logon for <see cref="InactiveDays"/> days; accounts that never logged on only if they are older
+    /// (an account created yesterday is not inactive). lastLogonTimestamp lags by up to 14 days.
     /// </summary>
     private static bool IsInactive(LdapEntry e, DateTimeOffset cutoff)
     {
@@ -392,7 +394,7 @@ internal static class AdReader
         return GeneralizedTime(e.String("whenCreated")) is { } created && created < cutoff;
     }
 
-    /// <summary>Benutzerstatistik und die Namenslisten (inaktiv, Kennwort läuft nie ab), nur aktivierte Konten.</summary>
+    /// <summary>User statistics and the name lists (inactive, password never expires), enabled accounts only.</summary>
     public static JsonObject UserStatistics(IReadOnlyList<LdapEntry> users, DateTimeOffset now)
     {
         var cutoff = now.AddDays(-InactiveDays);
@@ -425,12 +427,13 @@ internal static class AdReader
         };
     }
 
-    /// <summary>Computerstatistik: Betriebssysteme, inaktive Konten, LAPS-Abdeckung (nur Ablaufzeit vorhanden ja/nein).</summary>
+    /// <summary>Computer statistics: operating systems, inactive accounts, LAPS coverage (only whether an expiration time is
+    /// present yes/no).</summary>
     public static JsonObject ComputerStatistics(IReadOnlyList<LdapEntry> computers, DateTimeOffset now)
     {
         var cutoff = now.AddDays(-InactiveDays);
         var enabled = computers.Where(c => !Has(c, UacDisabled)).ToList();
-        // DCs (primäre Gruppe 516, RODC 521) haben kein LAPS-Konto: aus der Abdeckung herausrechnen.
+        // DCs (primary group 516, RODC 521) have no LAPS account: leave them out of the coverage.
         var members = enabled.Where(c => c.Long("primaryGroupID") is not (516 or 521)).ToList();
         return new JsonObject
         {
@@ -441,10 +444,10 @@ internal static class AdReader
             ["lapsEligible"] = members.Count,
             ["lapsLegacy"] = members.Count(c => c.Values("ms-Mcs-AdmPwdExpirationTime").Count > 0),
             ["lapsWindows"] = members.Count(c => c.Values("msLAPS-PasswordExpirationTime").Count > 0),
-            // Während einer Umstellung können beide gesetzt sein: jeden Computer nur einmal zählen.
+            // During a migration both can be set: count each computer only once.
             ["lapsAny"] = members.Count(c => c.Values("ms-Mcs-AdmPwdExpirationTime").Count > 0 || c.Values("msLAPS-PasswordExpirationTime").Count > 0),
             ["operatingSystems"] = new JsonArray(enabled
-                .GroupBy(c => c.String("operatingSystem") ?? "(unbekannt)", StringComparer.OrdinalIgnoreCase)
+                .GroupBy(c => c.String("operatingSystem") ?? Tr("(unknown)"), StringComparer.OrdinalIgnoreCase)
                 .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
                 .Select(g => (JsonNode)new JsonObject { ["name"] = g.Key, ["count"] = g.Count() }).ToArray()),
             ["inactive"] = new JsonArray(enabled.Where(c => IsInactive(c, cutoff))
@@ -459,8 +462,8 @@ internal static class AdReader
     }
 
     /// <summary>
-    /// Hinweise auf Entra Connect / Cloud Sync: deren Dienstkonten im lokalen AD (keine Cloudabfrage).
-    /// Nicht "Sync_*": Diese Konten legt Entra Connect in Entra ID an, lokal träfe das Muster fremde Konten.
+    /// Signs of Entra Connect / Cloud Sync: their service accounts in the on-premises AD (no cloud query).
+    /// Not "Sync_*": Entra Connect creates those accounts in Entra ID, locally the pattern would hit unrelated accounts.
     /// </summary>
     public static JsonArray ReadEntraConnect(ILdapReader ldap, RootDse root) =>
         new(ldap.Search(root.DomainDn, "(|(sAMAccountName=MSOL_*)(sAMAccountName=AAD_*)(sAMAccountName=provAgentgMSA*))",

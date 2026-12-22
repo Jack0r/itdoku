@@ -9,55 +9,56 @@ using ItDoku.Transports.Http;
 namespace ItDoku.Collectors.Proxmox;
 
 /// <summary>
-/// Liest einen Proxmox-VE-Knoten und, wenn er zu einem Cluster gehört, den ganzen Cluster (die API jedes Knotens
-/// liefert alle). Ergebnis unter „proxmox“: Cluster, Knoten mit Netzwerk und Subscription, Storage, Gäste (VMs und
-/// Container) mit Platten, Netzwerkkarten und Snapshots, Sicherungs- und Replikationsjobs.
-/// Aus Konfigurationen werden nur fest benannte Felder übernommen: nie cipassword, sshkeys, args, hookscript, env.
+/// Reads a Proxmox VE node and, if it belongs to a cluster, the whole cluster (the API of each node returns all of it). Result
+/// under "proxmox": cluster, nodes with network and subscription, storage, guests (VMs and containers) with disks, network
+/// cards and snapshots, backup and replication jobs.
+/// Only fixed named fields are taken from configurations: never cipassword, sshkeys, args, hookscript, env.
 /// </summary>
 internal static partial class ProxmoxReader
 {
-    /// <summary>Schlüssel, unter dem der Auftrag, der einen Cluster gelesen hat, sich für die übrigen Knoten nennt.</summary>
+    /// <summary>Key under which the job that read a cluster names itself to the other nodes.</summary>
     internal const string ReadByKey = "proxmox.readBy";
 
-    /// <summary>Gäste mit Konfiguration und Snapshots (je zwei Anfragen); darüber nur die Übersicht aus der Ressourcenliste.</summary>
+    /// <summary>Guests with configuration and snapshots (two requests each); beyond that only the overview from the resource
+    /// list.</summary>
     internal const int MaxGuestDetails = 2000;
     internal const int MaxNodes = 64;
-    // Obergrenzen gegen ein Gerät, das endlose Listen schickt; echte Umgebungen liegen weit darunter.
+    // Upper limits against a device that sends endless lists; real environments are far below.
     internal const int MaxGuests = 10_000;
     internal const int MaxStorages = 4096;
     internal const int MaxSnapshotsPerGuest = 500;
     internal const int MaxInterfacesPerNode = 256;
     internal const int MaxJobs = 1000;
-    /// <summary>Namen aus der API in Hinweistexten (Proxmox erlaubt für Cluster höchstens 15 Zeichen).</summary>
+    /// <summary>Names from the API in hint texts (Proxmox allows at most 15 characters for clusters).</summary>
     private const int MaxNameInText = 64;
 
-    /// <summary>IPv6 in Klammern, eine Zonen-ID („fe80::1%12“) mit „%25“ wie in RFC 6874.</summary>
+    /// <summary>IPv6 in brackets, a zone ID ("fe80::1%12") with "%25" as in RFC 6874.</summary>
     internal static Uri BaseUri(string address, int port = ProxmoxFingerprints.Port) =>
         new($"https://{(address.Contains(':') ? $"[{address.Replace("%", "%25", StringComparison.Ordinal)}]" : address)}:{port}/api2/json/");
 
     public static async Task<JsonObject> ReadAsync(CollectContext ctx, CredentialProfile token, Uri baseUri, CancellationToken ct)
     {
-        // Geräte-Konten: Ein Token gilt nur in seinem Cluster; abgelehnt an einem anderen sperrt es nicht für den Lauf.
+        // Device accounts: a token is only valid in its cluster; being rejected by another one does not disable it for the run.
         using var http = new SafeHttp(ctx.Transport, HttpWritePolicy.ReadOnly, token, ctx.Target.Address, deviceAccounts: true);
         var api = new Api(http, baseUri, ct);
 
-        ctx.Step("Anmelden (API-Token)");
+        ctx.Step(Tr("Log on (API token)"));
         var version = await api.GetAsync("version").ConfigureAwait(false);
-        // Wie bei vSphere kein MarkAuthenticated: Das Zertifikat ist beim ersten Kontakt ungeprüft.
+        // As with vSphere, no MarkAuthenticated: the certificate is unverified on first contact.
         ctx.MarkLoginAccepted();
 
-        ctx.Step("Cluster-Zustand lesen");
+        ctx.Step(Tr("Read cluster state"));
         var status = Items(await api.GetAsync("cluster/status").ConfigureAwait(false)).ToList();
         var clusterEntry = status.FirstOrDefault(e => Str(e, "type") == "cluster");
-        // Sortiert vor dem Kürzen: Jeder Knoten desselben Clusters soll dieselben Einträge und damit denselben Schlüssel bilden.
+        // Sorted before truncating: every node of the same cluster should form the same entries and therefore the same key.
         var allNodes = status.Where(e => Str(e, "type") == "node" && NodeName(Str(e, "name")) is not null)
             .OrderBy(e => Str(e, "name"), StringComparer.OrdinalIgnoreCase).ToList();
         var nodeEntries = allNodes.Take(MaxNodes).ToList();
         var localNode = Str(nodeEntries.FirstOrDefault(e => Bool(e, "local") == true), "name");
         var clusterName = Str(clusterEntry, "name");
-        // Schlüssel für „schon gelesen“: Ein Cluster mit Name, Knotennamen und -adressen (gleich benannte Cluster beim selben
-        // Kunden sind selten, aber möglich); ein einzelner Server mit der Adresse, unter der er gefunden wurde, nicht mit
-        // seinem Namen: Zwei Einzelserver heißen ab Werk gern beide „pve“.
+        // Key for "already read": a cluster with name, node names and addresses (identically named clusters at the same
+        // customer are rare but possible); a single server with the address it was found at, not with its name: two standalone
+        // servers are often both called "pve" out of the box.
         var key = clusterName is not null
             ? "proxmox:cluster:" + clusterName + ":" + string.Join(",", nodeEntries.Select(e => Str(e, "name") + "=" + Str(e, "ip")))
             : "proxmox:node:" + ctx.Target.Address;
@@ -80,35 +81,35 @@ internal static partial class ProxmoxReader
                 ["quorate"] = Bool(clusterEntry, "quorate"),
                 ["configVersion"] = Num(clusterEntry, "version"),
             };
-            // Hier, nicht davor: Ein „anderweitig dokumentierter“ Auftrag soll den Hinweis nicht tragen.
-            if (allNodes.Count > MaxNodes) Warn(ctx, $"Mehr als {MaxNodes} Knoten: nur die ersten {MaxNodes} übernommen");
-            // Nur ein vollständiger Kern zählt als „gelesen“: Fehlt die Ressourcenliste, versucht es der nächste Knoten.
-            // Ebenso ohne Quorum: Ein abgetrennter Knoten meldet denselben Cluster, sieht die übrigen aber als offline;
-            // dann soll ein anderer Knoten lesen (im Dokument steht der bessere Stand).
+            // Here, not earlier: a job "documented elsewhere" should not carry the hint.
+            if (allNodes.Count > MaxNodes) Warn(ctx, Tr($"More than {MaxNodes} nodes: only the first {MaxNodes} included"));
+            // Only a complete core counts as "read": if the resource list is missing, the next node tries.
+            // The same without quorum: a separated node reports the same cluster but sees the others as offline; then another
+            // node should read (the document shows the better state).
             var complete = await ReadAllAsync(ctx, api, raw, nodeEntries).ConfigureAwait(false) && Bool(clusterEntry, "quorate") != false;
-            // Ersetzen: Nach einem verworfenen Versuch soll der Hinweis den Knoten nennen, der wirklich gelesen hat.
+            // Replace: after a discarded attempt, the hint should name the node that actually read.
             if (complete) ctx.Publish(ReadByKey, key, replace: true);
             return complete;
         }).ConfigureAwait(false);
 
         if (!read)
         {
-            // Ein anderer Auftrag hat diesen Cluster schon gelesen.
-            var reader = ctx.Published(ReadByKey).GetValueOrDefault(key) ?? "einen anderen Knoten";
+            // Another job has already read this cluster.
+            var reader = ctx.Published(ReadByKey).GetValueOrDefault(key) ?? Tr("another node");
             ctx.Output.Data.Clear();
             ctx.Output.Status = CollectStatus.Covered;
             ctx.Output.Warnings.Add(clusterName is not null
-                ? $"Wird über Cluster {Cut(clusterName)} ({reader}) dokumentiert (gleicher Proxmox-Cluster)"
-                : $"Wird über {reader} dokumentiert (gleicher Proxmox-Server)");
+                ? Tr($"Documented via cluster {Cut(clusterName)} ({reader}) (same Proxmox cluster)")
+                : Tr($"Documented via {reader} (same Proxmox server)"));
         }
         return raw;
     }
 
-    /// <returns><c>true</c>, wenn die Ressourcenliste gelesen wurde und es mindestens einen Knoten gibt.</returns>
+    /// <returns><c>true</c> if the resource list was read and there is at least one node.</returns>
     private static async Task<bool> ReadAllAsync(CollectContext ctx, Api api, JsonObject raw, List<JsonNode> nodeEntries)
     {
         List<JsonNode>? resources = null;
-        await ctx.SectionAsync("Ressourcen lesen", async () => resources = Items(await api.GetAsync("cluster/resources").ConfigureAwait(false)).ToList())
+        await ctx.SectionAsync(Tr("Read resources"), async () => resources = Items(await api.GetAsync("cluster/resources").ConfigureAwait(false)).ToList())
             .ConfigureAwait(false);
         var complete = resources is not null && nodeEntries.Count > 0;
         resources ??= [];
@@ -116,7 +117,7 @@ internal static partial class ProxmoxReader
         var nodes = new JsonArray();
         raw["nodes"] = nodes;
         var onlineNodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        // Einzelner Knoten ohne Cluster: Die Statusliste enthält nur ihn.
+        // Single node without cluster: the status list contains only it.
         foreach (var entry in nodeEntries)
         {
             var name = Str(entry, "name")!;
@@ -132,41 +133,41 @@ internal static partial class ProxmoxReader
                 ["uptimeSeconds"] = Num(resource, "uptime"),
             };
             nodes.Add(node);
-            // Ein ausgefallener Knoten antwortet nicht (die API leitet weiter und läuft in einen Fehler): nicht fragen,
-            // auch nicht nach seinen Gästen (siehe unten).
+            // A failed node does not answer (the API forwards and runs into an error): do not ask it, not about its guests
+            // either (see below).
             if (!online) continue;
             onlineNodes.Add(name);
-            await ctx.SectionAsync($"Knoten {name} lesen", async () =>
+            await ctx.SectionAsync(Tr($"Read node {name}"), async () =>
             {
                 var s = await api.GetAsync($"nodes/{name}/status").ConfigureAwait(false);
                 node["pveVersion"] = Str(s, "pveversion");
                 node["kernel"] = Str(s?["current-kernel"], "release") ?? Str(s, "kversion");
                 node["cpuModel"] = Str(s?["cpuinfo"], "model");
                 node["cpuSockets"] = Num(s?["cpuinfo"], "sockets");
-                // Proxmox nennt Kerne je Sockel; abgelegt wird wie bei vSphere die Summe (das Dokument teilt durch die Sockel).
+                // Proxmox reports cores per socket; as for vSphere the total is stored (the document divides by the sockets).
                 node["cpuCores"] = Num(s?["cpuinfo"], "cores") * (Num(s?["cpuinfo"], "sockets") ?? 1);
                 node["cpuThreads"] = Num(s?["cpuinfo"], "cpus");
                 node["memoryBytes"] = Num(s?["memory"], "total") ?? Num(resource, "maxmem");
                 node["bootMode"] = Str(s?["boot-info"], "mode");
             }).ConfigureAwait(false);
-            await ctx.SectionAsync($"Subscription von {name} lesen", async () =>
+            await ctx.SectionAsync(Tr($"Read subscription of {name}"), async () =>
             {
                 var s = await api.GetAsync($"nodes/{name}/subscription").ConfigureAwait(false);
                 node["subscription"] = new JsonObject
                 {
-                    // Proxmox schreibt „active“, ältere Versionen auch „Active“.
+                    // Proxmox writes "active", older versions also "Active".
                     ["status"] = Str(s, "status")?.ToLowerInvariant(),
                     ["level"] = Str(s, "level"),
                     ["product"] = Str(s, "productname"),
                     ["nextDueDate"] = Str(s, "nextduedate"),
-                    // Mit Sys.Audit kommt der volle Schlüssel: sofort gekürzt, nie vollständig abgelegt.
+                    // With Sys.Audit the full key is returned: truncated immediately, never stored in full.
                     ["keyEnd"] = Str(s, "key") is { } k ? CollectorText.MaskKey(k) : null,
                 };
             }).ConfigureAwait(false);
-            await ctx.SectionAsync($"Netzwerk von {name} lesen", async () =>
+            await ctx.SectionAsync(Tr($"Read network of {name}"), async () =>
             {
                 var interfaces = AtMost(ctx, Items(await api.GetAsync($"nodes/{name}/network").ConfigureAwait(false)), MaxInterfacesPerNode,
-                    $"Netzwerkschnittstellen an {name}");
+                    Tr($"network interfaces on {name}"));
                 node["network"] = new JsonArray(interfaces
                     .OrderBy(i => Str(i, "iface"), StringComparer.OrdinalIgnoreCase)
                     .Select(i => (JsonNode?)new JsonObject
@@ -174,7 +175,7 @@ internal static partial class ProxmoxReader
                         ["iface"] = Str(i, "iface"),
                         ["type"] = Str(i, "type"),
                         ["active"] = Bool(i, "active"),
-                        // Ohne Maske nur die Adresse.
+                        // Without a mask, only the address.
                         ["cidr"] = Str(i, "cidr") ?? Join(Str(i, "address"), Str(i, "netmask"), "/"),
                         ["gateway"] = Str(i, "gateway"),
                         ["cidr6"] = Str(i, "cidr6"),
@@ -190,7 +191,7 @@ internal static partial class ProxmoxReader
             }).ConfigureAwait(false);
         }
 
-        raw["storages"] = new JsonArray(AtMost(ctx, resources.Where(r => Str(r, "type") == "storage"), MaxStorages, "Speicher-Einträge")
+        raw["storages"] = new JsonArray(AtMost(ctx, resources.Where(r => Str(r, "type") == "storage"), MaxStorages, Tr("storage entries"))
             .OrderBy(r => Str(r, "storage"), StringComparer.OrdinalIgnoreCase).ThenBy(r => Str(r, "node"), StringComparer.OrdinalIgnoreCase)
             .Select(r => (JsonNode?)new JsonObject
             {
@@ -205,13 +206,14 @@ internal static partial class ProxmoxReader
             }).ToArray());
 
         var guests = AtMost(ctx, resources.Where(r => Str(r, "type") is "qemu" or "lxc" && Num(r, "vmid") is not null && NodeName(Str(r, "node")) is not null)
-            .OrderBy(r => Num(r, "vmid")), MaxGuests, "VMs und Container").ToList();
+            .OrderBy(r => Num(r, "vmid")), MaxGuests, Tr("VMs and containers")).ToList();
         var list = new JsonArray();
         raw["guests"] = list;
         if (guests.Count > MaxGuestDetails)
         {
             raw["truncated"] = true;
-            Warn(ctx, $"Mehr als {MaxGuestDetails} VMs und Container: Konfiguration und Snapshots nur für die ersten {MaxGuestDetails} gelesen");
+            Warn(ctx, Tr($"More than {MaxGuestDetails} VMs and containers: configuration and snapshots read only for the first "
+                         + $"{MaxGuestDetails}"));
         }
         var index = 0;
         foreach (var r in guests)
@@ -219,23 +221,23 @@ internal static partial class ProxmoxReader
             var guest = MapGuest(r);
             list.Add(guest);
             if (index++ >= MaxGuestDetails) continue;
-            // Gäste eines ausgefallenen Knotens: nur die Übersicht (die Anfrage liefe dort in einen Fehler); das Dokument
-            // nennt den Knoten als offline.
+            // Guests of a failed node: only the overview (the request would run into an error there); the document lists the
+            // node as offline.
             if (!onlineNodes.Contains(Str(r, "node")!)) continue;
             var kind = Str(r, "type")!;
             var vmid = Num(r, "vmid");
             var path = $"nodes/{Str(r, "node")}/{kind}/{vmid}";
-            await ctx.SectionAsync($"{(kind == "qemu" ? "VM" : "Container")} {vmid} lesen", async () =>
+            await ctx.SectionAsync(Tr($"Read {(kind == "qemu" ? "VM" : "Container")} {vmid}"), async () =>
             {
                 MapConfig(guest, kind, await api.GetAsync(path + "/config").ConfigureAwait(false));
-                // „current“ ist der laufende Stand, kein Snapshot.
+                // "current" is the running state, not a snapshot.
                 var snapshots = AtMost(ctx, Items(await api.GetAsync(path + "/snapshot").ConfigureAwait(false))
-                    .Where(s => Str(s, "name") is { } n && n != "current"), MaxSnapshotsPerGuest, $"Snapshots von {vmid}");
+                    .Where(s => Str(s, "name") is { } n && n != "current"), MaxSnapshotsPerGuest, Tr($"snapshots of {vmid}"));
                 guest["snapshots"] = new JsonArray(snapshots.Select(s => (JsonNode?)new JsonObject
                 {
                     ["name"] = Str(s, "name"),
                     ["description"] = Str(s, "description")?.Trim(),
-                    // Obergrenze: Jahr 9999, darüber wirft FromUnixTimeSeconds.
+                    // Upper limit: year 9999, above that FromUnixTimeSeconds throws.
                     ["created"] = Num(s, "snaptime") is { } t and > 0 and < 253402300800
                         ? DateTimeOffset.FromUnixTimeSeconds(t).ToString("o", CultureInfo.InvariantCulture) : null,
                     ["withMemory"] = Bool(s, "vmstate"),
@@ -244,13 +246,13 @@ internal static partial class ProxmoxReader
             }).ConfigureAwait(false);
         }
 
-        await ctx.SectionAsync("Sicherungsjobs lesen", async () =>
+        await ctx.SectionAsync(Tr("Read backup jobs"), async () =>
         {
-            var jobs = AtMost(ctx, Items(await api.GetAsync("cluster/backup").ConfigureAwait(false)), MaxJobs, "Sicherungsjobs");
+            var jobs = AtMost(ctx, Items(await api.GetAsync("cluster/backup").ConfigureAwait(false)), MaxJobs, Tr("Backup jobs"));
             raw["backupJobs"] = new JsonArray(jobs.Select(b => (JsonNode?)new JsonObject
             {
                 ["id"] = Str(b, "id"),
-                // Fehlt „enabled“, ist der Job aktiv (Standard bei Proxmox).
+                // If "enabled" is missing, the job is active (Proxmox default).
                 ["enabled"] = Bool(b, "enabled") ?? true,
                 ["schedule"] = Str(b, "schedule") ?? Join(Str(b, "dow"), Str(b, "starttime"), " "),
                 ["storage"] = Str(b, "storage"),
@@ -265,9 +267,9 @@ internal static partial class ProxmoxReader
             }).ToArray());
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("Replikation lesen", async () =>
+        await ctx.SectionAsync(Tr("Read replication"), async () =>
         {
-            var jobs = AtMost(ctx, Items(await api.GetAsync("cluster/replication").ConfigureAwait(false)), MaxJobs, "Replikationsjobs");
+            var jobs = AtMost(ctx, Items(await api.GetAsync("cluster/replication").ConfigureAwait(false)), MaxJobs, Tr("replication jobs"));
             raw["replication"] = new JsonArray(jobs.Select(j => (JsonNode?)new JsonObject
             {
                 ["id"] = Str(j, "id"),
@@ -279,11 +281,11 @@ internal static partial class ProxmoxReader
             }).ToArray());
         }).ConfigureAwait(false);
 
-        // Ceph nur, wenn ein Ceph-Speicher eingerichtet ist. Ohne Hinweis bei Fehler: Ein RBD-Speicher kann auf einen
-        // externen Ceph-Cluster zeigen, dann hat Proxmox selbst keinen Ceph-Zustand (die API meldet einen Fehler).
+        // Ceph only if a Ceph storage is configured. No hint on error: an RBD storage can point to an external Ceph cluster,
+        // then Proxmox itself has no Ceph status (the API reports an error).
         if (resources.Any(r => Str(r, "type") == "storage" && Str(r, "plugintype") is "rbd" or "cephfs"))
         {
-            ctx.Step("Ceph-Zustand lesen");
+            ctx.Step(Tr("Read Ceph state"));
             try
             {
                 var ceph = await api.GetAsync("cluster/ceph/status").ConfigureAwait(false);
@@ -297,12 +299,12 @@ internal static partial class ProxmoxReader
         return complete;
     }
 
-    /// <summary>Höchstens <paramref name="max"/> Einträge; darüber ein Hinweis (der Auftrag gilt dann als unvollständig).</summary>
+    /// <summary>At most <paramref name="max"/> entries; beyond that a hint (the job then counts as incomplete).</summary>
     private static List<JsonNode> AtMost(CollectContext ctx, IEnumerable<JsonNode> items, int max, string what)
     {
         var list = items.Take(max + 1).ToList();
         if (list.Count <= max) return list;
-        Warn(ctx, $"Mehr als {max} {what}: nur die ersten {max} übernommen");
+        Warn(ctx, Tr($"More than {max} {what}: only the first {max} included"));
         list.RemoveAt(max);
         return list;
     }
@@ -326,7 +328,7 @@ internal static partial class ProxmoxReader
         ["snapshots"] = new JsonArray(),
     };
 
-    // Platten: QEMU scsi/virtio/sata/ide/efidisk/tpmstate, LXC rootfs/mp; Netzwerk: net0 …; Cloud-Init-IP: ipconfig0 ….
+    // Disks: QEMU scsi/virtio/sata/ide/efidisk/tpmstate, LXC rootfs/mp; network: net0 …; Cloud-Init IP: ipconfig0 ….
     [GeneratedRegex(@"^(scsi|virtio|sata|ide|efidisk|tpmstate|mp)\d{1,3}$|^rootfs$")]
     private static partial Regex DiskKey();
 
@@ -345,20 +347,21 @@ internal static partial class ProxmoxReader
         "e1000-82540em", "e1000-82544gc", "e1000-82545em",
     };
 
-    /// <summary>Nur benannte Felder; Schlüssel mit Geheimnissen oder Rohparametern (cipassword, sshkeys, args, hookscript, env, lxc) nie.</summary>
+    /// <summary>Named fields only; never keys with secrets or raw parameters (cipassword, sshkeys, args, hookscript, env,
+    /// lxc).</summary>
     internal static void MapConfig(JsonObject guest, string kind, JsonNode? config)
     {
         if (config is not JsonObject c) return;
         guest["name"] ??= Str(c, kind == "lxc" ? "hostname" : "name");
         guest["cores"] = Num(c, "cores");
         guest["sockets"] = Num(c, "sockets");
-        // Ab PVE 8 auch als Eigenschaftsliste „current=4096“.
+        // From PVE 8 also as the property list "current=4096".
         guest["memoryMb"] = Num(c, "memory") ?? (Str(c, "memory") is { } mem && long.TryParse(Props(mem).GetValueOrDefault("current"), NumberStyles.None, CultureInfo.InvariantCulture, out var mb) ? mb : null);
         guest["osType"] = Str(c, "ostype");
         guest["onBoot"] = Bool(c, "onboot");
         guest["description"] = Str(c, "description")?.Trim();
         if (kind == "qemu")
-            // „agent“ ist „1“, „0“ oder eine Eigenschaftsliste „enabled=1,fstrim_cloned_disks=1“.
+            // "agent" is "1", "0" or a property list "enabled=1,fstrim_cloned_disks=1".
             guest["agent"] = Str(c, "agent") is { } a && Props(a) is var ap ? IsTrue(ap.TryGetValue("enabled", out var en) ? en : ap.GetValueOrDefault("")) : null;
         if (kind == "lxc") guest["unprivileged"] = Bool(c, "unprivileged");
 
@@ -385,8 +388,8 @@ internal static partial class ProxmoxReader
             else if (NicKey().IsMatch(k))
             {
                 var p = Props(text);
-                // QEMU: „virtio=AA:BB:…“ (Modell als Schlüssel, MAC als Wert) oder lang „model=virtio,macaddr=…“;
-                // LXC: name=eth0,hwaddr=…,ip=….
+                // QEMU: "virtio=AA:BB:…" (model as key, MAC as value) or the long form "model=virtio,macaddr=…"; LXC:
+                // name=eth0,hwaddr=…,ip=….
                 var model = p.Keys.FirstOrDefault(NicModels.Contains);
                 var modelName = model ?? p.GetValueOrDefault("model") ?? p.GetValueOrDefault("type");
                 var ip = p.GetValueOrDefault("ip");
@@ -417,13 +420,13 @@ internal static partial class ProxmoxReader
 
     private static void AddIp(JsonArray ips, string? value)
     {
-        // Nur feste Adressen („10.0.0.5/24“), nicht „dhcp“ oder „manual“.
+        // Only fixed addresses ("10.0.0.5/24"), not "dhcp" or "manual".
         if (value is null) return;
         var address = value.Split('/')[0];
         if (System.Net.IPAddress.TryParse(address, out _) && !ips.Any(i => i?.GetValue<string>() == address)) ips.Add(address);
     }
 
-    /// <summary>Proxmox-Eigenschaftsliste „a=1,b=2“; der erste Eintrag ohne Namen steht unter "".</summary>
+    /// <summary>Proxmox property list "a=1,b=2"; the first entry without a name is under "".</summary>
     internal static Dictionary<string, string?> Props(string text)
     {
         var result = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
@@ -442,18 +445,18 @@ internal static partial class ProxmoxReader
         if (p is null) return null;
         var labels = new (string Key, string Label)[]
         {
-            ("keep-all", "alle"), ("keep-last", "letzte"), ("keep-hourly", "stündlich"), ("keep-daily", "täglich"),
-            ("keep-weekly", "wöchentlich"), ("keep-monthly", "monatlich"), ("keep-yearly", "jährlich"),
+            ("keep-all", "alle"), ("keep-last", Tr("last")), ("keep-hourly", Tr("hourly")), ("keep-daily", Tr("daily")),
+            ("keep-weekly", Tr("weekly")), ("keep-monthly", "monatlich"), ("keep-yearly", Tr("yearly")),
         };
         var parts = labels.Where(l => p.TryGetValue(l.Key, out var v) && v is not null and not "0")
-            .Select(l => l.Key == "keep-all" ? "alle behalten" : $"{l.Label} {p[l.Key]}").ToList();
+            .Select(l => l.Key == "keep-all" ? Tr("keep all") : $"{l.Label} {p[l.Key]}").ToList();
         return parts.Count == 0 ? null : string.Join(", ", parts);
     }
 
-    /// <summary>Knotennamen gehen in Pfade: nur, was Proxmox als Knotennamen zulässt (kein „/“, kein „..“).</summary>
+    /// <summary>Node names go into paths: only what Proxmox permits as a node name (no "/", no "..").</summary>
     internal static string? NodeName(string? name) => name is not null && NodeNamePattern().IsMatch(name) ? name : null;
 
-    // \A … \z statt ^ … $: $ ließe ein \n am Ende zu, und das ginge in den Pfad.
+    // \A … \z instead of ^ … $: $ would allow a \n at the end, and that would go into the path.
     [GeneratedRegex(@"\A[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?\z")]
     private static partial Regex NodeNamePattern();
 
@@ -466,11 +469,12 @@ internal static partial class ProxmoxReader
         }
     }
 
-    // ---------- JSON-Hilfen (Proxmox liefert Wahrheitswerte als 0/1, aus Konfigurationen auch als Text) ----------
+    // ---------- JSON helpers (Proxmox returns booleans as 0/1, from configurations also as text) ----------
 
     private static IEnumerable<JsonNode> Items(JsonNode? data) => data is JsonArray a ? a.OfType<JsonNode>() : [];
 
-    /// <summary>Text eines Werts, gekürzt (<see cref="CollectorText.Shorten"/>): So kann kein Feld das Dokument sprengen.</summary>
+    /// <summary>Text of a value, truncated (<see cref="CollectorText.Shorten"/>): this way no field can blow up the
+    /// document.</summary>
     private static string? Str(JsonNode? node) => node is JsonValue v
         ? v.TryGetValue<string>(out var s) ? CollectorText.Shorten(s) : v.TryGetValue<long>(out var n) ? n.ToString(CultureInfo.InvariantCulture) : v.TryGetValue<double>(out var d) ? d.ToString(CultureInfo.InvariantCulture) : null
         : null;
@@ -485,7 +489,7 @@ internal static partial class ProxmoxReader
         node is JsonObject o && o.TryGetPropertyValue(name, out var v) && v is JsonValue jv && jv.TryGetValue<bool>(out var b) ? b
         : IsTrue(Str(node, name));
 
-    /// <summary>Proxmox-Wahrheitswerte in Konfigurationen: 1/0, auch yes/no, on/off, true/false.</summary>
+    /// <summary>Proxmox booleans in configurations: 1/0, also yes/no, on/off, true/false.</summary>
     private static bool? IsTrue(string? text) => text?.Trim().ToLowerInvariant() switch
     {
         "1" or "yes" or "on" or "true" => true,
@@ -495,7 +499,7 @@ internal static partial class ProxmoxReader
 
     private static string? Join(string? a, string? b, string sep) => a is null ? null : b is null ? a : a + sep + b;
 
-    /// <summary>GET relativ zur API-Basis; liefert „data“ der Antwort.</summary>
+    /// <summary>GET relative to the API base; returns "data" of the response.</summary>
     private sealed class Api(SafeHttp http, Uri baseUri, CancellationToken ct)
     {
         public async Task<JsonNode?> GetAsync(string path)
@@ -507,7 +511,8 @@ internal static partial class ProxmoxReader
             }
             catch (Exception ex) when (SafeHttp.StatusOf(ex) == 403)
             {
-                throw new IOException("HTTP 403, keine Berechtigung (Rolle PVEAuditor auf „/“, bei Rechtetrennung auch am Token)", ex);
+                throw new IOException(Tr("HTTP 403, no permission (role PVEAuditor on \"/\", with privilege separation also on the "
+                                         + "token)"), ex);
             }
             using var _ = doc;
             return doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object && doc.RootElement.TryGetProperty("data", out var data)

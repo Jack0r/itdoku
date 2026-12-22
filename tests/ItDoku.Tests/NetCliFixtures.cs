@@ -1,9 +1,9 @@
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Anonymisierte Beispielausgaben je Plattform (Dokumentationsadressen 192.0.2.0/24, 198.51.100.0/24; Namen mit „zzzqa“).
-/// Jedes Geheimnis in den Konfigurationen enthält „ZZZCANARY“: Der Leck-Test prüft, dass keines davon die Schwärzung übersteht.
-/// Nach Herstellerdokumentation nachgebaut, nicht von echten Geräten mitgeschnitten.
+/// Anonymized sample outputs per platform (documentation addresses 192.0.2.0/24, 198.51.100.0/24; names with "zzzqa").
+/// Every secret in the configurations contains "ZZZCANARY": the leak test checks that none of them survives redaction.
+/// Recreated from vendor documentation, not captured from real devices.
 /// </summary>
 internal static class NetCliFixtures
 {
@@ -155,9 +155,9 @@ internal static class NetCliFixtures
         """;
 
     /// <summary>
-    /// Catalyst 9800 (IOS-XE, WLAN-Controller): Zeilen mit Geheimnissen nach Konfigurationsbeispielen von Cisco (Bootstrap-,
-    /// WPA3-, MPSK-, iPSK-, 802.1X-AP-, Lokal-EAP-, LDAP-, Lobby- und RADIUS/TACACS-Anleitungen); Static WEP und Typ-9-Secret
-    /// nach IOS-XE-Syntax ergänzt (dort nicht wörtlich belegt). Geheimnisse stehen auch mitten in der Zeile (mgmtuser).
+    /// Catalyst 9800 (IOS-XE, WLAN controller): lines with secrets according to Cisco configuration examples (bootstrap, WPA3,
+    /// MPSK, iPSK, 802.1X AP, local EAP, LDAP, lobby and RADIUS/TACACS guides); static WEP and type 9 secret added according to
+    /// IOS-XE syntax (not documented verbatim there). Secrets also appear in the middle of a line (mgmtuser).
     /// </summary>
     public const string C9800Config = """
         Building configuration...

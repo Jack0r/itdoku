@@ -7,21 +7,22 @@ using ItDoku.Report;
 namespace ItDoku.ViewModels;
 
 /// <summary>
-/// Schritt „Redaktion“: Kapitel und Geräte ausblenden, eigene Texte, Ansprechpartner und Logo je Kunde (redaktion.json im
-/// Kundenordner). Erreichbar aus dem Ergebnis und für frühere Läufe aus der Laufliste; „Speichern und neu erzeugen“ schreibt
-/// das Dokument des gewählten Laufs neu. Nur Dateien, kein Netzwerk.
+/// "Edit document" step: hide chapters and devices, own texts, contacts and logo per customer (edits.json in the customer
+/// folder). Reachable from the result and for earlier runs from the run list; "Save and regenerate" rewrites the document of
+/// the chosen run. Files only, no network.
 /// </summary>
 public sealed partial class WizardViewModel
 {
     private WizardStep _redactionReturn = WizardStep.Result;
     private RunInfo? _redactionRun;
-    /// <summary>Ausgabeordner beim Öffnen: Speichern geht in denselben Kundenordner, auch wenn das Feld inzwischen geändert ist.</summary>
+    /// <summary>Output folder at opening: saving goes into the same customer folder, even if the field has changed in the
+    /// meantime.</summary>
     private string _redactionOutput = "";
     private string? _redactionLogoName;
     private byte[]? _pendingLogo;
     private string? _companyLogoName;
     private byte[]? _pendingCompanyLogo;
-    /// <summary>„Firmenlogo entfernen“ gewählt: Nur dann löscht Speichern firmenlogo.* im Kundenordner.</summary>
+    /// <summary>"Remove company logo" chosen: only then does saving delete company-logo.* in the customer folder.</summary>
     private bool _removeCompanyLogo;
     private bool _companyHooked;
 
@@ -34,7 +35,7 @@ public sealed partial class WizardViewModel
     [ObservableProperty] public partial string RedactionIntroduction { get; set; } = "";
     [ObservableProperty] public partial string RedactionStatus { get; set; } = "";
     [ObservableProperty] public partial string RedactionRunLabel { get; set; } = "";
-    [ObservableProperty] public partial string LogoStatus { get; set; } = "Kein Logo.";
+    [ObservableProperty] public partial string LogoStatus { get; set; } = Tr("No logo.");
     [ObservableProperty] public partial string CompanyLogoStatus { get; set; } = "";
 
     [ObservableProperty]
@@ -43,30 +44,31 @@ public sealed partial class WizardViewModel
         nameof(RecalculateFindingsCommand), nameof(AddManualFindingCommand), nameof(RemoveManualFindingCommand), nameof(CreateExcelCommand))]
     public partial bool RedactionBusy { get; set; }
 
-    /// <summary>Laufordner, dessen Dokument die Redaktion neu schreibt.</summary>
+    /// <summary>Run folder whose document the editing rewrites.</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SaveRedactionCommand), nameof(OpenRedactionWordCommand), nameof(OpenRedactionHtmlCommand))]
     public partial string? RedactionRunDirectory { get; set; }
 
     private bool CanOpenRedaction() => RunDirectory is not null && !IsBusy && !IsComparing && !ExcelBusy;
 
-    /// <summary>Aus dem Ergebnis: das Dokument dieses Laufs redigieren.</summary>
+    /// <summary>From the result: edit the document of this run.</summary>
     [RelayCommand(CanExecute = nameof(CanOpenRedaction))]
     private Task OpenRedactionAsync() => LoadRedactionAsync(RunDirectory!, OutputDirectory.Trim(), WizardStep.Result);
 
     private static bool CanRedactRun(ProfileRunItem? item) => item is { Found: true, Remote: false };
 
-    /// <summary>Aus der Laufliste des Kundenprofils: einen früheren Lauf redigieren.</summary>
+    /// <summary>From the run list of the customer profile: edit an earlier run.</summary>
     [RelayCommand(CanExecute = nameof(CanRedactRun))]
     private async Task RedactRunAsync(ProfileRunItem? item)
     {
-        // Wie „Öffnen“: Seit dem Anzeigen kann der Ordner gewechselt haben; nur genau dieser Lauf dieses Kunden.
+        // Like "Open": the folder may have changed since it was displayed; only exactly this run of this customer.
         if (item is null || _profileKey is not { } key || !LocalPaths.IsLocal(item.FullPath)
             || !await Task.Run(() => RunLocator.Matches(item.FullPath, key.Customer, item.Entry))) return;
         var customerDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(RunStore.CustomerDirectory(key.Output, key.Customer)));
-        // Außerhalb des Kundenordners (Archiv, von Hand eingetragen) schreibt „Speichern“ dort Dateien: erst nach Rückfrage.
+        // Outside the customer folder (archive, entered by hand) "Save" writes files there: only after confirmation.
         if (!item.FullPath.StartsWith(customerDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-            && !_shell.Confirm($"Dieser Laufordner liegt außerhalb des Kundenordners. Dort das Dokument mit der Redaktion neu erzeugen?\n\n{item.FullPath}"))
+            && !_shell.Confirm(Tr($"This run folder is outside the customer folder. Regenerate the document there with the document "
+                                  + $"edits?\n\n{item.FullPath}")))
             return;
         await LoadRedactionAsync(item.FullPath, key.Output, WizardStep.Project);
     }
@@ -84,10 +86,10 @@ public sealed partial class WizardViewModel
     private async Task LoadRedactionAsync(string runDirectory, string output, WizardStep returnTo)
     {
         Error = null;
-        // Wie beim Kundenprofil: Ein Netzwerkordner wäre eine Anmeldung ohne Zielbereich-Prüfung.
+        // As with the customer profile: a network folder would be a logon without target range check.
         if (output.Length == 0 || !LocalPaths.IsLocal(output))
         {
-            Error = "Redaktion nicht möglich: Der Ausgabeordner fehlt oder liegt im Netzwerk.";
+            Error = Tr("Editing not possible: the output folder is missing or on the network.");
             return;
         }
         RedactionBusy = true;
@@ -101,7 +103,7 @@ public sealed partial class WizardViewModel
             _pendingLogo = null;
             (_pendingCompanyLogo, _removeCompanyLogo) = (null, false);
             RedactionRunDirectory = runDirectory;
-            RedactionRunLabel = $"{loaded.Run.Customer}, Lauf vom {loaded.Run.Started.ToLocalTime():dd.MM.yyyy HH:mm}";
+            RedactionRunLabel = Tr($"{loaded.Run.Customer}, run of {loaded.Run.Started.ToLocalTime().ToString(Texts.DateTimeFormat, Texts.Culture)}");
             _redactionOutputs = loaded.Outputs;
             _redactionTargets = loaded.Targets;
             Fill(loaded);
@@ -110,8 +112,8 @@ public sealed partial class WizardViewModel
         }
         catch (Exception ex)
         {
-            // Auch unerwartete Fehler beim Aufbau melden statt im Befehl zu verschwinden.
-            Error = "Redaktion nicht möglich: " + ex.Message;
+            // Report unexpected errors during setup too instead of letting them vanish in the command.
+            Error = Tr($"Editing not possible: {ex.Message}");
         }
         finally
         {
@@ -124,14 +126,17 @@ public sealed partial class WizardViewModel
         IReadOnlyList<CollectorOutput> Outputs, IReadOnlyList<Target> Targets, IReadOnlyList<FindingSuggestion> Suggestions,
         CompanyTemplate? GlobalCompany, string? GlobalCompanyProblem);
 
-    /// <summary>Liest Rohdaten und Redaktion (nicht im UI-Thread): Kapitel und Geräte so, wie sie dieser Lauf enthält.</summary>
+    /// <summary>Reads raw data and document edits (not on the UI thread): chapters and devices as this run contains
+    /// them.</summary>
     private static RedactionChoices ReadRedactionChoices(string outputRoot, string runDirectory)
     {
-        var run = RunInfo.Read(runDirectory) ?? throw new IOException($"{runDirectory} enthält keine lesbare run.json.");
+        var run = RunInfo.Read(runDirectory) ?? throw new IOException(Tr($"{runDirectory} contains no readable run.json."));
+        // Chapters and suggestions go into the document of this run.
+        using var language = RunInfo.UseLanguage(runDirectory);
         var redaction = CustomerRedactions.Load(outputRoot, run.Customer) ?? new CustomerRedaction { Customer = run.Customer };
         var outputs = RunStore.ReadRaw(runDirectory);
         var targets = RunStore.ReadTargets(runDirectory);
-        // Nur für die Hinweise der Kundenkarte: Eine unlesbare Firmenvorlage sperrt die Redaktion nicht.
+        // Only for the hints of the customer card: an unreadable company template does not block editing.
         CompanyTemplate? global = null;
         string? globalProblem = null;
         try
@@ -140,8 +145,8 @@ public sealed partial class WizardViewModel
         }
         catch (IOException ex)
         {
-            globalProblem = "Firmenvorlage nicht lesbar: " + ex.Message
-                            + " Bis sie repariert ist, nimmt das Dokument die zuletzt verwendete Vorlage dieses Laufs; die Angaben hier wirken erst danach.";
+            globalProblem = Tr($"Company template not readable: {ex.Message} Until it is repaired, the document uses the template "
+                               + $"last used for this run; the details here only take effect after that.");
         }
         var plain = DocumentBuilder.Build(run.Customer, outputs, run.Started, targets, ItDoku.Report.Compare.CompareWriter.ReadIndex(runDirectory));
         return new RedactionChoices(run, redaction, DocumentRedaction.ChapterChoices(plain),
@@ -167,21 +172,21 @@ public sealed partial class WizardViewModel
             };
             RedactionChapters.Add(item);
         }
-        // Gespeicherte Kapitel, die dieser Lauf nicht hat, bleiben unverändert erhalten (siehe SaveRedaction).
+        // Stored chapters that this run does not have are kept unchanged (see SaveRedaction).
         RedactionDevices.Clear();
         foreach (var d in c.Devices)
             RedactionDevices.Add(new RedactionDeviceItem(d.Label, d.Addresses, d.Facts, inRun: true, d.EnvironmentOnly, d.Deselected) { Hidden = d.Hidden });
         foreach (var e in c.Unmatched)
             RedactionDevices.Add(new RedactionDeviceItem(e.Label, string.Join(", ", e.Addresses), e, inRun: false) { Hidden = true });
-        // Die Oberfläche zeigt je Seite einen Ansprechpartner; weitere (von Hand eingetragen) bleiben beim Speichern erhalten.
+        // The UI shows one contact per side; further ones (entered by hand) are kept on saving.
         CustomerContact.Load(r.Contacts.FirstOrDefault(x => x.Side == ContactSide.Customer));
         ProviderContact.Load(r.Contacts.FirstOrDefault(x => x.Side == ContactSide.Provider));
         _redactionLogoName = r.Logo;
-        LogoStatus = r.Logo is null ? "Kein Logo." : $"Logo gespeichert ({r.Logo}).";
+        LogoStatus = r.Logo is null ? Tr("No logo.") : Tr($"Logo saved ({r.Logo}).");
         RedactionCompany.Load(r.Company, c.GlobalCompany, c.GlobalCompanyProblem);
         if (!_companyHooked)
         {
-            // Das Häkchen „Kein Firmenlogo“ ändert, was der Logo-Status sagen muss.
+            // The "No company logo" checkbox changes what the logo status has to say.
             RedactionCompany.PropertyChanged += (_, e) =>
             {
                 if (e.PropertyName == nameof(CustomerCompanyItem.NoLogo)) CompanyLogoStatus = CompanyLogoText();
@@ -207,7 +212,7 @@ public sealed partial class WizardViewModel
     {
         _pendingLogo = null;
         _redactionLogoName = null;
-        LogoStatus = "Kein Logo (wird beim Speichern entfernt).";
+        LogoStatus = Tr("No logo (removed when saving).");
     }
 
     [RelayCommand(CanExecute = nameof(CanLeaveRedaction))]
@@ -217,7 +222,8 @@ public sealed partial class WizardViewModel
         var (bytes, message) = LogoFile.Read(path);
         CompanyLogoStatus = message;
         if (bytes is not null) (_pendingCompanyLogo, _removeCompanyLogo) = (bytes, false);
-        if (bytes is not null && RedactionCompany.NoLogo) CompanyLogoStatus += " Solange „Kein Firmenlogo“ angehakt ist, erscheint es nicht.";
+        if (bytes is not null && RedactionCompany.NoLogo) CompanyLogoStatus += Tr(" As long as \"No company logo\" is checked, it does not "
+                                                                         + "appear.");
     }
 
     [RelayCommand(CanExecute = nameof(CanLeaveRedaction))]
@@ -226,31 +232,32 @@ public sealed partial class WizardViewModel
         _pendingCompanyLogo = null;
         _removeCompanyLogo = _companyLogoName is not null;
         _companyLogoName = null;
-        CompanyLogoStatus = CompanyLogoText() + (_removeCompanyLogo ? " Das bisherige wird beim Speichern entfernt." : "");
+        CompanyLogoStatus = CompanyLogoText() + (_removeCompanyLogo ? Tr(" The previous one is removed when saving.") : "");
     }
 
-    /// <summary>Stand des Firmenlogos für diesen Kunden; eine Stelle für Laden, Entfernen, Häkchen und Speichern.</summary>
+    /// <summary>State of the company logo for this customer; one place for load, remove, checkbox and save.</summary>
     private string CompanyLogoText() =>
-        RedactionCompany.NoLogo ? "Kein Firmenlogo für diesen Kunden (Häkchen)." + (_companyLogoName is { } kept ? $" Das eigene ({kept}) bleibt gespeichert." : "")
-        : _companyLogoName is { } name ? $"Eigenes Firmenlogo gespeichert ({name})."
-        : RedactionCompany.GlobalUnknown ? "Kein eigenes Firmenlogo: Es gilt das der Firmenvorlage (derzeit nicht lesbar)."
-        : RedactionCompany.GlobalHasLogo ? "Kein eigenes Firmenlogo: Es gilt das der Firmenvorlage."
-        : "Kein eigenes Firmenlogo; auch die Firmenvorlage hat keins.";
+        RedactionCompany.NoLogo ? Tr($"No company logo for this customer (checkbox).{(_companyLogoName is { } kept ? Tr($" Their own ({kept}) remains stored.") : "")}")
+        : _companyLogoName is { } name ? Tr($"Own company logo saved ({name}).")
+        : RedactionCompany.GlobalUnknown ? Tr("No own company logo: the one from the company template applies (currently not "
+                                              + "readable).")
+        : RedactionCompany.GlobalHasLogo ? Tr("No own company logo: the one from the company template applies.")
+        : Tr("No own company logo; the company template has none either.");
 
     private bool CanSaveRedaction() => RedactionRunDirectory is not null && !RedactionBusy;
 
-    /// <summary>Speichert die Redaktion des Kunden und schreibt das Dokument des gewählten Laufs neu.</summary>
+    /// <summary>Saves the customer's document edits and rewrites the document of the chosen run.</summary>
     [RelayCommand(CanExecute = nameof(CanSaveRedaction))]
     private async Task SaveRedactionAsync()
     {
         var run = _redactionRun!;
         var dir = RedactionRunDirectory!;
         var output = _redactionOutput;
-        // Erst die Eingaben prüfen, dann nach dem Überschreiben fragen: sonst bestätigt man und bekommt doch „nicht gespeichert“.
+        // Check the input first, then ask about overwriting: otherwise one confirms and still gets "not saved".
         var (thresholds, thresholdProblem) = ReadThresholds();
         if (thresholds is null)
         {
-            RedactionStatus = "Nicht gespeichert: " + thresholdProblem;
+            RedactionStatus = Tr($"Not saved: {thresholdProblem}");
             return;
         }
         var chapters = RedactionChapters.Select(c => c.ToSaved()).ToList();
@@ -260,7 +267,7 @@ public sealed partial class WizardViewModel
         var (shownFindings, findingChoices) = FindingChoices();
         var manual = ManualFindings.Select(m => m.ToSaved()).OfType<ManualFinding>().ToList();
         var company = RedactionCompany.ToOverride();
-        // Auch die Grenzen aller Eingaben vor der Rückfrage prüfen (die Datei prüft sie beim Speichern noch einmal).
+        // Also check the limits of all input before the confirmation (the file checks them again on saving).
         var typed = new CustomerRedaction
         {
             Introduction = introduction, Chapters = chapters, HiddenDevices = hidden, Contacts = shownContacts,
@@ -268,14 +275,15 @@ public sealed partial class WizardViewModel
         };
         if (typed.LimitProblems() is { Count: > 0 } tooLong)
         {
-            RedactionStatus = "Nicht gespeichert: " + string.Join(" ", tooLong);
+            RedactionStatus = Tr($"Not saved: {string.Join(" ", tooLong)}");
             return;
         }
-        // Von Hand in Word nachgearbeitet: Neu erzeugen überschreibt das, also nur nach ausdrücklicher Bestätigung.
+        // Edited by hand in Word: regenerating overwrites that, so only after explicit confirmation.
         if (ReportWriter.MainDocumentEdited(dir, run.Customer, run.Started)
-            && !_shell.Confirm("Das Word-Dokument dieses Laufs wurde nach dem Erzeugen bearbeitet. Neu erzeugen überschreibt diese Änderungen. Fortfahren?"))
+            && !_shell.Confirm(Tr("The Word document of this run was edited after it was generated. Regenerating overwrites these "
+                                  + "changes. Continue?")))
         {
-            RedactionStatus = "Nicht neu erzeugt: Das bearbeitete Word-Dokument bleibt unverändert. Die Redaktion ist nicht gespeichert.";
+            RedactionStatus = Tr("Not regenerated: the edited Word document remains unchanged. The document edits are not saved.");
             return;
         }
         List<FindingChoice> mergedFindings = [];
@@ -286,18 +294,18 @@ public sealed partial class WizardViewModel
         var removeCompanyLogo = _removeCompanyLogo;
         var customerDir = RunStore.CustomerDirectory(output, run.Customer);
         RedactionBusy = true;
-        RedactionStatus = "Speichere und erzeuge das Dokument neu …";
+        RedactionStatus = Tr("Saving and regenerating the document …");
         (string? Logo, string? Company, string? CompanyImported) logoProblem = default;
         try
         {
-            // Erst die Redaktion (sie prüft fremden Kunden, neuere Version, Verknüpfung), dann das Logo: Lehnt sie ab, bleibt
-            // auch das bisherige Logo unberührt. Ein neues Logo wird erst eingetragen, wenn es übernommen ist.
+            // First the document edits (they check for a foreign customer, newer version, link), then the logo: if they
+            // refuse, the previous logo also stays untouched. A new logo is only entered once it has been accepted.
             logoProblem = await Task.Run(() =>
             {
                 CustomerRedactions.Update(output, run.Customer, r =>
                 {
                     var shown = chapters.Select(c => c.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                    // Kapitel, die dieser Lauf nicht hat, behalten ihre Einstellungen für spätere Läufe.
+                    // Chapters that this run does not have keep their settings for later runs.
                     r.Chapters = [.. r.Chapters.Where(c => !shown.Contains(c.Id)), .. chapters];
                     r.HiddenDevices = hidden;
                     r.Contacts = [.. shownContacts, .. HiddenContacts(r.Contacts)];
@@ -306,7 +314,7 @@ public sealed partial class WizardViewModel
                     r.Findings = mergedFindings = MergeFindings(r.Findings, shownFindings, findingChoices);
                     r.ManualFindings = manual;
                     r.Thresholds = thresholds;
-                    // Stand der Oberfläche; ein neues Logo wird erst nach dem Import eingetragen.
+                    // State of the UI; a new logo is only entered after the import.
                     company.Logo = companyLogoName;
                     r.Company = company;
                 });
@@ -325,8 +333,9 @@ public sealed partial class WizardViewModel
                 }
                 try
                 {
-                    // Ein eigenes Firmenlogo liegt als firmenlogo.png/.jpg im Kundenordner; erst eintragen, wenn es übernommen ist.
-                    // Das andere Format erst löschen, wenn der neue Name eingetragen ist; gelöscht wird nur nach „entfernen“.
+                    // A custom company logo lies as company-logo.png/.jpg in the customer folder; enter it only once it has
+                    // been accepted. Delete the other format only once the new name is entered; deletion happens only after
+                    // "remove".
                     if (pendingCompany is not null)
                     {
                         var name = CompanyTemplates.ImportLogo(customerDir, pendingCompany, removeOthers: false);
@@ -341,7 +350,7 @@ public sealed partial class WizardViewModel
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
                 {
-                    // Eingetragen, nur das Aufräumen scheiterte: Das neue Logo gilt, die Meldung sagt es.
+                    // Entered, only the cleanup failed: the new logo applies, the message says so.
                     companyError = ex.Message;
                 }
                 return (logoError, companyError, imported);
@@ -349,12 +358,12 @@ public sealed partial class WizardViewModel
         }
         catch (Exception ex)
         {
-            RedactionStatus = "Nicht gespeichert: " + ex.Message;
+            RedactionStatus = Tr($"Not saved: {ex.Message}");
             RedactionBusy = false;
             return;
         }
         FindingsSaved(mergedFindings);
-        // Die Liste mit den gespeicherten Schwellen und Geräten neu berechnen: Sie soll zeigen, was das Dokument jetzt nutzt.
+        // Recalculate the list with the stored thresholds and devices: it should show what the document now uses.
         var savedForSuggestions = new CustomerRedaction { HiddenDevices = hidden, Thresholds = thresholds };
         var (runOutputs, runTargets) = (_redactionOutputs, _redactionTargets);
         try
@@ -363,20 +372,20 @@ public sealed partial class WizardViewModel
         }
         catch (Exception ex)
         {
-            FindingsStatus = "Vorschläge nicht neu berechnet: " + ex.Message;
+            FindingsStatus = Tr($"Suggestions not recalculated: {ex.Message}");
         }
-        // Je Logo getrennt: Nur das nicht übernommene bleibt vorgemerkt.
+        // Separately per logo: only the one not accepted stays pending.
         if (logoProblem.Logo is null)
         {
             _pendingLogo = null;
             if (pending is not null) _redactionLogoName = CustomerRedactions.LogoName(pending);
-            LogoStatus = _redactionLogoName is null ? "Kein Logo." : $"Logo gespeichert ({_redactionLogoName}).";
+            LogoStatus = _redactionLogoName is null ? Tr("No logo.") : Tr($"Logo saved ({_redactionLogoName}).");
         }
         else
         {
-            LogoStatus = "Logo nicht übernommen: " + logoProblem.Logo;
+            LogoStatus = Tr($"Logo not applied: {logoProblem.Logo}");
         }
-        // Eingetragen gilt das neue Firmenlogo, auch wenn danach nur das Löschen der alten Datei scheiterte.
+        // Once entered, the new company logo applies, even if only deleting the old file failed afterwards.
         var companyDone = logoProblem.Company is null || logoProblem.CompanyImported is not null;
         if (companyDone)
         {
@@ -385,10 +394,10 @@ public sealed partial class WizardViewModel
             CompanyLogoStatus = CompanyLogoText();
         }
         var companyNote = logoProblem.Company is not { } companyError ? ""
-            : companyDone ? "Alte Firmenlogo-Datei nicht gelöscht: " + companyError
-            : "Firmenlogo nicht übernommen: " + companyError;
+            : companyDone ? Tr($"Old company logo file not deleted: {companyError}")
+            : Tr($"Company logo not applied: {companyError}");
         if (companyNote.Length > 0) CompanyLogoStatus = companyNote;
-        var logoPrefix = (logoProblem.Logo is null ? "" : "Logo nicht übernommen (" + logoProblem.Logo + "). ")
+        var logoPrefix = (logoProblem.Logo is null ? "" : Tr($"Logo not applied ({logoProblem.Logo}). "))
                          + (companyNote.Length == 0 ? "" : companyNote + ". ");
         try
         {
@@ -397,19 +406,15 @@ public sealed partial class WizardViewModel
             if (string.Equals(dir, RunDirectory, StringComparison.OrdinalIgnoreCase))
             {
                 Report = files;
-                // Der alte Excel-Status („erzeugt“ oder ein Fehler) gilt nach dem Neuschreiben nicht mehr.
+                // The old Excel status ("created" or an error) no longer applies after rewriting.
                 ExcelStatus = "";
             }
-            RedactionStatus = logoPrefix + "Gespeichert; das Dokument ist neu erzeugt."
-                              + (hidden.Count > 0 && files.DrawIo is not null
-                                  ? " Die draw.io-Karte bleibt unverändert (sie wird oft von Hand bearbeitet) und kann ausgeblendete Geräte zeigen."
-                                  : "")
-                              + (files.RedactionNote is { } note ? " " + note : "");
+            RedactionStatus = Tr($"{logoPrefix}Saved; the document has been regenerated.{(hidden.Count > 0 && files.DrawIo is not null ? Tr(" The draw.io map remains unchanged (it is often edited by hand) and may show hidden devices.") : "")}{(files.RedactionNote is { } note ? " " + note : "")}");
         }
         catch (Exception ex)
         {
-            // Die Redaktion ist gespeichert; nur das Dokument fehlt (meist in Word geöffnet).
-            RedactionStatus = logoPrefix + "Redaktion gespeichert, das Dokument aber nicht neu erzeugt: " + ex.Message;
+            // The document edits are saved; only the document is missing (usually open in Word).
+            RedactionStatus = Tr($"{logoPrefix}Document edits saved, but the document was not regenerated: {ex.Message}");
         }
         finally
         {
@@ -417,7 +422,7 @@ public sealed partial class WizardViewModel
         }
     }
 
-    /// <summary>Ansprechpartner, die die Oberfläche nicht zeigt (jeweils ab dem zweiten je Seite).</summary>
+    /// <summary>Contacts the UI does not show (from the second one per side).</summary>
     private static IEnumerable<RedactionContact> HiddenContacts(IEnumerable<RedactionContact> saved) =>
         saved.GroupBy(c => c.Side).SelectMany(g => g.Skip(1));
 
@@ -454,23 +459,23 @@ public sealed partial class RedactionChapterItem(string id, string title) : Obse
     };
 }
 
-/// <summary>Ein Gerät des Laufs oder ein gespeicherter Eintrag, den dieser Lauf nicht enthält (bleibt ausgeblendet, bis abgewählt).</summary>
+/// <summary>A device of the run or a stored entry that this run does not contain (stays hidden until deselected).</summary>
 public sealed partial class RedactionDeviceItem(string label, string addresses, HiddenDevice facts, bool inRun, bool environmentOnly = false, bool deselected = false) : ObservableObject
 {
     public string Label { get; } = label;
     public string Addresses { get; } = addresses;
     public HiddenDevice Facts { get; } = facts;
     public bool InRun { get; } = inRun;
-    /// <summary>Nur Umgebungsabfragen (vCenter, Proxmox, AD …): Sie bleiben beim Ausblenden im Dokument.</summary>
+    /// <summary>Only environment queries (vCenter, Proxmox, AD …): they stay in the document when hiding.</summary>
     public bool EnvironmentOnly { get; } = environmentOnly;
-    /// <summary>Im Lauf abgewählt: steht im Dokument nur in der Liste „Gefunden, aber nicht abgefragt“.</summary>
+    /// <summary>Deselected in the run: appears in the document only in the list "Found but not queried".</summary>
     public bool Deselected { get; } = deselected;
     public string Note => string.Join("; ", new[]
     {
-        InRun ? null : "nicht in diesem Lauf",
-        DocumentRedaction.AddressOnly(Facts) ? "nur an der Adresse erkennbar" : null,
-        EnvironmentOnly ? "nur Abfragen für die ganze Umgebung, sie bleiben im Dokument" : null,
-        Deselected ? "abgewählt, nur in der Liste „Gefunden, aber nicht abgefragt“" : null,
+        InRun ? null : Tr("not in this run"),
+        DocumentRedaction.AddressOnly(Facts) ? Tr("identifiable only by its address") : null,
+        EnvironmentOnly ? Tr("only queries for the whole environment, they remain in the document") : null,
+        Deselected ? Tr("deselected, only in the list \"Found, but not queried\"") : null,
     }.OfType<string>());
     [ObservableProperty] public partial bool Hidden { get; set; }
 }
@@ -491,7 +496,7 @@ public sealed partial class RedactionContactItem(ContactSide side) : ObservableO
         Email = c?.Email ?? "";
     }
 
-    /// <summary>null ohne Namen: ein Ansprechpartner ohne Namen steht nicht im Dokument.</summary>
+    /// <summary>null without a name: a contact without a name is not in the document.</summary>
     public RedactionContact? ToSaved() => string.IsNullOrWhiteSpace(Name) ? null : new RedactionContact
     {
         Side = Side, Name = Name.Trim(),

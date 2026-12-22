@@ -7,8 +7,8 @@ using ItDoku.Transports.Ldap;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Sperren von SafeLdap ohne Server: Geheimnis-Attribute dürfen weder angefordert noch über den Suchfilter
-/// erraten werden. Jede Sperre hat eine Gegenprobe mit einer erlaubten, ähnlichen Suche.
+/// SafeLdap blocks without a server: secret attributes may neither be requested nor guessed via the search filter. Every block
+/// has a counter-check with a permitted, similar search.
 /// </summary>
 public class LdapPolicyTests
 {
@@ -46,7 +46,7 @@ public class LdapPolicyTests
     [InlineData("msDS-NCReplInboundNeighbors")]
     public void Neighbouring_harmless_attributes_stay_readable(string attribute)
     {
-        // Gegenprobe: Ablaufzeiten und Status sind kein Geheimnis; die Sperre darf nicht zu breit greifen.
+        // Counter-check: expiry times and status are not secrets; the block must not reach too far.
         LdapPolicy.ValidateSearch("DC=corp,DC=local", Users, ["sAMAccountName", attribute]);
     }
 
@@ -54,7 +54,7 @@ public class LdapPolicyTests
     [InlineData("*")]
     [InlineData("+")]
     [InlineData("1.1")]
-    [InlineData("1.2.840.113556.1.4.90")] // OID von unicodePwd
+    [InlineData("1.2.840.113556.1.4.90")] // OID of unicodePwd
     [InlineData("OID.1.2.840.113556.1.4.90")]
     [InlineData("unicodePwd;binary")]
     [InlineData("sAMAccountName;binary")]
@@ -105,12 +105,12 @@ public class LdapPolicyTests
     [InlineData("(memberOf:1.2.840.113556.1.4.1941:=CN=Domain Admins,CN=Users,DC=corp,DC=local)")]
     [InlineData("(|(sAMAccountName=MSOL_*)(sAMAccountName=AAD_*))")]
     [InlineData("(!(cn=a\\28b\\29))")]
-    [InlineData("(lDAPDisplayName=ms-Mcs-AdmPwd)")] // nur der Name im Schema, kein Zugriff auf den Wert
+    [InlineData("(lDAPDisplayName=ms-Mcs-AdmPwd)")] // only the name in the schema, no access to the value
     [InlineData("(pwdLastSet<=0)")]
     [InlineData("(cn:dn:=Users)")]
     public void Ordinary_filters_pass(string filter)
     {
-        // Gegenprobe zu den Sperren: Die Filter, die der AD-Collector braucht, bleiben erlaubt.
+        // Counter-check for the blocks: the filters the AD collector needs stay allowed.
         LdapPolicy.ValidateSearch("DC=corp,DC=local", filter, ["cn"]);
     }
 
@@ -130,7 +130,7 @@ public class LdapPolicyTests
     [InlineData("(cn!=x)")]
     public void Malformed_filters_are_rejected(string filter)
     {
-        // Ein Filter, den unser Parser anders liest als der Server, könnte die Sperre umgehen: dann lieber gar nicht.
+        // A filter that our parser reads differently from the server could bypass the block: then rather not at all.
         Assert.Throws<ReadOnlyViolationException>(() => LdapPolicy.ValidateSearch("DC=corp,DC=local", filter, ["cn"]));
     }
 
@@ -139,7 +139,7 @@ public class LdapPolicyTests
     {
         var filter = string.Concat(Enumerable.Repeat("(!", 40)) + "(cn=x)" + new string(')', 40);
         Assert.Throws<ReadOnlyViolationException>(() => LdapPolicy.ValidateSearch("DC=corp,DC=local", filter, ["cn"]));
-        // Gegenprobe: geringe Tiefe geht.
+        // Counter-check: shallow depth works.
         LdapPolicy.ValidateSearch("DC=corp,DC=local", "(!(!(cn=x)))", ["cn"]);
     }
 
@@ -163,9 +163,9 @@ public class LdapPolicyTests
     [Fact]
     public void Session_never_chases_referrals_and_always_signs_and_seals()
     {
-        // Ohne Server prüfbar: Die Optionen werden vor dem Bind gesetzt, ein Verbindungsaufbau findet nicht statt.
+        // Testable without a server: the options are set before the bind, no connection is established.
         using var connection = new LdapConnection(new LdapDirectoryIdentifier("dc.invalid", 389, true, false));
-        connection.AuthType = AuthType.Basic; // Gegenprobe: Configure muss das überschreiben
+        connection.AuthType = AuthType.Basic; // Counter-check: Configure must overwrite this
         SafeLdap.Configure(connection, TimeSpan.FromSeconds(7));
         Assert.Equal(AuthType.Negotiate, connection.AuthType);
         Assert.Equal(ReferralChasingOptions.None, connection.SessionOptions.ReferralChasing);
@@ -199,7 +199,7 @@ public class LdapPolicyTests
     {
         Assert.Throws<ReadOnlyViolationException>(() => LdapPolicy.ValidateFilter("(anr=mueller)"));
         Assert.Throws<ReadOnlyViolationException>(() => LdapPolicy.ValidateFilter("(ANR=mueller)"));
-        // Gegenprobe: ein ähnlich beginnender, normaler Name.
+        // Counter-check: a normal name with a similar beginning.
         LdapPolicy.ValidateFilter("(anrTest=x)");
     }
 
@@ -218,7 +218,7 @@ public class LdapPolicyTests
     [Fact]
     public void Connection_resolves_the_name_only_as_host_record()
     {
-        // fullyQualifiedDnsHostName schaltet den DC-Locator ab (sonst wählte Windows bei einem Domänennamen irgendeinen DC).
+        // fullyQualifiedDnsHostName switches off the DC locator (otherwise Windows would pick any DC for a domain name).
         var id = SafeLdap.Identifier("dc1.corp.local");
         Assert.True(id.FullyQualifiedDnsHostName);
         Assert.False(id.Connectionless);
@@ -231,7 +231,7 @@ public class LdapPolicyTests
     {
         var ex = new LdapException(SafeLdap.LocalError);
         Assert.True(SafeLdap.IsBindLocalError(ex, new System.Net.NetworkCredential("a", "b")));
-        // Gegenprobe: angemeldetes Konto (kein Kennwort von uns) und andere Codes sperren nichts.
+        // Counter-check: signed-in account (no password from us) and other codes disable nothing.
         Assert.False(SafeLdap.IsBindLocalError(ex, null));
         Assert.False(SafeLdap.IsBindLocalError(new LdapException(81), new System.Net.NetworkCredential("a", "b")));
     }
@@ -277,7 +277,7 @@ public class LdapPolicyTests
         Assert.False(AuthErrors.IsAccessDeniedOnly(new LdapException(SafeLdap.InvalidCredentials)));
         Assert.True(AuthErrors.IsAuthFailure(new LdapException(SafeLdap.InvalidCredentials)));
         Assert.True(AuthErrors.IsAccessDeniedOnly(new LdapException(SafeLdap.InsufficientAccessRights)));
-        // Gegenprobe: "Server nicht erreichbar" (81) ist kein Anmeldefehler und darf kein Profil sperren.
+        // Counter-check: "server unreachable" (81) is not a logon error and must not disable a profile.
         Assert.False(AuthErrors.IsAuthFailure(new LdapException(81)));
     }
 }

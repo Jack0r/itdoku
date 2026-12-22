@@ -10,7 +10,7 @@ using ItDoku.Core.Model;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Tresor je Kunde (kunde-tresor.json): echte Verschlüsselung mit echten Dateien. Nie Klartext in der Datei, falsches
+/// Tresor je Kunde (customer-vault.json): echte Verschlüsselung mit echten Dateien. Nie Klartext in der Datei, falsches
 /// Kennwort und jede Veränderung fallen auf, nichts wird überschrieben, was nicht ausdrücklich gewollt ist. Jede Prüfung hat
 /// eine Gegenprobe (unverändert geht es). Testdaten anonymisiert (ZZZ QA, 192.0.2.x).
 /// </summary>
@@ -81,7 +81,7 @@ public sealed class CustomerVaultTests : IDisposable
         using (CreateWith(Windows())) { }
         var bytes = File.ReadAllBytes(VaultPath);
         var text = Encoding.UTF8.GetString(bytes);
-        // Positivkontrolle der Suche: Der Kopf steht im Klartext.
+        // Positive control of the search: the header is in plain text.
         Assert.Contains(Customer, text);
         foreach (var needle in new[] { Secret, "ZZZ-GEHEIM", @"ZZZQA\\admin", "Domänen-Admin", Password })
         {
@@ -97,10 +97,10 @@ public sealed class CustomerVaultTests : IDisposable
         using (CreateWith(Windows())) { }
         var before = File.ReadAllBytes(VaultPath);
         Assert.Throws<VaultUnlockException>(() => OpenEntries("ZZZ-falsches-Kennwort"));
-        // Ein Tippfehler darf nie zu „neu anlegen“ führen: Anlegen über einen vorhandenen Tresor wird abgelehnt.
+        // A typo must never lead to "create new": creating over an existing vault is rejected.
         Assert.Throws<IOException>(() => CustomerVaults.Create(Output, Customer, S("ZZZ-falsches-Kennwort")));
         Assert.Equal(before, File.ReadAllBytes(VaultPath));
-        Assert.Single(OpenEntries()); // Gegenprobe
+        Assert.Single(OpenEntries()); // Counter-check
     }
 
     public static TheoryData<string> Tamperings => ["data", "tag", "nonce", "salt", "customer-case", "iterations", "version", "kdf"];
@@ -114,7 +114,7 @@ public sealed class CustomerVaultTests : IDisposable
         switch (what)
         {
             case "customer-case":
-                // Gleicher Kunde für den Vergleich (Groß-/Kleinschreibung egal), aber andere Kopfzeile: GCM muss es merken.
+                // Same customer for the comparison (case-insensitive), but a different header: GCM must notice it.
                 json["customer"] = Customer.ToUpperInvariant();
                 break;
             case "iterations":
@@ -135,7 +135,7 @@ public sealed class CustomerVaultTests : IDisposable
         File.WriteAllText(VaultPath, json.ToJsonString());
         var tampered = File.ReadAllBytes(VaultPath);
         var ex = Assert.ThrowsAny<IOException>(() => OpenEntries());
-        // Kopf (Verfahren, Aufbau) fällt vor dem Entschlüsseln auf, alles übrige erst an GCM.
+        // The header (algorithm, format) is detected before decrypting, everything else only by GCM.
         if (what is "data" or "tag" or "nonce" or "salt" or "customer-case") Assert.IsType<VaultUnlockException>(ex);
         Assert.Equal(tampered, File.ReadAllBytes(VaultPath));
     }
@@ -150,7 +150,7 @@ public sealed class CustomerVaultTests : IDisposable
         json["data"] = Convert.ToBase64String(bytes);
         File.WriteAllText(VaultPath, json.ToJsonString());
         var tampered = File.ReadAllBytes(VaultPath);
-        // Bei offener Sitzung stimmt das Kennwort: Die Meldung sagt „verändert“, nicht „Kennwort falsch“.
+        // With an open session the password is correct: the message says "changed", not "wrong password".
         var ex = Assert.ThrowsAny<IOException>(() => CustomerVaults.Save(session, [Windows("B")], []));
         Assert.IsNotType<VaultUnlockException>(ex);
         Assert.Contains("verändert", ex.Message);
@@ -172,15 +172,15 @@ public sealed class CustomerVaultTests : IDisposable
     {
         using var session = CreateWith(Windows("A"));
         var before = File.ReadAllBytes(VaultPath);
-        using (new FileStream(VaultPath + ".sperre", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose))
+        using (new FileStream(VaultPath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose))
         {
             var ex = Assert.Throws<IOException>(() => CustomerVaults.Save(session, [Windows("B")], []));
             Assert.Contains("anderen ITDoku", ex.Message);
             Assert.Equal(before, File.ReadAllBytes(VaultPath));
         }
-        CustomerVaults.Save(session, [Windows("B")], []); // Gegenprobe: danach geht es
+        CustomerVaults.Save(session, [Windows("B")], []); // Counter-check: afterwards it works
         Assert.Equal(2, OpenEntries().Count);
-        Assert.False(File.Exists(VaultPath + ".sperre"));
+        Assert.False(File.Exists(VaultPath + ".lock"));
     }
 
     [Fact]
@@ -189,11 +189,11 @@ public sealed class CustomerVaultTests : IDisposable
         using var session = CreateWith(Windows("A"));
         var target = Path.Combine(_dir, "anderswo");
         Directory.CreateDirectory(target);
-        TestJunction.Create(VaultPath + ".sperre", target);
+        TestJunction.Create(VaultPath + ".lock", target);
         Assert.Throws<IOException>(() => CustomerVaults.Save(session, [Windows("B")], []));
         Assert.Empty(Directory.GetFileSystemEntries(target));
-        Directory.Delete(VaultPath + ".sperre");
-        CustomerVaults.Save(session, [Windows("B")], []); // Gegenprobe
+        Directory.Delete(VaultPath + ".lock");
+        CustomerVaults.Save(session, [Windows("B")], []); // Counter-check
     }
 
     [Fact]
@@ -201,7 +201,7 @@ public sealed class CustomerVaultTests : IDisposable
     {
         using (CreateWith(Windows("A"))) { }
         var json = File.ReadAllText(VaultPath).TrimEnd();
-        // JSON erlaubt Leerraum: knapp unter der Grenze wird gelesen (Gegenprobe), knapp darüber nicht.
+        // JSON allows whitespace: just below the limit is read (counter-check), just above is not.
         var pad = 1024 * 1024 - Encoding.UTF8.GetByteCount(json) - 1;
         File.WriteAllText(VaultPath, json[..^1] + new string(' ', pad) + "}");
         Assert.Single(OpenEntries());
@@ -219,7 +219,7 @@ public sealed class CustomerVaultTests : IDisposable
         Assert.True(File.Exists(path));
         File.WriteAllText(path + ".0123.tmp", "alt");
         File.WriteAllText(path, "kaputt");
-        CustomerVaults.Delete(Output, "ZZZ QA:Kunde"); // beschädigt: löschbar, samt Zwischendateien
+        CustomerVaults.Delete(Output, "ZZZ QA:Kunde"); // corrupted: deletable, including temporary files
         Assert.False(File.Exists(path));
         Assert.False(File.Exists(path + ".0123.tmp"));
     }
@@ -237,14 +237,14 @@ public sealed class CustomerVaultTests : IDisposable
             Name = "ZZZ QA SSH", Kind = CredentialKind.SshKey, UserName = "zzzqa", Purpose = CredentialPurpose.Linux, KeyFile = file,
         };
         Assert.Contains("Verknüpfung", ItDoku.Collectors.Engine.CollectorCatalog.ProfileProblem(Profile(Path.Combine(link, "zzzqa_ed25519"))));
-        Assert.Null(ItDoku.Collectors.Engine.CollectorCatalog.ProfileProblem(Profile(Path.Combine(real, "zzzqa_ed25519")))); // Gegenprobe
+        Assert.Null(ItDoku.Collectors.Engine.CollectorCatalog.ProfileProblem(Profile(Path.Combine(real, "zzzqa_ed25519")))); // Counter-check
         Directory.Delete(link);
     }
 
     [Fact]
     public void Unchanged_file_rewritten_by_the_parser_still_opens()
     {
-        // Gegenprobe zu den Veränderungen: Nur neu geschrieben (gleiche Werte), nicht verändert, öffnet es weiter.
+        // Counter-check to the changes: only rewritten (same values), not changed, it still opens.
         using (CreateWith(Windows())) { }
         File.WriteAllText(VaultPath, JsonNode.Parse(File.ReadAllText(VaultPath))!.ToJsonString());
         Assert.Single(OpenEntries());
@@ -272,8 +272,8 @@ public sealed class CustomerVaultTests : IDisposable
         Assert.Throws<IOException>(() => CustomerVaults.Save(first, [Windows("B")], []));
         Assert.Equal(before, File.ReadAllBytes(VaultPath));
         Assert.Throws<VaultUnlockException>(() => OpenEntries());
-        Assert.Equal(["A"], OpenEntries("ZZZ-QA-neues-Hauptkennwort").Select(e => e.Credential.Name)); // Inhalt mitgenommen
-        CustomerVaults.Save(changed, [Windows("B")], []); // Gegenprobe: mit dem neuen Schlüssel geht es
+        Assert.Equal(["A"], OpenEntries("ZZZ-QA-neues-Hauptkennwort").Select(e => e.Credential.Name)); // content carried over
+        CustomerVaults.Save(changed, [Windows("B")], []); // Counter-check: with the new key it works
     }
 
     [Fact]
@@ -298,13 +298,13 @@ public sealed class CustomerVaultTests : IDisposable
     [Fact]
     public void Vault_of_another_customer_with_the_same_folder_is_not_used()
     {
-        // „/“ und „:“ ergeben denselben Ordnernamen.
+        // "/" and ":" yield the same folder name.
         var session = CustomerVaults.Create(Output, "ZZZ QA/Kunde", S(Password));
         session.Dispose();
         Assert.Equal(RunStore.CustomerDirectory(Output, "ZZZ QA/Kunde"), RunStore.CustomerDirectory(Output, "ZZZ QA:Kunde"));
         var ex = Assert.ThrowsAny<IOException>(() => CustomerVaults.Open(Output, "ZZZ QA:Kunde", S(Password)));
         Assert.IsNotType<VaultUnlockException>(ex);
-        var (own, entries) = CustomerVaults.Open(Output, "ZZZ QA/Kunde", S(Password)); // Gegenprobe
+        var (own, entries) = CustomerVaults.Open(Output, "ZZZ QA/Kunde", S(Password)); // Counter-check
         own.Dispose();
         Assert.Empty(entries);
     }
@@ -320,7 +320,7 @@ public sealed class CustomerVaultTests : IDisposable
         Assert.Throws<IOException>(() => CustomerVaults.Exists(Output, Customer));
         Assert.Empty(Directory.GetFiles(target));
         Directory.Delete(RunStore.CustomerDirectory(Output, Customer));
-        CustomerVaults.Create(Output, Customer, S(Password)).Dispose(); // Gegenprobe: echter Ordner
+        CustomerVaults.Create(Output, Customer, S(Password)).Dispose(); // Counter-check: real folder
     }
 
     [Fact]
@@ -340,24 +340,24 @@ public sealed class CustomerVaultTests : IDisposable
         AtomicFile.Write(path, "eins"u8);
         AtomicFile.Write(path, "zwei"u8);
         Assert.Equal("zwei", File.ReadAllText(path));
-        // Anlegen eines Tresors: nie ersetzen, auch wenn ihn ein anderes Programm eben erst angelegt hat.
+        // Creating a vault: never replace, even if another program has only just created it.
         Assert.ThrowsAny<IOException>(() => AtomicFile.Write(path, "drei"u8, overwrite: false));
         Assert.Equal("zwei", File.ReadAllText(path));
         Assert.Equal([path], Directory.GetFiles(_dir));
-        AtomicFile.Write(Path.Combine(_dir, "neu.json"), "vier"u8, overwrite: false); // Gegenprobe: neue Datei geht
+        AtomicFile.Write(Path.Combine(_dir, "neu.json"), "vier"u8, overwrite: false); // Counter-check: a new file works
     }
 
     [Fact]
     public void Kdf_parameters_are_fixed()
     {
-        // Bewusst keine Einstellung; eine Absenkung muss im Review auffallen.
+        // Deliberately not a setting; a reduction must stand out in review.
         Assert.Equal(600_000, CustomerVaults.Iterations);
         Assert.Equal(12, CustomerVaults.MinPasswordLength);
     }
 
     /// <summary>
-    /// Entschlüsselt den Inhalt mit eigener, unabhängiger Umsetzung des Formats, ändert ihn und verschlüsselt ihn korrekt neu –
-    /// so wie eine künftige ITDoku-Version schreiben könnte. Prüft nebenbei, dass das Format wie im Datenblatt beschrieben ist.
+    /// Decrypts the content with its own independent implementation of the format, changes it and re-encrypts it correctly –
+    /// the way a future ITDoku version could write it. Also checks that the format is as described in the data sheet.
     /// </summary>
     private void RewriteContent(Func<string, string> change)
     {
@@ -392,19 +392,19 @@ public sealed class CustomerVaultTests : IDisposable
     {
         var bound = new VaultEntry(new SavedCredential("B", CredentialKind.UserPassword, @"ZZZQA", CredentialPurpose.Windows, SnmpAuthProtocol.None, SnmpPrivProtocol.None, null, ["192.0.2.1"]), S("ZZZ-B"));
         using var session = CreateWith(Windows("A"), bound);
-        RewriteContent(text => text); // Gegenprobe: korrekt neu verschlüsselt, unverändert, öffnet
+        RewriteContent(text => text); // Counter-check: correctly re-encrypted, unchanged, opens
         Assert.Equal(2, OpenEntries().Count);
 
         RewriteContent(text =>
         {
             var at = text.IndexOf("\"name\":\"B\"", StringComparison.Ordinal);
             var i = text.IndexOf(from, at, StringComparison.Ordinal);
-            if (i < 0) i = text.IndexOf(from, StringComparison.Ordinal); // steht vor dem Eintrag B
+            if (i < 0) i = text.IndexOf(from, StringComparison.Ordinal); // is before entry B
             Assert.True(i >= 0, $"{from} nicht im Inhalt");
             return text[..i] + to + text[(i + from.Length)..];
         });
         var changed = File.ReadAllBytes(VaultPath);
-        // Nichts übergehen oder ersetzen (ein unbekannter Zweck würde sonst „Alle“) und nichts beim Speichern still verlieren.
+        // Skip or replace nothing (an unknown purpose would otherwise become "All") and lose nothing silently on saving.
         Assert.ThrowsAny<IOException>(() => OpenEntries());
         Assert.ThrowsAny<IOException>(() => CustomerVaults.Save(session, [Windows("C")], []));
         Assert.Equal(changed, File.ReadAllBytes(VaultPath));
@@ -420,7 +420,7 @@ public sealed class CustomerVaultTests : IDisposable
             CustomerVaults.Save(first, [Windows("X")], []);
             CustomerVaults.Save(second, [Windows("Y")], ["A"]);
         }
-        // Zweites ITDoku hat X nie gesehen und trotzdem nicht verloren; A hat es ausdrücklich entfernt.
+        // The second ITDoku never saw X and still did not lose it; A removed it explicitly.
         Assert.Equal(["X", "Y"], OpenEntries().Select(e => e.Credential.Name));
     }
 }

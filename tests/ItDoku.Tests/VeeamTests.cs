@@ -14,8 +14,8 @@ using ItDoku.Transports.Windows;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Veeam mit Beispieldaten (anonymisiert, „ZZZ QA“): REST gegen einen HTTPS-Testserver, das Skript
-/// mit nachgebauten Get-VBR*-Befehlen in PowerShell 7. Einen echten VBR-Server gibt es hier nicht.
+/// Veeam with sample data (anonymized, "ZZZ QA"): REST against an HTTPS test server, the script with simulated Get-VBR*
+/// commands in PowerShell 7. There is no real VBR server here.
 /// </summary>
 public sealed class VeeamTests
 {
@@ -33,12 +33,12 @@ public sealed class VeeamTests
         return (new CollectContext(target, credential, transport, output, _ => { }, Ct), output, audit);
     }
 
-    // ---------- Beispielserver (REST) ----------
+    // ---------- Sample server (REST) ----------
 
     private static string Page(params string[] items) =>
         "{\"data\":[" + string.Join(",", items) + "],\"pagination\":{\"total\":" + items.Length + ",\"count\":" + items.Length + ",\"skip\":0,\"limit\":200}}";
 
-    /// <summary>Antworten wie ein VBR 12; <paramref name="overrides"/> ersetzt einzelne Pfade (Status, Rumpf).</summary>
+    /// <summary>Responses like a VBR 12; <paramref name="overrides"/> replaces individual paths (status, body).</summary>
     private static Func<string, string> VbrServer(Dictionary<string, (int Status, string Body)>? overrides = null) => line =>
     {
         var parts = line.Split(' ');
@@ -113,7 +113,7 @@ public sealed class VeeamTests
         var repos = model["repositories"]!.AsArray();
         Assert.Equal([false, true], repos.Select(r => (bool?)r!["immutable"]));
         Assert.Equal(1024m * 1024 * 1024 * 1024, (decimal?)repos[0]!["capacityBytes"]);
-        Assert.Null(repos[0]!["id"]); // nur zur Zuordnung, nicht im Modell
+        Assert.Null(repos[0]!["id"]); // only for matching, not in the model
         Assert.Equal("ZZZ QA Repo", (string?)model["configBackup"]!["repository"]);
         Assert.Equal(CollectStatus.Ok, output.Status);
 
@@ -121,7 +121,7 @@ public sealed class VeeamTests
         Assert.StartsWith("POST /api/oauth2/token", lines[0], StringComparison.Ordinal);
         Assert.StartsWith("POST /api/oauth2/logout", lines[^1], StringComparison.Ordinal);
         Assert.All(lines.Skip(1).SkipLast(1), l => Assert.StartsWith("GET ", l, StringComparison.Ordinal));
-        // Token nur bei den Abfragen, API-Revision bei allen.
+        // Token only on the queries, API revision on all.
         var requests = server.Requests.ToList();
         Assert.All(requests, r => Assert.Contains("x-api-version: 1.1-rev0", r, StringComparison.OrdinalIgnoreCase));
         Assert.All(requests.Skip(1), r => Assert.Contains("Authorization: Bearer tok-zzzqa", r, StringComparison.Ordinal));
@@ -146,7 +146,7 @@ public sealed class VeeamTests
         var (ctx, _, _) = Context(profile);
         var model = await VeeamRest.ReadAsync(ctx, profile, server.BaseUri, Ct);
         Assert.Equal(250, model!["jobs"]!.AsArray().Count);
-        // Gegenprobe: genau zwei Seiten, keine dritte Anfrage.
+        // Counter-check: exactly two pages, no third request.
         Assert.Equal(2, server.RequestLines.Count(l => l.Contains("/api/v1/jobs/states", StringComparison.Ordinal)));
     }
 
@@ -165,7 +165,7 @@ public sealed class VeeamTests
     [Fact]
     public async Task Missing_rest_api_falls_back_without_locking()
     {
-        // Älteres Veeam ohne REST-API (oder anderer Dienst auf dem Port): 404 auf den Token-Endpunkt.
+        // Older Veeam without REST API (or another service on the port): 404 on the token endpoint.
         var overrides = new Dictionary<string, (int, string)> { ["/api/oauth2/token"] = (404, "{}") };
         await using var server = new TestHttpServer(VbrServer(overrides), tls: true);
         var profile = Profile();
@@ -173,20 +173,20 @@ public sealed class VeeamTests
         Assert.Null(await VeeamRest.ReadAsync(ctx, profile, server.BaseUri, Ct));
         Assert.False(profile.IsDisabled);
         Assert.Contains(output.Warnings, w => w.StartsWith("REST-API nicht nutzbar", StringComparison.Ordinal));
-        // Gegenprobe: Ein Server außerhalb des Zielbereichs ist kein Grund für einen Rückfall, sondern blockiert.
+        // Counter-check: a server outside the target range is no reason for a fallback, it is blocked.
         var outside = new TransportSettings(ScopePolicy.Parse(["10.0.0.0/8"]), new MemoryAuditSink());
         var blocked = new CollectContext(new Target { Address = "127.0.0.1" }, profile, outside, new CollectorOutput { Collector = "veeam", Target = "127.0.0.1" }, _ => { }, Ct);
         var connectionsBefore = server.Connections;
         await Assert.ThrowsAsync<ScopeViolationException>(() => VeeamRest.ReadAsync(blocked, profile, server.BaseUri, Ct));
         Assert.Equal(connectionsBefore, server.Connections);
-        Assert.Empty(blocked.Output.Warnings); // kein „Rückfall auf PowerShell“
+        Assert.Empty(blocked.Output.Warnings); // no "fallback to PowerShell"
         Assert.False(profile.IsDisabled);
     }
 
     [Fact]
     public async Task Unreachable_token_endpoint_falls_back_after_timeout()
     {
-        // Dienst nimmt an, antwortet aber nicht: Zeitlimit der Anfrage, nicht des Auftrags, also Rückfall.
+        // Service accepts but does not answer: timeout of the request, not of the job, hence fallback.
         await using var server = new TestHttpServer(line =>
         {
             if (line.Contains("/api/oauth2/token", StringComparison.Ordinal)) Thread.Sleep(TimeSpan.FromSeconds(3));
@@ -207,7 +207,7 @@ public sealed class VeeamTests
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         await using var server = new TestHttpServer(line =>
         {
-            // Abbruch durch den Nutzer mitten im Lesen.
+            // Cancellation by the user in the middle of reading.
             if (line.Contains("/api/v1/license", StringComparison.Ordinal)) cts.Cancel();
             return VbrServer()(line);
         }, tls: true);
@@ -215,7 +215,7 @@ public sealed class VeeamTests
         var (ctx, _, _) = Context(profile);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => VeeamRest.ReadAsync(ctx, profile, server.BaseUri, cts.Token));
         Assert.StartsWith("POST /api/oauth2/logout", server.RequestLines.Last(), StringComparison.Ordinal);
-        // Gegenprobe: Nach dem Abbruch wurde nichts mehr gelesen.
+        // Counter-check: nothing more was read after the cancellation.
         Assert.DoesNotContain(server.RequestLines, l => l.Contains("/api/v1/jobs", StringComparison.Ordinal));
     }
 
@@ -242,7 +242,7 @@ public sealed class VeeamTests
     [Fact]
     public async Task Endless_paging_is_cut_off_with_a_warning()
     {
-        // Gegenprobe zur Seitenschleife: Ein Dienst, der immer volle Seiten liefert, endet nach der Höchstzahl.
+        // Counter-check for the paging loop: a service that always returns full pages ends after the maximum number.
         var full = "{\"data\":[" + string.Join(",", Enumerable.Range(1, 200).Select(i => $$"""{"id":"p{{i}}","name":"ZZZ QA {{i}}"}""")) + "]}";
         await using var server = new TestHttpServer(line =>
             line.Contains("/api/v1/backupInfrastructure/proxies", StringComparison.Ordinal) ? TestHttpServer.Response(200, full) : VbrServer()(line), tls: true);
@@ -262,7 +262,7 @@ public sealed class VeeamTests
         var (model, output, server, _) = await RunRest(overrides);
         await using var _s = server;
         Assert.Null(model!["server"]);
-        Assert.NotNull(model["license"]); // Gegenprobe: normale Antworten werden gelesen
+        Assert.NotNull(model["license"]); // Counter-check: normal responses are read
         Assert.Contains(output.Warnings, w => w.StartsWith("Server lesen:", StringComparison.Ordinal));
     }
 
@@ -273,7 +273,7 @@ public sealed class VeeamTests
     [InlineData("<html>Bad Request</html>", false)]
     public async Task Login_with_400_locks_only_on_credential_errors(string body, bool locks)
     {
-        // OAuth meldet ein falsches Kennwort als 400 invalid_grant; ein anderer Dienst auf dem Port liefert ein beliebiges 400.
+        // OAuth reports a wrong password as 400 invalid_grant; another service on the port returns an arbitrary 400.
         var overrides = new Dictionary<string, (int, string)> { ["/api/oauth2/token"] = (400, body) };
         await using var server = new TestHttpServer(VbrServer(overrides), tls: true);
         var profile = Profile();
@@ -295,7 +295,7 @@ public sealed class VeeamTests
     [Fact]
     public async Task Login_with_403_is_access_denied_without_lock()
     {
-        // Gültiges Konto ohne Veeam-Rolle: Der Runner entscheidet, gesperrt wird hier nicht.
+        // Valid account without a Veeam role: the runner decides, nothing is disabled here.
         var overrides = new Dictionary<string, (int, string)> { ["/api/oauth2/token"] = (403, """{"message":"Access denied"}""") };
         await using var server = new TestHttpServer(VbrServer(overrides), tls: true);
         var profile = Profile();
@@ -308,7 +308,7 @@ public sealed class VeeamTests
     [Fact]
     public async Task Token_rejected_after_login_is_a_warning_and_still_logs_out()
     {
-        // Abgelaufenes oder widerrufenes Token mitten im Lesen: kein Anmeldefehler des Profils.
+        // Token expired or revoked in the middle of reading: not a logon failure of the profile.
         var overrides = new Dictionary<string, (int, string)> { ["/api/v1/jobs/states"] = (401, "{}") };
         var (model, output, server, profile) = await RunRest(overrides);
         await using var _s = server;
@@ -331,14 +331,14 @@ public sealed class VeeamTests
         Assert.NotNull(model["jobs"]);
         Assert.Equal(CollectStatus.Partial, output.Status);
         Assert.Contains(output.Warnings, w => w.StartsWith("Konfigurations-Backup lesen:", StringComparison.Ordinal));
-        Assert.False(profile.IsDisabled); // 403 auf eine Abfrage ist kein Anmeldefehler
+        Assert.False(profile.IsDisabled); // 403 on a query is not a logon failure
         output.Data["veeam"] = model;
         Assert.Contains("nicht gelesen (siehe Hinweise zur Abfrage)", VeeamTexts(output));
     }
 
-    // ---------- Skript (PowerShell-Rückfall) ----------
+    // ---------- Script (PowerShell fallback) ----------
 
-    /// <summary>Nachgebaute Veeam-Befehle mit denselben Beispieldaten wie der REST-Server.</summary>
+    /// <summary>Simulated Veeam commands with the same sample data as the REST server.</summary>
     private const string Stubs = """
         function New-ZzzObject($Props, $Methods) {
             $o = [pscustomobject]$Props
@@ -385,7 +385,7 @@ public sealed class VeeamTests
     private static (JsonObject Model, IReadOnlyList<string> Warnings) RunScript(string stubs)
     {
         var script = RemoteScript.Load(CollectorsAssembly.Assembly, "Veeam.ps1");
-        // Die Stubs stellen die Kultur um, und PowerShell läuft hier auf dem Testthread: danach zurücksetzen.
+        // The stubs change the culture, and PowerShell runs on the test thread here: reset afterwards.
         var culture = System.Globalization.CultureInfo.CurrentCulture;
         try
         {
@@ -417,21 +417,21 @@ public sealed class VeeamTests
                 $o | Add-Member -MemberType ScriptMethod -Name GetLastResult -Value { throw 'nicht lesbar' }
                 $o }
             """);
-        // Fähigkeit ist nicht Einstellung; fehlende Angaben bleiben leer statt „nein“.
+        // Capability is not a setting; missing values stay empty instead of "no".
         Assert.False((bool?)model["repositories"]![0]!["immutable"]);
         Assert.Null(model["configBackup"]!["enabled"]);
         var job = model["jobs"]![0]!;
         Assert.Null(job["enabled"]);
         Assert.Null(job["lastResult"]);
-        Assert.Equal("manual", (string?)job["schedule"]!["kind"]); // leere GUID ist keine Kette
-        // Gegenprobe mit den Beispieldaten: gesetzte Werte kommen an.
+        Assert.Equal("manual", (string?)job["schedule"]!["kind"]); // empty GUID is not a chain
+        // Counter-check with the sample data: set values arrive.
         var (full, _) = RunScript(Stubs);
         Assert.True((bool?)full["configBackup"]!["enabled"]);
         Assert.True((bool?)full["repositories"]!.AsArray().Single(r => (string?)r!["name"] == "ZZZ QA Hardened")!["immutable"]);
         Assert.Equal("after", (string?)full["jobs"]!.AsArray().Single(j => (string?)j!["name"] == "ZZZ QA Fileserver")!["schedule"]!["kind"]);
     }
 
-    /// <summary>Was das Dokument auswertet, als vergleichbarer Text (Zeitpunkte als UTC).</summary>
+    /// <summary>What the document evaluates, as comparable text (times as UTC).</summary>
     private static List<string> Essentials(JsonObject model) =>
     [
         .. model["jobs"]!.AsArray().OrderBy(j => (string?)j!["name"]).Select(j =>
@@ -456,7 +456,7 @@ public sealed class VeeamTests
 
         Assert.Equal("powershell", (string?)fromScript["source"]);
         Assert.Equal(Essentials(fromRest!), Essentials(fromScript));
-        // Ohne Veeam-Installation fehlt der Registry-Schlüssel: als Warnung, nicht als Abbruch.
+        // Without a Veeam installation the registry key is missing: a warning, not an abort.
         Assert.Contains(warnings, w => w.StartsWith("Version:", StringComparison.Ordinal));
         Assert.Equal(14L, (long?)fromScript["repositories"]!.AsArray().Single(r => (string?)r!["name"] == "ZZZ QA Hardened")!["immutableDays"]);
     }
@@ -464,7 +464,7 @@ public sealed class VeeamTests
     [Fact]
     public async Task Script_runs_in_windows_powershell_51()
     {
-        // Auf dem VBR-Server läuft das Skript im Endpunkt Microsoft.PowerShell (5.1), nicht in PowerShell 7.
+        // On the VBR server the script runs in the Microsoft.PowerShell endpoint (5.1), not in PowerShell 7.
         var exe = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
         Assert.True(File.Exists(exe), "Windows PowerShell 5.1 fehlt auf diesem Rechner");
         var dir = Path.Combine(Path.GetTempPath(), "itdoku-test-" + Guid.NewGuid().ToString("N"));
@@ -472,7 +472,7 @@ public sealed class VeeamTests
         try
         {
             var file = Path.Combine(dir, "veeam-stub.ps1");
-            // Mit BOM: 5.1 liest Dateien ohne BOM als ANSI.
+            // With BOM: 5.1 reads files without BOM as ANSI.
             await File.WriteAllTextAsync(file, Stubs + "\n" + RemoteScript.Load(CollectorsAssembly.Assembly, "Veeam.ps1").Text, new System.Text.UTF8Encoding(true), Ct);
             var start = new System.Diagnostics.ProcessStartInfo(exe, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", file])
             {
@@ -489,7 +489,7 @@ public sealed class VeeamTests
             }
             catch (OperationCanceledException)
             {
-                // Bei Testabbruch keinen powershell.exe-Prozess zurücklassen.
+                // Leave no powershell.exe process behind if the test is canceled.
                 process.Kill(entireProcessTree: true);
                 throw;
             }
@@ -511,13 +511,13 @@ public sealed class VeeamTests
         var (model, warnings) = RunScript(Stubs + "\nfunction Get-VBRConfigurationBackupJob { [CmdletBinding()] param() throw 'Zugriff verweigert' }");
         Assert.Null(model["configBackup"]);
         Assert.Equal(3, model["jobs"]!.AsArray().Count);
-        Assert.Contains(warnings, w => w == "Konfigurations-Backup: Zugriff verweigert");
+        Assert.Contains(warnings, w => w == "Configuration backup: Zugriff verweigert");
     }
 
     [Fact]
     public void Script_keeps_missing_numbers_and_names_empty()
     {
-        // Ältere Versionen ohne Instanz-Zusammenfassung: "nicht bekannt", nicht 0 lizenziert.
+        // Older versions without instance summary: "unknown", not 0 licensed.
         var (model, _) = RunScript(Stubs + """
 
             function Get-VBRInstalledLicense { [CmdletBinding()] param() [pscustomobject]@{ Status = 'Valid'; Edition = 'Standard' } }
@@ -527,7 +527,7 @@ public sealed class VeeamTests
         Assert.Null(model["license"]!["instancesUsed"]);
         Assert.Null(model["configBackup"]!["restorePoints"]);
         Assert.Null(model["configBackup"]!["repository"]);
-        // Gegenprobe: Mit Werten kommen sie an (siehe Beispieldaten).
+        // Counter-check: with values they arrive (see sample data).
         var (full, _) = RunScript(Stubs);
         Assert.Equal(12L, (long?)full["license"]!["instancesUsed"]);
         Assert.Equal(10L, (long?)full["configBackup"]!["restorePoints"]);
@@ -541,8 +541,8 @@ public sealed class VeeamTests
         Assert.DoesNotContain("geheim", model.ToJsonString(), StringComparison.Ordinal);
         Assert.DoesNotContain("credentials", model.ToJsonString(), StringComparison.Ordinal);
         Assert.DoesNotContain("extra", model.ToJsonString(), StringComparison.Ordinal);
-        Assert.Equal("x", (string?)model["server"]!["name"]); // Gegenprobe: bekannte Felder bleiben
-        Assert.Null(model["license"]); // nicht geliefert = nicht gelesen
+        Assert.Equal("x", (string?)model["server"]!["name"]); // Counter-check: known fields stay
+        Assert.Null(model["license"]); // not delivered = not read
         Assert.Throws<InvalidDataException>(() => VeeamCollector.ParseScriptResult("""{"error":"Veeam-PowerShell-Modul nicht gefunden"}"""));
         Assert.Throws<InvalidDataException>(() => VeeamCollector.ParseScriptResult(""));
     }
@@ -550,8 +550,8 @@ public sealed class VeeamTests
     [Fact]
     public async Task Without_password_profile_the_collector_uses_powershell_and_reports_a_missing_module()
     {
-        // Echter Lauf des Skripts auf dem eigenen Rechner (ohne Veeam): Ohne Kennwortprofil gibt es keinen REST-Rückfall,
-        // der Fehler des Skripts (fehlendes Modul) ist das Ergebnis.
+        // Real run of the script on the local machine (without Veeam): without a password profile there is no REST fallback,
+        // the script's error (missing module) is the result.
         var (ctx, output, audit) = Context(null, "localhost", VeeamCollector.RestPort);
         var ex = await Assert.ThrowsAsync<InvalidDataException>(() => new VeeamCollector().CollectAsync(ctx, Ct));
         Assert.Contains("Veeam-PowerShell-Modul nicht gefunden", ex.Message, StringComparison.Ordinal);
@@ -563,8 +563,8 @@ public sealed class VeeamTests
     [Fact]
     public async Task Remoting_comes_first_and_rest_is_only_the_fallback()
     {
-        // Kennwortprofil, REST-Port gemeldet: Zuerst läuft das Skript (Kerberos, kein Kennwort auf der Leitung).
-        // Erst als es scheitert (hier: Modul fehlt), folgt REST; auf diesem Rechner lauscht dort nichts.
+        // Password profile, REST port reported: first the script runs (Kerberos, no password on the wire). Only when it fails
+        // (here: module missing) does REST follow; on this machine nothing listens there.
         var profile = Profile();
         var (ctx, output, audit) = Context(profile, "localhost", VeeamCollector.RestPort);
         var ex = await Assert.ThrowsAsync<IOException>(() => new VeeamCollector().CollectAsync(ctx, Ct));
@@ -575,18 +575,18 @@ public sealed class VeeamTests
         var entries = audit.Entries.ToList();
         var script = entries.FindIndex(e => e.Operation == "Skript Veeam.ps1");
         Assert.True(script >= 0);
-        Assert.DoesNotContain(entries.Take(script), e => e.Transport is "HTTP" or "TCP"); // vor dem Skript kein REST-Versuch
+        Assert.DoesNotContain(entries.Take(script), e => e.Transport is "HTTP" or "TCP"); // no REST attempt before the script
         Assert.False(profile.IsDisabled);
     }
 
     [Fact]
     public void Remoting_falls_back_only_when_the_account_is_not_rejected()
     {
-        // Rückfall: Endpunkt/Modul fehlt, Zeitüberschreitung einer Verbindung, „Zugriff verweigert“.
+        // Fallback: endpoint/module missing, connection timeout, "access denied".
         Assert.True(VeeamCollector.IsRemotingUnusable(new IOException("WinRM nicht erreichbar"), Ct));
         Assert.True(VeeamCollector.IsRemotingUnusable(new AuthenticationFailedException("keine Rechte", accessDenied: true), Ct));
         Assert.True(VeeamCollector.IsRemotingUnusable(new OperationCanceledException(), Ct));
-        // Nie: abgelehntes Kennwort, Verstöße, Abbruch des Auftrags.
+        // Never: rejected password, violations, cancellation of the job.
         Assert.False(VeeamCollector.IsRemotingUnusable(new AuthenticationFailedException("abgelehnt"), Ct));
         Assert.False(VeeamCollector.IsRemotingUnusable(new ScopeViolationException("außerhalb"), Ct));
         Assert.False(VeeamCollector.IsRemotingUnusable(new ReadOnlyViolationException("schreibend"), Ct));
@@ -596,21 +596,21 @@ public sealed class VeeamTests
     [Fact]
     public async Task Rest_login_does_not_confirm_the_profile()
     {
-        // Ungeprüftes Zertifikat: Ein Token könnte von einem fremden Dienst stammen und beweist kein Kennwort.
+        // Unverified certificate: a token could come from a foreign service and proves no password.
         await using var server = new TestHttpServer(VbrServer(), tls: true);
         var profile = Profile();
         var confirmed = 0;
         var output = new CollectorOutput { Collector = "veeam", Target = "127.0.0.1", Category = CollectorCategory.Backup };
         var transport = new TransportSettings(ScopePolicy.Parse(["127.0.0.1"]), new MemoryAuditSink());
         var ctx = new CollectContext(new Target { Address = "127.0.0.1" }, profile, transport, output, _ => { }, Ct, authenticated: () => confirmed++);
-        Assert.NotNull(await VeeamRest.ReadAsync(ctx, profile, server.BaseUri, Ct)); // Gegenprobe: gelesen wurde
+        Assert.NotNull(await VeeamRest.ReadAsync(ctx, profile, server.BaseUri, Ct)); // Counter-check: it was read
         Assert.Equal(0, confirmed);
     }
 
     [Fact]
     public async Task Rejected_login_of_a_verified_profile_is_access_denied_without_lock()
     {
-        // Das Kennwort hat sich in diesem Lauf schon angemeldet: Ein 401 bei Veeam heißt „keine Rolle hier“.
+        // The password already logged on in this run: a 401 from Veeam means "no role here".
         var overrides = new Dictionary<string, (int, string)> { ["/api/oauth2/token"] = (401, """{"error":"invalid_grant"}""") };
         await using var server = new TestHttpServer(VbrServer(overrides), tls: true);
         var profile = Profile();
@@ -620,7 +620,7 @@ public sealed class VeeamTests
         var ex = await Assert.ThrowsAsync<AuthenticationFailedException>(() => VeeamRest.ReadAsync(verified, profile, server.BaseUri, Ct));
         Assert.True(ex.AccessDenied);
         Assert.False(profile.IsDisabled);
-        // Gegenprobe: unbestätigt sperrt derselbe 401 (siehe Rejected_login_locks_the_profile_and_does_not_fall_back).
+        // Counter-check: unconfirmed, the same 401 disables (see Rejected_login_locks_the_profile_and_does_not_fall_back).
         var (unverified, _, _) = Context(profile);
         await Assert.ThrowsAsync<AuthenticationFailedException>(() => VeeamRest.ReadAsync(unverified, profile, server.BaseUri, Ct));
         Assert.True(profile.IsDisabled);
@@ -636,7 +636,7 @@ public sealed class VeeamTests
         Assert.Contains(CollectorCatalog.Plan([new Target { Address = "x", OpenPorts = [9419] }], []), j => j.Collector.Name == "veeam");
     }
 
-    // ---------- Dokument ----------
+    // ---------- Document ----------
 
     private static List<string> VeeamTexts(params CollectorOutput[] outputs) =>
         DocumentBuilder.Build("ZZZ QA Kunde", outputs, DateTimeOffset.Now).Sections.SingleOrDefault(s => s.Title == "Datensicherung (Veeam)") is { } s
@@ -665,7 +665,7 @@ public sealed class VeeamTests
         Assert.Contains(texts, t => t.StartsWith("Die Job-Beschreibungen", StringComparison.Ordinal));
         Assert.Contains(texts, t => t.StartsWith("Die Beschreibungen der verwalteten Server", StringComparison.Ordinal));
         Assert.Contains("12 / 50", texts);
-        // Ein unveränderbares Repository ist da: kein Hinweis darauf, dass es fehlt.
+        // An immutable repository exists: no note that it is missing.
         Assert.DoesNotContain(texts, t => t.StartsWith("Kein Repository mit Unveränderbarkeit", StringComparison.Ordinal));
     }
 
@@ -698,7 +698,7 @@ public sealed class VeeamTests
         output.Data["veeam"] = model;
         var texts = VeeamTexts(output);
         Assert.Contains("12 / unbekannt", texts);
-        // Ohne Beschreibung kein Hinweis auf unveränderte Freitexte der Server.
+        // Without a description, no note about unchanged free texts of the servers.
         Assert.DoesNotContain(texts, t => t.StartsWith("Die Beschreibungen der verwalteten Server", StringComparison.Ordinal));
     }
 

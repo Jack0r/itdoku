@@ -7,7 +7,7 @@ using ItDoku.Core.Model;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Lauf aus dem Kundenprofil ohne Assistenten (itdoku-cli run --kunde): Was der Techniker im Assistenten entschieden hat (Abwahl,
+/// Lauf aus dem Kundenprofil ohne Assistenten (itdoku-cli run --profile): Was der Techniker im Assistenten entschieden hat (Abwahl,
 /// Plattform je Gerät, gerätegebundene Profile), gilt weiter; die Befehlszeile ergänzt Listen und überschreibt Einzelwerte; beim
 /// Zurückschreiben geht keine Vorlage verloren. Jede Prüfung mit Gegenprobe. Testdaten anonymisiert (ZZZ QA, 10.0.0.x).
 /// </summary>
@@ -56,20 +56,20 @@ public sealed class ProfileRunTests
         var project = ProfileRun.Project(Profile(), cli, new ProfileOverrides(UpsLoadPercent: 90));
 
         Assert.Equal("ZZZ QA Kunde", project.Customer);
-        Assert.Equal(["10.0.0.0/24", "10.0.1.0/24"], project.Ranges); // ergänzt, doppelte einmal
+        Assert.Equal(["10.0.0.0/24", "10.0.1.0/24"], project.Ranges); // added, duplicates once
         Assert.Equal(["10.0.0.1", "10.0.1.1"], project.Exclusions);
-        Assert.Equal("zzz-befehlszeile", Assert.Single(project.NetworkDevices).Platform); // Befehlszeile ersetzt dieselbe Adresse
+        Assert.Equal("zzz-befehlszeile", Assert.Single(project.NetworkDevices).Platform); // command line replaces the same address
         Assert.Equal((3, 11, 7), (project.Parallelism, project.ConnectionTimeoutSeconds, project.CollectorTimeoutMinutes));
         Assert.Equal(90, project.Ups.LoadPercent);
-        Assert.Equal(21, project.Ups.RuntimeMinutes); // Gegenprobe: nicht angegeben, also aus dem Profil
+        Assert.Equal(21, project.Ups.RuntimeMinutes); // Counter-check: not specified, so from the profile
         Assert.Equal(17, project.Map.UplinkMacs);
-        // Nur je Lauf: aus der Befehlszeile, nie aus dem Profil.
+        // Per run only: from the command line, never from the profile.
         Assert.Equal(SnmpCaptureMode.Read, project.SnmpCapture);
         Assert.True(project.LinuxSudo);
         Assert.Equal(@"C:\ZZZQA\Ausgabe", project.OutputDirectory);
 
         var plain = ProfileRun.Project(Profile(), Cli(), new ProfileOverrides());
-        Assert.Equal("zzz-profil", Assert.Single(plain.NetworkDevices).Platform); // Gegenprobe ohne Eintrag der Befehlszeile
+        Assert.Equal("zzz-profil", Assert.Single(plain.NetworkDevices).Platform); // Counter-check without a command line entry
         Assert.Equal(61, plain.Ups.LoadPercent);
     }
 
@@ -82,13 +82,13 @@ public sealed class ProfileRunTests
         Assert.Equal(["10.0.0.8", "10.0.0.20"], manual);
 
         var deselected = ProfileRun.Deselected(profile, manual, project);
-        // 10.0.0.8 von Hand, 10.0.0.9 in der Geräteliste: ausdrückliche Wahl, wird gelesen.
+        // 10.0.0.8 by hand, 10.0.0.9 in the device list: explicit choice, is read.
         Assert.Equal(["10.0.0.7"], deselected);
         var targets = ProfileRun.Targets([T("10.0.0.6"), T("10.0.0.7"), T("10.0.0.8")], manual, deselected);
         Assert.Equal(["10.0.0.6", "10.0.0.8", "10.0.0.20"], targets.Select(t => t.Address));
 
         profile.Deselected = [];
-        // Positivkontrolle: ohne Abwahl im Profil wird 10.0.0.7 gelesen.
+        // Positive control: without deselection in the profile 10.0.0.7 is read.
         Assert.Contains("10.0.0.7", ProfileRun.Targets([T("10.0.0.7")], manual, ProfileRun.Deselected(profile, manual, project)).Select(t => t.Address));
     }
 
@@ -101,19 +101,19 @@ public sealed class ProfileRunTests
         Assert.False(ProfileRun.Discover(profile, ["10.0.0.0/24"], []));
         Assert.True(ProfileRun.Discover(profile, ["10.0.0.0/24", "10.0.1.0/24"], ["10.0.1.0/24"]));
         profile.UseDiscovery = true;
-        Assert.False(ProfileRun.Discover(profile, [], [])); // ohne Bereich keine Suche
+        Assert.False(ProfileRun.Discover(profile, [], [])); // no range, no discovery
     }
 
     [Fact]
     public void Localhost_only_profile_neither_searches_127_0_0_1_nor_stores_it()
     {
-        // Wie ein Profil, das der Assistent für einen reinen localhost-Lauf anlegt: Suche an, kein Bereich.
+        // Like a profile the wizard creates for a pure localhost run: discovery on, no range.
         var profile = new CustomerProfile { Customer = "ZZZ QA Kunde", ManualTargets = ["localhost"], UseDiscovery = true };
         var project = ProfileRun.Project(profile, Cli(), new ProfileOverrides());
         var manual = ProfileRun.ManualTargets(profile, []);
         var entered = project.Ranges.ToList();
         Assert.Empty(RunPlanning.Validate(project, manual));
-        Assert.Equal(["127.0.0.1"], project.Ranges); // Gegenprobe: Die Prüfung ergänzt den eigenen Rechner wirklich
+        Assert.Equal(["127.0.0.1"], project.Ranges); // Counter-check: the check really adds the local machine
         Assert.False(ProfileRun.Discover(profile, entered, []));
         var now = ProfileRun.Snapshot(profile, project, entered, manual, false, ["localhost"], []);
         Assert.Empty(now.Ranges);
@@ -126,12 +126,12 @@ public sealed class ProfileRunTests
         var project = ProfileRun.Project(profile, Cli(), new ProfileOverrides());
         var devices = ProfileRun.Devices(project, profile, [T("10.0.0.6"), T("10.0.0.9")]);
         Assert.Contains(devices, d => d is { Address: "10.0.0.6", Platform: "cisco-ios" });
-        // Nicht mehr gefunden: Die Plattform darf das Gerät nicht wieder in den Lauf holen.
+        // No longer found: the platform must not bring the device back into the run.
         Assert.DoesNotContain(devices, d => d.Address == "10.0.0.99");
         Assert.Equal("zzz-profil", Assert.Single(devices, d => d.Address == "10.0.0.9").Platform);
 
         profile.DevicePlatforms = [new NetworkDeviceEntry("10.0.0.9", "cisco-ios")];
-        // Gegenprobe: Ein Eintrag der Geräteliste geht der Wahl in der Zeile vor (wie im Assistenten).
+        // Counter-check: a device list entry takes precedence over the choice in the row (as in the wizard).
         Assert.Equal("zzz-profil", Assert.Single(ProfileRun.Devices(project, profile, [T("10.0.0.9")])).Platform);
     }
 
@@ -144,12 +144,12 @@ public sealed class ProfileRunTests
         var known = DeviceList.Ids.First();
         profile.DevicePlatforms =
         [
-            new NetworkDeviceEntry("10.0.0.6", "fortigate:8443"), // mit Port: würde das Gerät still zur Firewall auf frei gewähltem Port machen
+            new NetworkDeviceEntry("10.0.0.6", "fortigate:8443"), // with port: would silently turn the device into a firewall on a freely chosen port
             new NetworkDeviceEntry("10.0.0.7", "zzz-unbekannt"),
             new NetworkDeviceEntry("10.0.0.8", known),
         ];
         var devices = ProfileRun.Devices(project, profile, [T("10.0.0.6"), T("10.0.0.7"), T("10.0.0.8")]);
-        Assert.Equal(["10.0.0.8"], devices.Select(d => d.Address)); // Gegenprobe: die bekannte Kennung gilt
+        Assert.Equal(["10.0.0.8"], devices.Select(d => d.Address)); // Counter-check: the known identifier applies
     }
 
     [Fact]
@@ -160,7 +160,8 @@ public sealed class ProfileRunTests
         var cli = Cli();
         cli.NetworkDevices = [new NetworkDeviceEntry("10.0.0.9", "cisco-9800"), new NetworkDeviceEntry("10.0.0.10", "cisco-nxos")];
         var project = ProfileRun.Project(profile, cli, new ProfileOverrides());
-        // Cisco 9800: Netzwerkgerät und Controller nebeneinander; ein anderes Netzwerkgerät ersetzt dagegen (Gegenprobe).
+        // Cisco 9800: network device and controller side by side; a different network device, by contrast, replaces it
+        // (counter-check).
         Assert.Equal(["10.0.0.9=cisco-9800", "10.0.0.10=cisco-nxos", "10.0.0.9=cisco-ios"], project.NetworkDevices.Select(e => $"{e.Address}={e.Platform}"));
     }
 
@@ -171,14 +172,15 @@ public sealed class ProfileRunTests
         var entries = new[] { V("Windows"), V("Admin"), V("Nur Server 5", "10.0.0.5"), V("Nur Tresor") };
         try
         {
-            // „Windows“ kommt schon von der Befehlszeile (--user): Die gilt für diesen Lauf.
+            // "Windows" already comes from the command line (--user): that one applies for this run.
             var (use, bound) = ProfileRun.FromVault(entries, ["windows"]);
             Assert.Equal(["Admin", "Nur Tresor"], use.Select(e => e.Credential.Name));
             Assert.Equal(["Nur Server 5"], bound);
 
             var templates = new[] { Template("Admin"), Template("Linux"), Template("Windows") };
             Assert.Equal(["Linux"], ProfileRun.ToPrompt(templates, ["Windows", "Admin", "Nur Tresor"]).Select(t => t.Name));
-            // Gegenprobe: Ging „Admin“ aus dem Tresor nicht (nicht unter den fertigen Profilen), wird seine Vorlage abgefragt.
+            // Counter-check: if "Admin" from the vault did not work (not among the finished profiles), its template is
+            // prompted for.
             Assert.Equal(["Admin", "Linux"], ProfileRun.ToPrompt(templates, ["Windows", "Nur Tresor"]).Select(t => t.Name));
         }
         finally
@@ -194,7 +196,7 @@ public sealed class ProfileRunTests
         Assert.Equal(["10.0.0.40"], ProfileRun.UnreadListings(devices, []).Select(h => h.Split(' ')[0]));
         using var key = CredentialProfile.ToSecure("ZZZ-api-schluessel");
         var profile = ApiKeyPlatforms.Profile(ApiKeyPlatforms.Find("fortigate")!, key);
-        Assert.Empty(ProfileRun.UnreadListings(devices, [profile])); // Gegenprobe: mit Schlüssel kein Hinweis
+        Assert.Empty(ProfileRun.UnreadListings(devices, [profile])); // Counter-check: with a key no note
     }
 
     [Fact]
@@ -205,7 +207,8 @@ public sealed class ProfileRunTests
         Assert.Equal(["Admin"], usable.Select(t => t.Name));
         Assert.Equal(["Nur Server 5"], bound.Select(t => t.Name));
 
-        // Dieser Lauf hat Admin ausgelassen und ein Profil von der Befehlszeile; ein gleichnamiges ohne Bindung überschreibt die gebundene Vorlage nicht.
+        // This run left out Admin and has a profile from the command line; one of the same name without binding does not
+        // overwrite the bound template.
         var used = new[]
         {
             new CredentialProfile { Name = "Linux", Kind = CredentialKind.UserPassword, UserName = "zzzqa", Purpose = CredentialPurpose.Linux },
@@ -215,7 +218,7 @@ public sealed class ProfileRunTests
         Assert.Equal(["Admin", "Nur Server 5", "Linux"], merged.Select(t => t.Name));
         Assert.Equal(["10.0.0.5"], merged[1].RestrictTo!);
 
-        // Gegenprobe: Ein gleichnamiges Profil ersetzt eine ungebundene Vorlage (neuer Benutzer).
+        // Counter-check: a profile of the same name replaces an unbound template (new user).
         var replaced = ProfileRun.MergeTemplates(profile.Credentials,
             [new CredentialProfile { Name = "admin", Kind = CredentialKind.UserPassword, UserName = @"ZZZQA\neu", Purpose = CredentialPurpose.Windows }]);
         Assert.Equal(@"ZZZQA\neu", replaced[0].UserName);
@@ -228,9 +231,9 @@ public sealed class ProfileRunTests
         var profile = Profile();
         var project = ProfileRun.Project(profile, Cli("10.0.1.0/24"), new ProfileOverrides(UplinkMacs: 40));
         var known = ProfileRun.Known([T("10.0.0.6"), T("10.0.0.30")], ["10.0.0.8"], project);
-        Assert.Equal(["10.0.0.6", "10.0.0.30", "10.0.0.8", "10.0.0.9"], known); // gefunden, von Hand, Geräteliste
+        Assert.Equal(["10.0.0.6", "10.0.0.30", "10.0.0.8", "10.0.0.9"], known); // found, by hand, device list
         var now = ProfileRun.Snapshot(profile, project, project.Ranges, ["10.0.0.8"], true, known, []);
-        Assert.Equal(["10.0.0.0/24", "10.0.1.0/24"], now.Ranges); // wie im Assistenten: Angaben dieses Laufs
+        Assert.Equal(["10.0.0.0/24", "10.0.1.0/24"], now.Ranges); // as in the wizard: details of this run
         Assert.Equal(40, now.Map.UplinkMacs);
         Assert.Equal(profile.Deselected, now.Deselected);
         Assert.Equal(profile.DevicePlatforms, now.DevicePlatforms);
@@ -238,7 +241,7 @@ public sealed class ProfileRunTests
         Assert.Equal(2, now.Credentials.Count);
         Assert.Equal(["10.0.0.30", "10.0.0.8", "10.0.0.9"], ProfileRun.NewAddresses(profile, known));
         profile.KnownTargets = [];
-        Assert.Empty(ProfileRun.NewAddresses(profile, ["10.0.0.30"])); // erstes Profil: nichts ist „neu“
+        Assert.Empty(ProfileRun.NewAddresses(profile, ["10.0.0.30"])); // first profile: nothing is "new"
     }
 
     [Fact]
@@ -263,8 +266,8 @@ public sealed class ProfileRunTests
             var after = CustomerProfiles.Load(output, profile.Customer)!;
             Assert.Equal(["10.0.0.7", "10.0.0.30"], after.KnownTargets);
             Assert.Equal(runId, after.Runs[0].RunId);
-            Assert.Equal("lauf", after.Runs[0].Path); // relativ zum Kundenordner
-            Assert.Equal(2, after.Runs.Count); // Gegenprobe: der alte Lauf bleibt
+            Assert.Equal("lauf", after.Runs[0].Path); // relative to the customer folder
+            Assert.Equal(2, after.Runs.Count); // Counter-check: the old run remains
             Assert.Equal(["Admin", "Nur Server 5"], after.Credentials.Select(c => c.Name));
         }
         finally
@@ -274,7 +277,7 @@ public sealed class ProfileRunTests
     }
 }
 
-/// <summary>Eine Stelle für Prüfung und Bau neuer Zugangsprofile (Assistent, Tresor, Befehlszeile).</summary>
+/// <summary>One place for checking and building new credential profiles (wizard, vault, command line).</summary>
 public sealed class CredentialFactoryTests
 {
     private static SecureString S(string text) => CredentialProfile.ToSecure(text);
@@ -292,14 +295,14 @@ public sealed class CredentialFactoryTests
         Assert.Null(CredentialFactory.TryCreate(Spec("Switches", CredentialKind.UserPassword, "zzzqa", CredentialPurpose.Network), password, null, enable, [], out var net));
         password.Dispose();
         enable.Dispose();
-        Assert.Equal("ZZZ-Kennwort", Plain(net!.Secret)); // eigene Kopie überlebt die Freigabe der Eingabe
+        Assert.Equal("ZZZ-Kennwort", Plain(net!.Secret)); // own copy survives disposal of the input
         Assert.True(net.Secret!.IsReadOnly());
         Assert.True(net.HasEnableSecret);
 
         using var p2 = S("ZZZ-Kennwort");
         using var e2 = S("ZZZ-enable");
         Assert.Null(CredentialFactory.TryCreate(Spec("Server", CredentialKind.UserPassword, @"ZZZQA\admin", CredentialPurpose.Windows), p2, null, e2, [], out var win));
-        Assert.False(win!.HasEnableSecret); // Gegenprobe: an Windows geht kein enable-Kennwort
+        Assert.False(win!.HasEnableSecret); // Counter-check: no enable password goes to Windows
     }
 
     [Fact]
@@ -319,10 +322,10 @@ public sealed class CredentialFactoryTests
         Assert.Equal(ProxmoxTokens.SecretProblem, CredentialFactory.TryCreate(Spec("PVE", CredentialKind.ApiToken, "zzzqa@pve!doku", CredentialPurpose.Virtualization), badToken, null, null, [], out _));
         using var community = S("intern");
         Assert.Contains("gleich der Community", CredentialFactory.TryCreate(Spec("intern", CredentialKind.SnmpCommunity, null), community, null, null, [], out _));
-        // Der Katalog prüft mit: eine Schlüsseldatei im Netzwerk wird nie gelesen.
+        // The catalog checks too: a key file on the network is never read.
         Assert.NotNull(CredentialFactory.TryCreate(Spec("Linux", CredentialKind.SshKey, "zzzqa", CredentialPurpose.Linux, @"\\zzzqa.example.invalid\freigabe\id_ed25519"), empty, null, null, [], out _));
 
-        // Gegenproben: gültige Angaben gehen durch.
+        // Counter-checks: valid input passes.
         Assert.Null(CredentialFactory.TryCreate(Spec("v3", CredentialKind.SnmpV3, "zzzqa"), longPass, longPass, null, [], out var v3));
         Assert.Equal("ZZZ-passphrase-lang", Plain(v3!.PrivacySecret));
         Assert.Null(CredentialFactory.TryCreate(Spec("PVE", CredentialKind.ApiToken, "zzzqa@pve!doku", CredentialPurpose.Virtualization), token, null, null, [], out _));

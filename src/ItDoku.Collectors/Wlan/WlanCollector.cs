@@ -6,29 +6,30 @@ using ItDoku.Transports.Http;
 namespace ItDoku.Collectors.Wlan;
 
 /// <summary>
-/// WLAN-Controller über ihre API (UniFi, Omada, Aruba, Cisco Catalyst 9800), nur an Controller aus der Projektliste und nur mit
-/// Profilen für „Nur WLAN-Controller (API)“. Gelesen wird nur über die Zugänge der Transport-Schicht (<see cref="SafeUniFiApi"/>,
-/// <see cref="SafeOmadaApi"/>, <see cref="SafeArubaOs8Api"/>, <see cref="SafeArubaInstantApi"/>, <see cref="SafeCiscoRestconfApi"/>);
-/// deren Freigabelisten erlauben außer An- und Abmelden bzw. dem Token nur lesende Anfragen.
-/// Clients und Passphrasen liest ITDoku nie.
+/// WLAN controllers via their API (UniFi, Omada, Aruba, Cisco Catalyst 9800), only to controllers from the project list and
+/// only with profiles for "WLAN controllers only (API)". Reading happens only through the access paths of the transport layer
+/// (<see cref="SafeUniFiApi"/>, <see cref="SafeOmadaApi"/>, <see cref="SafeArubaOs8Api"/>, <see cref="SafeArubaInstantApi"/>,
+/// <see cref="SafeCiscoRestconfApi"/>); their allow lists permit only read requests apart from logon and logoff or the token.
+/// ITDoku never reads clients and passphrases.
 /// </summary>
 public sealed class WlanCollector : ICollector
 {
     public string Name => "wlan";
-    public string DisplayName => "WLAN-Controller (API)";
+    public string DisplayName => Tr("WLAN controllers (API)");
     public CollectorCategory Category => CollectorCategory.Network;
     public CredentialPurpose Purpose => CredentialPurpose.Wlan;
     public IReadOnlySet<CredentialKind> CredentialKinds { get; } = new HashSet<CredentialKind> { CredentialKind.ApiKey, CredentialKind.UserPassword };
 
-    /// <summary>Nur eingetragene Controller: Schlüssel und Kennwort gehen nie an ein Gerät, das sich nur als Controller ausgibt.</summary>
+    /// <summary>Listed controllers only: keys and passwords never go to a device that merely claims to be a
+    /// controller.</summary>
     public bool AppliesTo(Target target) => WlanPlatforms.Listed(target) is not null;
 
-    /// <summary>Nur Profile mit dem Zweck „Nur WLAN-Controller“, kein „alle Systeme“.</summary>
+    /// <summary>Only profiles with the purpose "WLAN controllers only", no "All systems".</summary>
     public bool Accepts(CredentialProfile profile) => profile.Purpose == CredentialPurpose.Wlan;
 
     /// <summary>
-    /// Art passend zur Plattform; ein API-Schlüssel nur an Controller genau seiner Plattform. Ein Benutzer, den Basic nicht
-    /// übertragen kann (z. B. mit Doppelpunkt), geht gar nicht erst an einen 9800: Das wäre ein sicherer Fehlversuch.
+    /// Kind matching the platform; an API key only to controllers of exactly its platform. A user that Basic cannot transmit
+    /// (e.g. with a colon) is not sent to a 9800 in the first place: that would be a certain failed attempt.
     /// </summary>
     public bool Accepts(CredentialProfile profile, Target target) =>
         WlanPlatforms.Listed(target) is { } listed && listed.Platform.CredentialKinds.Contains(profile.Kind)
@@ -37,9 +38,10 @@ public sealed class WlanCollector : ICollector
 
     public async Task CollectAsync(CollectContext ctx, CancellationToken ct)
     {
-        var (platform, port) = WlanPlatforms.Listed(ctx.Target) ?? throw new InvalidOperationException("WLAN-Controller nicht eingetragen");
-        var credential = ctx.Credential ?? throw new InvalidOperationException("WLAN-Controller brauchen ein Profil mit dem Zweck „Nur WLAN-Controller (API)“.");
-        ctx.Step($"HTTPS-Verbindung ({platform.Name}, Port {port})");
+        var (platform, port) = WlanPlatforms.Listed(ctx.Target) ?? throw new InvalidOperationException(Tr("WLAN controller not entered"));
+        var credential = ctx.Credential ?? throw new InvalidOperationException(Tr("WLAN controllers need a profile with the purpose \"WLAN "
+                                                                         + "controllers only (API)\"."));
+        ctx.Step(Tr($"HTTPS connection ({platform.Name}, port {port})"));
         var data = new WlanData();
         switch (platform.Api)
         {
@@ -64,10 +66,11 @@ public sealed class WlanCollector : ICollector
                     await CiscoReader.ReadAsync(ctx, api, data, ct).ConfigureAwait(false);
                 break;
             default:
-                throw new NotSupportedException($"{platform.Name} wird noch nicht gelesen");
+                throw new NotSupportedException(Tr($"{platform.Name} is not read yet"));
         }
         ctx.Output.Data["wlan"] = data.ToJson(platform, port);
         foreach (var list in data.Truncated())
-            ctx.Output.Warnings.Add($"{list}: mehr als {WlanData.MaxRows} Einträge, nur die ersten übernommen (Hinweise gelten nur für diese)");
+            ctx.Output.Warnings.Add(Tr($"{list}: more than {WlanData.MaxRows} entries, only the first ones included (notes apply only "
+                                       + $"to these)"));
     }
 }

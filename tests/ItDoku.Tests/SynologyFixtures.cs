@@ -5,16 +5,16 @@ using ItDoku.Tests.Support;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Nachgebautes Synology-NAS mit DSM 7 (Web API an entry.cgi, HTTPS): SYNO.API.Info ohne Anmeldung, Anmelden per POST mit Formular,
-/// danach jede Anfrage mit _sid, Abmelden per GET. Fehler wie bei DSM mit HTTP 200 und Code im JSON. Antworten nach
-/// py-synologydsm-api und N4S4 synology-api nachgebaut, anonymisiert. Lockvögel: Kennwort der Einwahl, Zugangsdaten eines
-/// Sicherungsziels, Passphrase eines Ordners, E-Mail eines Benutzers, Kennwort in einer Beschreibung und Text in Fehlerantworten.
+/// Simulated Synology NAS with DSM 7 (Web API on entry.cgi, HTTPS): SYNO.API.Info without logon, logon via POST with a form,
+/// then every request with _sid, logoff via GET. Errors as with DSM with HTTP 200 and a code in the JSON. Responses rebuilt
+/// after py-synologydsm-api and N4S4 synology-api, anonymized. Decoys: dial-up password, credentials of a backup destination,
+/// passphrase of a folder, email of a user, password in a description and text in error responses.
 /// </summary>
 internal sealed class SynologyFake
 {
     public const string User = "zzzqa-itdoku";
 
-    /// <summary>Mit Leerzeichen, „&amp;“, „=“, Anführungszeichen und Backslash: prüft die Formular-Kodierung.</summary>
+    /// <summary>With space, "&amp;", "=", quotes and backslash: checks the form encoding.</summary>
     public const string Password = "ZZZQA-Syn: \"Kenn=wort&\\";
 
     public const string Sid = "ZZZQAsid0123456789abcdefghijklmnopqrstuvwxyzABCDEF";
@@ -26,14 +26,14 @@ internal sealed class SynologyFake
     public ConcurrentQueue<(string Method, string Api, string Query, string Body, string Raw)> Requests { get; } = new();
     public ConcurrentQueue<string> Responses { get; } = new();
 
-    /// <summary>Eigene Antwort je API-Name („SYNO.Core.Share“), dazu „info“ und „login“; null heißt die normale.</summary>
+    /// <summary>Custom response per API name ("SYNO.Core.Share"), plus "info" and "login"; null means the normal one.</summary>
     public Func<string, string?>? Override { get; set; }
 
     public string SystemSerial { get; set; } = Serial;
 
     public static string Ok(string data) => Json($$$"""{"success":true,"data":{{{data}}}}""");
 
-    /// <summary>Fehler wie bei DSM (HTTP 200); der Text ist ein Lockvogel, ITDoku übernimmt nur den Code.</summary>
+    /// <summary>Error as with DSM (HTTP 200); the text is a decoy, ITDoku only takes over the code.</summary>
     public static string Error(int code) => Json($$$$"""{"success":false,"error":{"code":{{{{code}}}},"errors":{"msg":"ZZZQA-echo-geheim"}}}""");
 
     public static string Json(string body, int status = 200) => TestHttpServer.Response(status, body, ["Content-Type: application/json"]);
@@ -133,8 +133,8 @@ internal sealed class SynologyFake
     }
 
     /// <summary>
-    /// APIs wie bei DSM 7.2. SMB nur in Version 3 (prüft das Begrenzen der bevorzugten Version), dazu eine API an einem anderen
-    /// Pfad (darf ITDoku nicht nutzen) und eine API, die ITDoku nie fragt.
+    /// APIs as with DSM 7.2. SMB only in version 3 (checks the limiting of the preferred version), plus an API at a different
+    /// path (ITDoku must not use it) and an API ITDoku never asks.
     /// </summary>
     internal const string Info = """
         {"SYNO.API.Auth":{"maxVersion":7,"minVersion":1,"path":"entry.cgi"},

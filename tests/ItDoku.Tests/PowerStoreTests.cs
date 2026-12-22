@@ -13,10 +13,10 @@ using ItDoku.Transports.Http;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Dell PowerStore über die REST-API gegen ein nachgebautes System: Wächter (Kennwort nur auf der Anmeldung, nur GET der Liste,
-/// POST nur zum Abmelden), Abbildung ins Modell, keine Geheimnisse in Daten, Hinweisen, Dokument und Audit, Ablehnung, Sitzungsende,
-/// fehlende Rechte und gekürzte Listen. Nicht lokal testbar: ein echtes PowerStore (Feldnamen je Version, Rechte der Rolle Operator,
-/// ob ein unbekanntes Feld wirklich 400 liefert).
+/// Dell PowerStore via the REST API against a simulated system: guard (password only on the logon, only GET from the list, POST
+/// only to log off), mapping into the model, no secrets in data, notes, document and audit, rejection, session end, missing
+/// permissions and truncated lists. Not testable locally: a real PowerStore (field names per version, permissions of the
+/// Operator role, whether an unknown field really returns 400).
 /// </summary>
 public sealed class PowerStoreTests
 {
@@ -70,7 +70,7 @@ public sealed class PowerStoreTests
 
     private static string Target(string path, string query) => path + (query.Length > 0 ? "?" + query : "");
 
-    // ---------- Wächter ----------
+    // ---------- Guard ----------
 
     private static string? Check(HttpMethod method, string pathAndQuery, string? body = null, bool password = false)
     {
@@ -90,12 +90,12 @@ public sealed class PowerStoreTests
     {
         Assert.Null(Check(HttpMethod.Get, request));
         Assert.Equal(request, new Uri(new Uri("https://192.0.2.9:443"), request).PathAndQuery);
-        // Feste Felder, nie „*“; Listen mit eigener Obergrenze (Konten und Rollen kennen laut Spec kein Paging).
+        // Fixed fields, never "*"; lists with their own upper limit (accounts and roles have no paging according to the spec).
         Assert.Contains("?select=", request, StringComparison.Ordinal);
         Assert.DoesNotContain("*", request, StringComparison.Ordinal);
         if (request is not StorageApiPolicy.PowerStoreUsers and not StorageApiPolicy.PowerStoreRoles)
             Assert.EndsWith("&limit=2000", request, StringComparison.Ordinal);
-        // Das Kennwort geht mit keiner Leseanfrage hinaus, nur mit der Anmeldung.
+        // The password goes out with no read request, only with the logon.
         Assert.NotNull(Check(HttpMethod.Get, request, password: true));
         foreach (var method in new[] { HttpMethod.Post, HttpMethod.Put, HttpMethod.Patch, HttpMethod.Delete, HttpMethod.Head, HttpMethod.Options })
             Assert.NotNull(Check(method, request));
@@ -105,7 +105,7 @@ public sealed class PowerStoreTests
     [Fact]
     public void Login_and_logout_are_the_only_exceptions()
     {
-        // Anmelden: GET mit Kennwort; Abmelden: POST ohne Inhalt und ohne Kennwort.
+        // Logon: GET with password; logoff: POST without body and without password.
         Assert.Null(Check(HttpMethod.Get, StorageApiPolicy.PowerStoreLogin, password: true));
         Assert.Null(Check(HttpMethod.Post, StorageApiPolicy.PowerStoreLogout));
         Assert.NotNull(Check(HttpMethod.Post, StorageApiPolicy.PowerStoreLogout, "{}"));
@@ -120,7 +120,7 @@ public sealed class PowerStoreTests
     }
 
     [Theory]
-    // Downloads mit Geheimnissen und Bereiche, die nicht auf der Liste stehen
+    // Downloads with secrets and areas that are not on the list
     [InlineData("/api/rest/file_kerberos/zzzqa/download_keytab")]
     [InlineData("/api/rest/nas_server/zzzqa/download/passwd")]
     [InlineData("/api/rest/file_ldap/zzzqa/download_config")]
@@ -128,7 +128,7 @@ public sealed class PowerStoreTests
     [InlineData("/api/rest/snmp_server?select=*")]
     [InlineData("/api/rest/snmp_server?select=id,trap_community")]
     [InlineData("/api/rest/audit_event?select=id,message_l10n")]
-    // Freigegebene Pfade ohne bzw. mit anderen Feldern, Fortsetzungen und Abwandlungen
+    // Allowed paths without or with different fields, continuations and variations
     [InlineData("/api/rest/volume")]
     [InlineData("/api/rest/volume?select=*")]
     [InlineData(StorageApiPolicy.PowerStoreVolumes + "&offset=2000")]
@@ -145,21 +145,21 @@ public sealed class PowerStoreTests
     {
         await using var server = new TestHttpServer(tls: true);
         var audit = new MemoryAuditSink();
-        // Auch eine SafeHttp, die nicht über SafePowerStoreApi gebaut ist: Der Wächter prüft selbst, auch das Kennwort.
+        // Even a SafeHttp not built via SafePowerStoreApi: the guard checks itself, including the password.
         using var http = new SafeHttp(Settings(audit), HttpWritePolicy.ForStorage(StorageApiKind.PowerStore), basicAuth: Profile(), target: "127.0.0.1");
         var b = server.BaseUri;
         foreach (var (method, path) in new[]
                  {
-                     (HttpMethod.Get, StorageApiPolicy.PowerStoreCluster.TrimStart('/')), // mit Basic: nur die Anmeldung darf das
+                     (HttpMethod.Get, StorageApiPolicy.PowerStoreCluster.TrimStart('/')), // with Basic: only the logon may do that
                      (HttpMethod.Get, "api/rest/nas_server/zzzqa/download/passwd"),
                      (HttpMethod.Post, "api/rest/volume"),
                      (HttpMethod.Delete, "api/rest/volume/zzzqa"),
-                     (HttpMethod.Post, StorageApiPolicy.PowerStoreLogout.TrimStart('/')), // Abmelden mit Kennwort
+                     (HttpMethod.Post, StorageApiPolicy.PowerStoreLogout.TrimStart('/')), // Logoff with password
                  })
             await Assert.ThrowsAsync<ReadOnlyViolationException>(() => http.SendAsync(new HttpRequestMessage(method, new Uri(b, path)), Ct));
         Assert.Empty(server.Requests);
         Assert.Equal(5, audit.Entries.Count(e => e.Outcome == "blockiert"));
-        // Positivkontrolle: Die Anmeldung mit Kennwort geht hinaus.
+        // Positive control: the logon with password goes out.
         (await http.SendAsync(new HttpRequestMessage(HttpMethod.Get, new Uri(b, StorageApiPolicy.PowerStoreLogin.TrimStart('/'))), Ct)).Dispose();
         Assert.Single(server.Requests);
     }
@@ -169,7 +169,7 @@ public sealed class PowerStoreTests
     {
         using var api = new SafePowerStoreApi(Settings(new MemoryAuditSink()), Profile(), "127.0.0.1", 443);
         Assert.Throws<ArgumentException>(() => api.GetAsync("/api/rest/volume?select=*", Ct).GetAwaiter().GetResult());
-        // Ohne Anmeldung keine Leseanfrage.
+        // No read request without logon.
         Assert.Throws<InvalidOperationException>(() => api.GetAsync(StorageApiPolicy.PowerStoreCluster, Ct).GetAwaiter().GetResult());
         Assert.Throws<ArgumentException>(() => new SafePowerStoreApi(Settings(new MemoryAuditSink()), Profile(user: "zzzqa:ro"), "127.0.0.1", 443));
         Assert.Throws<ArgumentException>(() => new SafePowerStoreApi(Settings(new MemoryAuditSink()), Profile(password: "Kennwört"), "127.0.0.1", 443));
@@ -178,7 +178,7 @@ public sealed class PowerStoreTests
         Assert.Null(StorageApiCredentials.Problem(Profile()));
     }
 
-    // ---------- Lesen ----------
+    // ---------- Reading ----------
 
     [Fact]
     public async Task Reads_a_cluster_into_the_storage_model()
@@ -202,7 +202,7 @@ public sealed class PowerStoreTests
         Assert.Equal(("Node", "Intel Xeon ZZZQA", "Healthy"), (Str(Named(d, "hardware", "name", "BaseEnclosure-NodeA"), "type"),
             Str(Named(d, "hardware", "name", "BaseEnclosure-NodeA"), "model"), Str(Named(d, "hardware", "name", "BaseEnclosure-NodeA"), "status")));
         Assert.Equal(("Basisgehäuse", "Base_Enclosure_2U_25_Drives"), (Str(Named(d, "shelves", "name", "BaseEnclosure"), "type"), Str(Named(d, "shelves", "name", "BaseEnclosure"), "model")));
-        // Der leere Einschub (Drive-1, „Empty“) ist kein Laufwerk.
+        // The empty bay (Drive-1, "Empty") is not a drive.
         var drive = Assert.Single(d["disks"]!.AsArray())!;
         Assert.Equal("BaseEnclosure-Drive-0", Str(drive, "location"));
         Assert.Equal(("NVMe_SSD", "3,5 TB", "ZZ01", "Healthy"), (Str(drive, "type"), Str(drive, "size"), Str(drive, "firmware"), Str(drive, "status")));
@@ -223,7 +223,7 @@ public sealed class PowerStoreTests
         Assert.Equal(("Administrator", "ja"), (Str(Named(d, "accounts", "name", "admin"), "role"), Str(Named(d, "accounts", "name", "admin"), "defaultPassword")));
         Assert.All(d["accounts"]!.AsArray(), a => Assert.Subset(new HashSet<string> { "name", "role", "locked", "builtIn", "defaultPassword" },
             a!.AsObject().Select(p => p.Key).ToHashSet()));
-        // Nur Major und Critical kommen in die Alarme.
+        // Only Major and Critical go into the alerts.
         var ev = Assert.Single(d["events"]!.AsArray())!;
         Assert.Equal(("Major", "hardware BaseEnclosure-NodeB-PSU0"), (Str(ev, "severity"), Str(ev, "node")));
 
@@ -233,7 +233,7 @@ public sealed class PowerStoreTests
         Assert.Contains("1 Replikation(en) nicht in Ordnung: zzzqa-ps-dr (Fractured)", problems, StringComparison.Ordinal);
         Assert.Contains("1 Konto/Konten mit Standardkennwort: admin", problems, StringComparison.Ordinal);
         Assert.Contains("1 aktive Alarme", problems, StringComparison.Ordinal);
-        // Gegenprobe: Leerer Steckplatz und gesunde Teile sind kein Problem.
+        // Counter-check: empty slot and healthy parts are not a problem.
         Assert.DoesNotContain("Laufwerk", problems, StringComparison.Ordinal);
         Assert.DoesNotContain("Gehäuse", problems, StringComparison.Ordinal);
         Assert.DoesNotContain("NAS-Server", problems, StringComparison.Ordinal);
@@ -242,11 +242,12 @@ public sealed class PowerStoreTests
         var basic = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{PowerStoreFake.User}:{PowerStoreFake.Password}"));
         foreach (var secret in PowerStoreFake.Secrets.Append(PowerStoreFake.Password).Append(basic).Append(PowerStoreFake.Cookie).Append(PowerStoreFake.Token))
             Assert.DoesNotContain(secret, all, StringComparison.Ordinal);
-        // Gegenprobe: Die Lockvögel kamen tatsächlich an.
+        // Counter-check: the decoys really did arrive.
         var responses = string.Join("\n", fake.Responses);
         Assert.All(PowerStoreFake.Secrets.Where(x => x != "ZZZQA-echo-geheim"), x => Assert.Contains(x, responses, StringComparison.Ordinal));
 
-        // Ablauf: Anmeldung mit Kennwort, dann jede Leseanfrage einmal ohne Kennwort mit Cookie, zuletzt das Abmelden mit Token.
+        // Sequence: logon with password, then each read request once without password with cookie, finally the logoff with
+        // token.
         var requests = fake.Requests.ToList();
         Assert.Equal(("GET", StorageApiPolicy.PowerStoreLogin), (requests[0].Method, requests[0].Path));
         Assert.Contains("Authorization: Basic " + basic, requests[0].Raw, StringComparison.Ordinal);
@@ -273,7 +274,7 @@ public sealed class PowerStoreTests
         Assert.Contains(StorageApiPolicy.PowerStoreVolumes, sent);
         Assert.DoesNotContain(StorageApiPolicy.PowerStoreVolumesUsed, sent);
         Assert.Equal("PowerStoreOS 2.1.1.0", Str(output.Data["storageapi"]!["system"], "firmware"));
-        // Gegenprobe im Hauptlauf (3.6): dort die Anfrage mit Belegung.
+        // Counter-check in the main run (3.6): there the request with usage.
         Assert.True(PowerStoreReader.AtLeast("3.0.0.0", 3));
         Assert.False(PowerStoreReader.AtLeast("2.1.1.0", 3));
         Assert.False(PowerStoreReader.AtLeast(null, 3));
@@ -292,7 +293,7 @@ public sealed class PowerStoreTests
         Assert.False(auth.AccessDenied);
         Assert.True(profile.IsDisabled);
         Assert.Equal(0, logins);
-        // Eine einzige Anfrage, kein Abmelden ohne Sitzung.
+        // A single request, no logoff without a session.
         Assert.Single(fake.Requests);
         Assert.Null(output.Data["storageapi"]);
         Assert.DoesNotContain("ZZZQA-falsch", Everything(output, audit, error), StringComparison.Ordinal);
@@ -301,7 +302,8 @@ public sealed class PowerStoreTests
     [Fact]
     public async Task A_login_without_rights_is_access_denied_and_the_runner_decides()
     {
-        // 403 mit PowerStore-Fehlercode: Konto bekannt, aber ohne Recht. Die Transportebene sperrt nicht, der Runner entscheidet.
+        // 403 with PowerStore error code: account known but without permission. The transport level does not disable the
+        // profile, the runner decides.
         var fake = new PowerStoreFake { Override = key => key == "login_session" ? PowerStoreFake.Error(403, "0xE09040040002") : null };
         var profile = Profile();
         var (output, error, _) = await Collect(fake, profile);
@@ -310,7 +312,7 @@ public sealed class PowerStoreTests
         Assert.False(profile.IsDisabled);
         Assert.Single(fake.Requests);
         Assert.Null(output.Data["storageapi"]);
-        // Gegenprobe: 403 ohne PowerStore-Fehlerantwort (anderer Dienst an der Adresse) ist kein Urteil über das Konto.
+        // Counter-check: 403 without a PowerStore error response (another service at the address) is no verdict on the account.
         var foreign = new PowerStoreFake { Override = key => key == "login_session" ? TestHttpServer.Response(403, "<html>verboten</html>") : null };
         var other = Profile();
         var (_, error2, _) = await Collect(foreign, other);
@@ -326,7 +328,7 @@ public sealed class PowerStoreTests
     [InlineData("long", PowerStoreFake.Cookie)]
     public async Task A_login_with_odd_session_values_is_not_used(string token, string cookie)
     {
-        // Positivkontrolle sind die übrigen Tests (Token und Cookie aus PowerStoreFake werden angenommen).
+        // The positive control is the other tests (token and cookie from PowerStoreFake are accepted).
         if (token == "long") token = new string('Z', 4097);
         var fake = new PowerStoreFake
         {
@@ -353,7 +355,7 @@ public sealed class PowerStoreTests
         Assert.Equal(CollectStatus.Ok, output.Status);
         Assert.Empty(output.Warnings);
         Assert.False(profile.IsDisabled);
-        // Gegenprobe: Das Abmelden ging tatsächlich hinaus und wurde abgelehnt.
+        // Counter-check: the logoff really did go out and was rejected.
         Assert.Equal("POST", fake.Requests.Last().Method);
         Assert.Contains(" 401 ", fake.Responses.Last().Split("\r\n")[0] + " ", StringComparison.Ordinal);
     }
@@ -374,12 +376,12 @@ public sealed class PowerStoreTests
         Assert.IsAssignableFrom<OperationCanceledException>(error);
         var requests = fake.Requests.ToList();
         Assert.Equal(("POST", StorageApiPolicy.PowerStoreLogout), (requests[^1].Method, requests[^1].Path));
-        // Gegenprobe: abgebrochen wurde wirklich mitten im Lesen (nicht alle Leseanfragen gingen hinaus).
+        // Counter-check: it really was aborted in the middle of reading (not all read requests went out).
         Assert.True(requests.Count < StorageApiPolicy.PowerStoreRequests.Count, $"{requests.Count} Anfragen");
     }
 
     [Theory]
-    [InlineData(200, "[{\"id\":\"x\"}]", false, true)] // ohne Token und Cookie
+    [InlineData(200, "[{\"id\":\"x\"}]", false, true)] // without token and cookie
     [InlineData(200, "<html>Anmeldung</html>", true, true)]
     [InlineData(200, "[]", true, true)]
     [InlineData(404, "<html>nicht hier</html>", false, false)]
@@ -401,7 +403,7 @@ public sealed class PowerStoreTests
     [Fact]
     public async Task A_session_ending_while_reading_stops_without_new_login_and_without_locking()
     {
-        // Anfrage 1 Anmeldung, 2–4 gelesen, ab 5 abgelehnt (Sitzung abgelaufen).
+        // Request 1 logon, 2–4 read, rejected from 5 on (session expired).
         var fake = new PowerStoreFake { RejectFrom = 5 };
         var profile = Profile();
         var (output, error, _) = await Collect(fake, profile);
@@ -409,7 +411,7 @@ public sealed class PowerStoreTests
         Assert.Equal(CollectStatus.Partial, output.Status);
         Assert.Contains(output.Warnings, w => w.Contains("HTTP 401 nach der Anmeldung", StringComparison.Ordinal));
         Assert.False(profile.IsDisabled);
-        // Keine Leseanfrage nach dem 401, keine zweite Anmeldung; das Abmelden wird trotzdem versucht.
+        // No read request after the 401, no second logon; the logoff is attempted anyway.
         var requests = fake.Requests.ToList();
         Assert.Equal(6, requests.Count);
         Assert.Single(requests, r => r.Path == StorageApiPolicy.PowerStoreLogin);
@@ -445,7 +447,7 @@ public sealed class PowerStoreTests
         Assert.Null(error);
         Assert.DoesNotContain(output.Warnings, w => w.Contains("mehr als", StringComparison.Ordinal));
         Assert.Equal(CollectStatus.Ok, output.Status);
-        // Gegenprobe: 206 bei den Volumes ist eine gekürzte Liste, und nichts wird nachgelesen.
+        // Counter-check: 206 on the volumes is a truncated list, and nothing is fetched afterwards.
         var volumes = new PowerStoreFake
         {
             Override = key => key == "volume" ? PowerStoreFake.List("""{"id":"v","name":"zzzqa-v1","state":"Ready"}""", 206, "Content-Range: 0-0/3000") : null,
@@ -468,7 +470,7 @@ public sealed class PowerStoreTests
         Assert.Null(e2);
         Assert.NotNull(first.Data["storageapi"]);
         Assert.Equal(CollectStatus.Covered, second.Status);
-        // Gegenprobe: ein ONTAP mit eigener Kennung im selben Lauf bleibt eigens dokumentiert (Schlüssel je Plattform).
+        // Counter-check: an ONTAP with its own identifier in the same run remains documented separately (keys per platform).
         var (ontap, e3, _) = await OntapCollect(shared);
         Assert.Null(e3);
         Assert.NotNull(ontap.Data["storageapi"]);
@@ -477,7 +479,7 @@ public sealed class PowerStoreTests
     [Fact]
     public async Task An_ontap_with_the_same_id_stays_its_own_system()
     {
-        // Schlüssel je Plattform: selbst eine gleiche Kennung bei ONTAP und PowerStore verdeckt nichts.
+        // Keys per platform: even an identical identifier on ONTAP and PowerStore hides nothing.
         var shared = new RunShared();
         var cluster = PowerStoreFake.List($$"""{"id":"0","name":"zzzqa-ps01","global_id":"{{OntapFake.ClusterUuid}}"}""");
         var (first, e1, _) = await Collect(new PowerStoreFake { Override = key => key == "cluster" ? cluster : null }, shared: shared);
@@ -508,7 +510,7 @@ public sealed class PowerStoreTests
         Assert.Null(e2);
         Assert.Null(Str(first.Data["storageapi"]!["system"], "uuid"));
         Assert.Equal(CollectStatus.Covered, second.Status);
-        // Gegenprobe: ein anderes Service-Tag ist ein anderes System (unter derselben Testadresse, also zählt das Tag).
+        // Counter-check: a different service tag is a different system (at the same test address, so the tag counts).
         var (third, e3, _) = await Collect(NoCluster("ZZZQA02"), shared: shared);
         Assert.Null(e3);
         Assert.NotEqual(CollectStatus.Covered, third.Status);
@@ -518,7 +520,7 @@ public sealed class PowerStoreTests
     [Fact]
     public async Task After_a_stopped_read_a_second_address_is_still_read()
     {
-        // Ein abgebrochenes Lesen (Teilergebnis) beansprucht das System nicht.
+        // An aborted read (partial result) does not claim the system.
         var shared = new RunShared();
         var (first, e1, _) = await Collect(new PowerStoreFake { RejectFrom = 5 }, shared: shared);
         Assert.Null(e1);
@@ -564,7 +566,7 @@ public sealed class PowerStoreTests
     [InlineData("<html>0xE01</html>", null)]
     public void Only_hex_error_codes_of_powerstore_count(string body, string? code) => Assert.Equal(code, StorageApiPolicy.PowerStoreErrorCode(body));
 
-    // ---------- Planung und Dokument ----------
+    // ---------- Planning and document ----------
 
     [Fact]
     public void Only_listed_systems_and_storage_profiles_are_planned()
@@ -577,7 +579,7 @@ public sealed class PowerStoreTests
         Assert.Equal((StorageApiPlatforms.PowerStore, 443), (StorageApiPlatforms.Listed(listed)!.Value.Platform.Id, StorageApiPlatforms.Listed(listed)!.Value.Port));
         Assert.Equal("storage-device", DeviceList.CliOption("dell-powerstore")?.Option);
         Assert.Contains("dell-powerstore", DeviceList.Ids);
-        // Gegenprobe: ein nicht eingetragenes System bekommt kein Kennwort.
+        // Counter-check: a system that is not listed gets no password.
         Assert.False(collector.AppliesTo(new Target { Address = "192.0.2.90", Kind = TargetKind.Storage, OpenPorts = new SortedSet<int> { 443 } }));
     }
 
@@ -596,10 +598,10 @@ public sealed class PowerStoreTests
                      "Alarme (aktiv, Major und Critical)" })
             Assert.Contains(title, titles);
         Assert.Contains("Verschlüsselung ruhender Daten", text, StringComparison.Ordinal);
-        // Gegenprobe: keine ONTAP-Begriffe.
+        // Counter-check: no ONTAP terms.
         Assert.DoesNotContain("Aggregates", titles);
         Assert.DoesNotContain("SVMs (Storage VMs)", titles);
-        // Gegenprobe zu Unity: dessen Begriffe und Zeilen erscheinen bei PowerStore nicht.
+        // Counter-check against Unity: its terms and rows do not appear for PowerStore.
         Assert.DoesNotContain("Storage-Prozessoren", text, StringComparison.Ordinal);
         Assert.DoesNotContain("All-Flash", text, StringComparison.Ordinal);
         Assert.Contains("Vom System gemeldet: 1 Hardware-Komponente(n) nicht in Ordnung", text, StringComparison.Ordinal);

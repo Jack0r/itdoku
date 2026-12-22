@@ -3,7 +3,7 @@ using ItDoku.Report;
 
 namespace ItDoku.Tests;
 
-/// <summary>Excel-Layout: Zusammenführen, Spalte „Abschnitt“, Eigenschaften breit, Blattnamen, Zellgrenzen.</summary>
+/// <summary>Excel layout: merging, column "Section", properties in wide form, sheet names, cell limits.</summary>
 public sealed partial class ExcelExportTests
 {
     private static readonly string[] CertHeader = ["Name", "Ablauf"];
@@ -22,7 +22,7 @@ public sealed partial class ExcelExportTests
         return s;
     }
 
-    /// <summary>Gerät mit Unterabschnitt „Zertifikate“ (Ort = Gerät, Thema = Zertifikate).</summary>
+    /// <summary>Device with subsection "Certificates" (location = device, topic = certificates).</summary>
     private static void Certificates(Section chapter, string device, params string[] names) =>
         chapter.Sub(device).Sub("Zertifikate").Table(CertHeader, names.Select(n => (IReadOnlyList<string>)[n, "15.03.2027"]));
 
@@ -43,7 +43,7 @@ public sealed partial class ExcelExportTests
         Assert.Equal([ExcelLayout.SectionColumn, "Name", "Ablauf"], sheet.Header);
         Assert.Equal(["zzzqa-srv01", "zzzqa-srv01", "zzzqa-srv02"], sheet.Rows.Select(r => r[0]));
         Assert.Equal(["ZZZ QA Zert A", "ZZZ QA Zert B", "ZZZ QA Zert C"], sheet.Rows.Select(r => r[1]));
-        // Die Spalte „Abschnitt“ ist Text, das Ablaufdatum ein Datum.
+        // The "Section" column is text, the expiry date a date.
         Assert.Equal([ExcelColumnKind.Text, ExcelColumnKind.Text, ExcelColumnKind.Date], sheet.Kinds);
         Assert.Equal(0, sheet.Truncated);
     }
@@ -55,7 +55,7 @@ public sealed partial class ExcelExportTests
         Certificates(windows, "zzzqa-srv01", "ZZZ QA Zert Win");
         var linux = Chapter("Linux", "linux");
         Certificates(linux, "zzzqa-lx01", "ZZZ QA Zert Linux");
-        // Gleiche Kopfzeile, gleiches Kapitel, aber andere Beschriftung: eigenes Blatt.
+        // Same header row, same chapter, but a different caption: separate sheet.
         windows.Sub("zzzqa-srv01").Sub("Zertifikate").Table(CertHeader, [["ZZZ QA Zert Caption", "15.03.2027"]], "Abgelaufen");
         var book = ExcelLayout.Build(Doc(windows, linux));
 
@@ -65,7 +65,7 @@ public sealed partial class ExcelExportTests
         Assert.Equal(3, new[] { win, lin, cap }.Distinct().Count());
         Assert.Equal("Windows", win.Chapter);
         Assert.Equal("Linux", lin.Chapter);
-        // Gleicher Wunschname: der zweite bekommt einen Zähler.
+        // Same desired name: the second one gets a counter.
         Assert.Equal("Zertifikate", win.Name);
         Assert.Equal("Abgelaufen", cap.Name);
         Assert.Equal("Zertifikate (2)", lin.Name);
@@ -81,7 +81,7 @@ public sealed partial class ExcelExportTests
         Assert.Equal(CertHeader, sheet.Header);
         Assert.DoesNotContain(ExcelLayout.SectionColumn, sheet.Header);
         Assert.All(sheet.Rows, r => Assert.Equal(2, r.Count));
-        // Der Ort steht dann im Titel (für das Inhaltsblatt).
+        // The location is then in the title (for the contents sheet).
         Assert.Equal("zzzqa-srv01 › Zertifikate", sheet.Title);
     }
 
@@ -93,12 +93,12 @@ public sealed partial class ExcelExportTests
         windows.Sub("zzzqa-srv02").KeyValues(("Betriebssystem", "ZZZ QA OS 2"), ("Arbeitsspeicher", "16 GB"));
         var sheet = Assert.Single(ExcelLayout.Build(Doc(windows)).Sheets);
 
-        // Spalten in Reihenfolge des ersten Auftretens; fehlende Werte leer.
+        // Columns in order of first appearance; missing values empty.
         Assert.Equal([ExcelLayout.SectionColumn, "Betriebssystem", "Modell", "Arbeitsspeicher"], sheet.Header);
         Assert.Equal(2, sheet.Rows.Count);
         Assert.Equal(["zzzqa-srv01", "ZZZ QA OS 1", "ZZZ QA Modell 1", ""], sheet.Rows[0]);
         Assert.Equal(["zzzqa-srv02", "ZZZ QA OS 2", "", "16 GB"], sheet.Rows[1]);
-        // Eigenschaften je Gerät ohne Thema: eigener Zusatz, sonst hieße das Blatt wie das Kapitel.
+        // Properties per device without a topic: own suffix, otherwise the sheet would be named like the chapter.
         Assert.Equal("Windows – Details", sheet.Name);
         Assert.Equal("Windows – Details je Abschnitt", sheet.Title);
     }
@@ -115,7 +115,7 @@ public sealed partial class ExcelExportTests
         Assert.Equal(2, merged.Rows.Count);
         Assert.Equal(["zzzqa-srv01", "ZZZ QA OS 1", "8"], merged.Rows[0]);
 
-        // Gegenprobe: wiederholt die zweite Tabelle einen Schlüssel, beginnt eine neue Zeile desselben Orts.
+        // Counter-check: if the second table repeats a key, a new row for the same location begins.
         var again = Chapter("Windows", "windows");
         var a1 = again.Sub("zzzqa-srv01");
         a1.KeyValues(("Betriebssystem", "ZZZ QA OS 1"));
@@ -152,7 +152,7 @@ public sealed partial class ExcelExportTests
         var book = ExcelLayout.Build(Doc(chapter));
 
         Assert.Equal(shortCaption[..ExcelLayout.MaxSheetName], SheetWith(book, "kurz").Name);
-        // Längere Beschriftungen sind Sätze: dann das Thema; der volle Text bleibt im Titel.
+        // Longer captions are sentences: then the topic; the full text stays in the title.
         Assert.Equal("ZZZ QA Thema 2", SheetWith(book, "lang").Name);
         Assert.EndsWith(longCaption, SheetWith(book, "lang").Title, StringComparison.Ordinal);
         Assert.Equal("ZZZ QA Ort", SheetWith(book, "ort").Name);
@@ -170,7 +170,7 @@ public sealed partial class ExcelExportTests
         Assert.Equal("Inhalt (2)", SheetWith(book, "eins").Name);
         Assert.Equal("history (2)", SheetWith(book, "zwei").Name);
 
-        // Gegenprobe: ein anderer Name bleibt unverändert.
+        // Counter-check: a different name remains unchanged.
         var other = Chapter("ZZZ QA Inhalte", "zzzqa");
         other.Table(["A"], [["drei"]]);
         Assert.Equal("ZZZ QA Inhalte", Assert.Single(ExcelLayout.Build(Doc(other)).Sheets).Name);
@@ -183,12 +183,12 @@ public sealed partial class ExcelExportTests
         chapter.Blocks.Add(new TableBlock(["A"], []));
         chapter.Blocks.Add(new TableBlock(null, [], IsKeyValue: true));
         Assert.Empty(ExcelLayout.Build(Doc(chapter)).Sheets);
-        // Gegenprobe: mit einer Zeile ein Blatt.
+        // Counter-check: with one row, a sheet.
         chapter.Table(["A"], [["x"]]);
         Assert.Single(ExcelLayout.Build(Doc(chapter)).Sheets);
     }
 
-    // ---------- Blattnamen ----------
+    // ---------- Sheet names ----------
 
     private static bool ValidSheetName(string name)
     {
@@ -209,7 +209,7 @@ public sealed partial class ExcelExportTests
     [Fact]
     public void Sheet_name_check_rejects_what_excel_rejects()
     {
-        // Gegenprobe des Prüfers selbst: sonst bewiese ein grüner Namenstest nichts.
+        // Counter-check of the checker itself: otherwise a green name test would prove nothing.
         Assert.True(ValidSheetName("ZZZ QA Zertifikate"));
         Assert.False(ValidSheetName(new string('A', 32)));
         Assert.False(ValidSheetName("a/b"));
@@ -228,7 +228,7 @@ public sealed partial class ExcelExportTests
     [InlineData("", "Tabelle")]
     [InlineData("'''", "Tabelle")]
     [InlineData("O'Neil", "O'Neil")]
-    [InlineData("a_x0041_x003A_b", "a-x0041-x003A_b")] // überlappende Codes: jeder neutralisiert (sonst läse Excel „:“)
+    [InlineData("a_x0041_x003A_b", "a-x0041-x003A_b")] // overlapping codes: each one neutralized (otherwise Excel would read ":")
     [InlineData("_x0027_ZZZ", "-x0027_ZZZ")]
     public void UniqueName_cleans_forbidden_characters_and_edges(string wanted, string expected)
     {
@@ -249,7 +249,7 @@ public sealed partial class ExcelExportTests
         Assert.True(details.Length <= ExcelLayout.MaxSheetName, details);
         Assert.EndsWith(" – Details", details, StringComparison.Ordinal);
 
-        // Gegenprobe: genau 31 Zeichen bleiben ganz.
+        // Counter-check: exactly 31 characters stay whole.
         var exact = new string('y', ExcelLayout.MaxSheetName);
         Assert.Equal(exact, ExcelLayout.UniqueName(exact, []));
     }
@@ -274,12 +274,12 @@ public sealed partial class ExcelExportTests
     [Fact]
     public void UniqueName_drops_an_apostrophe_left_at_the_end_by_cutting()
     {
-        // Nach dem Kürzen auf 31 Zeichen stünde der Apostroph am Ende.
+        // After truncating to 31 characters the apostrophe would be at the end.
         var wanted = new string('A', 30) + "'B und mehr";
         var name = ExcelLayout.UniqueName(wanted, []);
         Assert.Equal(new string('A', 30), name);
         Assert.True(ValidSheetName(name), name);
-        // Gegenprobe: im Innern bleibt er.
+        // Counter-check: inside it is kept.
         Assert.Equal("A'B", ExcelLayout.UniqueName("A'B", []));
     }
 
@@ -296,17 +296,17 @@ public sealed partial class ExcelExportTests
     [Fact]
     public void UniqueName_does_not_split_a_surrogate_pair_when_cutting()
     {
-        // Emoji auf Stelle 31/32: der Schnitt bei 31 läge mitten im Zeichenpaar.
+        // Emoji at position 31/32: the cut at 31 would fall in the middle of the surrogate pair.
         var wanted = OddTitle("emoji-cut");
         var name = ExcelLayout.UniqueName(wanted, []);
         Assert.True(ValidSheetName(name), string.Join(" ", name.Select(c => ((int)c).ToString("X4"))));
-        // Gegenprobe: ein ganz passendes Emoji bleibt erhalten.
+        // Counter-check: an emoji that fits completely is kept.
         Assert.Equal("ZZZ QA \U0001F600", ExcelLayout.UniqueName("ZZZ QA \U0001F600", []));
     }
 
     /// <summary>
-    /// Titel mit Zeichen, die XML nicht erlaubt. Über einen Schlüssel statt als Theorie-Wert: xUnit überträgt einzelne
-    /// Surrogate in Theorie-Daten nicht unverändert (sie kämen als U+FFFD an, und der Test prüfte nichts).
+    /// Titles with characters XML does not allow. Via a key instead of a theory value: xUnit does not transfer lone surrogates
+    /// in theory data unchanged (they would arrive as U+FFFD, and the test would check nothing).
     /// </summary>
     private static string OddTitle(string key) => key switch
     {
@@ -326,12 +326,12 @@ public sealed partial class ExcelExportTests
     public void UniqueName_removes_characters_xml_cannot_hold(string key)
     {
         var wanted = OddTitle(key);
-        Assert.False(ValidSheetName(wanted)); // Gegenprobe: der Wunschname selbst ist ungültig
+        Assert.False(ValidSheetName(wanted)); // Counter-check: the desired name itself is invalid
         var name = ExcelLayout.UniqueName(wanted, []);
         Assert.True(ValidSheetName(name), string.Join(" ", name.Select(c => ((int)c).ToString("X4"))));
     }
 
-    // ---------- Zellgrenzen ----------
+    // ---------- Cell limits ----------
 
     [Fact]
     public void Cells_are_cut_only_above_the_excel_limit_and_marked()
@@ -344,7 +344,7 @@ public sealed partial class ExcelExportTests
         Assert.EndsWith(ExcelLayout.TruncatedMark, cut, StringComparison.Ordinal);
         Assert.Equal("", ExcelLayout.Cell(null));
 
-        // Über Build: Kopf und Zellen gekürzt.
+        // Via Build: header and cells truncated.
         var chapter = Chapter("ZZZ QA Kapitel", "zzzqa");
         chapter.Table(["A"], [[over]]);
         var sheet = Assert.Single(ExcelLayout.Build(Doc(chapter)).Sheets);
@@ -356,13 +356,13 @@ public sealed partial class ExcelExportTests
     {
         IReadOnlyList<string> row = ["x"];
         var chapter = Chapter("ZZZ QA Kapitel", "zzzqa");
-        // Eine Zeileninstanz für alle Zeilen: sonst bräuchte der Test Gigabytes.
+        // One row instance for all rows: otherwise the test would need gigabytes.
         chapter.Blocks.Add(new TableBlock(["A"], Enumerable.Repeat(row, ExcelLayout.MaxRows + 2).ToList()));
         var sheet = Assert.Single(ExcelLayout.Build(Doc(chapter)).Sheets);
         Assert.Equal(ExcelLayout.MaxRows, sheet.Rows.Count);
         Assert.Equal(2, sheet.Truncated);
 
-        // Gegenprobe: genau an der Grenze fehlt nichts.
+        // Counter-check: exactly at the limit nothing is missing.
         var fits = Chapter("ZZZ QA Kapitel", "zzzqa");
         fits.Blocks.Add(new TableBlock(["A"], Enumerable.Repeat(row, ExcelLayout.MaxRows).ToList()));
         var full = Assert.Single(ExcelLayout.Build(Doc(fits)).Sheets);

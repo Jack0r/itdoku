@@ -5,10 +5,10 @@ using static ItDoku.Report.Fmt;
 
 namespace ItDoku.Report;
 
-/// <summary>Kapitel Active Directory: Gesamtstruktur, Domänen, Replikation, Konten (aus den Rohdaten des AD-Collectors).</summary>
+/// <summary>Active Directory chapter: forest, domains, replication, accounts (from the raw data of the AD collector).</summary>
 public static partial class DocumentBuilder
 {
-    private const string NotReadText = "nicht gelesen (siehe Hinweise zur Abfrage)";
+    private static string NotReadText => Tr("not read (see query notes)");
 
     private static Section? ActiveDirectorySection(IReadOnlyList<CollectorOutput> outputs, DateTimeOffset date)
     {
@@ -20,12 +20,12 @@ public static partial class DocumentBuilder
             .ToList();
         if (dcs.Count == 0)
         {
-            // Nicht still weglassen: Wer das Kapitel vermisst, soll sehen, warum es fehlt.
+            // Do not leave it out silently: whoever misses the chapter should see why it is missing.
             var reached = all.Where(o => o.Status != CollectStatus.Skipped).ToList();
             section.Paragraph(reached.Count == 0
-                ? "Kein Active-Directory-Domänencontroller gefunden."
-                : "Active Directory konnte auf keinem Domänencontroller gelesen werden.");
-            section.Table(["System", "Meldung"], all.Select(o => (IReadOnlyList<string>)
+                ? Tr("No Active Directory domain controller found.")
+                : Tr("Active Directory could not be read on any domain controller."));
+            section.Table(["System", Tr("Message")], all.Select(o => (IReadOnlyList<string>)
                 [o.HostName ?? o.Target, string.Join("; ", o.Errors.Concat(o.Warnings))]));
             return section;
         }
@@ -33,9 +33,9 @@ public static partial class DocumentBuilder
         foreach (var forestGroup in dcs.GroupBy(o => Str(o.Data["dc"], "forestDns") ?? "", StringComparer.OrdinalIgnoreCase))
         {
             var forest = Best(forestGroup, "forest");
-            var fs = section.Sub($"Gesamtstruktur {forestGroup.Key}");
+            var fs = section.Sub(Tr($"Forest {forestGroup.Key}"));
             if (forest is null)
-                fs.Note("Die Daten der Gesamtstruktur konnten von keinem Domänencontroller gelesen werden (siehe Hinweise zur Abfrage).");
+                fs.Note(Tr("The forest data could not be read from any domain controller (see query notes)."));
             else
                 AddForest(fs, forest);
             AddReplication(fs, forestGroup.ToList(), date);
@@ -44,9 +44,9 @@ public static partial class DocumentBuilder
                          .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
             {
                 var domain = Best(domainGroup, "domain");
-                var ds = fs.Sub($"Domäne {domainGroup.Key}");
+                var ds = fs.Sub(Tr($"Domain {domainGroup.Key}"));
                 if (domain is null)
-                    ds.Note("Die domänenweiten Daten konnten von keinem Domänencontroller gelesen werden (siehe Hinweise zur Abfrage).");
+                    ds.Note(Tr("The domain-wide data could not be read from any domain controller (see query notes)."));
                 else
                     AddDomain(ds, domain, forest, date);
             }
@@ -56,13 +56,13 @@ public static partial class DocumentBuilder
             .Concat(all.Where(o => o.Data["dc"] is null).Select(o => (Dc: o.HostName ?? o.Target, Text: string.Join("; ", o.Errors.Concat(o.Warnings)))))
             .ToList();
         if (warnings.Count > 0)
-            section.Sub("Hinweise zur Abfrage").Table(["Domänencontroller", "Hinweis"], warnings.Select(w => (IReadOnlyList<string>)[w.Dc, w.Text]));
+            section.Sub(Tr("Query notes")).Table([Tr("Domain controller"), Tr("Note")], warnings.Select(w => (IReadOnlyList<string>)[w.Dc, w.Text]));
         return section;
     }
 
     /// <summary>
-    /// Von mehreren DCs gelesen (z. B. nach einem Abbruch beim ersten): die vollständigste Fassung nehmen,
-    /// also die eines fehlerfreien Auftrags, sonst die mit den wenigsten Hinweisen.
+    /// Read from several DCs (e.g. after a failure on the first): take the most complete version,
+    /// i.e. that of an error-free job, otherwise the one with the fewest warnings.
     /// </summary>
     private static JsonNode? Best(IEnumerable<CollectorOutput> outputs, string key) =>
         outputs.Where(o => o.Data[key] is not null)
@@ -71,19 +71,19 @@ public static partial class DocumentBuilder
             .Select(o => o.Data[key])
             .FirstOrDefault();
 
-    /// <summary>Hat ein anderer DC nachgeholt, was dieser nicht lesen konnte, soll der Hinweis das sagen.</summary>
+    /// <summary>If another DC has made up for what this one could not read, the note should say so.</summary>
     private static string Recovered(string warning, CollectorOutput o, List<CollectorOutput> dcs)
     {
-        var key = warning.StartsWith("Gesamtstruktur lesen:", StringComparison.Ordinal) ? "forest"
-            : warning.StartsWith("Domäne lesen:", StringComparison.Ordinal) ? "domain" : null;
+        var key = warning.StartsWith(Tr("Read forest") + ":", StringComparison.Ordinal) ? "forest"
+            : warning.StartsWith(Tr("Read domain") + ":", StringComparison.Ordinal) ? "domain" : null;
         if (key is null) return warning;
         var group = key == "forest" ? "forestDns" : "domainDns";
         var other = dcs.Any(d => !ReferenceEquals(d, o) && d.Data[key] is not null
                                  && string.Equals(Str(d.Data["dc"], group), Str(o.Data["dc"], group), StringComparison.OrdinalIgnoreCase));
-        return other ? warning + " (von einem anderen Domänencontroller nachgeholt)" : warning;
+        return other ? Tr($"{warning} (retrieved from another domain controller)") : warning;
     }
 
-    /// <summary>Fehlt der Schlüssel, ist der Abschnitt gescheitert; ein leeres Array heißt dagegen „keine“.</summary>
+    /// <summary>If the key is missing, the section failed; an empty array, however, means "none".</summary>
     private static bool NotRead(Section s, JsonNode? node, string key)
     {
         if (node?[key] is not null) return false;
@@ -95,120 +95,121 @@ public static partial class DocumentBuilder
     {
         var features = forest["optionalFeatures"] is null ? null : Rows(forest, "optionalFeatures").ToList();
         string? Feature(string name) => features is null ? NotReadText
-            : features.FirstOrDefault(f => Str(f, "name") == name) is { } f ? (Bool(f, "enabled") == true ? "aktiviert" : "nicht aktiviert") : "nicht vorhanden";
+            : features.FirstOrDefault(f => Str(f, "name") == name) is { } f ? (Bool(f, "enabled") == true ? Tr("enabled") : Tr("not enabled")) : Tr("not present");
         var laps = forest["lapsSchema"];
         fs.KeyValues(
-            ("Funktionsebene", FunctionalLevel(Num(forest, "functionalLevel"))),
-            ("Schema-Version", SchemaVersion(Num(forest, "schemaVersion"))),
-            ("Schemamaster", Str(forest, "schemaMaster")),
-            ("Domänennamenmaster", Str(forest, "domainNamingMaster")),
-            ("AD-Papierkorb", Feature("Recycle Bin Feature")),
+            (Tr("Functional level"), FunctionalLevel(Num(forest, "functionalLevel"))),
+            (Tr("Schema version"), SchemaVersion(Num(forest, "schemaVersion"))),
+            (Tr("Schema master"), Str(forest, "schemaMaster")),
+            (Tr("Domain naming master"), Str(forest, "domainNamingMaster")),
+            (Tr("AD Recycle Bin"), Feature("Recycle Bin Feature")),
             ("Privileged Access Management", Feature("Privileged Access Management Feature")),
-            ("LAPS-Schema", laps is null ? NotReadText : string.Join(", ", new[]
+            (Tr("LAPS schema"), laps is null ? NotReadText : string.Join(", ", new[]
             {
                 Bool(laps, "windows") == true ? "Windows LAPS" : null,
-                Bool(laps, "legacy") == true ? "LAPS (alt)" : null,
-            }.Where(x => x is not null).DefaultIfEmpty("nicht vorhanden"))));
+                Bool(laps, "legacy") == true ? Tr("LAPS (legacy)") : null,
+            }.Where(x => x is not null).DefaultIfEmpty(Tr("not present")))));
         DeletedOwnerNote(fs, Str(forest, "schemaMaster"), Str(forest, "domainNamingMaster"));
 
-        fs.Table(["Domäne", "NetBIOS-Name"],
-            Rows(forest, "domains").Select(d => (IReadOnlyList<string>)[Str(d, "dnsRoot") ?? "", Str(d, "netbios") ?? ""]), "Domänen");
+        fs.Table([Tr("Domain"), Tr("NetBIOS name")],
+            Rows(forest, "domains").Select(d => (IReadOnlyList<string>)[Str(d, "dnsRoot") ?? "", Str(d, "netbios") ?? ""]), Tr("Domains"));
 
-        var dcSection = fs.Sub("Domänencontroller");
+        var dcSection = fs.Sub(Tr("Domain controller"));
         if (!NotRead(dcSection, forest, "domainControllers"))
-            dcSection.Table(["Domänencontroller", "Domäne", "Standort", "Globaler Katalog", "Schreibgeschützt (RODC)"],
+            dcSection.Table([Tr("Domain controller"), Tr("Domain"), Tr("Site"), Tr("Global catalog"), Tr("Read-only (RODC)")],
                 Rows(forest, "domainControllers").Select(d => (IReadOnlyList<string>)
                 [
                     Str(d, "dnsHostName") ?? Str(d, "name") ?? "", Str(d, "domain") ?? "", Str(d, "site") ?? "",
                     YesNo(Bool(d, "globalCatalog")), YesNo(Bool(d, "readOnly")),
                 ]));
 
-        var sites = fs.Sub("Standorte");
+        var sites = fs.Sub(Tr("Sites"));
         if (NotRead(sites, forest, "sites")) return;
         var subnets = Rows(forest, "subnets").ToList();
-        sites.Table(["Standort", "Beschreibung", "Subnetze"],
+        sites.Table([Tr("Site"), Tr("Description"), Tr("Subnets")],
             Rows(forest, "sites").Select(s => (IReadOnlyList<string>)
             [
                 Str(s, "name") ?? "", Flatten(Str(s, "description")),
                 string.Join(", ", subnets.Where(n => Str(n, "site") == Str(s, "name")).Select(n => Str(n, "name"))),
             ]));
         var orphaned = subnets.Where(n => Str(n, "site") is null).Select(n => Str(n, "name")).ToList();
-        if (orphaned.Count > 0) sites.Note($"Subnetze ohne Standort: {string.Join(", ", orphaned)}");
-        sites.Table(["Standortverknüpfung", "Standorte", "Kosten", "Intervall"],
+        if (orphaned.Count > 0) sites.Note(Tr($"Subnets without a site: {string.Join(", ", orphaned)}"));
+        sites.Table([Tr("Site link"), Tr("Sites"), Tr("Cost"), Tr("Interval")],
             Rows(forest, "siteLinks").Select(l => (IReadOnlyList<string>)
             [
                 Str(l, "name") ?? "", Join(l, "sites"), Str(l, "cost") ?? "", Num(l, "replIntervalMinutes") is { } m ? $"{m:0} min" : "",
-            ]), "Standortverknüpfungen");
+            ]), Tr("Site links"));
     }
 
     private static void AddReplication(Section fs, List<CollectorOutput> dcs, DateTimeOffset date)
     {
         var rows = dcs.SelectMany(o => Rows(o.Data, "replication").Select(r => (Dc: Str(o.Data["dc"], "dnsHostName") ?? o.Target, R: r)))
-            // Fehler zuerst, damit sie nicht in einer langen Liste untergehen.
+            // Errors first, so that they do not get lost in a long list.
             .OrderByDescending(x => Num(x.R, "lastResult") is not (null or 0))
             .ThenBy(x => x.Dc, StringComparer.OrdinalIgnoreCase)
             .ThenBy(x => Str(x.R, "sourceServer"), StringComparer.OrdinalIgnoreCase)
             .ToList();
-        var repl = fs.Sub("Replikation");
+        var repl = fs.Sub(Tr("Replication"));
         var unread = dcs.Count(o => o.Data["replication"] is null);
-        if (unread > 0) repl.Note($"Bei {unread} Domänencontroller(n) wurde die Replikation {NotReadText}.");
+        if (unread > 0) repl.Note(Tr($"Replication was {NotReadText} on {unread} domain controller(s)."));
         if (rows.Count == 0)
         {
-            if (unread < dcs.Count) repl.Note("Keine eingehenden Replikationspartner (einzelner Domänencontroller).");
+            if (unread < dcs.Count) repl.Note(Tr("No inbound replication partners (single domain controller)."));
             return;
         }
         var failing = rows.Count(x => Num(x.R, "lastResult") is not (null or 0));
         repl.Paragraph(failing == 0
-            ? $"{rows.Count} eingehende Replikationsverbindungen, alle zuletzt erfolgreich."
-            : $"{rows.Count} eingehende Replikationsverbindungen, davon {failing} mit Fehler.");
-        repl.Table(["Domänencontroller", "Partner", "Namenskontext", "Zuletzt erfolgreich", "Fehler in Folge", "Letztes Ergebnis"],
+            ? Tr($"{rows.Count} inbound replication connections, all last successful.")
+            : Tr($"{rows.Count} inbound replication connections, {failing} of them with errors."));
+        repl.Table([Tr("Domain controller"), "Partner", Tr("Naming context"), Tr("Last successful"), Tr("Consecutive failures"), Tr("Last result")],
             rows.Select(x => (IReadOnlyList<string>)
             [
                 x.Dc, Str(x.R, "sourceServer") ?? "", Str(x.R, "namingContext") ?? "",
-                Date(x.R, "lastSuccess") is { } t ? $"{DateTimeText(t)} ({Age(t, date)})" : "nie",
-                Str(x.R, "consecutiveFailures") ?? "", Num(x.R, "lastResult") is { } code ? (code == 0 ? "erfolgreich" : $"Fehler {code:0}") : "",
+                Date(x.R, "lastSuccess") is { } t ? $"{DateTimeText(t)} ({Age(t, date)})" : Tr("never"),
+                Str(x.R, "consecutiveFailures") ?? "", Num(x.R, "lastResult") is { } code ? (code == 0 ? Tr("successful") : Tr($"Error {code:0}")) : "",
             ]));
-        if (rows.Any(x => (Str(x.R, "sourceServer") ?? "").Contains("(gelöscht)", StringComparison.Ordinal)))
-            repl.Note("Partner mit „(gelöscht)“ sind entfernte Domänencontroller, deren Verbindungen nicht bereinigt wurden.");
+        if (rows.Any(x => (Str(x.R, "sourceServer") ?? "").Contains(Tr("(deleted)"), StringComparison.Ordinal)))
+            repl.Note(Tr("Partners marked \"(deleted)\" are removed domain controllers whose connections were not cleaned up."));
     }
 
     private static void DeletedOwnerNote(Section s, params string?[] owners)
     {
-        if (owners.Any(o => o?.Contains("(gelöscht)", StringComparison.Ordinal) == true))
-            s.Note("Eine FSMO-Rolle liegt bei einem entfernten Domänencontroller („gelöscht“): Die Rolle muss auf einen vorhandenen DC übertragen werden.");
+        if (owners.Any(o => o?.Contains(Tr("(deleted)"), StringComparison.Ordinal) == true))
+            s.Note(Tr("An FSMO role is held by a removed domain controller (\"deleted\"): The role must be transferred to an "
+                      + "existing DC."));
     }
 
     private static void AddDomain(Section ds, JsonNode domain, JsonNode? forest, DateTimeOffset date)
     {
         var krbtgt = Date(domain, "krbtgtPasswordLastSet");
         ds.KeyValues(
-            ("NetBIOS-Name", Str(domain, "netbios")),
-            ("Funktionsebene", FunctionalLevel(Num(domain, "functionalLevel"))),
-            ("Angelegt", DateText(Date(domain, "created"))),
-            ("PDC-Emulator", Str(domain, "pdcEmulator")),
-            ("RID-Master", Str(domain, "ridMaster")),
-            ("Infrastrukturmaster", Str(domain, "infrastructureMaster")),
-            ("krbtgt-Kennwort geändert", krbtgt is null ? null : $"{DateText(krbtgt)} ({Age(krbtgt.Value, date)})"),
-            ("Computer, die jeder Benutzer hinzufügen darf", Str(domain, "machineAccountQuota")));
+            (Tr("NetBIOS name"), Str(domain, "netbios")),
+            (Tr("Functional level"), FunctionalLevel(Num(domain, "functionalLevel"))),
+            (Tr("Created on"), DateText(Date(domain, "created"))),
+            (Tr("PDC emulator"), Str(domain, "pdcEmulator")),
+            (Tr("RID master"), Str(domain, "ridMaster")),
+            (Tr("Infrastructure master"), Str(domain, "infrastructureMaster")),
+            (Tr("krbtgt password changed"), krbtgt is null ? null : $"{DateText(krbtgt)} ({Age(krbtgt.Value, date)})"),
+            (Tr("Computers any user may add"), Str(domain, "machineAccountQuota")));
         DeletedOwnerNote(ds, Str(domain, "pdcEmulator"), Str(domain, "ridMaster"), Str(domain, "infrastructureMaster"));
 
         AddPasswordPolicy(ds, domain);
 
-        var trustSection = ds.Sub("Vertrauensstellungen");
+        var trustSection = ds.Sub(Tr("Trusts"));
         if (!NotRead(trustSection, domain, "trusts"))
         {
             var trusts = Rows(domain, "trusts").ToList();
             if (trusts.Count == 0)
-                trustSection.Paragraph("Keine Vertrauensstellungen.");
+                trustSection.Paragraph(Tr("No trusts."));
             else
             {
-                trustSection.Table(["Partner", "NetBIOS", "Richtung", "Art", "Eigenschaften"],
+                trustSection.Table(["Partner", "NetBIOS", Tr("Direction"), Tr("Kind"), Tr("Attributes")],
                     trusts.Select(t => (IReadOnlyList<string>)
                     [
                         Str(t, "partner") ?? "", Str(t, "flatName") ?? "", TrustDirection(Num(t, "direction")), TrustType(Num(t, "type")), TrustAttributes(Num(t, "attributes")),
                     ]));
-                trustSection.Note("„SID-Filterung“ steht nur, wo das Kennzeichen ausdrücklich gesetzt ist (externe Vertrauensstellungen). " +
-                                  "Bei Gesamtstruktur-Vertrauensstellungen ist sie ohnehin Standard.");
+                trustSection.Note(Tr("\"SID filtering\" is only shown where the flag is explicitly set (external trusts). For forest "
+                                     + "trusts it is the default anyway."));
             }
         }
 
@@ -220,50 +221,52 @@ public static partial class DocumentBuilder
         if (NotRead(e, domain, "entraConnect")) return;
         var entra = Rows(domain, "entraConnect").ToList();
         if (entra.Count == 0)
-            e.Paragraph("Keine Dienstkonten von Entra Connect oder Cloud Sync gefunden.");
+            e.Paragraph(Tr("No Entra Connect or Cloud Sync service accounts found."));
         else
         {
-            e.Paragraph("Dienstkonten weisen auf eine Synchronisierung mit Entra ID (Microsoft 365) hin. Die Cloud selbst wurde nicht abgefragt.");
-            e.Table(["Konto", "Beschreibung", "Angelegt"],
+            e.Paragraph(Tr("Service accounts indicate synchronization with Entra ID (Microsoft 365). The cloud itself was not "
+                           + "queried."));
+            e.Table([Tr("Account"), Tr("Description"), Tr("Created on")],
                 entra.Select(a => (IReadOnlyList<string>)[Str(a, "account") ?? "", Flatten(Str(a, "description")), DateText(Date(a, "created"))]));
-            e.Note(UnchangedTextNote("Beschreibungen"));
+            e.Note(UnchangedTextNote(Tr("Descriptions")));
         }
     }
 
     private static void AddPasswordPolicy(Section ds, JsonNode domain)
     {
         var p = domain["passwordPolicy"];
-        var pol = ds.Sub("Kennwortrichtlinie");
+        var pol = ds.Sub(Tr("Password policy"));
         var noLockout = Num(p, "lockoutThreshold") == 0;
         pol.KeyValues(
-            ("Mindestlänge", Str(p, "minLength")),
-            ("Komplexität", YesNo(Bool(p, "complexity"))),
-            ("Kennwortchronik", Str(p, "history")),
-            ("Maximales Alter", Interval(p, "maxAgeMinutes", "läuft nie ab")),
-            ("Minimales Alter", Interval(p, "minAgeMinutes", "sofort änderbar")),
-            ("Umkehrbare Verschlüsselung", YesNo(Bool(p, "reversibleEncryption"))),
-            ("Kontosperre nach Fehlversuchen", Num(p, "lockoutThreshold") is { } th ? (th == 0 ? "keine Sperre" : $"{th:0}") : null),
-            // Ohne Sperrschwelle sind Dauer und Zählfenster wirkungslos: nicht anzeigen.
-            ("Sperrdauer", noLockout ? null : Interval(p, "lockoutDurationMinutes", "bis zur Entsperrung durch einen Admin")),
-            ("Zählfenster für Fehlversuche", noLockout ? null : Interval(p, "lockoutWindowMinutes", null)));
+            (Tr("Minimum length"), Str(p, "minLength")),
+            (Tr("Complexity"), YesNo(Bool(p, "complexity"))),
+            (Tr("Password history length"), Str(p, "history")),
+            (Tr("Maximum age"), Interval(p, "maxAgeMinutes", Tr("never expires"))),
+            (Tr("Minimum age"), Interval(p, "minAgeMinutes", Tr("can be changed immediately"))),
+            (Tr("Reversible encryption"), YesNo(Bool(p, "reversibleEncryption"))),
+            (Tr("Account lockout after failed attempts"), Num(p, "lockoutThreshold") is { } th ? (th == 0 ? Tr("no lockout") : $"{th:0}") : null),
+            // Without a lockout threshold, duration and observation window have no effect: do not show them.
+            (Tr("Lockout duration"), noLockout ? null : Interval(p, "lockoutDurationMinutes", Tr("until unlocked by an admin"))),
+            (Tr("Counting window for failed attempts"), noLockout ? null : Interval(p, "lockoutWindowMinutes", null)));
 
         if (NotRead(pol, domain, "fineGrainedPolicies")) return;
         var fgpp = Rows(domain, "fineGrainedPolicies").ToList();
         if (fgpp.Count == 0)
         {
-            pol.Note("Keine feingranularen Kennwortrichtlinien sichtbar. Ohne Leserechte auf den Container liefert AD keine Einträge; das Profil braucht dafür in der Regel Domänen-Admin-Rechte.");
+            pol.Note(Tr("No fine-grained password policies visible. Without read permissions on the container, AD returns no "
+                        + "entries; the profile usually needs domain admin permissions for this."));
             return;
         }
-        pol.Table(["Richtlinie", "Rang", "Mindestlänge", "Komplexität", "Chronik", "Max. Alter", "Min. Alter", "Sperre nach", "Sperrdauer", "Gilt für"],
+        pol.Table([Tr("Policy"), Tr("Precedence"), Tr("Minimum length"), Tr("Complexity"), Tr("Password history"), Tr("Max. age"), Tr("Min. age"), Tr("Lockout after"), Tr("Lockout duration"), Tr("Applies to")],
             fgpp.Select(f => (IReadOnlyList<string>)
             [
                 Str(f, "name") ?? "", Str(f, "precedence") ?? "", Str(f, "minLength") ?? "", YesNo(Bool(f, "complexity")), Str(f, "history") ?? "",
-                Interval(f, "maxAgeMinutes", "läuft nie ab") ?? "", Interval(f, "minAgeMinutes", "sofort änderbar") ?? "",
-                Num(f, "lockoutThreshold") is { } th ? (th == 0 ? "keine Sperre" : $"{th:0}") : "",
-                Num(f, "lockoutThreshold") == 0 ? "" : Interval(f, "lockoutDurationMinutes", "bis zur Entsperrung durch einen Admin") ?? "",
+                Interval(f, "maxAgeMinutes", Tr("never expires")) ?? "", Interval(f, "minAgeMinutes", Tr("can be changed immediately")) ?? "",
+                Num(f, "lockoutThreshold") is { } th ? (th == 0 ? Tr("no lockout") : $"{th:0}") : "",
+                Num(f, "lockoutThreshold") == 0 ? "" : Interval(f, "lockoutDurationMinutes", Tr("until unlocked by an admin")) ?? "",
                 Join(f, "appliesTo"),
-            ]), "Feingranulare Kennwortrichtlinien");
-        pol.Note("„Gilt für“ kann einzelne Benutzer namentlich nennen: vor der Weitergabe prüfen.");
+            ]), Tr("Fine-grained password policies"));
+        pol.Note(Tr("\"Applies to\" may name individual users: check before passing on."));
     }
 
     private static void AddGroupPolicy(Section ds, JsonNode domain, JsonNode? forest)
@@ -275,75 +278,76 @@ public static partial class DocumentBuilder
         {
             var guid = Str(l, "gpo") ?? "";
             var name = names.GetValueOrDefault(guid, guid);
-            var flags = new[] { Bool(l, "disabled") == true ? "deaktiviert" : null, Bool(l, "enforced") == true ? "erzwungen" : null }.Where(x => x is not null).ToList();
+            var flags = new[] { Bool(l, "disabled") == true ? Tr("disabled") : null, Bool(l, "enforced") == true ? Tr("enforced") : null }.Where(x => x is not null).ToList();
             return flags.Count == 0 ? name : $"{name} ({string.Join(", ", flags)})";
         }));
 
-        var ous = ds.Sub("Organisationseinheiten");
+        var ous = ds.Sub(Tr("Organizational units"));
         if (!NotRead(ous, domain, "organizationalUnits"))
         {
             var containers = new List<(string Name, string Description, string Links, bool Block)>
             {
-                ($"(Domäne) {Str(domain, "dnsName")}", "", Links(domain), Bool(domain, "blockInheritance") == true),
+                (Tr($"(Domain) {Str(domain, "dnsName")}"), "", Links(domain), Bool(domain, "blockInheritance") == true),
             };
             containers.AddRange(Rows(domain, "organizationalUnits").Select(ou => (Str(ou, "path") ?? Str(ou, "name") ?? "", Flatten(Str(ou, "description")), Links(ou), Bool(ou, "blockInheritance") == true)));
-            ous.Paragraph($"{containers.Count - 1} Organisationseinheiten.");
-            ous.Table(["Organisationseinheit", "Beschreibung", "Verknüpfte Gruppenrichtlinien", "Vererbung blockiert"],
-                containers.Select(c => (IReadOnlyList<string>)[c.Name, c.Description, c.Links, c.Block ? "ja" : ""]));
-            if (!gpoRead) ous.Note("Gruppenrichtlinien wurden nicht gelesen: Verknüpfungen erscheinen deshalb mit ihrer Kennung statt dem Namen.");
-            ous.Note(UnchangedTextNote("Beschreibungen"));
+            ous.Paragraph(Tr($"{containers.Count - 1} organizational units."));
+            ous.Table([Tr("Organizational unit"), Tr("Description"), Tr("Linked group policies"), Tr("Inheritance blocked")],
+                containers.Select(c => (IReadOnlyList<string>)[c.Name, c.Description, c.Links, c.Block ? Tr("yes") : ""]));
+            if (!gpoRead) ous.Note(Tr("Group policies were not read: links therefore appear with their identifier instead of the "
+                                      + "name."));
+            ous.Note(UnchangedTextNote(Tr("Descriptions")));
         }
 
-        var gp = ds.Sub("Gruppenrichtlinien");
+        var gp = ds.Sub(Tr("Group policies"));
         if (NotRead(gp, domain, "gpos")) return;
-        // Verknüpfungen aus Domäne, OUs und Standorten zählen; Standorte können GPOs jeder Domäne verknüpfen.
+        // Count links from domain, OUs and sites; sites can link GPOs of any domain.
         var linked = new[] { domain }.Concat(Rows(domain, "organizationalUnits")).Concat(Rows(forest, "sites"))
             .SelectMany(c => Rows(c, "gpoLinks")).Select(l => Str(l, "gpo") ?? "")
             .GroupBy(g => g, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
-        // Ohne OUs oder Standorte wäre „nirgends verknüpft“ eine falsche Aussage.
+        // Without OUs or sites, "linked nowhere" would be a false statement.
         var linksComplete = domain["organizationalUnits"] is not null && Field(forest, "sites") is not null;
         var unlinked = gpos.Count(g => !linked.ContainsKey(Str(g, "guid") ?? ""));
         gp.Paragraph(linksComplete
-            ? $"{gpos.Count} Gruppenrichtlinienobjekte, davon {unlinked} nirgends verknüpft."
-            : $"{gpos.Count} Gruppenrichtlinienobjekte. Verknüpfungen nur teilweise gelesen (Organisationseinheiten oder Standorte fehlen).");
-        gp.Table(["Name", "Status", "Version (Benutzer/Computer)", "WMI-Filter", "Verknüpfungen", "Geändert"],
+            ? Tr($"{gpos.Count} group policy objects, {unlinked} of them not linked anywhere.")
+            : Tr($"{gpos.Count} group policy objects. Links only partially read (organizational units or sites are missing)."));
+        gp.Table(["Name", "Status", Tr("Version (user/computer)"), Tr("WMI filter"), Tr("Links"), Tr("Changed")],
             gpos.Select(g => (IReadOnlyList<string>)
             [
                 Str(g, "name") ?? Str(g, "guid") ?? "", GpoStatus(Num(g, "flags")), $"{Str(g, "userVersion")} / {Str(g, "computerVersion")}",
                 YesNo(Bool(g, "hasWmiFilter")),
-                linked.GetValueOrDefault(Str(g, "guid") ?? "") is var n and > 0 ? n.ToString(CultureInfo.InvariantCulture) : linksComplete ? "keine" : "",
+                linked.GetValueOrDefault(Str(g, "guid") ?? "") is var n and > 0 ? n.ToString(CultureInfo.InvariantCulture) : linksComplete ? Tr("none") : "",
                 DateText(Date(g, "changed")),
             ]));
-        gp.Note("Inhalte der Gruppenrichtlinien (Einstellungen) wurden nicht gelesen, nur Objekte und Verknüpfungen.");
+        gp.Note(Tr("Contents of the group policies (settings) were not read, only objects and links."));
     }
 
     private static void AddPrivilegedGroups(Section ds, JsonNode domain)
     {
-        var s = ds.Sub("Privilegierte Gruppen");
+        var s = ds.Sub(Tr("Privileged groups"));
         if (NotRead(s, domain, "privilegedGroups")) return;
         var groups = Rows(domain, "privilegedGroups").ToList();
         IEnumerable<IReadOnlyList<string>> MemberRows(IEnumerable<JsonNode> list) => list.SelectMany(g =>
         {
             var members = Rows(g, "members").ToList();
-            if (members.Count == 0) return [(IReadOnlyList<string>)[Str(g, "name") ?? "", "(keine Mitglieder)", "", "", "", ""]];
+            if (members.Count == 0) return [(IReadOnlyList<string>)[Str(g, "name") ?? "", Tr("(no members)"), "", "", "", ""]];
             return members.Select(m => (IReadOnlyList<string>)
             [
                 Str(g, "name") ?? "", Str(m, "name") ?? "", Str(m, "displayName") ?? "", Str(m, "type") ?? "",
                 YesNo(Bool(m, "enabled")), DateText(Date(m, "lastLogon")),
             ]);
         });
-        string[] header = ["Gruppe", "Mitglied", "Anzeigename", "Art", "Aktiviert", "Letzte Anmeldung"];
+        string[] header = [Tr("Group"), Tr("Member"), Tr("Display name"), Tr("Kind"), Tr("Enabled"), Tr("Last logon")];
         s.Table(header, MemberRows(groups.Where(g => Bool(g, "protective") != true)));
-        s.Note("Mitglieder sind effektiv aufgelöst: auch über verschachtelte Gruppen und über die primäre Gruppe. " +
-               "Die Liste enthält Namen von Personen: vor der Weitergabe prüfen.");
+        s.Note(Tr("Members are resolved effectively: including nested groups and the primary group. The list contains names of "
+                  + "people: check before passing on."));
         var protective = groups.Where(g => Bool(g, "protective") == true).ToList();
         if (protective.Count > 0)
-            s.Table(header, MemberRows(protective), "Geschützte Benutzer (Protected Users): verleiht keine Rechte, sondern schränkt Anmeldeverfahren ein");
+            s.Table(header, MemberRows(protective), Tr("Protected Users: grants no permissions, but restricts logon methods"));
     }
 
     private static void AddAccounts(Section ds, JsonNode domain, JsonNode? forest, DateTimeOffset date)
     {
-        var s = ds.Sub("Benutzerkonten");
+        var s = ds.Sub(Tr("User accounts"));
         if (!NotRead(s, domain, "users"))
         {
             var u = domain["users"];
@@ -351,44 +355,47 @@ public static partial class DocumentBuilder
             var inactive = Rows(u, "inactive").ToList();
             var never = Rows(u, "passwordNeverExpires").ToList();
             s.KeyValues(
-                ("Benutzerkonten gesamt", Str(u, "total")),
-                ("aktiviert", Str(u, "enabled")),
-                ("deaktiviert", Str(u, "disabled")),
-                ($"aktiviert, seit {days} Tagen ohne Anmeldung", inactive.Count.ToString(CultureInfo.InvariantCulture)),
-                ("aktiviert, noch nie angemeldet", Str(u, "neverLoggedOn")),
-                ("aktiviert, Kennwort läuft nie ab", never.Count.ToString(CultureInfo.InvariantCulture)),
-                ("aktiviert, Kennwort nicht erforderlich", Str(u, "passwordNotRequired")));
-            s.Table(["Konto", "Name", "Letzte Anmeldung", "Angelegt"],
-                inactive.Select(a => (IReadOnlyList<string>)[Str(a, "name") ?? "", Str(a, "displayName") ?? "", Date(a, "lastLogon") is { } t ? DateText(t) : "nie", DateText(Date(a, "created"))]),
-                $"Aktivierte Konten ohne Anmeldung seit {days} Tagen");
-            s.Table(["Konto", "Name", "Kennwort gesetzt"],
+                (Tr("User accounts total"), Str(u, "total")),
+                (Tr("enabled"), Str(u, "enabled")),
+                (Tr("disabled"), Str(u, "disabled")),
+                (Tr($"enabled, no logon for {days} days"), inactive.Count.ToString(CultureInfo.InvariantCulture)),
+                (Tr("enabled, never logged on"), Str(u, "neverLoggedOn")),
+                (Tr("enabled, password never expires"), never.Count.ToString(CultureInfo.InvariantCulture)),
+                (Tr("enabled, password not required"), Str(u, "passwordNotRequired")));
+            s.Table([Tr("Account"), "Name", Tr("Last logon"), Tr("Created on")],
+                inactive.Select(a => (IReadOnlyList<string>)[Str(a, "name") ?? "", Str(a, "displayName") ?? "", Date(a, "lastLogon") is { } t ? DateText(t) : Tr("never"), DateText(Date(a, "created"))]),
+                Tr($"Enabled accounts without a logon for {days} days"));
+            s.Table([Tr("Account"), "Name", Tr("Password set")],
                 never.Select(a => (IReadOnlyList<string>)[Str(a, "name") ?? "", Str(a, "displayName") ?? "", Date(a, "passwordLastSet") is { } t ? $"{DateText(t)} ({Age(t, date)})" : ""]),
-                "Aktivierte Konten, deren Kennwort nie abläuft");
-            s.Note("Die letzte Anmeldung (lastLogonTimestamp) wird von AD nur alle 9 bis 14 Tage abgeglichen; „inaktiv“ ist deshalb eine Näherung. " +
-                   "Die Listen enthalten Namen von Personen: vor der Weitergabe prüfen.");
+                Tr("Enabled accounts whose password never expires"));
+            s.Note(Tr("AD only synchronizes the last logon (lastLogonTimestamp) every 9 to 14 days; \"inactive\" is therefore an "
+                      + "approximation. The lists contain names of people: check before passing on."));
         }
 
-        var cs = ds.Sub("Computerkonten");
+        var cs = ds.Sub(Tr("Computer accounts"));
         if (NotRead(cs, domain, "computers")) return;
         var c = domain["computers"];
         var eligible = Num(c, "lapsEligible") ?? 0;
         var laps = Num(c, "lapsAny") ?? 0;
         cs.KeyValues(
-            ("Computerkonten gesamt", Str(c, "total")),
-            ("aktiviert", Str(c, "enabled")),
-            ("deaktiviert", Str(c, "disabled")),
-            ("mit LAPS verwaltet (ohne DCs)", eligible == 0 ? null : $"{laps:0} von {eligible:0} ({Percent(laps, eligible)}; Windows LAPS {Num(c, "lapsWindows"):0}, LAPS alt {Num(c, "lapsLegacy"):0})"));
-        cs.Table(["Betriebssystem", "Anzahl"],
-            Rows(c, "operatingSystems").Select(o => (IReadOnlyList<string>)[Str(o, "name") ?? "", Str(o, "count") ?? ""]), "Aktivierte Computerkonten nach Betriebssystem");
-        cs.Table(["Computer", "Betriebssystem", "Letzte Anmeldung"],
-            Rows(c, "inactive").Select(a => (IReadOnlyList<string>)[Str(a, "name") ?? "", Str(a, "operatingSystem") ?? "", Date(a, "lastLogon") is { } t ? DateText(t) : "nie"]),
-            $"Aktivierte Computerkonten ohne Anmeldung seit {Str(c, "inactiveDays")} Tagen");
+            (Tr("Computer accounts total"), Str(c, "total")),
+            (Tr("enabled"), Str(c, "enabled")),
+            (Tr("disabled"), Str(c, "disabled")),
+            (Tr("managed with LAPS (excluding DCs)"), eligible == 0 ? null : Tr($"{laps:0} of {eligible:0} ({Percent(laps, eligible)}; "
+                                                                        + $"Windows LAPS {Num(c, "lapsWindows"):0}, legacy LAPS "
+                                                                        + $"{Num(c, "lapsLegacy"):0})")));
+        cs.Table([Tr("Operating system"), Tr("Count")],
+            Rows(c, "operatingSystems").Select(o => (IReadOnlyList<string>)[Str(o, "name") ?? "", Str(o, "count") ?? ""]), Tr("Enabled computer accounts by operating system"));
+        cs.Table(["Computer", Tr("Operating system"), Tr("Last logon")],
+            Rows(c, "inactive").Select(a => (IReadOnlyList<string>)[Str(a, "name") ?? "", Str(a, "operatingSystem") ?? "", Date(a, "lastLogon") is { } t ? DateText(t) : Tr("never")]),
+            Tr($"Enabled computer accounts without a logon for {Str(c, "inactiveDays")} days"));
         var schema = Field(forest, "lapsSchema");
         if (laps == 0 && eligible > 0 && (Bool(schema, "windows") == true || Bool(schema, "legacy") == true))
-            cs.Note("Das LAPS-Schema ist vorhanden, aber bei keinem Computer ist eine Ablaufzeit sichtbar. Entweder ist LAPS nicht ausgerollt, " +
-                    "oder das verwendete Konto darf die Ablaufzeit nicht lesen.");
-        cs.Note("LAPS: gezählt wird nur, ob eine Ablaufzeit für das verwaltete Kennwort gesetzt ist. Die Kennwörter selbst werden nie gelesen. " +
-                "Mitgezählt werden alle aktivierten Computerkonten außer DCs, also auch Cluster-Namensobjekte und Nicht-Windows-Systeme.");
+            cs.Note(Tr("The LAPS schema is present, but no computer has a visible expiration time. Either LAPS is not rolled out, or "
+                       + "the account used is not allowed to read the expiration time."));
+        cs.Note(Tr("LAPS: only whether an expiration time is set for the managed password is counted. The passwords themselves are "
+                   + "never read. All enabled computer accounts except DCs are counted, including cluster name objects and non-Windows "
+                   + "systems."));
     }
 
     private static string Age(DateTimeOffset t, DateTimeOffset now)
@@ -396,33 +403,33 @@ public static partial class DocumentBuilder
         var days = (int)Math.Floor((now - t).TotalDays);
         return days switch
         {
-            < 1 => "heute",
-            1 => "vor 1 Tag",
-            < 730 => $"vor {days} Tagen",
-            _ => $"vor {days / 365} Jahren",
+            < 1 => Tr("today"),
+            1 => Tr("1 day ago"),
+            < 730 => Tr($"{days} days ago"),
+            _ => Tr($"{days / 365} years ago"),
         };
     }
 
     /// <summary>
-    /// Zeitspanne aus "&lt;key&gt;" (Minuten) bzw. "&lt;key&gt;Unlimited". <paramref name="zeroOrUnlimited"/> ist der Text
-    /// für 0 und für „unbegrenzt“ (je Feld verschieden: „läuft nie ab“, „sofort änderbar“ …).
+    /// Time span from "&lt;key&gt;" (minutes) or "&lt;key&gt;Unlimited". <paramref name="zeroOrUnlimited"/> is the text
+    /// for 0 and for "unlimited" (different per field: "never expires", "changeable immediately" …).
     /// </summary>
     private static string? Interval(JsonNode? node, string key, string? zeroOrUnlimited)
     {
-        if (Bool(node, key + "Unlimited") == true) return zeroOrUnlimited ?? "unbegrenzt";
+        if (Bool(node, key + "Unlimited") == true) return zeroOrUnlimited ?? Tr("unlimited");
         return Num(node, key) switch
         {
             null => null,
-            0 => zeroOrUnlimited ?? "0 Minuten",
-            var m when m >= 1440 && m % 1440 == 0 => $"{m / 1440:0} Tage",
-            var m => $"{m:0} Minuten",
+            0 => zeroOrUnlimited ?? Tr("0 minutes"),
+            var m when m >= 1440 && m % 1440 == 0 => Tr($"{m / 1440:0} days"),
+            var m => Tr($"{m:0} minutes"),
         };
     }
 
     private static string FunctionalLevel(decimal? level) => level switch
     {
         0 => "Windows 2000",
-        1 => "Windows Server 2003 (gemischt)",
+        1 => Tr("Windows Server 2003 (mixed)"),
         2 => "Windows Server 2003",
         3 => "Windows Server 2008",
         4 => "Windows Server 2008 R2",
@@ -431,7 +438,7 @@ public static partial class DocumentBuilder
         7 => "Windows Server 2016",
         10 => "Windows Server 2025",
         null => "",
-        _ => $"Stufe {level:0}",
+        _ => Tr($"Level {level:0}"),
     };
 
     private static string SchemaVersion(decimal? version) => version switch
@@ -452,23 +459,23 @@ public static partial class DocumentBuilder
 
     internal static string TrustDirection(decimal? d) => d switch
     {
-        1 => "eingehend",
-        2 => "ausgehend",
-        3 => "beidseitig",
-        0 => "deaktiviert",
+        1 => Tr("inbound"),
+        2 => Tr("outbound"),
+        3 => Tr("two-way"),
+        0 => Tr("disabled"),
         _ => "",
     };
 
-    // trustType nach MS-ADTS: 1 Downlevel, 2 Uplevel (AD), 3 MIT, 4 DCE (ungenutzt), 5 Entra ID
+    // trustType per MS-ADTS: 1 downlevel, 2 uplevel (AD), 3 MIT, 4 DCE (unused), 5 Entra ID
     internal static string TrustType(decimal? t) => t switch
     {
-        1 => "Windows NT (extern)",
+        1 => Tr("Windows NT (external)"),
         2 => "Active Directory",
-        3 => "Kerberos-Bereich (MIT)",
+        3 => Tr("Kerberos realm (MIT)"),
         4 => "DCE",
         5 => "Entra ID",
         null => "",
-        _ => $"Typ {t:0}",
+        _ => Tr($"Type {t:0}"),
     };
 
     internal static string TrustAttributes(decimal? a)
@@ -476,21 +483,21 @@ public static partial class DocumentBuilder
         if (a is not { } value || value != decimal.Truncate(value) || value is < long.MinValue or > long.MaxValue) return "";
         var v = (long)value;
         var list = new List<string>();
-        if ((v & 0x8) != 0) list.Add("Gesamtstruktur");
-        if ((v & 0x20) != 0) list.Add("innerhalb der Gesamtstruktur");
-        if ((v & 0x40) != 0) list.Add("als extern behandelt");
-        if ((v & 0x1) != 0) list.Add("nicht transitiv");
-        if ((v & 0x4) != 0) list.Add("SID-Filterung");
-        if ((v & 0x10) != 0) list.Add("selektive Authentifizierung");
+        if ((v & 0x8) != 0) list.Add(Tr("Forest"));
+        if ((v & 0x20) != 0) list.Add(Tr("within the forest"));
+        if ((v & 0x40) != 0) list.Add(Tr("treated as external"));
+        if ((v & 0x1) != 0) list.Add(Tr("non-transitive"));
+        if ((v & 0x4) != 0) list.Add(Tr("SID filtering"));
+        if ((v & 0x10) != 0) list.Add(Tr("selective authentication"));
         return string.Join(", ", list);
     }
 
     internal static string GpoStatus(decimal? flags) => flags switch
     {
-        0 => "aktiv",
-        1 => "Benutzerteil deaktiviert",
-        2 => "Computerteil deaktiviert",
-        3 => "ganz deaktiviert",
+        0 => Tr("active"),
+        1 => Tr("user settings disabled"),
+        2 => Tr("computer settings disabled"),
+        3 => Tr("completely disabled"),
         _ => "",
     };
 }

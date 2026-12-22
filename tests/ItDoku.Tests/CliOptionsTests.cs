@@ -3,9 +3,9 @@ using System.Text.RegularExpressions;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Die CLI lehnt unbekannte Optionen ab (Tippfehler sollen nicht still ignoriert werden). Jede Option, die ein Befehl liest,
-/// muss deshalb in seiner Liste der erlaubten Optionen stehen; sonst ist sie zwar dokumentiert, aber nicht benutzbar
-/// (so war es bei --uplink-macs). Geprüft am Quelltext, weil die Tests das CLI-Projekt nicht referenzieren.
+/// The CLI rejects unknown options (typos should not be silently ignored). Every option that a command reads
+/// must therefore be in its list of allowed options; otherwise it is documented but not usable
+/// (that was the case with --uplink-macs). Checked on the source code, because the tests do not reference the CLI project.
 /// </summary>
 public sealed partial class CliOptionsTests
 {
@@ -30,7 +30,7 @@ public sealed partial class CliOptionsTests
         var end = source.IndexOf("\n    private static ", start, StringComparison.Ordinal);
         var body = source[start..(end < 0 ? source.Length : end)];
         var used = OptionRead().Matches(body).Select(m => m.Groups[1].Value).Distinct().ToList();
-        // Gegenprobe: die Suche findet wirklich die gelesenen Optionen.
+        // Counter-check: the search really finds the options read.
         Assert.NotEmpty(used);
         if (command == "run") Assert.Contains("uplink-macs", used);
         if (command == "run") Assert.Contains("linux-sudo", used);

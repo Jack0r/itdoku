@@ -5,8 +5,8 @@ using System.Numerics;
 namespace ItDoku.Core.Scope;
 
 /// <summary>
-/// Ein IP-Bereich aus einer Eingabe wie "10.0.0.0/24", "10.0.0.5-10.0.0.20" oder "10.0.0.7".
-/// IPv4 und IPv6; IPv4-gemappte IPv6-Adressen werden als IPv4 behandelt.
+/// An IP range from an input such as "10.0.0.0/24", "10.0.0.5-10.0.0.20" or "10.0.0.7".
+/// IPv4 and IPv6; IPv4-mapped IPv6 addresses are treated as IPv4.
 /// </summary>
 public sealed class IpRange
 {
@@ -16,7 +16,7 @@ public sealed class IpRange
     public AddressFamily Family { get; }
     public bool IsIPv4 => Family == AddressFamily.InterNetwork;
     public string Text { get; }
-    /// <summary>Präfixlänge bei CIDR-Eingabe, sonst null.</summary>
+    /// <summary>Prefix length for CIDR input, otherwise null.</summary>
     public int? Prefix { get; }
 
     private IpRange(byte[] start, byte[] end, AddressFamily family, string text, int? prefix)
@@ -31,16 +31,16 @@ public sealed class IpRange
     public static IpRange Parse(string text)
     {
         if (TryParse(text, out var range)) return range!;
-        // Häufiger Tippfehler: Host-Adresse statt Netzadresse. Nicht still erweitern, sondern nachfragen.
+        // Common typo: host address instead of network address. Do not silently widen, ask instead.
         var parts = text.Trim().Split('/');
         if (parts.Length == 2 && StrictParse(parts[0]) is { } ip && int.TryParse(parts[1], out var p))
-            throw new FormatException($"'{text}' ist keine Netzadresse. Gemeint ist vermutlich {Network(ip, p)}/{p}.");
-        throw new FormatException($"Ungültiger IP-Bereich: '{text}'");
+            throw new FormatException(Tr($"'{text}' is not a network address. Presumably {Network(ip, p)}/{p} is meant."));
+        throw new FormatException(Tr($"Invalid IP range: '{text}'"));
     }
 
     /// <summary>
-    /// Nur eindeutige Schreibweisen: IPv4 als vier Dezimalzahlen ohne führende Nullen
-    /// (IPAddress.TryParse akzeptiert sonst "10" oder "192.168.1" und Oktal-/Hex-Formen).
+    /// Unambiguous notations only: IPv4 as four decimal numbers without leading zeros
+    /// (IPAddress.TryParse would otherwise accept "10" or "192.168.1" and octal/hex forms).
     /// </summary>
     private static IPAddress? StrictParse(string text)
     {
@@ -78,7 +78,7 @@ public sealed class IpRange
             var parts = t.Split('/');
             if (parts.Length != 2 || StrictParse(parts[0]) is not { } net || !int.TryParse(parts[1], out var prefix))
                 return false;
-            // Host-Bits gesetzt (10.1.2.3/8): kein gültiger Bereich, siehe Parse.
+            // Host bits set (10.1.2.3/8): not a valid range, see Parse.
             if (!Network(net, prefix).Equals(Normalize(net)) && prefix >= 0 && prefix <= Normalize(net).GetAddressBytes().Length * 8)
                 return false;
             net = Normalize(net);
@@ -133,12 +133,12 @@ public sealed class IpRange
     public BigInteger Count => ToBig(_end) - ToBig(_start) + 1;
 
     /// <summary>
-    /// Alle Host-Adressen (nur IPv4). Bei CIDR bis /30 ohne Netz- und Broadcast-Adresse.
+    /// All host addresses (IPv4 only). For CIDR up to /30 without network and broadcast address.
     /// </summary>
     public IEnumerable<IPAddress> EnumerateHosts()
     {
         if (Family != AddressFamily.InterNetwork)
-            throw new NotSupportedException("Aufzählen ist nur für IPv4-Bereiche möglich.");
+            throw new NotSupportedException(Tr("Enumeration is only possible for IPv4 ranges."));
         var start = ToUInt(_start);
         var end = ToUInt(_end);
         if (Prefix is <= 30)

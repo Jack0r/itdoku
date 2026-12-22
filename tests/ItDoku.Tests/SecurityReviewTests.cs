@@ -12,7 +12,8 @@ using ItDoku.Transports.Windows;
 
 namespace ItDoku.Tests;
 
-/// <summary>Regressionstests zu den Befunden des Sicherheitsreviews der Transport-Schicht (jeweils mit Gegenprobe).</summary>
+/// <summary>Regression tests for the findings of the security review of the transport layer (each with a
+/// counter-check).</summary>
 public sealed class SecurityReviewTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "itdoku-test-" + Guid.NewGuid().ToString("N"));
@@ -29,7 +30,7 @@ public sealed class SecurityReviewTests : IDisposable
     private static CredentialProfile Profile(string name = "QA") =>
         new() { Name = name, Kind = CredentialKind.UserPassword, UserName = "qa", Secret = CredentialProfile.ToSecure("x") };
 
-    // H1: parallele Aufträge mit unbestätigtem Profil
+    // H1: parallel jobs with an unconfirmed profile
     [Fact]
     public async Task Unverified_profile_is_tried_only_once_even_in_parallel()
     {
@@ -53,14 +54,14 @@ public sealed class SecurityReviewTests : IDisposable
     [Fact]
     public async Task Verified_profile_is_used_in_parallel()
     {
-        // Positivkontrolle: Nach der ersten erfolgreichen Anmeldung laufen Aufträge gleichzeitig.
+        // Positive control: after the first successful logon jobs run concurrently.
         var store = RunStore.Create(_dir, "ZZZ QA", DateTimeOffset.Now);
         using var _ = store;
         var running = 0;
         var maxParallel = 0;
         var collector = new LambdaCollector(async ctx =>
         {
-            ctx.MarkAuthenticated(); // erst eine gemeldete Anmeldung bestätigt das Profil
+            ctx.MarkAuthenticated(); // only a reported logon confirms the profile
             var now = Interlocked.Increment(ref running);
             InterlockedMax(ref maxParallel, now);
             await Task.Delay(100, Ct);
@@ -74,7 +75,7 @@ public sealed class SecurityReviewTests : IDisposable
         Assert.True(maxParallel > 1, $"höchstens {maxParallel} gleichzeitig");
     }
 
-    // H2: Anmeldefehler sprachunabhängig erkennen
+    // H2: recognize logon errors independent of language
     [Fact]
     public void Auth_errors_are_recognized_by_code()
     {
@@ -82,7 +83,7 @@ public sealed class SecurityReviewTests : IDisposable
         Assert.True(AuthErrors.IsAuthFailure(new InvalidOperationException("x", new Win32Exception(1909))));
         Assert.True(AuthErrors.IsAuthFailure(new Exception("Fehler 0x8007052E beim Verbinden")));
         Assert.True(AuthErrors.IsAuthFailure(new IOException("x") { HResult = unchecked((int)0x80070005) }));
-        // Gegenprobe: "Datei nicht gefunden" oder Netzwerkfehler sind keine Anmeldefehler
+        // Counter-check: "file not found" or network errors are not logon errors
         Assert.False(AuthErrors.IsAuthFailure(new Win32Exception(2)));
         Assert.False(AuthErrors.IsAuthFailure(new IOException("Netzwerkpfad nicht gefunden") { HResult = unchecked((int)0x80070035) }));
     }
@@ -96,31 +97,31 @@ public sealed class SecurityReviewTests : IDisposable
         await Assert.ThrowsAsync<AuthenticationFailedException>(() =>
             http.SendAsync(new HttpRequestMessage(HttpMethod.Get, server.BaseUri), Ct, profile));
         Assert.True(profile.IsDisabled);
-        // Danach wird gar keine Verbindung mehr aufgebaut
+        // After that no connection is established at all
         await Assert.ThrowsAsync<AuthenticationFailedException>(() =>
             http.SendAsync(new HttpRequestMessage(HttpMethod.Get, server.BaseUri), Ct, profile));
         Assert.Equal(1, server.Connections);
 
-        // Gegenprobe: 200 lässt das Profil nutzbar
+        // Counter-check: 200 leaves the profile usable
         await using var ok = new TestHttpServer();
         var good = Profile("gut");
         using var resp = await http.SendAsync(new HttpRequestMessage(HttpMethod.Get, ok.BaseUri), Ct, good);
         Assert.False(good.IsDisabled);
     }
 
-    // H3: alle Adressen eines Namens müssen im Zielbereich liegen
+    // H3: all addresses of a name must be in the target range
     [Fact]
     public async Task Name_with_address_outside_scope_is_refused_for_windows_transports()
     {
         var addresses = await Dns.GetHostAddressesAsync("localhost", Ct);
-        Assert.Contains(addresses, a => a.Equals(IPAddress.IPv6Loopback)); // Voraussetzung: localhost hat auch ::1
+        Assert.Contains(addresses, a => a.Equals(IPAddress.IPv6Loopback)); // Precondition: localhost also has ::1
         await Assert.ThrowsAsync<ScopeViolationException>(() =>
             ScopedResolver.EnsureAllAddressesAllowedAsync("localhost", ScopePolicy.Parse(["127.0.0.1"]), Ct));
-        // Gegenprobe: sind beide Adressen freigegeben, geht es
+        // Counter-check: if both addresses are approved, it works
         await ScopedResolver.EnsureAllAddressesAllowedAsync("localhost", ScopePolicy.Parse(["127.0.0.1", "::1"]), Ct);
     }
 
-    // H4: Umweg über Basisklassen
+    // H4: detour via base classes
     [Theory]
     [InlineData("SELECT * FROM CIM_Product")]
     [InlineData("SELECT * FROM Win32_SoftwareElement")]
@@ -139,7 +140,7 @@ public sealed class SecurityReviewTests : IDisposable
     [InlineData("SELECT * FROM MSFT_NetFirewallProfile")]
     public void Ordinary_classes_stay_allowed(string wql) => SafeCim.ValidateQuery(wql);
 
-    // H5: Methoden-Override
+    // H5: method override
     [Fact]
     public async Task Method_override_is_blocked()
     {
@@ -151,12 +152,12 @@ public sealed class SecurityReviewTests : IDisposable
         await Assert.ThrowsAsync<ReadOnlyViolationException>(() => http.GetAsync(new Uri(server.BaseUri, "api/x?_method=DELETE"), Ct));
         Assert.Throws<ReadOnlyViolationException>(() => http.SetSessionHeader("X-HTTP-Method-Override", "PATCH"));
         Assert.Equal(0, server.Connections);
-        // Gegenprobe: der Login-POST selbst geht
+        // Counter-check: the login POST itself works
         using var ok = await http.SendAsync(new HttpRequestMessage(HttpMethod.Post, new Uri(server.BaseUri, "api/login")), Ct);
         Assert.Equal(1, server.Connections);
     }
 
-    // M2: HTTP/3 wird auf HTTP/1.1 gezwungen
+    // M2: HTTP/3 is forced to HTTP/1.1
     [Fact]
     public async Task Http3_request_is_downgraded_to_http11()
     {
@@ -168,7 +169,7 @@ public sealed class SecurityReviewTests : IDisposable
         Assert.Contains(server.RequestLines, l => l.EndsWith("HTTP/1.1", StringComparison.Ordinal));
     }
 
-    // M3: Muster mit Alternativen sind vollständig verankert
+    // M3: patterns with alternatives are fully anchored
     [Fact]
     public async Task Login_pattern_with_alternatives_is_anchored()
     {
@@ -180,7 +181,7 @@ public sealed class SecurityReviewTests : IDisposable
         Assert.Equal(1, server.Connections);
     }
 
-    // M4: DELETE nur auf eine Sitzung direkt unter dem Login-Pfad
+    // M4: DELETE only on a session directly below the login path
     [Fact]
     public async Task Location_outside_session_collection_is_not_deletable()
     {
@@ -193,7 +194,7 @@ public sealed class SecurityReviewTests : IDisposable
             http.SendAsync(new HttpRequestMessage(HttpMethod.Delete, new Uri(server.BaseUri, "redfish/v1/AccountService/Accounts/2")), Ct));
     }
 
-    // M5: keine Query-Werte (Tokens) im Audit
+    // M5: no query values (tokens) in the audit
     [Fact]
     public async Task Query_values_are_not_audited()
     {
@@ -205,7 +206,7 @@ public sealed class SecurityReviewTests : IDisposable
         Assert.Contains(audit.Entries, e => e.Operation == "GET /api/status");
     }
 
-    // M6: Zugangsdaten nur über HTTPS
+    // M6: credentials only over HTTPS
     [Fact]
     public async Task Basic_auth_over_plain_http_is_blocked()
     {
@@ -213,13 +214,13 @@ public sealed class SecurityReviewTests : IDisposable
         using var http = new SafeHttp(Local(), basicAuth: Profile());
         await Assert.ThrowsAsync<ReadOnlyViolationException>(() => http.GetAsync(server.BaseUri, Ct));
         Assert.Equal(0, server.Connections);
-        // Gegenprobe: ohne Zugangsdaten ist http erlaubt
+        // Counter-check: without credentials http is allowed
         using var plain = new SafeHttp(Local());
         using var ok = await plain.GetAsync(server.BaseUri, Ct);
         Assert.Equal(1, server.Connections);
     }
 
-    // N1: SSH-Befehle
+    // N1: SSH commands
     [Theory]
     [InlineData("show\tversion")]
     [InlineData("show version\u2028reload")]
@@ -234,7 +235,7 @@ public sealed class SecurityReviewTests : IDisposable
         Assert.Equal("show version", SshCommandPolicy.Validate("  show version ", SshCommandPolicy.Compile(["show version"])));
     }
 
-    // N2: eindeutige Bereichsangaben
+    // N2: unambiguous range specifications
     [Theory]
     [InlineData("192.168.1")]
     [InlineData("10")]

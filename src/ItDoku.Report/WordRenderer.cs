@@ -12,15 +12,14 @@ using SVG = DocumentFormat.OpenXml.Office2019.Drawing.SVG;
 namespace ItDoku.Report;
 
 /// <summary>
-/// Erzeugt ein bearbeitbares Word-Dokument (.docx) ohne installiertes Office.
-/// Überschriften nutzen die eingebauten Formatvorlagen (Überschrift 1–3), damit das
-/// Inhaltsverzeichnis und eine spätere Firmenvorlage greifen.
+/// Creates an editable Word document (.docx) without Office installed. Headings use the built-in styles (heading 1–3), so that
+/// the table of contents and a later company template take effect.
 /// </summary>
 public static class WordRenderer
 {
     private const string Font = "Calibri";
 
-    /// <summary>Über <see cref="AtomicFile"/> (ein Link unter dem Zielnamen wird ersetzt).</summary>
+    /// <summary>Via <see cref="AtomicFile"/> (a link under the target name is replaced).</summary>
     public static void Render(DocumentModel doc, string path) => AtomicFile.Write(path, stream => Render(doc, stream));
 
     private static void Render(DocumentModel doc, Stream stream)
@@ -29,8 +28,8 @@ public static class WordRenderer
         var main = word.AddMainDocumentPart();
         var colors = doc.Style.Colors;
         AddStyles(main, colors, doc.Compact);
-        // Inhaltsverzeichnis beim Öffnen aktualisieren lassen. Kompakt gibt es keins: Seitenzahlen in Kopf- und Fußzeile
-        // rechnet Word selbst, die Rückfrage beim Öffnen entfällt dann.
+        // Have the table of contents updated on opening. Compact has none: Word computes page numbers in header and footer
+        // itself, so the prompt on opening is not needed.
         var settings = main.AddNewPart<DocumentSettingsPart>();
         settings.Settings = doc.Compact ? new Settings() : new Settings(new UpdateFieldsOnOpen { Val = true });
 
@@ -38,13 +37,13 @@ public static class WordRenderer
         if (doc.Compact)
         {
             body.Append(Para(doc.Title, "Title"));
-            body.Append(Para($"Kunde: {doc.Customer} · Stand: {doc.Date.ToLocalTime():dd.MM.yyyy}"));
+            body.Append(Para(Tr($"Customer: {doc.Customer} · As of: {Fmt.DateText(doc.Date)}")));
         }
         else
         {
             foreach (var element in Cover(main, doc)) body.Append(element);
             body.Append(TableOfContents());
-            // Kein eigener Seitenumbruch: Überschrift 1 beginnt ohnehin auf einer neuen Seite.
+            // No separate page break: heading 1 starts on a new page anyway.
         }
 
         var pictures = 0;
@@ -54,8 +53,8 @@ public static class WordRenderer
         header.Header = new Header(HeaderParagraph(doc, colors));
         var footer = main.AddNewPart<FooterPart>();
         footer.Footer = new Footer(FooterParagraph(doc.Style.Company));
-        // Schema-Reihenfolge: Kopf- und Fußzeilenverweise zuerst, titlePg nach den Seitenrändern. Das Deckblatt (erste Seite)
-        // bleibt ohne Kopf- und Fußzeile; kompakt gibt es keins, dort stehen sie auf jeder Seite.
+        // Schema order: header and footer references first, titlePg after the page margins. The cover page (first page) stays
+        // without header and footer; compact has none, there they are on every page.
         var section = new SectionProperties(
             new HeaderReference { Type = HeaderFooterValues.Default, Id = main.GetIdOfPart(header) },
             new FooterReference { Type = HeaderFooterValues.Default, Id = main.GetIdOfPart(footer) },
@@ -67,26 +66,26 @@ public static class WordRenderer
         main.Document.Save();
     }
 
-    /// <summary>A4 in Twips, Ränder je 2 cm; nutzbare Breite für Tabellen, Tabstopps und Bilder.</summary>
+    /// <summary>A4 in twips, margins 2 cm each; usable width for tables, tab stops and pictures.</summary>
     private const int PageWidth = 11906;
     private const int Margin = 1134;
     private const int UsableWidth = PageWidth - 2 * Margin;
 
     /// <summary>
-    /// Deckblatt: oben Firmenlogo (links) und Kundenlogo (rechts), dann Titel, Kunde und Stand, darunter die Firmenangaben.
-    /// Ohne Vorlage nur Titel, Kunde und Stand (und das Kundenlogo, falls vorhanden).
+    /// Cover page: company logo (left) and customer logo (right) at the top, then title, customer and date, below them the
+    /// company details. Without template only title, customer and date (and the customer logo, if present).
     /// </summary>
     private static IEnumerable<OpenXmlElement> Cover(MainDocumentPart main, DocumentModel doc)
     {
-        var firmLogo = doc.Style.CompanyLogo is { } fl ? Logo(main, fl, 9001U, "Firmenlogo", JustificationValues.Left) : null;
+        var firmLogo = doc.Style.CompanyLogo is { } fl ? Logo(main, fl, 9001U, Tr("Company logo"), JustificationValues.Left) : null;
         var customerLogo = doc.Logo is { } cl ? Logo(main, cl, 9000U, "Logo", firmLogo is null ? JustificationValues.Left : JustificationValues.Right) : null;
         if (firmLogo is not null && customerLogo is not null) yield return LogoRow(firmLogo, customerLogo);
         else if ((firmLogo ?? customerLogo) is { } single) yield return single;
 
         yield return new Paragraph(new ParagraphProperties(new SpacingBetweenLines { Before = "2400", After = "0" }));
         yield return Para(doc.Title, "Title");
-        yield return Para($"Kunde: {doc.Customer}");
-        yield return Para($"Stand: {doc.Date.ToLocalTime():dd.MM.yyyy}");
+        yield return Para(Tr($"Customer: {doc.Customer}"));
+        yield return Para(Tr($"As of: {Fmt.DateText(doc.Date)}"));
 
         var name = doc.Style.Company.Name;
         var details = doc.Style.CompanyDetails();
@@ -96,7 +95,7 @@ public static class WordRenderer
         foreach (var line in details) yield return Para(line, "CoverDetail");
     }
 
-    /// <summary>Zwei Logos in einer Zeile: unsichtbare Tabelle, links Firma, rechts Kunde.</summary>
+    /// <summary>Two logos in one line: invisible table, company left, customer right.</summary>
     private static Table LogoRow(Paragraph left, Paragraph right)
     {
         var none = new TableBorders(
@@ -112,7 +111,8 @@ public static class WordRenderer
                 new TableCell(new TableCellProperties(new TableCellWidth { Width = "2500", Type = TableWidthUnitValues.Pct }), right)));
     }
 
-    /// <summary>Kopfzeile ab Seite 2 (kompakt auf jeder Seite): Firmenname und Kunde, mit einer Linie in der Akzentfarbe.</summary>
+    /// <summary>Header from page 2 (compact on every page): company name and customer, with a line in the accent
+    /// color.</summary>
     private static Paragraph HeaderParagraph(DocumentModel doc, AccentColors colors)
     {
         var text = doc.Style.Company.Name is { } name ? $"{name} · {doc.Customer}" : doc.Customer;
@@ -123,16 +123,16 @@ public static class WordRenderer
             new Run(new Text(Clean(text)) { Space = SpaceProcessingModeValues.Preserve }));
     }
 
-    /// <summary>Fußzeile: links der Vertraulichkeitsvermerk, rechts „Seite x von y“ (Felder, von Word gezählt).</summary>
+    /// <summary>Footer: confidentiality note left, "Page x of y" right (fields, counted by Word).</summary>
     private static Paragraph FooterParagraph(CompanyTemplate company)
     {
         var p = new Paragraph(new ParagraphProperties(
             new ParagraphStyleId { Val = "HeaderText" },
             new Tabs(new TabStop { Val = TabStopValues.Right, Position = UsableWidth })));
         if (company.Confidentiality is { } note) p.Append(new Run(new Text(Clean(note)) { Space = SpaceProcessingModeValues.Preserve }));
-        p.Append(new Run(new TabChar()), new Run(new Text("Seite ") { Space = SpaceProcessingModeValues.Preserve }));
+        p.Append(new Run(new TabChar()), new Run(new Text(Tr("Page ")) { Space = SpaceProcessingModeValues.Preserve }));
         foreach (var run in FieldRuns(" PAGE ", "1")) p.Append(run);
-        p.Append(new Run(new Text(" von ") { Space = SpaceProcessingModeValues.Preserve }));
+        p.Append(new Run(new Text(Tr(" of ")) { Space = SpaceProcessingModeValues.Preserve }));
         foreach (var run in FieldRuns(" NUMPAGES ", "1")) p.Append(run);
         return p;
     }
@@ -169,15 +169,15 @@ public static class WordRenderer
         foreach (var sub in s.Subsections) RenderSection(main, body, sub, level + 1, ref pictures, colors);
     }
 
-    // ---------- Netzwerkkarte als SVG ----------
+    // ---------- Network map as SVG ----------
 
     private const long EmuPerPixel = 9525; // 96 dpi
-    private const long MaxPictureWidth = UsableWidth * 635L; // nutzbare A4-Breite in EMU
-    private const long MaxPictureHeight = 22L * 360_000; // 22 cm, damit Überschrift und Bild auf eine Seite passen
+    private const long MaxPictureWidth = UsableWidth * 635L; // usable A4 width in EMU
+    private const long MaxPictureHeight = 22L * 360_000; // 22 cm, so that heading and picture fit on one page
 
     /// <summary>
-    /// SVG mit PNG-Ersatz, wie Word es selbst ablegt (asvg:svgBlip als Erweiterung des Blip): Word 2019/365 zeigt das SVG,
-    /// ältere Versionen das PNG. Das PNG ist eine graue Fläche; ein echtes Rasterbild bräuchte eine Grafikbibliothek.
+    /// SVG with PNG fallback, as Word stores it itself (asvg:svgBlip as an extension of the blip): Word 2019/365 shows the SVG,
+    /// older versions the PNG. The PNG is a gray area; a real raster image would need a graphics library.
     /// </summary>
     private static Paragraph Picture(MainDocumentPart main, MapDrawing d, int id)
     {
@@ -196,7 +196,7 @@ public static class WordRenderer
         };
         var picture = new PIC.Picture(
             new PIC.NonVisualPictureProperties(
-                new PIC.NonVisualDrawingProperties { Id = 0U, Name = $"Netzwerkkarte{id}.svg" },
+                new PIC.NonVisualDrawingProperties { Id = 0U, Name = $"network-map{id}.svg" },
                 new PIC.NonVisualPictureDrawingProperties()),
             new PIC.BlipFill(blip, new A.Stretch(new A.FillRectangle())),
             new PIC.ShapeProperties(
@@ -217,8 +217,9 @@ public static class WordRenderer
     private const long MaxLogoWidth = 6L * 360_000; // 6 cm
     private const long MaxLogoHeight = 3L * 360_000; // 3 cm
 
-    /// <summary>Logo auf dem Deckblatt, höchstens 6 × 3 cm; null, wenn sich die Bildgröße nicht lesen lässt.</summary>
-    /// <param name="id">Eigene Kennung je Logo (9000 Kunde, 9001 Firma): getrennt von den fortlaufend gezählten Karten.</param>
+    /// <summary>Logo on the cover page, at most 6 × 3 cm; null if the image size cannot be read.</summary>
+    /// <param name="id">Own identifier per logo (9000 customer, 9001 company): separate from the consecutively counted
+    /// maps.</param>
     private static Paragraph? Logo(MainDocumentPart main, byte[] logo, uint id, string name, JustificationValues align)
     {
         if (ImageSize.Of(logo) is not var (width, height)) return null;
@@ -247,12 +248,12 @@ public static class WordRenderer
         return new Paragraph(new ParagraphProperties(new Justification { Val = align }), new Run(new Drawing(inline)));
     }
 
-    /// <summary>PNG 1 × 1 Pixel in Hellgrau (Ersatzbild für Word-Versionen ohne SVG).</summary>
+    /// <summary>PNG 1 × 1 pixel in light gray (fallback image for Word versions without SVG).</summary>
     internal static byte[] PlaceholderPng()
     {
         using var ms = new MemoryStream();
         ms.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
-        // IHDR: Breite 1, Höhe 1, 8 Bit, Farbtyp 2 (RGB)
+        // IHDR: width 1, height 1, 8 bit, color type 2 (RGB)
         Chunk(ms, "IHDR", [0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]);
         using var data = new MemoryStream();
         using (var z = new ZLibStream(data, CompressionLevel.Optimal, leaveOpen: true)) z.Write([0, 0xF3, 0xF4, 0xF6]); // Filter 0, RGB
@@ -297,9 +298,10 @@ public static class WordRenderer
         table.Append(new TableProperties(
             new TableStyle { Val = "ItDokuTable" },
             new TableWidth { Width = "5000", Type = TableWidthUnitValues.Pct },
-            // Nur der Hex-Wert (0x0020 Kopfzeile, 0x0200/0x0400 ohne Bänderung); die Einzelattribute kennt Word 2007 nicht.
+            // Only the hex value (0x0020 header row, 0x0200/0x0400 without banding); Word 2007 does not know the individual
+            // attributes.
             new TableLook { Val = t.Header is not null ? "0620" : "0600" }));
-        // tblGrid ist Pflicht (sonst meldet Word das Dokument als beschädigt); Breiten in Twips, nutzbare A4-Breite.
+        // tblGrid is mandatory (otherwise Word reports the document as damaged); widths in twips, usable A4 width.
         const int usable = UsableWidth;
         var columns = Math.Max(1, Math.Max(t.Header?.Count ?? 0, t.Rows.Count == 0 ? 0 : t.Rows.Max(r => r.Count)));
         var grid = new TableGrid();
@@ -330,7 +332,7 @@ public static class WordRenderer
         var props = new TableCellProperties();
         if (width is not null) props.Append(new TableCellWidth { Width = width.Value.ToString(), Type = TableWidthUnitValues.Pct });
         if (fill is not null) props.Append(new Shading { Val = ShadingPatternValues.Clear, Fill = fill });
-        // Reihenfolge laut Schema: b vor sz.
+        // Order according to the schema: b before sz.
         var runProps = new RunProperties();
         if (bold) runProps.Append(new Bold());
         runProps.Append(new FontSize { Val = "18" });
@@ -339,16 +341,18 @@ public static class WordRenderer
         return new TableCell(props, para);
     }
 
-    /// <summary>Inhaltsverzeichnis auf eigener Seite nach dem Deckblatt (Umbruch am Absatz, keine Leerzeile oben).</summary>
+    /// <summary>Table of contents on its own page after the cover page (break on the paragraph, no empty line at the
+    /// top).</summary>
     private static Paragraph TableOfContents()
     {
         var p = new Paragraph(new ParagraphProperties(new PageBreakBefore()));
-        foreach (var run in FieldRuns(" TOC \\o \"1-2\" \\h \\z \\u ", "Inhaltsverzeichnis wird beim Öffnen in Word aktualisiert.")) p.Append(run);
+        foreach (var run in FieldRuns(" TOC \\o \"1-2\" \\h \\z \\u ", Tr("The table of contents is updated when the document is "
+                                                                         + "opened in Word."))) p.Append(run);
         return p;
     }
 
     /// <summary>
-    /// Steuerzeichen und einzelne Surrogate aus Fremddaten sind in XML ungültig und würden das Dokument beschädigen.
+    /// Control characters and lone surrogates from foreign data are invalid in XML and would damage the document.
     /// </summary>
     private static string Clean(string? s)
     {
@@ -376,21 +380,21 @@ public static class WordRenderer
             new RunPropertiesDefault(new RunPropertiesBaseStyle(
                 new RunFonts { Ascii = Font, HighAnsi = Font, ComplexScript = Font },
                 new FontSize { Val = "21" },
-                new Languages { Val = "de-DE" })),
+                new Languages { Val = Texts.Culture.Name })),
             new ParagraphPropertiesDefault(new ParagraphPropertiesBaseStyle(new SpacingBetweenLines { After = "120", Line = "264", LineRule = LineSpacingRuleValues.Auto }))));
         styles.Append(ParaStyle("Normal", "Normal", null, null, isDefault: true));
         styles.Append(ParaStyle("Title", "Title", "Normal", new RunProperties(new Bold(), new Color { Val = colors.Title }, new FontSize { Val = "48" })));
-        // Kompakt beginnt ein Kapitel ohne neue Seite: Der Änderungsbericht ist meist kurz.
+        // Compact starts a chapter without a new page: the change report is usually short.
         styles.Append(Heading(1, "32", colors.Title, pageBreak: !compact));
         styles.Append(Heading(2, "26", colors.Heading));
         styles.Append(Heading(3, "22", colors.Heading));
-        styles.Append(ParaStyle("CoverCompany", "Firmenname (Deckblatt)", "Normal", new RunProperties(new Bold(), new Color { Val = colors.Title }), spacingAfter: "0"));
-        styles.Append(ParaStyle("CoverDetail", "Firmenangaben (Deckblatt)", "Normal", new RunProperties(new Color { Val = "595959" }, new FontSize { Val = "18" }), spacingAfter: "0"));
-        styles.Append(ParaStyle("HeaderText", "Kopf- und Fußzeile", "Normal", new RunProperties(new Color { Val = "595959" }, new FontSize { Val = "16" }), spacingAfter: "0"));
+        styles.Append(ParaStyle("CoverCompany", Tr("Company name (cover page)"), "Normal", new RunProperties(new Bold(), new Color { Val = colors.Title }), spacingAfter: "0"));
+        styles.Append(ParaStyle("CoverDetail", Tr("Company details (cover page)"), "Normal", new RunProperties(new Color { Val = "595959" }, new FontSize { Val = "18" }), spacingAfter: "0"));
+        styles.Append(ParaStyle("HeaderText", Tr("Header and footer"), "Normal", new RunProperties(new Color { Val = "595959" }, new FontSize { Val = "16" }), spacingAfter: "0"));
         styles.Append(ParaStyle("Caption", "Caption", "Normal", new RunProperties(new Italic(), new Color { Val = "595959" }, new FontSize { Val = "18" })));
-        styles.Append(ParaStyle("Note", "Hinweis", "Normal", new RunProperties(new Color { Val = "595959" }, new FontSize { Val = "18" })));
+        styles.Append(ParaStyle("Note", Tr("Note"), "Normal", new RunProperties(new Color { Val = "595959" }, new FontSize { Val = "18" })));
         styles.Append(new Style(
-            new StyleName { Val = "ItDoku Tabelle" },
+            new StyleName { Val = Tr("ItDoku Table") },
             new BasedOn { Val = "TableNormal" },
             new StyleTableProperties(
                 new TableBorders(
@@ -416,7 +420,7 @@ public static class WordRenderer
         style.StyleParagraphProperties = new StyleParagraphProperties(
             new KeepNext(),
             new PageBreakBefore { Val = level == 1 && pageBreak });
-        // Schema-Reihenfolge: pBdr nach pageBreakBefore, vor spacing. Linie unter Überschrift 1 in der Akzentfarbe.
+        // Schema order: pBdr after pageBreakBefore, before spacing. Line below heading 1 in the accent color.
         if (level == 1)
             style.StyleParagraphProperties.Append(new ParagraphBorders(new BottomBorder { Val = BorderValues.Single, Size = 8, Space = 1, Color = color }));
         style.StyleParagraphProperties.Append(
@@ -430,7 +434,7 @@ public static class WordRenderer
         var style = new Style { Type = StyleValues.Paragraph, StyleId = id, Default = isDefault ? OnOffValue.FromBoolean(true) : null };
         style.Append(new StyleName { Val = name });
         if (basedOn is not null) style.Append(new BasedOn { Val = basedOn });
-        // Schema-Reihenfolge: name, basedOn, next, qFormat, pPr, rPr.
+        // Schema order: name, basedOn, next, qFormat, pPr, rPr.
         if (next is not null) style.Append(new NextParagraphStyle { Val = next });
         style.Append(new PrimaryStyle());
         if (spacingAfter is not null) style.Append(new StyleParagraphProperties(new SpacingBetweenLines { After = spacingAfter }));

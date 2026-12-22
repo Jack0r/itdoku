@@ -1,18 +1,18 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  Nimmt jeden Schritt der Oberflaeche als PNG auf (Vorher/Nachher-Vergleich bei Aenderungen am Design).
+  Captures every step of the UI as a PNG (before/after comparison when the design changes).
 .DESCRIPTION
-  Startet ITDoku, fuellt Schritt 1 mit Testwerten (Kunde "ZZZ QA Oberflaeche", Zielbereich nur 127.0.0.1),
-  zeigt "Erweitert", den Schritt Geraete (Suche, jede Art von Zugangsdaten, markiertes Geraet). Mit -Run wird
-  localhost zusaetzlich ausgelesen (nur lesend) und Auslesen/Ergebnis aufgenommen; mit -Compare zusaetzlich der Vergleich
-  mit einem vorher angelegten, leeren frueheren Lauf (nur Dateien im Laufordner). Der Laufordner (schon der
-  Schritt Geraete legt einen an) liegt immer in einem eigenen Ordner OutDir\lauf-<guid> und wird am Ende geloescht.
-  Gesteuert ueber UI Automation (AutomationId bzw. Name); aufgenommen per PrintWindow, also auch hinter
-  anderen Fenstern. Gewartet wird auf Zustaende (Element da, Knopf frei), nicht auf feste Zeiten; nur vor
-  jeder Aufnahme eine kurze Pause, bis die Einblend-Animation (hoechstens 260 ms) durch ist.
+  Starts ITDoku, fills step 1 with test values (customer "ZZZ QA UI", target range only 127.0.0.1),
+  shows "Advanced", the Devices step (discovery, every kind of credentials, a marked device). With -Run,
+  localhost is additionally read (read-only) and reading/result are captured; with -Compare also the comparison
+  with an empty earlier run created beforehand (only files in the run folder). The run folder (the Devices step
+  already creates one) is always in its own folder OutDir\run-<guid> and is deleted at the end.
+  Controlled via UI Automation (AutomationId or Name); captured via PrintWindow, so also behind
+  other windows. Waits for states (element present, button enabled), not for fixed times; only a short
+  pause before each capture until the fade-in animation (260 ms at most) is done.
 .NOTES
-  Ausgabe standardmaessig unter artifacts\ui-shots (von Git ignoriert).
+  Output goes to artifacts\ui-shots by default (ignored by Git).
 #>
 param(
     [string]$Exe = (Join-Path $PSScriptRoot '..\src\ItDoku.App\bin\Release\net10.0-windows\ITDoku.exe'),
@@ -45,7 +45,7 @@ function Wait-Until([scriptblock]$Condition, [string]$What, [int]$Seconds = $Tim
         try { $r = & $Condition; if ($r) { return $r } } catch { }
         Start-Sleep -Milliseconds 150
     }
-    throw "Zeitueberschreitung: $What"
+    throw "Timeout: $What"
 }
 
 function Find-ById([string]$Id) {
@@ -58,15 +58,15 @@ function Find-ByName([string]$Name, $Type) {
 }
 function Get-Button([string]$Name) { Find-ByName $Name $Types::Button }
 function Invoke-Button([string]$Name) {
-    $b = Wait-Until { $x = Get-Button $Name; if ($x -and $x.Current.IsEnabled -and -not $x.Current.IsOffscreen) { $x } } "Knopf '$Name' bereit"
+    $b = Wait-Until { $x = Get-Button $Name; if ($x -and $x.Current.IsEnabled -and -not $x.Current.IsOffscreen) { $x } } "button '$Name' ready"
     $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 function Set-Field([string]$Id, [string]$Value) {
-    $e = Wait-Until { Find-ById $Id } "Feld $Id"
+    $e = Wait-Until { Find-ById $Id } "field $Id"
     $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Value)
 }
 function Save-Shot([string]$Name) {
-    Start-Sleep -Milliseconds 400   # Einblend-Animation abwarten (siehe oben)
+    Start-Sleep -Milliseconds 400   # wait for the fade-in animation (see above)
     $h = [IntPtr]$script:win.Current.NativeWindowHandle
     $r = New-Object ShotNative+RECT; [ShotNative]::GetWindowRect($h, [ref]$r) | Out-Null
     $bmp = New-Object System.Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
@@ -77,190 +77,189 @@ function Save-Shot([string]$Name) {
     "  $Name.png"
 }
 
-# Eigener, eindeutiger Laufordner: Am Ende wird nur geloescht, was dieser Aufruf angelegt hat.
-$runDir = Join-Path $OutDir ('lauf-' + [guid]::NewGuid().ToString('N'))
+# Own, unique run folder: at the end only what this call created is deleted.
+$runDir = Join-Path $OutDir ('run-' + [guid]::NewGuid().ToString('N'))
 if ($Compare) {
-    # Frueherer Lauf desselben Kunden (leer): Damit erscheint im Ergebnis die Karte "Mit frueherem Lauf vergleichen".
-    $earlier = Join-Path $runDir 'ZZZ QA Oberflaeche\2000-01-01_000000'
+    # Earlier run of the same customer (empty): this makes the comparison card appear in the result.
+    $earlier = Join-Path $runDir 'ZZZ QA UI\2000-01-01_000000'
     New-Item -ItemType Directory -Force -Path (Join-Path $earlier 'raw') | Out-Null
-    Set-Content -Path (Join-Path $earlier 'run.json') -Encoding ASCII -Value '{ "Customer": "ZZZ QA Oberflaeche", "Started": "2000-01-01T00:00:00+00:00" }'
-    # Ohne Rohdaten und Dokument gilt ein Lauf als abgebrochen und wird nicht angeboten: Platzhalter fuer das Dokument.
-    Set-Content -Path (Join-Path $earlier ('IT-Dokumentation_ZZZ QA Oberflaeche_' + ([datetimeoffset]'2000-01-01T00:00:00+00:00').ToLocalTime().ToString('yyyy-MM-dd') + '.html')) -Encoding ASCII -Value '<html></html>'
+    Set-Content -Path (Join-Path $earlier 'run.json') -Encoding ASCII -Value '{ "Customer": "ZZZ QA UI", "Started": "2000-01-01T00:00:00+00:00", "Language": "English" }'
+    # Without raw data and document a run counts as aborted and is not offered: placeholder for the document.
+    Set-Content -Path (Join-Path $earlier ('IT-Documentation_ZZZ QA UI_' + ([datetimeoffset]'2000-01-01T00:00:00+00:00').ToLocalTime().ToString('yyyy-MM-dd') + '.html')) -Encoding ASCII -Value '<html></html>'
 }
 $p = Start-Process $Exe -PassThru
 try {
-    # Das Fenster nehmen, das den Schritt Projekt zeigt: Kurz nach dem Start kann der Prozess noch ein anderes
-    # Fenster der obersten Ebene haben; an dem einmal gefundenen haengt sonst jede weitere Suche.
+    # Take the window that shows the Project step: shortly after the start the process can still have another
+    # top-level window; every further search would otherwise hang on the one found first.
     $customer = New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, 'Customer')
     $script:win = Wait-Until {
         $c = New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $p.Id)
         foreach ($w in $A::RootElement.FindAll($Scope::Children, $c)) {
             if ($w.FindFirst($Scope::Descendants, $customer)) { return $w }
         }
-    } 'Hauptfenster mit Schritt Projekt'
-    Save-Shot '1-projekt'
+    } 'main window with Project step'
+    Save-Shot '1-project'
 
-    Set-Field 'Customer' 'ZZZ QA Oberflaeche'
+    Set-Field 'Customer' 'ZZZ QA UI'
     Set-Field 'Ranges' '127.0.0.1'
-    # Immer in den eigenen Wegwerf-Ordner: Schon der Schritt Geraete legt einen Lauf an.
+    # Always into the own throwaway folder: the Devices step already creates a run.
     Set-Field 'OutputDirectory' $runDir
     $exp = (Find-ById 'Advanced').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
     $exp.Expand()
-    Wait-Until { $exp.Current.ExpandCollapseState -eq 'Expanded' -and (Find-ById 'NetworkDevices') } 'Erweitert offen' | Out-Null
-    # Ans Ende blaettern, damit der aufgeklappte Bereich im Bild ist.
+    Wait-Until { $exp.Current.ExpandCollapseState -eq 'Expanded' -and (Find-ById 'NetworkDevices') } 'Advanced open' | Out-Null
+    # Scroll to the end so that the expanded area is in the picture.
     $scroll = (Find-ById 'ProjectScroll').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
-    Wait-Until { $scroll.SetScrollPercent(-1, 100); $scroll.Current.VerticalScrollPercent -ge 99 } 'Erweitert sichtbar' | Out-Null
-    Save-Shot '1b-erweitert'
+    Wait-Until { $scroll.SetScrollPercent(-1, 100); $scroll.Current.VerticalScrollPercent -ge 99 } 'Advanced visible' | Out-Null
+    Save-Shot '1b-advanced'
     $scroll.SetScrollPercent(-1, 0)
     $exp.Collapse()
 
-    Invoke-Button 'Weiter'
-    Wait-Until { Find-ByName 'Betriebssystem' $Types::Text } 'Ergebnis der Vorabpruefung' | Out-Null
-    Save-Shot '2-vorabpruefung'
+    Invoke-Button 'Next'
+    Wait-Until { Find-ByName 'Operating system' $Types::Text } 'preflight result' | Out-Null
+    Save-Shot '2-preflight'
 
-    Invoke-Button 'Weiter'
-    $combo = Wait-Until { Find-ById 'CredentialKind' } 'Schritt Geraete'
-    # Suche fertig: "Auslesen starten" ist erst danach frei.
-    Wait-Until { $b = Get-Button 'Auslesen starten'; $b -and $b.Current.IsEnabled } 'Geraetesuche beendet' | Out-Null
-    Save-Shot '3-geraete'
-    # Geheimnis darf ueber UI Automation nicht lesbar sein; Positivkontrolle: das Benutzerfeld schon.
-    Set-Field 'CredentialUser' 'ZZZQA\pruefer'
+    Invoke-Button 'Next'
+    $combo = Wait-Until { Find-ById 'CredentialKind' } 'Devices step'
+    # Discovery done: "Start reading" is only enabled afterwards.
+    Wait-Until { $b = Get-Button 'Start reading'; $b -and $b.Current.IsEnabled } 'device discovery finished' | Out-Null
+    Save-Shot '3-devices'
+    # The secret must not be readable via UI Automation; positive control: the user field is.
+    Set-Field 'CredentialUser' 'ZZZQA\auditor'
     $userValue = (Find-ById 'CredentialUser').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
-    if ($userValue -ne 'ZZZQA\pruefer') { throw "Positivkontrolle: Benutzerfeld nicht lesbar ('$userValue')" }
+    if ($userValue -ne 'ZZZQA\auditor') { throw "Positive control: user field not readable ('$userValue')" }
     $secret = Find-ById 'CredentialSecret'
-    $secret.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('ZZZ-nicht-lesbar')
+    $secret.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('ZZZ-not-readable')
     $leak = $null
     try { $leak = $secret.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { }
-    if ($leak) { throw 'Kennwortfeld ist per UI Automation lesbar' }
-    '  Kennwortfeld per UI Automation nicht lesbar (Benutzerfeld schon)'
-    Save-Shot '3a-zugangsdaten'
-    # Jede Art einmal waehlen; die Beschriftung des Geheimnis-Felds wechselt dabei immer.
+    if ($leak) { throw 'Password field is readable via UI Automation' }
+    '  Password field not readable via UI Automation (user field is)'
+    Save-Shot '3a-credentials'
+    # Choose every kind once; the label of the secret field changes every time.
     $cp = $combo.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
     $cp.Expand()
     $items = @(Wait-Until {
         $i = @($combo.FindAll($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $Types::ListItem))))
         if ($i.Count -gt 1) { , $i }
-    } 'Arten im Auswahlfeld')
+    } 'kinds in the selection box')
     $cp.Collapse()
     for ($k = 1; $k -lt $items.Count; $k++) {
         $before = (Find-ById 'CredentialSecret').Current.Name
         $items[$k].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
-        Wait-Until { (Find-ById 'CredentialSecret').Current.Name -ne $before } "Art $k angezeigt" | Out-Null
-        Save-Shot ('3a-zugangsdaten-art{0}' -f $k)
+        Wait-Until { (Find-ById 'CredentialSecret').Current.Name -ne $before } "kind $k shown" | Out-Null
+        Save-Shot ('3a-credentials-kind{0}' -f $k)
     }
     $items[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
     $hints = (Find-ById 'CredentialHints').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
     $hints.Expand()
-    Wait-Until { $hints.Current.ExpandCollapseState -eq 'Expanded' } 'Hinweise offen' | Out-Null
-    Save-Shot '3b-hinweise'
+    Wait-Until { $hints.Current.ExpandCollapseState -eq 'Expanded' } 'hints open' | Out-Null
+    Save-Shot '3b-hints'
     $hints.Collapse()
 
-    # Die Tabelle ist schreibgeschuetzt (Live-Gruppierung); das Haekchen in der Zeile muss trotzdem schalten.
-    $check = Wait-Until { Find-ByName '127.0.0.1 auslesen' $Types::CheckBox } 'Haekchen der Zeile'
+    # The table is read-only (live grouping); the checkbox in the row must still toggle.
+    $check = Wait-Until { Find-ByName 'Select 127.0.0.1 for reading' $Types::CheckBox } 'checkbox of the row'
     $toggle = $check.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
     $before = $toggle.Current.ToggleState
     $toggle.Toggle()
-    Wait-Until { $toggle.Current.ToggleState -ne $before } 'Haekchen umgeschaltet' | Out-Null
+    Wait-Until { $toggle.Current.ToggleState -ne $before } 'checkbox toggled' | Out-Null
     $toggle.Toggle()
-    Wait-Until { $toggle.Current.ToggleState -eq $before } 'Haekchen zurueck' | Out-Null
-    '  Haekchen in der schreibgeschuetzten Tabelle schaltet'
+    Wait-Until { $toggle.Current.ToggleState -eq $before } 'checkbox toggled back' | Out-Null
+    '  Checkbox in the read-only table toggles'
 
-    # Erstes Geraet markieren: Darunter erscheint, was es braucht.
+    # Mark the first device: what it needs appears below.
     $row = Wait-Until {
         (Find-ById 'TargetsGrid').FindFirst($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $Types::DataItem)))
-    } 'Zeile in der Geraeteliste'
+    } 'row in the device list'
     $row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
-    Wait-Until { $x = Find-ById 'MarkedNeeds'; $x -and -not $x.Current.IsOffscreen } 'Hinweis zum markierten Geraet' | Out-Null
-    Save-Shot '3c-markiert'
+    Wait-Until { $x = Find-ById 'MarkedNeeds'; $x -and -not $x.Current.IsOffscreen } 'hint on the marked device' | Out-Null
+    Save-Shot '3c-marked'
 
     if ($Run) {
-        # Tresor (echte Verschluesselung): anlegen und ein BMC-Profil mit Haekchen hinzufuegen. BMC, weil es nie an den
-        # eigenen Rechner geht und den Lauf damit nicht veraendert.
-        $vaultPassword = 'ZZZ-QA-Hauptkennwort-1'
-        $vaultCheckName = 'Profil ZZZQA-bmc im Tresor speichern'
-        $vc = (Wait-Until { Find-ById 'VaultCreate' } 'Tresor anlegen').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+        # Vault (real encryption): create it and add a BMC profile with the checkbox. BMC, because it never goes to the
+        # own computer and therefore does not change the run.
+        $vaultPassword = 'ZZZ-QA-Master-password-1'
+        $vaultCheckName = 'Save profile ZZZQA-bmc in vault'
+        $vc = (Wait-Until { Find-ById 'VaultCreate' } 'create vault').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
         $vc.Expand()
         Set-Field 'VaultNewPassword' $vaultPassword
         Set-Field 'VaultRepeatPassword' $vaultPassword
-        Invoke-Button 'Tresor anlegen'
-        Wait-Until { (Find-ById 'VaultStatus').Current.Name -like 'Tresor angelegt*' } 'Tresor angelegt' | Out-Null
+        Invoke-Button 'Create vault'
+        Wait-Until { (Find-ById 'VaultStatus').Current.Name -like 'Vault created*' } 'vault created' | Out-Null
         $items[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
-        $purpose = Wait-Until { Find-ById 'CredentialPurpose' } 'Auswahl Verwenden fuer'
+        $purpose = Wait-Until { Find-ById 'CredentialPurpose' } 'Use for selection'
         $pp = $purpose.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
         $pp.Expand()
-        $bmc = Wait-Until { $purpose.FindFirst($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, 'Nur Management-Boards (BMC)'))) } 'Zweck BMC'
+        $bmc = Wait-Until { $purpose.FindFirst($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, 'Management boards only (BMC)'))) } 'purpose BMC'
         $bmc.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
         $pp.Collapse()
         Set-Field 'CredentialUser' 'ZZZQA-bmc'
-        (Find-ById 'CredentialSecret').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('ZZZ-tresor-geheim')
-        Invoke-Button "Profil hinzuf$([char]0xFC)gen"
-        $vaultCheck = Wait-Until { Find-ByName $vaultCheckName $Types::CheckBox } 'Haekchen Im Tresor speichern'
+        (Find-ById 'CredentialSecret').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('ZZZ-vault-secret')
+        Invoke-Button 'Add profile'
+        $vaultCheck = Wait-Until { Find-ByName $vaultCheckName $Types::CheckBox } 'Save in vault checkbox'
         $vaultCheck.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
-        Wait-Until { $vaultCheck.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On' } 'Haekchen gesetzt' | Out-Null
+        Wait-Until { $vaultCheck.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On' } 'checkbox set' | Out-Null
         (Find-ById 'CredentialsScroll').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern).SetScrollPercent(-1, 0)
-        Save-Shot '3d-tresor'
+        Save-Shot '3d-vault'
 
-        Invoke-Button 'Auslesen starten'
-        Wait-Until { $x = Find-ById 'EventList'; $x -and -not $x.Current.IsOffscreen } 'Schritt Auslesen' | Out-Null
-        Save-Shot '4-auslesen'
-        Wait-Until { $x = Get-Button 'Neuer Lauf'; $x -and -not $x.Current.IsOffscreen } 'Lauf beendet' 600 | Out-Null
-        Save-Shot '5-ergebnis'
+        Invoke-Button 'Start reading'
+        Wait-Until { $x = Find-ById 'EventList'; $x -and -not $x.Current.IsOffscreen } 'reading step' | Out-Null
+        Save-Shot '4-reading'
+        Wait-Until { $x = Get-Button 'New run'; $x -and -not $x.Current.IsOffscreen } 'run finished' 600 | Out-Null
+        Save-Shot '5-result'
         if ($Compare) {
-            Invoke-Button 'Vergleichen'
-            # Fertig, wenn "Aenderungen als HTML oeffnen" frei ist (nicht druecken: wuerde den Browser starten).
-            # Name mit Umlauten ueber Zeichencodes (Skript bleibt ASCII fuer Windows PowerShell 5.1).
-            $openName = "$([char]0xC4)nderungen als HTML $([char]0xF6)ffnen"
-            # Scheitert der Vergleich, steht "Vergleich nicht moeglich: ..." in der Karte: dann abbrechen statt bis zum Zeitlimit warten.
+            Invoke-Button 'Compare'
+            # Done when "Open changes as HTML" is enabled (do not press it: it would start the browser).
+            $openName = 'Open changes as HTML'
+            # If the comparison fails, the card says "Comparison not possible ...": then abort instead of waiting for the time limit.
             $textType = New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
             $state = Wait-Until {
                 $x = Get-Button $openName
                 if ($x -and $x.Current.IsEnabled) { return 'ok' }
                 foreach ($t in $script:win.FindAll($Scope::Descendants, $textType)) {
-                    if ($t.Current.Name -like 'Vergleich nicht m*') { return $t.Current.Name }
+                    if ($t.Current.Name -like 'Comparison not possible*') { return $t.Current.Name }
                 }
-            } 'Vergleich fertig'
-            if ($state -ne 'ok') { throw "Vergleich fehlgeschlagen: $state" }
-            Save-Shot '5b-vergleich'
+            } 'comparison finished'
+            if ($state -ne 'ok') { throw "Comparison failed: $state" }
+            Save-Shot '5b-comparison'
         }
-        # Kundenprofil: beim Laufstart gespeichert, ohne Geheimnisse; nach "Neuer Lauf" laedt "Profil laden" es samt Laufliste.
-        $profileFile = Join-Path $runDir 'ZZZ QA Oberflaeche\kunde.json'
-        if (-not (Test-Path $profileFile)) { throw 'kunde.json fehlt nach dem Lauf' }
+        # Customer profile: saved at run start, without secrets; after "New run", "Load profile" loads it including the run list.
+        $profileFile = Join-Path $runDir 'ZZZ QA UI\customer.json'
+        if (-not (Test-Path $profileFile)) { throw 'customer.json is missing after the run' }
         $profileText = Get-Content -Raw $profileFile
-        if ($profileText -like '*ZZZ-nicht-lesbar*') { throw 'kunde.json enthaelt das Kennwort' }
-        if ($profileText -notlike '*127.0.0.1*') { throw 'Positivkontrolle: Zielbereich fehlt in kunde.json' }
-        '  kunde.json ohne Kennwort (Zielbereich vorhanden)'
-        $vaultFile = Join-Path $runDir 'ZZZ QA Oberflaeche\kunde-tresor.json'
-        if (-not (Test-Path $vaultFile)) { throw 'kunde-tresor.json fehlt nach dem Lauf' }
+        if ($profileText -like '*ZZZ-not-readable*') { throw 'customer.json contains the password' }
+        if ($profileText -notlike '*127.0.0.1*') { throw 'Positive control: target range missing in customer.json' }
+        '  customer.json without password (target range present)'
+        $vaultFile = Join-Path $runDir 'ZZZ QA UI\customer-vault.json'
+        if (-not (Test-Path $vaultFile)) { throw 'customer-vault.json is missing after the run' }
         $vaultText = Get-Content -Raw $vaultFile
-        if ($vaultText -notlike '*itdoku-tresor*') { throw 'Positivkontrolle: Kopf des Tresors fehlt' }
-        foreach ($needle in 'ZZZ-tresor-geheim', 'ZZZQA-bmc', $vaultPassword) {
-            if ($vaultText -like "*$needle*") { throw "kunde-tresor.json enthaelt Klartext ($needle)" }
+        if ($vaultText -notlike '*itdoku-vault*') { throw 'Positive control: vault header missing' }
+        foreach ($needle in 'ZZZ-vault-secret', 'ZZZQA-bmc', $vaultPassword) {
+            if ($vaultText -like "*$needle*") { throw "customer-vault.json contains plain text ($needle)" }
         }
-        if ($profileText -like '*ZZZ-tresor-geheim*') { throw 'kunde.json enthaelt das Tresor-Geheimnis' }
-        '  kunde-tresor.json verschluesselt (kein Klartext, Kopf vorhanden)'
-        Invoke-Button 'Neuer Lauf'
-        Invoke-Button 'Profil laden'
-        # Die Karte (Border) ist kein UI-Automation-Element: auf die Tabelle darin warten und sie ins Bild blaettern.
-        $runsGrid = Wait-Until { Find-ById 'ProfileRunsGrid' } 'Kundenprofil mit Laufliste'
+        if ($profileText -like '*ZZZ-vault-secret*') { throw 'customer.json contains the vault secret' }
+        '  customer-vault.json encrypted (no plain text, header present)'
+        Invoke-Button 'New run'
+        Invoke-Button 'Load profile'
+        # The card (Border) is not a UI Automation element: wait for the table inside it and scroll it into view.
+        $runsGrid = Wait-Until { Find-ById 'ProfileRunsGrid' } 'customer profile with run list'
         $scroll = (Find-ById 'ProjectScroll').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
-        Wait-Until { $scroll.SetScrollPercent(-1, 100); -not $runsGrid.Current.IsOffscreen } 'Laufliste sichtbar' | Out-Null
-        Save-Shot '6-kundenprofil'
+        Wait-Until { $scroll.SetScrollPercent(-1, 100); -not $runsGrid.Current.IsOffscreen } 'run list visible' | Out-Null
+        Save-Shot '6-customer-profile'
 
-        # Naechster Lauf: falsches Hauptkennwort oeffnet nichts, das richtige bringt das Profil mit Geheimnis zurueck.
-        Invoke-Button 'Weiter'
-        Wait-Until { Find-ByName 'Betriebssystem' $Types::Text } 'Vorabpruefung (zweiter Lauf)' | Out-Null
-        Invoke-Button 'Weiter'
-        Wait-Until { Find-ById 'VaultPassword' } 'Tresor vorhanden' | Out-Null
-        $openName = "Tresor $([char]0xF6)ffnen"
-        Set-Field 'VaultPassword' 'ZZZ-falsches-Kennwort'
+        # Next run: a wrong master password opens nothing, the right one brings the profile with its secret back.
+        Invoke-Button 'Next'
+        Wait-Until { Find-ByName 'Operating system' $Types::Text } 'preflight (second run)' | Out-Null
+        Invoke-Button 'Next'
+        Wait-Until { Find-ById 'VaultPassword' } 'vault present' | Out-Null
+        $openName = 'Open vault'
+        Set-Field 'VaultPassword' 'ZZZ-wrong-password'
         Invoke-Button $openName
-        Wait-Until { (Find-ById 'VaultStatus').Current.Name -like '*falsch*' } 'falsches Hauptkennwort abgelehnt' | Out-Null
-        if (Find-ByName $vaultCheckName $Types::CheckBox) { throw 'Profil trotz falschem Hauptkennwort uebernommen' }
+        Wait-Until { (Find-ById 'VaultStatus').Current.Name -like '*wrong*' } 'wrong master password rejected' | Out-Null
+        if (Find-ByName $vaultCheckName $Types::CheckBox) { throw 'Profile taken over despite wrong master password' }
         Set-Field 'VaultPassword' $vaultPassword
         Invoke-Button $openName
-        Wait-Until { Find-ByName $vaultCheckName $Types::CheckBox } 'Profil aus dem Tresor' | Out-Null
-        '  Tresor: falsches Hauptkennwort abgelehnt, richtiges bringt das Profil zurueck'
-        Save-Shot '7-tresor-offen'
+        Wait-Until { Find-ByName $vaultCheckName $Types::CheckBox } 'profile from the vault' | Out-Null
+        '  Vault: wrong master password rejected, the right one brings the profile back'
+        Save-Shot '7-vault-open'
     }
 }
 finally {
@@ -268,10 +267,10 @@ finally {
         try { $script:win.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() } catch { }
         if (-not $p.WaitForExit(15000)) {
             taskkill /PID $p.Id /T /F | Out-Null
-            # Erst nach dem Prozessende gibt Windows die offenen Dateien (z. B. audit.jsonl) frei.
+            # Windows releases the open files (e.g. audit.jsonl) only after the process has ended.
             $p.WaitForExit(15000) | Out-Null
         }
     }
     if (Test-Path $runDir) { Remove-Item -Recurse -Force $runDir }
 }
-"Aufnahmen in $OutDir"
+"Captures in $OutDir"

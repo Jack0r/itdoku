@@ -5,7 +5,7 @@ using static ItDoku.Report.Fmt;
 
 namespace ItDoku.Report;
 
-/// <summary>Kapitel Failover-Cluster (aus den Rohdaten des Windows-Collectors, einmal je Cluster gelesen).</summary>
+/// <summary>Failover cluster chapter (from the raw data of the Windows collector, read once per cluster).</summary>
 public static partial class DocumentBuilder
 {
 
@@ -13,14 +13,14 @@ public static partial class DocumentBuilder
     {
         var members = windows.Where(o => Str(o.Data, "clusterName") is not null).ToList();
         if (members.Count == 0) return null;
-        var section = new Section("Failover-Cluster");
+        var section = new Section(Tr("Failover cluster"));
         foreach (var group in members.GroupBy(o => Str(o.Data, "clusterName")!, StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
         {
             var s = section.Sub($"Cluster {group.Key}");
             var c = Best(group, "cluster");
             if (c is null)
             {
-                s.Note("Der Cluster konnte von keinem Knoten gelesen werden (siehe Hinweise zur Abfrage beim jeweiligen Server).");
+                s.Note(Tr("The cluster could not be read from any node (see the query notes of the respective server)."));
                 continue;
             }
             AddCluster(s, c);
@@ -34,41 +34,41 @@ public static partial class DocumentBuilder
         var witness = resources.FirstOrDefault(r => (Str(r, "type") ?? "").Contains("Witness", StringComparison.OrdinalIgnoreCase));
         s.KeyValues(
             ("Name", Str(c, "fqdn") ?? Str(c, "name")),
-            ("Funktionsebene", ClusterLevel(Num(c, "functionalLevel"))),
+            (Tr("Functional level"), ClusterLevel(Num(c, "functionalLevel"))),
             ("Quorum", Str(c, "quorumType")),
-            ("Zeuge", witness is null ? Str(c, "quorumPath") : $"{Str(witness, "name")} ({Str(witness, "type")}, {ResourceState(Num(witness, "state"))})"),
-            ("Dynamisches Quorum", YesNo(Bool(c, "dynamicQuorum") ?? NumBool(c, "dynamicQuorum"))),
+            (Tr("Witness"), witness is null ? Str(c, "quorumPath") : $"{Str(witness, "name")} ({Str(witness, "type")}, {ResourceState(Num(witness, "state"))})"),
+            (Tr("Dynamic quorum"), YesNo(Bool(c, "dynamicQuorum") ?? NumBool(c, "dynamicQuorum"))),
             ("Storage Spaces Direct", YesNo(Bool(c, "storageSpacesDirect") ?? NumBool(c, "storageSpacesDirect"))));
 
         var nodes = Rows(c, "nodes").ToList();
-        s.Sub("Knoten").Table(["Knoten", "Zustand", "Stimme", "Build"],
+        s.Sub(Tr("Node")).Table([Tr("Node"), Tr("State"), Tr("Vote"), "Build"],
             nodes.Select(n => (IReadOnlyList<string>)
             [
                 Str(n, "name") ?? "", NodeState(Num(n, "state")),
-                Num(n, "nodeWeight") is { } w ? (w > 0 ? "ja" : "nein") + (Num(n, "dynamicWeight") is 0 && w > 0 ? " (dynamisch entzogen)" : "") : "",
+                Num(n, "nodeWeight") is { } w ? (w > 0 ? Tr("yes") : Tr("no")) + (Num(n, "dynamicWeight") is 0 && w > 0 ? Tr(" (dynamically removed)") : "") : "",
                 Str(n, "buildNumber") ?? "",
             ]));
         var down = nodes.Where(n => Num(n, "state") is { } st && st != 0).Select(n => $"{Str(n, "name")} ({NodeState(Num(n, "state"))})").ToList();
-        if (down.Count > 0) s.Note($"Nicht aktive Knoten: {string.Join(", ", down)}.");
+        if (down.Count > 0) s.Note(Tr($"Inactive nodes: {string.Join(", ", down)}."));
 
-        // Kerngruppen (Clustergruppe, verfügbarer Speicher, CSV- und Pool-Gruppen, Typ 1 bis 5) sind keine Rollen,
-        // auch wenn eine Windows-Version sie nicht als IsCore kennzeichnet.
+        // Core groups (cluster group, available storage, CSV and pool groups, type 1 to 5) are not roles,
+        // even if a Windows version does not mark them as IsCore.
         var roles = Rows(c, "groups").Where(g => Bool(g, "isCore") != true && Num(g, "type") is not (>= 1 and <= 5)).ToList();
-        var roleSection = s.Sub("Rollen");
+        var roleSection = s.Sub(Tr("Roles"));
         if (roles.Count == 0)
-            roleSection.Paragraph("Keine Clusterrollen.");
-        roleSection.Table(["Rolle", "Typ", "Besitzerknoten", "Zustand"],
+            roleSection.Paragraph(Tr("No cluster roles."));
+        roleSection.Table([Tr("Role"), Tr("Type"), Tr("Owner node"), Tr("State")],
             roles.Select(g => (IReadOnlyList<string>)[Str(g, "name") ?? "", GroupType(Num(g, "type")), Str(g, "ownerNode") ?? "", GroupState(Num(g, "state"))]));
         var notOnline = roles.Where(g => Num(g, "state") is { } st && st != 0).Select(g => $"{Str(g, "name")} ({GroupState(Num(g, "state"))})").ToList();
-        if (notOnline.Count > 0) roleSection.Note($"Rollen nicht online: {string.Join(", ", notOnline)}.");
+        if (notOnline.Count > 0) roleSection.Note(Tr($"Roles not online: {string.Join(", ", notOnline)}."));
         var failed = resources.Where(r => Num(r, "state") == 4).ToList();
-        roleSection.Table(["Ressource", "Typ", "Rolle", "Knoten"],
+        roleSection.Table([Tr("Resource"), Tr("Type"), Tr("Role"), Tr("Node")],
             failed.Select(r => (IReadOnlyList<string>)[Str(r, "name") ?? "", Str(r, "type") ?? "", Str(r, "ownerGroup") ?? "", Str(r, "ownerNode") ?? ""]),
-            "Fehlgeschlagene Ressourcen");
+            Tr("Failed resources"));
 
         var volumes = Rows(c, "volumes").OrderBy(v => Bool(v, "sharedVolume") == true ? 0 : 1).ThenBy(v => Str(v, "path"), StringComparer.OrdinalIgnoreCase).ToList();
-        var storage = s.Sub("Clusterdatenträger");
-        storage.Table(["Pfad", "Bezeichnung", "CSV", "Größe", "Frei", "Frei %", "Besitzerknoten"],
+        var storage = s.Sub(Tr("Cluster disks"));
+        storage.Table([Tr("Path"), Tr("Label"), "CSV", Tr("Size"), Tr("Free"), Tr("Free %"), Tr("Owner node")],
             volumes.Select(v => (IReadOnlyList<string>)
             [
                 Str(v, "path") ?? "", Str(v, "label") ?? "", YesNo(Bool(v, "sharedVolume")),
@@ -76,10 +76,9 @@ public static partial class DocumentBuilder
             ]));
         var low = volumes.Where(v => IsLow(Num(v, "freeBytes"), Num(v, "sizeBytes"))).ToList();
         if (low.Count > 0)
-            storage.Note($"Weniger als {LowFreePercent:0} % frei: {string.Join(", ", low.Select(v => Str(v, "path")))}."
-                         + (low.Any(v => Bool(v, "sharedVolume") == true) ? " Volle CSVs halten VMs an." : ""));
+            storage.Note(Tr($"Less than {LowFreePercent:0}% free: {string.Join(", ", low.Select(v => Str(v, "path")))}.{(low.Any(v => Bool(v, "sharedVolume") == true) ? Tr(" Full CSVs pause VMs.") : "")}"));
 
-        s.Sub("Clusternetzwerke").Table(["Netzwerk", "Aufgabe", "Adresse", "Zustand"],
+        s.Sub(Tr("Cluster networks")).Table([Tr("Network"), Tr("Used for"), Tr("Address"), Tr("State")],
             Rows(c, "networks").Select(n => (IReadOnlyList<string>)
             [
                 Str(n, "name") ?? "", NetworkRole(Num(n, "role")),
@@ -103,42 +102,42 @@ public static partial class DocumentBuilder
 
     private static string NodeState(decimal? v) => v switch
     {
-        0 => "aktiv", 1 => "ausgefallen", 2 => "angehalten", 3 => "tritt bei", null => "", _ => "unbekannt",
+        0 => Tr("active"), 1 => Tr("down"), 2 => Tr("paused"), 3 => Tr("joining"), null => "", _ => Tr("unknown"),
     };
 
     private static string GroupState(decimal? v) => v switch
     {
-        0 => "online", 1 => "offline", 2 => "fehlgeschlagen", 3 => "teilweise online", 4 => "ausstehend", null => "", _ => "unbekannt",
+        0 => "online", 1 => "offline", 2 => Tr("failed"), 3 => Tr("partially online"), 4 => Tr("pending"), null => "", _ => Tr("unknown"),
     };
 
     private static string ResourceState(decimal? v) => v switch
     {
-        2 => "online", 3 => "offline", 4 => "fehlgeschlagen", 1 => "wird gestartet", >= 128 => "ausstehend", null => "", _ => "unbekannt",
+        2 => "online", 3 => "offline", 4 => Tr("failed"), 1 => Tr("being started"), >= 128 => Tr("pending"), null => "", _ => Tr("unknown"),
     };
 
     private static string GroupType(decimal? v) => v switch
     {
-        100 => "Dateiserver",
-        102 => "DHCP-Server",
+        100 => Tr("File server"),
+        102 => Tr("DHCP server"),
         103 => "DTC",
-        107 => "Generische Anwendung",
-        108 => "Generischer Dienst",
-        111 => "Virtuelle Maschine",
-        114 => "Dateiserver mit horizontaler Skalierung",
-        115 => "Hyper-V-Replikatbroker",
-        117 => "Clusterfähiges Aktualisieren",
-        119 => "Speicherreplikat",
+        107 => Tr("Generic application"),
+        108 => Tr("Generic service"),
+        111 => Tr("Virtual machine"),
+        114 => Tr("Scale-out file server"),
+        115 => Tr("Hyper-V replica broker"),
+        117 => Tr("Cluster-aware updating"),
+        119 => Tr("Storage replica"),
         null => "",
-        _ => $"Typ {v.Value.ToString(CultureInfo.InvariantCulture)}",
+        _ => Tr($"Type {v.Value.ToString(CultureInfo.InvariantCulture)}"),
     };
 
     private static string NetworkRole(decimal? v) => v switch
     {
-        0 => "nicht vom Cluster genutzt", 1 => "nur Cluster", 2 => "nur Clients", 3 => "Cluster und Clients", null => "", _ => "unbekannt",
+        0 => Tr("not used by the cluster"), 1 => Tr("cluster only"), 2 => Tr("clients only"), 3 => Tr("cluster and clients"), null => "", _ => Tr("unknown"),
     };
 
     private static string NetworkState(decimal? v) => v switch
     {
-        3 => "aktiv", 2 => "getrennt", 1 => "ausgefallen", 0 => "nicht verfügbar", null => "", _ => "unbekannt",
+        3 => Tr("active"), 2 => Tr("disconnected"), 1 => Tr("down"), 0 => Tr("not available"), null => "", _ => Tr("unknown"),
     };
 }

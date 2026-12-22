@@ -9,7 +9,7 @@ public partial class App : Application
 
     public App()
     {
-        // Unerwartete Fehler anzeigen statt das Programm (und einen laufenden Lauf) still zu beenden.
+        // Show unexpected errors instead of silently ending the program (and a run in progress).
         DispatcherUnhandledException += OnUnhandled;
     }
 
@@ -18,19 +18,19 @@ public partial class App : Application
         e.Handled = true;
         if (Program.SmokeExit)
         {
-            // Unbeaufsichtigter Spurentest: kein Dialog, der ihn hängen ließe, sondern Exit-Code.
+            // Unattended trace test: no dialog that would leave it hanging, but an exit code.
             Shutdown(2);
             return;
         }
-        // Nur auf die Fehlerausgabe (keine Datei, keine Spuren): wer ITDoku mit umgeleiteter Ausgabe startet, sieht die Stelle.
+        // Only to the error output (no file, no traces): whoever starts ITDoku with redirected output sees the location.
         Console.Error.WriteLine(e.Exception);
-        // Der Dialog verarbeitet weiter Nachrichten; wirft z. B. das Layout dabei erneut, käme sonst Dialog über Dialog,
-        // bis der Stapel überläuft und das Programm ohne Meldung endet.
+        // The dialog keeps processing messages; if e.g. the layout throws again meanwhile, there would be dialog upon dialog
+        // until the stack overflows and the program ends without a message.
         if (_showingError) return;
         _showingError = true;
         try
         {
-            MessageBox.Show(e.Exception.Message, "ITDoku – unerwarteter Fehler", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(e.Exception.Message, Tr("ITDoku – unexpected error"), MessageBoxButton.OK, MessageBoxImage.Error);
         }
         finally
         {

@@ -6,8 +6,8 @@ using ItDoku.Report;
 namespace ItDoku.ViewModels;
 
 /// <summary>
-/// Eingabefelder der Firmenvorlage mit Farbvorschau; eine Stelle für das Fenster „Firmenvorlage“ (global) und die Karte
-/// „Firmenangaben für diesen Kunden“ im Schritt Redaktion.
+/// Input fields of the company template with color preview; one place for the "Company template" window (global) and the card
+/// "Company details for this customer" in the Edit document step.
 /// </summary>
 public partial class CompanyFieldsItem : ObservableObject
 {
@@ -22,20 +22,20 @@ public partial class CompanyFieldsItem : ObservableObject
     [NotifyPropertyChangedFor(nameof(ColorPreview), nameof(UsedColor), nameof(ColorNote))]
     public partial string AccentColor { get; set; } = "";
 
-    /// <summary>Eingegebene Farbe für die Vorschaufläche; null: leer oder ungültig.</summary>
+    /// <summary>Entered color for the preview area; null: empty or invalid.</summary>
     public string? ColorPreview => CompanyTemplate.NormalizeColor(AccentColor);
 
-    /// <summary>Tatsächlich verwendete Farbe (nach der Lesbarkeitsregel); null: keine eigene Farbe.</summary>
+    /// <summary>Color actually used (after the readability rule); null: no custom color.</summary>
     public string? UsedColor => AccentColors.From(AccentColor) is { Custom: true } c ? "#" + c.Title : null;
 
-    /// <summary>Hinweis zur Farbe: ungültig, abgedunkelt oder unverändert verwendet.</summary>
+    /// <summary>Hint on the color: invalid, darkened or used unchanged.</summary>
     public string ColorNote =>
         string.IsNullOrWhiteSpace(AccentColor) ? EmptyColorNote
-        : ColorPreview is null ? "Bitte als #RRGGBB angeben (z. B. #1F3864)."
-        : AccentColors.AdjustmentNote(AccentColor) ?? "Wird so verwendet.";
+        : ColorPreview is null ? Tr("Enter as #RRGGBB (e.g. #1F3864).")
+        : AccentColors.AdjustmentNote(AccentColor) ?? Tr("Is used as entered.");
 
-    /// <summary>Hinweis bei leerer Farbe (Fenster: Standardfarben; Kundenkarte: Farbe der Firmenvorlage).</summary>
-    protected virtual string EmptyColorNote => "Ohne Farbe: die Standardfarben.";
+    /// <summary>Hint for an empty color (window: default colors; customer card: color of the company template).</summary>
+    protected virtual string EmptyColorNote => Tr("Without a color: the default colors.");
 
     public void LoadFields(CompanyTemplate? t)
     {
@@ -48,7 +48,7 @@ public partial class CompanyFieldsItem : ObservableObject
         Confidentiality = t?.Confidentiality ?? "";
     }
 
-    /// <summary>Eingaben als Vorlage (leere Felder null); das Logo setzt der Aufrufer.</summary>
+    /// <summary>Inputs as a template (empty fields null); the caller sets the logo.</summary>
     public CompanyTemplate ToTemplate()
     {
         static string? V(string s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
@@ -60,33 +60,33 @@ public partial class CompanyFieldsItem : ObservableObject
     }
 }
 
-/// <summary>Ein gewähltes Logo von einem lokalen Laufwerk lesen und prüfen; eine Stelle für Kundenlogo und Firmenlogo.</summary>
+/// <summary>Read and check a chosen logo from a local drive; one place for customer logo and company logo.</summary>
 public static class LogoFile
 {
-    /// <summary>Bytes und Meldung; Bytes null: nicht übernommen (Grund in der Meldung).</summary>
+    /// <summary>Bytes and message; Bytes null: not accepted (reason in the message).</summary>
     public static (byte[]? Bytes, string Message) Read(string path)
     {
-        // Wie beim Ausgabeordner: Eine Datei im Netzwerk zu lesen wäre eine Anmeldung ohne Zielbereich-Prüfung.
-        if (!LocalPaths.IsLocal(path)) return (null, "Das Logo muss auf diesem Rechner oder dem Stick liegen, nicht im Netzwerk.");
+        // As with the output folder: reading a file on the network would be a logon without target range check.
+        if (!LocalPaths.IsLocal(path)) return (null, Tr("The logo must be on this computer or the USB stick, not on the network."));
         try
         {
             if (CustomerRedactions.ReadAtMost(path, CustomerRedactions.MaxLogoBytes) is not { } bytes)
-                return (null, $"Das Logo ist größer als {CustomerRedactions.MaxLogoBytes / 1024 / 1024} MB.");
-            if (CustomerRedactions.LogoName(bytes) is null) return (null, "Das Logo muss ein PNG- oder JPEG-Bild sein.");
-            // Ohne Metadaten (EXIF, XMP, Kommentare, angehängte Daten): Sie gehörten sonst in jedes Dokument beim Kunden.
-            if (ImageMetadata.Strip(bytes) is not { } clean) return (null, "Das Logo ist kein vollständiges PNG- oder JPEG-Bild.");
-            return (clean, $"Neues Logo gewählt ({Path.GetFileName(path)}); wird beim Speichern übernommen.");
+                return (null, Tr($"The logo is larger than {CustomerRedactions.MaxLogoBytes / 1024 / 1024} MB."));
+            if (CustomerRedactions.LogoName(bytes) is null) return (null, Tr("The logo must be a PNG or JPEG image."));
+            // Without metadata (EXIF, XMP, comments, appended data): otherwise it would be in every document at the customer.
+            if (ImageMetadata.Strip(bytes) is not { } clean) return (null, Tr("The logo is not a complete PNG or JPEG image."));
+            return (clean, Tr($"New logo selected ({Path.GetFileName(path)}); it is applied when saving."));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return (null, "Logo nicht lesbar: " + ex.Message);
+            return (null, Tr($"Logo not readable: {ex.Message}"));
         }
     }
 }
 
 /// <summary>
-/// Fenster „Firmenvorlage“: firma.json und Firmenlogo im Ausgabeordner. Speichern schreibt sofort und wirkt auf alle künftigen
-/// Dokumente dieses Ausgabeordners. Eine unlesbare oder neuere Datei wird nie überschrieben (Speichern bleibt gesperrt).
+/// "Company template" window: company.json and company logo in the output folder. Saving writes immediately and affects all
+/// future documents of this output folder. An unreadable or newer file is never overwritten (saving stays disabled).
 /// </summary>
 public sealed partial class CompanyTemplateViewModel : CompanyFieldsItem
 {
@@ -97,27 +97,28 @@ public sealed partial class CompanyTemplateViewModel : CompanyFieldsItem
     private bool _removeLogo;
 
     [ObservableProperty] public partial string Status { get; set; } = "";
-    [ObservableProperty] public partial string LogoStatus { get; set; } = "Kein Firmenlogo.";
+    [ObservableProperty] public partial string LogoStatus { get; set; } = Tr("No company logo.");
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SaveCommand), nameof(ChooseLogoCommand), nameof(RemoveLogoCommand))]
     public partial bool Blocked { get; set; }
 
-    /// <summary>Speichern läuft (Dateien oft auf dem USB-Stick): Knöpfe gesperrt, die Oberfläche bleibt bedienbar.</summary>
+    /// <summary>Saving is in progress (files often on the USB stick): buttons disabled, the UI stays usable.</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SaveCommand), nameof(ChooseLogoCommand), nameof(RemoveLogoCommand))]
     [NotifyPropertyChangedFor(nameof(Editable))]
     public partial bool Busy { get; set; }
 
-    /// <summary>Felder und „Abbrechen“ nur, solange nicht gespeichert wird (Eingaben danach gingen sonst still verloren).</summary>
+    /// <summary>Fields and "Cancel" only while not saving (input made afterwards would otherwise be lost silently).</summary>
     public bool Editable => !Busy;
 
-    /// <summary>Nach erfolgreichem Speichern (das Fenster schließt sich).</summary>
+    /// <summary>After successful saving (the window closes).</summary>
     public event EventHandler? Saved;
 
     public string OutputRoot => _outputRoot;
 
-    /// <summary>Liest firma.json; nicht im UI-Thread aufrufen (der Ausgabeordner liegt oft auf dem Stick), siehe <see cref="LoadAsync"/>.</summary>
+    /// <summary>Reads company.json; do not call on the UI thread (the output folder is often on the stick), see <see
+    /// cref="LoadAsync"/>.</summary>
     public CompanyTemplateViewModel(string outputRoot, IShell shell)
     {
         _outputRoot = outputRoot;
@@ -128,20 +129,20 @@ public sealed partial class CompanyTemplateViewModel : CompanyFieldsItem
             if (t?.Version > CompanyTemplate.CurrentVersion)
             {
                 Blocked = true;
-                Status = $"Die Firmenvorlage stammt von einer neueren ITDoku-Version (Aufbau {t.Version}); sie wird hier nicht geändert.";
+                Status = Tr($"The company template comes from a newer ITDoku version (format {t.Version}); it is not changed here.");
             }
             LoadFields(t);
             _logoName = t?.Logo;
-            LogoStatus = _logoName is null ? "Kein Firmenlogo." : $"Firmenlogo gespeichert ({_logoName}).";
+            LogoStatus = _logoName is null ? Tr("No company logo.") : Tr($"Company logo saved ({_logoName}).");
         }
         catch (IOException ex)
         {
             Blocked = true;
-            Status = "Die Firmenvorlage ließ sich nicht lesen und wird nicht überschrieben: " + ex.Message;
+            Status = Tr($"The company template could not be read and will not be overwritten: {ex.Message}");
         }
     }
 
-    /// <summary>Das Fenster vorbereiten, ohne den UI-Thread mit dem Lesen aufzuhalten.</summary>
+    /// <summary>Prepare the window without holding up the UI thread with reading.</summary>
     public static Task<CompanyTemplateViewModel> LoadAsync(string outputRoot, IShell shell) =>
         Task.Run(() => new CompanyTemplateViewModel(outputRoot, shell));
 
@@ -163,34 +164,34 @@ public sealed partial class CompanyTemplateViewModel : CompanyFieldsItem
     {
         _pendingLogo = null;
         _removeLogo = _logoName is not null;
-        LogoStatus = _logoName is null ? "Kein Firmenlogo." : "Kein Firmenlogo (wird beim Speichern entfernt).";
+        LogoStatus = _logoName is null ? Tr("No company logo.") : Tr("No company logo (removed when saving).");
     }
 
-    /// <summary>Prüft, speichert und meldet <see cref="Saved"/>; bei einem Fehler bleibt das Fenster offen.</summary>
+    /// <summary>Checks, saves and raises <see cref="Saved"/>; on an error the window stays open.</summary>
     [RelayCommand(CanExecute = nameof(CanSave))]
     private async Task SaveAsync()
     {
         var input = ToTemplate();
         if (input.Problems() is { Count: > 0 } problems)
         {
-            Status = "Nicht gespeichert: " + string.Join(" ", problems);
+            Status = Tr($"Not saved: {string.Join(" ", problems)}");
             return;
         }
         var (pending, remove, logoName, root) = (_pendingLogo, _removeLogo, _logoName, _outputRoot);
         Busy = true;
-        Status = "Speichere …";
+        Status = Tr("Saving …");
         try
         {
             var result = await Task.Run(() => Store(root, input, pending, remove, logoName));
             _logoName = result.LogoName;
             if (result.Error is { } error)
             {
-                Status = (result.FieldsSaved ? "Angaben gespeichert, Firmenlogo nicht übernommen: " : "Nicht gespeichert: ") + error;
-                if (result.FieldsSaved) LogoStatus = _logoName is null ? "Kein Firmenlogo." : $"Firmenlogo gespeichert ({_logoName}).";
+                Status = (result.FieldsSaved ? Tr("Details saved, company logo not applied: ") : Tr("Not saved: ")) + error;
+                if (result.FieldsSaved) LogoStatus = _logoName is null ? Tr("No company logo.") : Tr($"Company logo saved ({_logoName}).");
                 return;
             }
             (_pendingLogo, _removeLogo) = (null, false);
-            Status = "Gespeichert.";
+            Status = Tr("Saved.");
         }
         finally
         {
@@ -199,15 +200,16 @@ public sealed partial class CompanyTemplateViewModel : CompanyFieldsItem
         Saved?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>Ergebnis des Speicherns: Angaben gespeichert?, Fehlertext, danach gültiger Logo-Name.</summary>
+    /// <summary>Result of saving: details saved?, error text, logo name valid afterwards.</summary>
     private sealed record StoreResult(bool FieldsSaved, string? Error, string? LogoName);
 
-    /// <summary>Schreibt Angaben und Logo (nicht im UI-Thread). Das Logo bleibt bei einem Fehler vorgemerkt.</summary>
+    /// <summary>Writes details and logo (not on the UI thread). The logo stays pending on an error.</summary>
     private static StoreResult Store(string root, CompanyTemplate input, byte[]? pending, bool remove, string? logoName)
     {
         try
         {
-            // Erst die Angaben (sie prüfen neuere Version und Verknüpfung), dann das Logo: Lehnt die Datei ab, bleibt das Logo.
+            // First the details (they check for a newer version and a link), then the logo: if the file refuses, the logo
+            // stays.
             CompanyTemplates.Update(root, t =>
             {
                 foreach (var f in CompanyTemplate.Fields) f.Set(t, f.Get(input));
@@ -223,7 +225,7 @@ public sealed partial class CompanyTemplateViewModel : CompanyFieldsItem
         {
             if (pending is not null)
             {
-                // Das andere Format erst löschen, wenn der neue Name eingetragen ist.
+                // Delete the other format only once the new name is entered.
                 var name = CompanyTemplates.ImportLogo(root, pending, removeOthers: false);
                 CompanyTemplates.Update(root, t => t.Logo = name);
                 logoName = name;
@@ -243,9 +245,9 @@ public sealed partial class CompanyTemplateViewModel : CompanyFieldsItem
 }
 
 /// <summary>
-/// Karte „Firmenangaben für diesen Kunden“ im Schritt Redaktion: Ein leeres Feld übernimmt den Wert der Firmenvorlage (die
-/// Hinweise zeigen ihn); bewusst leeren lassen sich nur Vertraulichkeitsvermerk und Firmenlogo. Das eigene Firmenlogo verwaltet
-/// der Assistent (es ist eine Datei im Kundenordner).
+/// Card "Company details for this customer" in the Edit document step: an empty field takes the value of the company template
+/// (the hints show it); only the confidentiality note and the company logo can be deliberately left blank. The custom company
+/// logo is managed by the wizard (it is a file in the customer folder).
 /// </summary>
 public sealed partial class CustomerCompanyItem : CompanyFieldsItem
 {
@@ -255,11 +257,12 @@ public sealed partial class CustomerCompanyItem : CompanyFieldsItem
     [NotifyPropertyChangedFor(nameof(ConfidentialityEnabled))]
     public partial bool NoConfidentiality { get; set; }
 
-    /// <summary>Mit „kein Vermerk“ hätte ein eingetragener Vermerk keine Wirkung.</summary>
+    /// <summary>With "no note", an entered note would have no effect.</summary>
     public bool ConfidentialityEnabled => !NoConfidentiality;
     [ObservableProperty] public partial bool NoLogo { get; set; }
 
-    /// <summary>Hinweis, wenn die Firmenvorlage nicht lesbar ist (dann nimmt das Dokument die zuletzt angewandte Vorlage des Laufs).</summary>
+    /// <summary>Hint if the company template is not readable (then the document takes the template last applied to the
+    /// run).</summary>
     [ObservableProperty] public partial string GlobalProblem { get; set; } = "";
 
     public string NameHint => GlobalHint(_global?.Name);
@@ -269,15 +272,15 @@ public sealed partial class CustomerCompanyItem : CompanyFieldsItem
     public string WebHint => GlobalHint(_global?.Web);
     public string ConfidentialityHint => GlobalHint(_global?.Confidentiality);
 
-    /// <summary>Firmenlogo der Vorlage, falls dieser Kunde kein eigenes hat.</summary>
+    /// <summary>Company logo of the template, if this customer has none of their own.</summary>
     public bool GlobalHasLogo => _global?.Logo is not null;
 
-    /// <summary>true: Die Firmenvorlage ist nicht lesbar, die Hinweise können nichts über ihre Werte sagen.</summary>
+    /// <summary>true: the company template is not readable, the hints can say nothing about its values.</summary>
     public bool GlobalUnknown => GlobalProblem.Length > 0;
 
-    protected override string EmptyColorNote => GlobalUnknown ? "Ohne Farbe: die der Firmenvorlage." : _global?.AccentColor is { } c ? $"Ohne Farbe: die der Firmenvorlage ({c})." : "Ohne Farbe: die Standardfarben.";
+    protected override string EmptyColorNote => GlobalUnknown ? Tr("Without a color: those of the company template.") : _global?.AccentColor is { } c ? Tr($"Without a color: those of the company template ({c}).") : Tr("Without a color: the default colors.");
 
-    /// <summary>Gespeicherte Überschreibung des Kunden und die globale Vorlage (null: keine oder nicht lesbar).</summary>
+    /// <summary>Stored override of the customer and the global template (null: none or not readable).</summary>
     public void Load(CompanyTemplate? own, CompanyTemplate? global, string? globalProblem)
     {
         _global = global;
@@ -290,7 +293,8 @@ public sealed partial class CustomerCompanyItem : CompanyFieldsItem
             OnPropertyChanged(name);
     }
 
-    /// <summary>Eingaben samt Häkchen als Überschreibung; das Logo setzt der Aufrufer. Leer wird sie beim Speichern zu null.</summary>
+    /// <summary>Inputs including checkboxes as an override; the caller sets the logo. When empty it becomes null on
+    /// saving.</summary>
     public CompanyTemplate ToOverride()
     {
         var t = ToTemplate();
@@ -300,7 +304,8 @@ public sealed partial class CustomerCompanyItem : CompanyFieldsItem
     }
 
     private string GlobalHint(string? value) =>
-        GlobalUnknown ? "Leer: Wert aus der Firmenvorlage (derzeit nicht lesbar)."
-        : string.IsNullOrWhiteSpace(value) ? "Leer: auch in der Firmenvorlage nichts eingetragen."
-        : "Leer: aus der Firmenvorlage – " + string.Join(", ", value.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0));
+        GlobalUnknown ? Tr("Empty: value from the company template (currently not readable).")
+        : string.IsNullOrWhiteSpace(value) ? Tr("Empty: nothing entered in the company template either.")
+        : Tr($"Empty: from the company template – "
+             + $"{string.Join(", ", value.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0))}");
 }

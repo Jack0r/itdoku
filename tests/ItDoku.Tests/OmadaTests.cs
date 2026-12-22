@@ -14,10 +14,10 @@ using ItDoku.Transports.Http;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Omada über die Open API (API-Schlüssel oder Client-ID und Secret) gegen einen nachgebauten Controller: Abbildung ins
-/// gemeinsame WLAN-Modell, keine Geheimnisse in Daten, Hinweisen, Dokument und Audit, Erkennung ohne Zugangsdaten, Token,
-/// Fehlercodes im Rumpf. Nicht lokal testbar: ein echter Controller (ob /api/info ohne Anmeldung antwortet, Form des
-/// Schlüssel-Headers, Antworten bei fehlenden Rechten, Hardware-Controller auf 443).
+/// Omada via the Open API (API key or client ID and secret) against a simulated controller: mapping into the common Wi-Fi
+/// model, no secrets in data, notes, document and audit, detection without credentials, token, error codes in the body. Not
+/// testable locally: a real controller (whether /api/info answers without logon, form of the key header, responses with missing
+/// permissions, hardware controller on 443).
 /// </summary>
 public sealed class OmadaTests
 {
@@ -60,7 +60,7 @@ public sealed class OmadaTests
     private static string DocumentText(CollectorOutput output) =>
         string.Join("\n", UniFiTests.Texts(DocumentBuilder.Build("ZZZ QA", [output], DateTimeOffset.Now).Sections));
 
-    /// <summary>Kein Geheimnis in Daten, Hinweisen, Dokument oder Audit; Gegenprobe: die Antworten enthalten sie.</summary>
+    /// <summary>No secret in data, notes, document or audit; counter-check: the responses contain them.</summary>
     private static void NoSecrets(OmadaFake fake, CollectorOutput output, MemoryAuditSink audit)
     {
         var everything = new StringBuilder()
@@ -91,7 +91,7 @@ public sealed class OmadaTests
         Assert.Equal(("Access Point", "EAP245(EU) v3.0", "192.0.2.21", "02-00-00-00-00-01", "5.1.0", "verbunden", "true"),
             (Str(ap, "type"), Str(ap, "model"), Str(ap, "ip"), Str(ap, "mac"), Str(ap, "firmware"), Str(ap, "state"), Str(ap, "connected")));
         Assert.Equal(("getrennt", "false"), (Str(Named(d, "devices", "ZZZQA Switch"), "state"), Str(Named(d, "devices", "ZZZQA Switch"), "connected")));
-        // Wartet auf Übernahme: kein Ausfall, also kein „verbunden“-Wert.
+        // Waiting for adoption: not an outage, so no "connected" value.
         var router = Named(d, "devices", "ZZZQA Router");
         Assert.Equal(("Gateway", "wartet auf Übernahme", null), (Str(router, "type"), Str(router, "state"), Str(router, "connected")));
 
@@ -111,7 +111,7 @@ public sealed class OmadaTests
         var radius = Named(d, "ssids", "ZZZQA Radius");
         Assert.Equal(("false", "WPA-Enterprise", "true", "2,4 GHz,5 GHz,6 GHz"), (Str(radius, "enabled"), Str(radius, "security"), Str(radius, "hidden"), J(radius["bands"])));
 
-        // Administratoren: nur Name und Rolle, keine E-Mail.
+        // Administrators: only name and role, no email.
         var admin = Assert.Single(d["admins"]!.AsArray())!;
         Assert.Equal(["name", "role"], admin.AsObject().Select(p => p.Key).Order());
         Assert.Equal(("zzzqa-admin", "Master Administrator"), (Str(admin, "name"), Str(admin, "role")));
@@ -124,7 +124,7 @@ public sealed class OmadaTests
         NoSecrets(fake, output, audit);
         Assert.Contains(fake.Responses, r => r.Contains("zzzqa@example.invalid", StringComparison.Ordinal));
 
-        // Erkennung ohne Schlüssel, danach nur mit Schlüssel; nie die Einzelansicht einer SSID, nie ein POST.
+        // Detection without a key, afterwards only with a key; never the detail view of an SSID, never a POST.
         var first = fake.Requests.First();
         Assert.Equal("/api/info", first.Path);
         Assert.DoesNotContain("Authorization", first.Raw, StringComparison.OrdinalIgnoreCase);
@@ -156,7 +156,7 @@ public sealed class OmadaTests
         var d = output.Data["wlan"]!;
         Assert.Equal("Open API (Client-ID und Secret)", Str(d["system"], "api"));
         Assert.Equal(3, d["devices"]!.AsArray().Count);
-        // Die Benutzerliste gibt es nicht mit Client-ID und Secret: keine leere Liste, sondern ein Hinweis.
+        // The user list is not available with client ID and secret: not an empty list, but a note.
         Assert.Null(d["admins"]);
         Assert.Contains(output.Warnings, w => w.StartsWith("Administratoren:", StringComparison.Ordinal));
         NoSecrets(fake, output, audit);
@@ -187,7 +187,7 @@ public sealed class OmadaTests
         var (_, error, _) = await Collect(fake, KeyProfile("AK-zzzqa-falsch"));
         Assert.True(Assert.IsType<AuthenticationFailedException>(error).TargetOnly);
         Assert.Single(fake.Requests, r => r.Path.StartsWith("/openapi/", StringComparison.Ordinal));
-        // Ebenso, wenn der Controller mit 401 statt mit einem Fehlercode antwortet.
+        // Likewise if the controller answers with 401 instead of an error code.
         var http401 = new OmadaFake { Override = (_, _) => TestHttpServer.Response(401, "{}") };
         var (_, error401, _) = await Collect(http401, KeyProfile());
         Assert.True(Assert.IsType<AuthenticationFailedException>(error401).TargetOnly);
@@ -239,7 +239,7 @@ public sealed class OmadaTests
         Assert.Equal(["/api/info"], fake.Requests.Select(r => r.Path));
         Assert.DoesNotContain(fake.Requests, r => r.Raw.Contains(OmadaFake.Key, StringComparison.Ordinal));
 
-        // Gegenprobe: Mit eingetragener Omada-ID liest ITDoku auch ohne /api/info.
+        // Counter-check: with the Omada ID entered, ITDoku reads even without /api/info.
         var listed = new OmadaFake { NoInfo = true };
         var (output, listedError, _) = await Collect(listed, ClientProfile(), "@" + OmadaFake.Id);
         Assert.Null(listedError);
@@ -362,7 +362,7 @@ public sealed class OmadaTests
         Assert.DoesNotContain(fake.Requests, r => r.Path.Contains("/sites/", StringComparison.Ordinal));
     }
 
-    // ---------- Geräteliste und Profile ----------
+    // ---------- Device list and profiles ----------
 
     [Fact]
     public void Listing_with_port_and_omada_id()
@@ -372,7 +372,7 @@ public sealed class OmadaTests
         Assert.Equal(OmadaFake.Id, WlanPlatforms.ControllerId("omada:443@" + OmadaFake.Id));
         Assert.Equal(OmadaFake.Id, WlanPlatforms.ControllerId("omada@" + OmadaFake.Id));
         Assert.Null(WlanPlatforms.ControllerId("omada:443"));
-        // Gegenproben: Kennung nur bei Omada und nur aus Buchstaben und Ziffern.
+        // Counter-checks: identifier only for Omada and only of letters and digits.
         Assert.Null(WlanPlatforms.Parse("unifi@" + OmadaFake.Id));
         Assert.Null(WlanPlatforms.Parse("omada@../x"));
         Assert.Null(WlanPlatforms.Parse("omada@"));
@@ -382,7 +382,7 @@ public sealed class OmadaTests
 
         var t = DeviceList.Apply([], [new NetworkDeviceEntry("192.0.2.7", "omada@" + OmadaFake.Id)]).Single();
         Assert.Equal(OmadaFake.Id, WlanPlatforms.ListedControllerId(t));
-        // Ein späterer Eintrag ohne Kennung nimmt die alte nicht mit.
+        // A later entry without an identifier does not carry over the old one.
         Assert.Null(WlanPlatforms.ListedControllerId(DeviceList.Apply([t], [new NetworkDeviceEntry("192.0.2.7", "omada")]).Single()));
     }
 
@@ -394,7 +394,7 @@ public sealed class OmadaTests
         var collector = new WlanCollector();
         Assert.True(CollectorCatalog.Fits(collector, KeyProfile(), omada));
         Assert.True(CollectorCatalog.Fits(collector, ClientProfile(), omada));
-        // Kein UniFi-Konto oder -Schlüssel an Omada und umgekehrt (Gegenprobe: an ihre eigene Plattform schon).
+        // No UniFi account or key to Omada and vice versa (counter-check: to their own platform, yes).
         Assert.False(CollectorCatalog.Fits(collector, UniFiTests.LoginProfile(), omada));
         Assert.False(CollectorCatalog.Fits(collector, UniFiTests.KeyProfile(), omada));
         Assert.False(CollectorCatalog.Fits(collector, KeyProfile(), unifi));
@@ -406,7 +406,7 @@ public sealed class OmadaTests
     public void Command_line_hint_for_omada_needs_its_key()
     {
         var entries = RunPlanning.ParseNetworkDevices("192.0.2.7=omada:443@" + OmadaFake.Id + " 192.0.2.5=unifi");
-        // Ein WLAN-Konto (--user) deckt UniFi ab, Omada nicht: Dort hilft nur der Schlüssel.
+        // A Wi-Fi account (--user) covers UniFi but not Omada: only the key helps there.
         var hint = Assert.Single(RunPlanning.ListingsWithoutProfile(entries, [], CredentialPurpose.Wlan));
         Assert.StartsWith("192.0.2.7 (TP-Link Omada)", hint, StringComparison.Ordinal);
         Assert.Contains("--wlan-key omada)", hint, StringComparison.Ordinal);
@@ -425,7 +425,7 @@ public sealed class OmadaTests
         Assert.NotNull(CollectorCatalog.ProfileProblem(KeyProfile("zzzqaclient:")));
         Assert.NotNull(CollectorCatalog.ProfileProblem(KeyProfile("zzzqaä")));
         Assert.Contains(ApiKeyPlatforms.All, p => p.Id == "omada" && p.Purpose == CredentialPurpose.Wlan);
-        // Die UniFi-Prüfung bleibt (Gegenprobe: ein UniFi-Schlüssel darf einen Doppelpunkt enthalten).
+        // The UniFi check stays (counter-check: a UniFi key may contain a colon).
         Assert.Null(CollectorCatalog.ProfileProblem(UniFiTests.KeyProfile("zzzqa:unifi")));
     }
 
@@ -436,11 +436,11 @@ public sealed class OmadaTests
         Assert.Throws<ReadOnlyViolationException>(() => new SafeOmadaApi(discovery, KeyProfile(), "127.0.0.1", 8043, null));
         Assert.Throws<ArgumentException>(() => new SafeOmadaApi(Settings(new MemoryAuditSink()), UniFiTests.LoginProfile(), "127.0.0.1", 8043, null));
         Assert.Throws<ArgumentException>(() => new SafeOmadaApi(Settings(new MemoryAuditSink()), KeyProfile(), "127.0.0.1", 8043, "../x"));
-        // Positivkontrolle: mit geprüften Zertifikaten geht es.
+        // Positive control: with verified certificates it works.
         using var ok = new SafeOmadaApi(Settings(new MemoryAuditSink()), KeyProfile(), "127.0.0.1", 8043, OmadaFake.Id);
     }
 
-    // ---------- Befunde aus dem Review ----------
+    // ---------- Findings from the review ----------
 
     private static string Err(int code, string msg) =>
         TestHttpServer.Response(200, JsonSerializer.Serialize(new Dictionary<string, object> { ["errorCode"] = code, ["msg"] = msg }));
@@ -453,7 +453,7 @@ public sealed class OmadaTests
     {
         const string upper = "0A1B2C3D4E5F60718293A4B5C6D7E8F9";
         var entry = Assert.Single(RunPlanning.ParseNetworkDevices("192.0.2.7=OMADA:443@" + upper));
-        // Plattform klein (Gegenprobe), Kennung wie eingegeben.
+        // Platform in lower case (counter-check), identifier as entered.
         Assert.Equal("omada:443@" + upper, entry.Platform);
         Assert.Equal(upper, WlanPlatforms.ControllerId(entry.Platform));
         Assert.Equal("unifi:8443", Assert.Single(RunPlanning.ParseNetworkDevices("192.0.2.5=UniFi:8443")).Platform);
@@ -462,7 +462,7 @@ public sealed class OmadaTests
     [Fact]
     public async Task Device_messages_never_repeat_key_secret_or_token()
     {
-        // Ein Gerät, das den Schlüssel in der Fehlermeldung wiederholt.
+        // A device that repeats the key in its error message.
         var key = new OmadaFake { Override = (p, _) => p.EndsWith("/devices", StringComparison.Ordinal) ? Err(-39999, "bad key " + OmadaFake.Key + " here") : null };
         var (keyOutput, keyError, keyAudit) = await Collect(key, KeyProfile());
         Assert.Null(keyError);
@@ -511,10 +511,10 @@ public sealed class OmadaTests
         var (output, error, _) = await Collect(odd, KeyProfile());
         Assert.Null(error);
         Assert.Contains(output.Warnings, w => w.Contains("unbekannte Sicherheitsart (Typ 1)", StringComparison.Ordinal));
-        // Nur offene und unbekannte SSIDs: kein Hinweis auf die WPA-Version.
+        // Only open and unknown SSIDs: no note about the WPA version.
         Assert.DoesNotContain(output.Warnings, w => w.Contains("WPA-Version", StringComparison.Ordinal));
 
-        // Gegenprobe: die normalen SSIDs (WPA-Personal, -Enterprise) mit WPA-Hinweis und ohne unbekannte Art.
+        // Counter-check: the normal SSIDs (WPA-Personal, -Enterprise) with WPA note and without unknown type.
         var (normal, _, _) = await Collect(new OmadaFake(), KeyProfile());
         Assert.DoesNotContain(normal.Warnings, w => w.Contains("unbekannte Sicherheitsart", StringComparison.Ordinal));
         Assert.Contains(normal.Warnings, w => w.Contains("WPA-Version", StringComparison.Ordinal));
@@ -551,11 +551,11 @@ public sealed class OmadaTests
         Assert.Null(error);
         Assert.Single(fake.Requests, r => r.Path.EndsWith("/devices", StringComparison.Ordinal));
         Assert.Single(output.Data["wlan"]!["devices"]!.AsArray());
-        // result: null heißt „keine“, nicht „nicht lesbar“.
+        // result: null means "none", not "not readable".
         Assert.Empty(output.Data["wlan"]!["radius"]?.AsArray() ?? []);
         Assert.DoesNotContain(output.Warnings, w => w.Contains("RADIUS", StringComparison.Ordinal));
 
-        // „totalRows“ als Text zählt: nennt er mehr, als kommt, ist die Liste unvollständig.
+        // "totalRows" as text counts: if it states more than arrives, the list is incomplete.
         var more = new OmadaFake
         {
             Override = (p, q) => !p.EndsWith("/devices", StringComparison.Ordinal) ? null
@@ -573,7 +573,7 @@ public sealed class OmadaTests
         var fake = new OmadaFake { LyingTotal = true };
         var (output, _, _) = await Collect(fake, KeyProfile());
         Assert.Contains(output.Warnings, w => w.StartsWith("Geräte: Liste nicht vollständig", StringComparison.Ordinal));
-        // Gegenprobe: mit stimmender Gesamtzahl kein Hinweis.
+        // Counter-check: with a matching total, no note.
         var (normal, _, _) = await Collect(new OmadaFake(), KeyProfile());
         Assert.DoesNotContain(normal.Warnings, w => w.Contains("nicht vollständig", StringComparison.Ordinal));
     }
@@ -591,7 +591,7 @@ public sealed class OmadaTests
         Assert.Equal(2, fake.Requests.Count(r => r.Method == "POST"));
         Assert.Equal("zzzqa-omada", Str(output.Data["wlan"]!["system"], "hostname"));
 
-        // Gegenprobe: bleibt es bei 401, nur ein neues Token und nur dieser Abschnitt fehlt (keine Schleife).
+        // Counter-check: if it stays at 401, only one new token and only this section is missing (no loop).
         var always = new OmadaFake { Override = (p, _) => p == "system/setting/controller-status" ? TestHttpServer.Response(401, "{}") : null };
         var (alwaysOutput, alwaysError, _) = await Collect(always, ClientProfile());
         Assert.Null(alwaysError);
@@ -619,7 +619,7 @@ public sealed class OmadaTests
         Assert.Contains("kennt die Omada-ID", Assert.IsType<IOException>(error).Message, StringComparison.Ordinal);
         Assert.Single(fake.Requests, r => r.Method == "POST");
         Assert.DoesNotContain(fake.Requests, r => r.Path.StartsWith("/openapi/v", StringComparison.Ordinal));
-        // Eingetragene und gemeldete Omada-ID weichen ab: Hinweis.
+        // Entered and reported Omada ID differ: note.
         Assert.Contains(output.Warnings, w => w.Contains("weicht von der des Controllers", StringComparison.Ordinal));
     }
 
@@ -674,7 +674,7 @@ public sealed class OmadaTests
         Assert.Null(error);
         var hint = Assert.Single(output.Warnings, w => w.StartsWith("Administratoren:", StringComparison.Ordinal));
         Assert.Contains("API-Schlüssel hat keine Rechte", hint, StringComparison.Ordinal);
-        // Gegenprobe: mit Client-ID und Secret der Hinweis auf „Authorization Code“.
+        // Counter-check: with client ID and secret, the note about "Authorization Code".
         var (client, _, _) = await Collect(new OmadaFake(), ClientProfile());
         Assert.Contains("Authorization Code", Assert.Single(client.Warnings, w => w.StartsWith("Administratoren:", StringComparison.Ordinal)), StringComparison.Ordinal);
     }
@@ -691,7 +691,7 @@ public sealed class OmadaTests
         Assert.Null(deniedError);
         Assert.Contains(deniedOutput.Warnings, w => w.Contains("SSIDs", StringComparison.Ordinal) && w.Contains("nicht lesbar", StringComparison.Ordinal));
 
-        // Dieselbe Gruppe zweimal gemeldet: nur eine Anfrage.
+        // The same group reported twice: only one request.
         var twice = new OmadaFake(version: "5.13.30.8")
         {
             NoV2 = true,

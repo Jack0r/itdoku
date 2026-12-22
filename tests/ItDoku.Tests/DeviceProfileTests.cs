@@ -8,9 +8,9 @@ using ItDoku.Transports.Snmp;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// SNMP-Geräteprofile: Format, Abgleich mit der Freigabe- und Sperrliste der Transport-Schicht, Lesemodi gegen den
-/// <see cref="SnmpTestAgent"/>. Die Objekte der Profile sind gegen MIB-Dateien (LibreNMS-Kopien) geprüft, nicht gegen
-/// echte Geräte; die Werte im Test-Agenten sind erfunden.
+/// SNMP device profiles: format, matching with the allow and deny list of the transport layer, read modes against the
+/// <see cref="SnmpTestAgent"/>. The objects of the profiles are checked against MIB files (LibreNMS copies), not against
+/// real devices; the values in the test agent are invented.
 /// </summary>
 public sealed class DeviceProfileTests
 {
@@ -18,18 +18,18 @@ public sealed class DeviceProfileTests
     private const string SysObjectId = "1.3.6.1.2.1.1.2.0";
     private const string DecoyText = "zzzqa-geheim-koeder";
 
-    // Wörter, die in keinem gelesenen Objektnamen vorkommen dürfen (Kennwörter, Schlüssel, Communities, Skripte).
+    // Words that must not occur in any read object name (passwords, keys, communities, scripts).
     private static readonly string[] ForbiddenWords =
         ["passw", "secret", "communit", "appkey", "licensekey", "privkey", "authkey", "script", "username", "ftpuser"];
 
     private static IEnumerable<string> ObjectNames(DeviceProfile p) =>
         p.Values.Select(v => v.Object).Concat(p.Tables.Select(t => t.Object)).Concat(p.Tables.SelectMany(t => t.Columns.Select(c => c.Object)));
 
-    // „Description“ enthält „script“, ist aber harmlos.
+    // "Description" contains "script" but is harmless.
     private static string? ForbiddenWord(string name) =>
         ForbiddenWords.FirstOrDefault(w => name.Replace("description", "", StringComparison.OrdinalIgnoreCase).Contains(w, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>OIDs numerisch vergleichen (1.10 nach 1.9).</summary>
+    /// <summary>Compare OIDs numerically (1.10 after 1.9).</summary>
     private static int CompareOid(string a, string b)
     {
         var x = a.Split('.').Select(uint.Parse).ToArray();
@@ -54,7 +54,8 @@ public sealed class DeviceProfileTests
             Assert.All(p.Values, v => Assert.EndsWith(".0", v.Oid, StringComparison.Ordinal));
             Assert.All(p.Values.Where(v => v.Key is not null), v => Assert.Contains(v.Key, (string[])["model", "serial", "firmware"]));
             Assert.NotEmpty(p.Match.ObjectIds.Concat(p.Match.ProbeGeneric ? ["generic"] : []));
-            // Allgemeine Kennungen (Net-SNMP) nur über probeGeneric: Als Präfix würden sie ohne Probe jedes Linux-Gerät treffen.
+            // Generic identifiers (Net-SNMP) only via probeGeneric: as a prefix they would hit every Linux device without a
+            // probe.
             Assert.DoesNotContain(p.Match.ObjectIds, o => DeviceProfiles.IsGeneric(o) || o.StartsWith("1.3.6.1.4.1.8072", StringComparison.Ordinal));
         });
     }
@@ -70,7 +71,7 @@ public sealed class DeviceProfileTests
             """;
         Assert.Equal("zzzqa", DeviceProfiles.Parse(valid, "gültig").Vendor);
 
-        // Gegenproben: Tippfehler im Feldnamen, fehlender Lesemodus, unbekannter Modus, walk ohne Anker.
+        // Counter-checks: typo in the field name, missing read mode, unknown mode, walk without an anchor.
         Assert.Throws<InvalidOperationException>(() => DeviceProfiles.Parse(valid.Replace("\"title\"", "\"titel\""), "tippfehler"));
         Assert.Throws<InvalidOperationException>(() => DeviceProfiles.Parse(valid.Replace("\"read\": \"sequence\",", ""), "ohne-modus"));
         Assert.Throws<InvalidOperationException>(() => DeviceProfiles.Parse(valid.Replace("sequence", "bulk"), "modus"));
@@ -82,7 +83,7 @@ public sealed class DeviceProfileTests
     {
         Assert.All(DeviceProfiles.All.SelectMany(p => ObjectNames(p).Select(n => (p.Name, n))),
             x => Assert.True(ForbiddenWord(x.n) is null, $"{x.Name}: {x.n}"));
-        // Gegenprobe: die Prüfung erkennt die bekannten Fälle.
+        // Counter-check: the check detects the known cases.
         Assert.NotNull(ForbiddenWord("sfosDeviceAppKey"));
         Assert.NotNull(ForbiddenWord("mtxrScriptRunOutput"));
         Assert.Null(ForbiddenWord("mtxrGaugeValue"));
@@ -93,12 +94,12 @@ public sealed class DeviceProfileTests
     [Fact]
     public void Shared_object_id_prefixes_are_separated_by_probes()
     {
-        // Zwei Profile mit demselben Präfix: höchstens eines darf ohne Probe sein (das ist dann der Rückfall).
+        // Two profiles with the same prefix: at most one may be without a probe (that is then the fallback).
         var groups = DeviceProfiles.All.SelectMany(p => p.Match.ObjectIds.Select(o => (Oid: o, Profile: p))).GroupBy(x => x.Oid);
         Assert.All(groups, g => Assert.True(g.Count(x => x.Profile.Match.Probe is null) <= 1, $"{g.Key}: mehrere Profile ohne Probe"));
     }
 
-    // ---------- Freigabe und Sperre ----------
+    // ---------- Allow and block ----------
 
     [Fact]
     public void Allowlist_and_profiles_match_in_both_directions()
@@ -107,10 +108,10 @@ public sealed class DeviceProfileTests
         var allowed = SafeSnmp.ProfileRoots.ToHashSet(StringComparer.Ordinal);
 
         Assert.Empty(used.Except(allowed).Where(o => !SafeSnmp.IsAllowed(o)).Order());
-        // Jede Profilfreigabe wird von einem Profil gebraucht (sonst wäre sie eine stille Öffnung).
+        // Every profile allowance is needed by a profile (otherwise it would be a silent opening).
         Assert.Empty(allowed.Except(used).Order());
         Assert.Equal(allowed.Count, SafeSnmp.ProfileRoots.Count);
-        // Gegenprobe: eine nicht freigegebene Herstellerspalte fällt auf.
+        // Counter-check: a vendor column that is not allowed is detected.
         Assert.False(SafeSnmp.IsAllowed("1.3.6.1.4.1.14988.1.1.18.1.1.2"));
     }
 
@@ -121,16 +122,16 @@ public sealed class DeviceProfileTests
         Assert.Contains(all, p => p.Denied.Count > 0);
         Assert.All(all.SelectMany(p => p.Denied.Select(d => (p.Name, d.Oid))),
             x => Assert.True(SafeSnmp.DeniedRoots.Any(r => SafeSnmp.IsUnder(x.Oid, r)), $"{x.Name}: Sperre {x.Oid} fehlt in SafeSnmp"));
-        // Kein Profil liest etwas aus einem gesperrten Baum.
+        // No profile reads anything from a blocked tree.
         Assert.All(all.SelectMany(DeviceProfiles.Oids), o => Assert.DoesNotContain(SafeSnmp.DeniedRoots, r => SafeSnmp.IsUnder(o, r)));
 
-        // Regel: Sperre geht vor Freigabe; Positivkontrolle derselben OID ohne Sperre.
+        // Rule: block takes precedence over allow; positive control of the same OID without block.
         Assert.False(SafeSnmp.IsAllowed("1.3.6.1.4.1.8072.1.3.2.3.1.2.1", ["1.3.6.1.4.1.8072"], ["1.3.6.1.4.1.8072.1.3"]));
         Assert.True(SafeSnmp.IsAllowed("1.3.6.1.4.1.8072.1.3.2.3.1.2.1", ["1.3.6.1.4.1.8072"], []));
         Assert.False(SafeSnmp.IsAllowed("1.3.6.1.4.1.8072.1.3.2.3.1.2.1"));
     }
 
-    /// <summary>Ein Walk-Tabelle ist nur zulässig, wenn ihr Anker dahinter liegt und dazwischen kein gesperrter Baum.</summary>
+    /// <summary>A walk table is only permitted if its anchor lies behind it with no blocked tree in between.</summary>
     private static IEnumerable<string> AnchorProblems(DeviceProfile p, IEnumerable<string> denied)
     {
         foreach (var t in p.Tables.Where(t => t.Read == "walk"))
@@ -149,7 +150,7 @@ public sealed class DeviceProfileTests
     public void Walk_tables_have_a_safe_anchor()
     {
         Assert.All(DeviceProfiles.All, p => Assert.Empty(AnchorProblems(p, SafeSnmp.DeniedRoots)));
-        // Gegenprobe: dasselbe MikroTik-Profil mit einem Anker hinter der Skript-Sperre wird abgelehnt.
+        // Counter-check: the same MikroTik profile with an anchor behind the script block is rejected.
         var mikrotik = DeviceProfiles.All.Single(p => p.Vendor == "MikroTik");
         var walk = mikrotik.Tables.Single(t => t.Read == "walk");
         var far = "1.3.6.1.4.1.14988.1.1.19.0";
@@ -161,7 +162,7 @@ public sealed class DeviceProfileTests
         Assert.Contains(AnchorProblems(bad, SafeSnmp.DeniedRoots), m => m.Contains("1.3.6.1.4.1.14988.1.1.18", StringComparison.Ordinal));
     }
 
-    // ---------- Lesen gegen den Test-Agenten ----------
+    // ---------- Reading against the test agent ----------
 
     private const string Mt = "1.3.6.1.4.1.14988.1.1";
     private const string MtScriptRun = "1.3.6.1.4.1.14988.1.1.18.1.1.2.1";
@@ -173,10 +174,10 @@ public sealed class DeviceProfileTests
             .SetText($"{Mt}.7.9.0", "zzzqa RB5009")
             .SetText($"{Mt}.7.3.0", "ZZZQA-MT1")
             .SetText($"{Mt}.7.4.0", "7.15")
-            // Sensoren mit Lücke im Index (dünn besetzt: deshalb walk)
+            // Sensors with a gap in the index (sparsely populated: hence walk)
             .SetText($"{Mt}.3.100.1.2.1", "zzzqa-temperature").SetInteger($"{Mt}.3.100.1.3.1", 41).SetInteger($"{Mt}.3.100.1.4.1", 1)
             .SetText($"{Mt}.3.100.1.2.17", "zzzqa-fan1").SetInteger($"{Mt}.3.100.1.3.17", 5200).SetInteger($"{Mt}.3.100.1.4.17", 2)
-            // Köder: Lesen dieses Objekts führt auf echten Geräten ein Skript aus.
+            // Decoy: reading this object executes a script on real devices.
             .SetText(MtScriptRun, DecoyText);
         if (anchor) a.SetText($"{Mt}.4.4.0", "7.15.2");
         return a;
@@ -199,9 +200,9 @@ public sealed class DeviceProfileTests
         Assert.Equal(("MikroTik", "zzzqa RB5009", "ZZZQA-MT1"), ((string?)profile["vendor"], (string?)profile["model"], (string?)profile["serial"]));
         var rows = profile["tables"]![0]!["rows"]!.AsArray();
         Assert.Equal(["1", "17"], rows.Select(r => (string?)r!["index"]));
-        // Der Walk ging wirklich hinaus (sonst bewiese das Folgende nichts) …
+        // The walk really went out (otherwise the following would prove nothing) …
         Assert.Contains(agent.Requests, r => r.Oids.Any(o => o.StartsWith($"{Mt}.3.100.1.", StringComparison.Ordinal)));
-        // … und das Skript-Objekt hinter dem Anker hat das Gerät nie hergegeben, auch nicht als Überhang.
+        // … and the device never gave up the script object behind the anchor, not even as overshoot.
         Assert.DoesNotContain(MtScriptRun, agent.Served);
         Assert.DoesNotContain(DecoyText, snmp.ToJsonString(), StringComparison.Ordinal);
     }
@@ -212,7 +213,7 @@ public sealed class DeviceProfileTests
         await using var agent = MikroTik(anchor: false);
         var (snmp, output) = await Read(agent);
 
-        // Profil und Skalare ja, Tabelle nein (mit Hinweis); kein einziger Walk im MikroTik-Baum.
+        // Profile and scalars yes, table no (with a note); not a single walk in the MikroTik tree.
         Assert.Equal("zzzqa RB5009", (string?)snmp["profile"]!["model"]);
         Assert.Empty(snmp["profile"]!["tables"]!.AsArray());
         Assert.Contains(output.Warnings, w => w.Contains("Ankerobjekt", StringComparison.Ordinal));
@@ -228,22 +229,22 @@ public sealed class DeviceProfileTests
         var objectId = profile.Match.ObjectIds[0];
         var agent = SnmpCollectorTests.MinimalAgent().SetOid(SysObjectId, objectId + ".9999");
         if (profile.Match.Probe is { } probe) agent.SetText(probe, "zzzqa");
-        // Drei Zeilen; die zweite Spalte (falls vorhanden) mit Zahlen.
+        // Three rows; the second column (if present) with numbers.
         foreach (var row in new[] { 1, 2, 3 })
             foreach (var c in table.Columns)
                 agent.SetText($"{c.Oid(table)}.{row}", $"zzzqa-{c.Column}-{row}");
-        // Zeile 40: hinter einem ganzen leeren Block, wird nicht mehr gesucht.
+        // Row 40: beyond a whole empty block, is no longer searched.
         agent.SetText($"{table.Columns[0].Oid(table)}.40", "zzzqa-weit");
         await using (agent)
         {
             var (snmp, _) = await Read(agent);
 
-            var read = snmp["profile"]!["tables"]!.AsArray().Single(t => (string?)t!["title"] == table.Title)!;
+            var read = snmp["profile"]!["tables"]!.AsArray().Single(t => (string?)t!["title"] == ItDoku.Core.Texts.Tr(table.Title))!;
             Assert.Equal(["1", "2", "3"], read["rows"]!.AsArray().Select(r => (string?)r!["index"]));
             var entryRequests = agent.Requests.Where(r => r.Oids.Any(o => o.StartsWith(table.Entry + ".", StringComparison.Ordinal))).ToList();
             Assert.NotEmpty(entryRequests);
             Assert.All(entryRequests, r => Assert.Equal(Lextm.SharpSnmpLib.SnmpType.GetRequestPdu, r.PduType));
-            // Gegenprobe: Zeile 40 gäbe es, sie wird aber nicht gesucht.
+            // Counter-check: row 40 would exist, but it is not searched.
             Assert.DoesNotContain(agent.Requests, r => r.Oids.Contains($"{table.Columns[0].Oid(table)}.40"));
         }
     }
@@ -256,21 +257,21 @@ public sealed class DeviceProfileTests
         var table = profile.Tables.First(t => t.Read == "entity");
         var agent = SnmpCollectorTests.MinimalAgent().SetOid(SysObjectId, profile.Match.ObjectIds[0] + ".9999");
         if (profile.Match.Probe is { } probe) agent.SetText(probe, "zzzqa");
-        // ENTITY-MIB: ein Gehäuse (1) und ein Sensor (1005, Klasse 8).
+        // ENTITY-MIB: one chassis (1) and one sensor (1005, class 8).
         const string ent = "1.3.6.1.2.1.47.1.1.1.1";
         agent.SetInteger($"{ent}.5.1", 3).SetInteger($"{ent}.5.1005", 8).SetText($"{ent}.7.1005", "zzzqa-sensor");
         foreach (var c in table.Columns) agent.SetInteger($"{c.Oid(table)}.1005", 1);
-        // Köder: dieselbe Spalte an einem Index, den die ENTITY-MIB nicht kennt, und an einem Port (Klasse 10).
+        // Decoy: the same column at an index that the ENTITY-MIB does not know, and at a port (class 10).
         agent.SetText($"{table.Columns[0].Oid(table)}.7777", DecoyText);
         agent.SetInteger($"{ent}.5.2000", 10).SetText($"{table.Columns[0].Oid(table)}.2000", DecoyText);
         await using (agent)
         {
             var (snmp, _) = await Read(agent);
 
-            var read = snmp["profile"]!["tables"]!.AsArray().Single(t => (string?)t!["title"] == table.Title)!;
+            var read = snmp["profile"]!["tables"]!.AsArray().Single(t => (string?)t!["title"] == ItDoku.Core.Texts.Tr(table.Title))!;
             Assert.Equal(["1005"], read["rows"]!.AsArray().Select(r => (string?)r!["index"]));
             Assert.DoesNotContain(agent.Requests, r => r.Oids.Contains($"{table.Columns[0].Oid(table)}.2000"));
-            // Die Indexliste ist nur ein Zwischenwert.
+            // The index list is only an intermediate value.
             Assert.Null(snmp["entityIndexes"]);
             Assert.DoesNotContain(agent.Requests, r => r.PduType == Lextm.SharpSnmpLib.SnmpType.GetBulkRequestPdu
                                                        && r.Oids.Any(o => o.StartsWith(table.Entry, StringComparison.Ordinal)));
@@ -284,14 +285,14 @@ public sealed class DeviceProfileTests
         var generic = DeviceProfiles.All.Where(p => p.Match.ProbeGeneric && p.Match.Probe is not null).ToList();
         Assert.True(generic.Count >= 2, "mindestens zwei Profile mit allgemeiner Kennung nötig");
 
-        // Die zweite Probe antwortet: dieses Profil.
+        // The second probe answers: this profile.
         await using (var agent = SnmpCollectorTests.MinimalAgent().SetOid(SysObjectId, "1.3.6.1.4.1.8072.3.2.10").SetText(generic[1].Match.Probe!, "zzzqa"))
         {
             var (snmp, _) = await Read(agent);
             Assert.Equal(generic[1].Name, (string?)snmp["profile"]!["name"]);
         }
 
-        // Gegenprobe: Schweigt das Gerät zur ersten Probe, wird nicht weiter geprobt: kein Profil, kein Fehler.
+        // Counter-check: if the device stays silent on the first probe, no further probing: no profile, no error.
         await using (var silent = SnmpCollectorTests.MinimalAgent().SetOid(SysObjectId, "1.3.6.1.4.1.8072.3.2.10").SetText(generic[1].Match.Probe!, "zzzqa"))
         {
             silent.DropOids.Add(generic[0].Match.Probe!);
@@ -306,12 +307,12 @@ public sealed class DeviceProfileTests
     [Fact]
     public async Task A_single_candidate_with_probe_is_still_probed()
     {
-        // Ein Präfix, das nur ein Profil trifft, das aber eine Probe hat (z. B. FASTPATH-OEMs unter 4413).
+        // A prefix that matches only one profile which has a probe (e.g. FASTPATH OEMs under 4413).
         var profile = DeviceProfiles.All.First(p => p.Match.Probe is not null && p.Match.ObjectIds.Count > 0 && p.Values.Count > 0
                                                     && DeviceProfiles.ByObjectId(p.Match.ObjectIds[0] + ".9999").Count == 1);
         var objectId = profile.Match.ObjectIds[0] + ".9999";
 
-        // Gerät kennt den Herstellerbaum nicht: kein Profil, also kein falscher Herstellername.
+        // Device does not know the vendor tree: no profile, so no wrong vendor name.
         await using (var foreign = SnmpCollectorTests.MinimalAgent().SetOid(SysObjectId, objectId))
         {
             var (snmp, _) = await Read(foreign);
@@ -320,14 +321,14 @@ public sealed class DeviceProfileTests
             Assert.Contains(foreign.Requests, r => r.Oids.Contains(profile.Match.Probe!));
         }
 
-        // Positivkontrolle: Probe beantwortet → Profil.
+        // Positive control: probe answered → profile.
         await using (var own = SnmpCollectorTests.MinimalAgent().SetOid(SysObjectId, objectId).SetText(profile.Match.Probe!, "zzzqa"))
         {
             var (snmp, _) = await Read(own);
             Assert.Equal(profile.Name, (string?)snmp["profile"]!["name"]);
         }
 
-        // Schweigt das Gerät zur Probe: kein Profil, und das Gerät gilt nicht als verstummt (keine weitere Abfrage).
+        // If the device stays silent on the probe: no profile, and the device does not count as gone silent (no further query).
         await using (var silent = SnmpCollectorTests.MinimalAgent().SetOid(SysObjectId, objectId).SetText(profile.Values[0].Oid, "zzzqa-wert"))
         {
             silent.DropOids.Add(profile.Match.Probe!);
@@ -342,7 +343,7 @@ public sealed class DeviceProfileTests
     [Fact]
     public async Task A_silent_probe_on_a_shared_prefix_gives_no_profile()
     {
-        // 10002.1 teilen sich airOS, EdgeOS und UniFi, alle mit Probe.
+        // 10002.1 is shared by airOS, EdgeOS and UniFi, all with a probe.
         const string objectId = "1.3.6.1.4.1.10002.1.9999";
         var candidates = DeviceProfiles.ByObjectId(objectId);
         Assert.True(candidates.Count(c => c.Match.Probe is not null) >= 2);
@@ -352,11 +353,11 @@ public sealed class DeviceProfileTests
             silent.DropOids.Add(candidates[0].Match.Probe!);
             foreach (var v in candidates.SelectMany(c => c.Values)) silent.SetText(v.Oid, "zzzqa");
             var (snmp, _) = await Read(silent);
-            // Die Reihenfolge entscheidet nicht über den Herstellernamen.
+            // The order does not decide the vendor name.
             Assert.Null(snmp["profile"]);
         }
 
-        // Positivkontrolle: Die zweite Probe beantwortet (die erste kennt das Gerät nicht) → das zweite Profil.
+        // Positive control: the second probe is answered (the device does not know the first) → the second profile.
         await using (var second = SnmpCollectorTests.MinimalAgent().SetOid(SysObjectId, objectId).SetText(candidates[1].Match.Probe!, "zzzqa"))
         {
             var (snmp, _) = await Read(second);
@@ -368,20 +369,20 @@ public sealed class DeviceProfileTests
     public async Task Sequence_starts_find_stack_members_counted_by_thousands()
     {
         var cisco = DeviceProfiles.All.Single(p => p.Vendor == "Cisco");
-        var temp = cisco.Tables.Single(t => t.Title == "Temperatur");
+        var temp = cisco.Tables.Single(t => t.Title == "Temperature");
         Assert.Contains(1000, temp.Starts!);
         var descr = temp.Columns[0].Oid(temp);
         await using var agent = SnmpCollectorTests.MinimalAgent().SetOid(SysObjectId, "1.3.6.1.4.1.9.1.2695")
             .SetText($"{descr}.1005", "zzzqa Mitglied 1").SetText($"{descr}.2005", "zzzqa Mitglied 2")
-            // Hinter einem ganzen leeren Block: wird nicht mehr gesucht.
+            // Beyond a whole empty block: is no longer searched.
             .SetText($"{descr}.1020", "zzzqa-weit");
         var (snmp, _) = await Read(agent);
 
         var read = snmp["profile"]!["tables"]!.AsArray().Single(t => (string?)t!["title"] == "Temperatur")!;
         Assert.Equal(["1005", "2005"], read["rows"]!.AsArray().Select(r => (string?)r!["index"]));
-        // Gefunden über die Startwerte, nicht durch Weiterzählen: Der Block ab 0 blieb leer und endete dort.
+        // Found via the start values, not by counting on: the block from 0 stayed empty and ended there.
         Assert.DoesNotContain(agent.Requests, r => r.Oids.Contains($"{descr}.8"));
-        // Gegenprobe: 1020 liegt hinter einem ganz leeren Block und wird nie gefragt.
+        // Counter-check: 1020 lies beyond a completely empty block and is never requested.
         Assert.DoesNotContain(agent.Requests, r => r.Oids.Contains($"{descr}.1020"));
     }
 
@@ -412,9 +413,9 @@ public sealed class DeviceProfileTests
         Assert.Equal("2 GB", (string?)built["values"]![0]!["value"]);
         var row = built["tables"]![0]!["rows"]![0]!["cells"]!.AsArray().Select(c => (string?)c).ToList();
         Assert.Equal("7,3 TB", row[2]);
-        // Großschreibung egal; die Namensspalte ist eine Nummer und bekommt ihre Überschrift.
+        // Case does not matter; the name column is a number and gets its heading.
         Assert.Equal(["Platten Platte 3: Zustand „WARNING“"], built["deviceProblems"]!.AsArray().Select(n => (string?)n));
-        // Gegenprobe: „Good“ ist kein Problem; ohne Format bliebe es die Rohzahl.
+        // Counter-check: "Good" is not a problem; without the format it would stay the raw number.
         var raw = ProfileReader.Build(profile with { Values = [profile.Values[0] with { Format = null }] }, values, tables);
         Assert.Equal("2097152", (string?)raw["values"]![0]!["value"]);
     }
@@ -446,7 +447,7 @@ public sealed class DeviceProfileTests
     [Fact]
     public async Task A_device_falling_silent_keeps_what_was_read_and_shows_the_hint()
     {
-        // Synology: Eckdaten gelesen, dann verstummt das Gerät bei der Plattentabelle.
+        // Synology: key data read, then the device goes silent at the disk table.
         const string syno = "1.3.6.1.4.1.6574";
         static SnmpTestAgent Nas() => SnmpCollectorTests.MinimalAgent()
             .SetOid(SysObjectId, "1.3.6.1.4.1.8072.3.2.10")
@@ -464,7 +465,7 @@ public sealed class DeviceProfileTests
         Assert.Contains(section.Subsections, s => s.Title == "Hinweise zur Abfrage");
         Assert.Contains("zzzqa DS923+", Text(section), StringComparison.Ordinal);
 
-        // Gegenprobe: dasselbe Gerät ohne Aussetzer liest die Platte und hat keine Hinweise.
+        // Counter-check: the same device without a dropout reads the disk and has no notes.
         await using var fine = Nas();
         var (okSnmp, okOutput) = await Read(fine);
         Assert.Empty(okOutput.Errors);
@@ -473,7 +474,7 @@ public sealed class DeviceProfileTests
         Assert.Equal(okOutput.Warnings.Count > 0, okSection.Subsections.Any(s => s.Title == "Hinweise zur Abfrage"));
     }
 
-    // ---------- Dokument ----------
+    // ---------- Document ----------
 
     internal static string Text(Section s) =>
         string.Join(Environment.NewLine, s.Blocks.Select(b => b switch
@@ -495,7 +496,7 @@ public sealed class DeviceProfileTests
         Assert.Contains("zzzqa-fan1", text, StringComparison.Ordinal);
         Assert.DoesNotContain("Profil fehlt", text, StringComparison.Ordinal);
 
-        // Gegenprobe: unbekannter Hersteller → „Profil fehlt“.
+        // Counter-check: unknown vendor → "Profile missing".
         await using var unknown = SnmpCollectorTests.MinimalAgent().SetOid(SysObjectId, "1.3.6.1.4.1.99999.1");
         var (_, other) = await Read(unknown);
         var otherText = Text(DocumentBuilder.Build("ZZZ QA Kunde", [other], DateTimeOffset.Now).Sections.Single(s => s.Title == "Netzwerkgeräte (SNMP)"));

@@ -6,22 +6,23 @@ using DocumentFormat.OpenXml.Spreadsheet;
 
 namespace ItDoku.Tests.Support;
 
-/// <summary>Ein Blatt für <see cref="XlsxBuilder"/>: Überschriften und Zeilen; ohne Zellbezüge, wenn <paramref name="NoReferences"/>.</summary>
+/// <summary>A sheet for <see cref="XlsxBuilder"/>: headings and rows; without cell references if <paramref
+/// name="NoReferences"/>.</summary>
 internal sealed record XlsxSheet(string Name, string[] Header, List<object?[]> Rows, bool NoReferences = false);
 
-/// <summary>Text als Inline-Zelle (statt in der gemeinsamen Textliste), wie ihn manche Werkzeuge schreiben.</summary>
+/// <summary>Text as an inline cell (instead of in the shared string table), as some tools write it.</summary>
 internal sealed record Inline(string Text);
 
-/// <summary>Wert an einer bestimmten Spalte (nullbasiert) statt an seiner Position in der Zeile, für dünn besetzte Zeilen.</summary>
+/// <summary>Value at a specific column (zero-based) instead of at its position in the row, for sparse rows.</summary>
 internal sealed record At(int Column, object Value);
 
 /// <summary>
-/// Schreibt eine kleine xlsx-Datei für Tests. Text kommt in die gemeinsame Textliste (wie bei RVTools und Excel),
-/// Zahlen und Datumswerte (als Excel-Zahl) als Zahlenzellen, bool als Wahrheitswert-Zelle.
+/// Writes a small xlsx file for tests. Text goes into the shared string table (as with RVTools and Excel), numbers and dates
+/// (as Excel numbers) as number cells, bool as a boolean cell.
 /// </summary>
 internal static class XlsxBuilder
 {
-    /// <param name="danglingSheet">Name eines zusätzlichen Blatts, dessen Verweis ins Leere zeigt (präparierte Datei).</param>
+    /// <param name="danglingSheet">Name of an additional sheet whose reference points nowhere (crafted file).</param>
     public static void Write(string path, DateTime? created, XlsxSheet[] sheets, string? danglingSheet = null)
     {
         using var doc = SpreadsheetDocument.Create(path, SpreadsheetDocumentType.Workbook);
@@ -93,7 +94,7 @@ internal static class XlsxBuilder
         sst.SharedStringTable = new SharedStringTable(strings.Select(s => new SharedStringItem(new Text(s) { Space = SpaceProcessingModeValues.Preserve })));
     }
 
-    /// <summary>Ersetzt den Text eines Teils im Archiv (für präparierte Dateien, die das SDK nicht schreiben würde).</summary>
+    /// <summary>Replaces the text of a part in the archive (for crafted files the SDK would not write).</summary>
     public static void Patch(string path, string entryName, Func<string, string> change)
     {
         using var zip = ZipFile.Open(path, ZipArchiveMode.Update);
@@ -105,7 +106,7 @@ internal static class XlsxBuilder
         writer.Write(change(text));
     }
 
-    /// <summary>Fügt dem Archiv einen Teil hinzu.</summary>
+    /// <summary>Adds a part to the archive.</summary>
     public static void Add(string path, string entryName, string content)
     {
         using var zip = ZipFile.Open(path, ZipArchiveMode.Update);
@@ -113,7 +114,7 @@ internal static class XlsxBuilder
         writer.Write(content);
     }
 
-    /// <summary>Pfad des ersten Tabellenblatts mit diesem Namen im Archiv (z. B. xl/worksheets/sheet3.xml).</summary>
+    /// <summary>Path of the first worksheet with this name in the archive (e.g. xl/worksheets/sheet3.xml).</summary>
     public static string SheetEntry(string path, string sheetName)
     {
         using var doc = SpreadsheetDocument.Open(path, false);

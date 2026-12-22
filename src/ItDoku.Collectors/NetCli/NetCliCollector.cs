@@ -10,17 +10,17 @@ using ItDoku.Transports.Ssh;
 namespace ItDoku.Collectors.NetCli;
 
 /// <summary>
-/// Switches und Router per SSH-CLI (Cisco IOS/IOS-XE, Aruba-CX, ProCurve/ArubaOS-Switch, HPE Comware, Dell OS10).
-/// Nur Profile mit dem Zweck „Nur Netzwerkgeräte (SSH)“. Welche Plattform ein Ziel hat, entscheidet die Projektliste, SNMP
-/// oder ein eindeutiger SSH-Banner; ohne Treffer wird das Ziel nicht angefragt. Gesendet werden nur die festen Befehle der
-/// Plattform (<see cref="NetPlatform.Commands"/>); die Konfiguration wird sofort geschwärzt (<see cref="ConfigRedactor"/>).
+/// Switches and routers via SSH CLI (Cisco IOS/IOS-XE, Aruba CX, ProCurve/ArubaOS-Switch, HPE Comware, Dell OS10).
+/// Only profiles with the purpose "Network devices only (SSH)". The project list, SNMP or an unambiguous SSH banner decides
+/// which platform a target has; without a match the target is not contacted. Only the fixed commands of the platform are sent
+/// (<see cref="NetPlatform.Commands"/>); the configuration is redacted immediately (<see cref="ConfigRedactor"/>).
 /// </summary>
 public sealed class NetCliCollector : ICollector
 {
     public const int Port = 22;
 
     public string Name => "netcli";
-    public string DisplayName => "Netzwerkgerät (SSH-CLI)";
+    public string DisplayName => Tr("Network device (SSH CLI)");
     public CollectorCategory Category => CollectorCategory.Network;
     public CredentialPurpose Purpose => CredentialPurpose.Network;
     public IReadOnlySet<CredentialKind> CredentialKinds { get; } = new HashSet<CredentialKind> { CredentialKind.UserPassword, CredentialKind.SshKey };
@@ -32,54 +32,58 @@ public sealed class NetCliCollector : ICollector
         && !target.Fingerprints.ContainsKey(VsphereFingerprints.ApiType)
         && !target.Fingerprints.ContainsKey(ProxmoxFingerprints.Server);
 
-    /// <summary>Nur ausdrücklich für Netzwerkgeräte angelegte Profile (kein „alle Systeme“, kein Linux-Profil).</summary>
+    /// <summary>Only profiles explicitly created for network devices (no "all systems", no Linux profile).</summary>
     public bool Accepts(CredentialProfile profile) => profile.Purpose == CredentialPurpose.Network;
 
-    /// <summary>Schlüssel vor Kennwörtern (wie bei Linux).</summary>
+    /// <summary>Keys before passwords (as for Linux).</summary>
     public IEnumerable<CredentialProfile> Order(IEnumerable<CredentialProfile> profiles) =>
         profiles.OrderBy(p => p.Kind == CredentialKind.SshKey ? 0 : 1);
 
-    /// <summary>TACACS+/RADIUS sperren Konten wie ein Server: nach einer Ablehnung an diesem Gerät kein weiteres Profil.</summary>
+    /// <summary>TACACS+/RADIUS lock accounts like a server: after a rejection, no further profile on this device.</summary>
     public bool StopAfterRejection => true;
 
-    /// <summary>Nach SNMP: Dessen Kennung entscheidet über die Plattform von Geräten ohne eindeutigen Banner.</summary>
+    /// <summary>After SNMP: its identifier decides the platform of devices without an unambiguous banner.</summary>
     public string? RunsAfter => "snmp";
 
     public string? SkipReason(Target target, RunShared shared) =>
         target.Fingerprint(Firewall.FirewallPlatforms.ListedFingerprint) is not null
-            ? "als Firewall eingetragen (wird über ihre API gelesen)"
+            ? Tr("listed as a firewall (read via its API)")
             : target.Fingerprint(NetPlatforms.ListedFingerprint) is null
         && StorageCli.StoragePlatforms.Detect(target, shared.Published(StorageCli.StoragePlatforms.SnmpPublishedKey)) is { } storage
-            ? $"Speichersystem ({storage.Platform.Name}): wird über die Speicher-CLI gelesen"
+            ? Tr($"Storage system ({storage.Platform.Name}): read via the storage CLI")
             : NetPlatforms.Detect(target, shared.Published(NetPlatforms.SnmpPublishedKey)) is null
-                ? "kein unterstütztes Netzwerkgerät erkannt (Projektliste, SNMP oder SSH-Banner)"
+                ? Tr("no supported network device detected (project list, SNMP or SSH banner)")
                 : null;
 
     public async Task CollectAsync(CollectContext ctx, CancellationToken ct)
     {
-        var credential = ctx.Credential ?? throw new InvalidOperationException("Netzwerkgeräte brauchen ein Profil mit dem Zweck „Nur Netzwerkgeräte“.");
+        var credential = ctx.Credential ?? throw new InvalidOperationException(Tr("Network devices need a profile with the purpose \"Network "
+                                                                         + "devices only\"."));
         var (platform, source) = NetPlatforms.Detect(ctx.Target, ctx.Published(NetPlatforms.SnmpPublishedKey))
-                                 ?? throw new InvalidOperationException("Plattform nicht erkannt");
-        ctx.Step($"SSH-Verbindung ({platform.Name})");
+                                 ?? throw new InvalidOperationException(Tr("Platform not detected"));
+        ctx.Step(Tr($"SSH connection ({platform.Name})"));
         using var ssh = await SafeSsh.ConnectAsync(ctx.Transport, ctx.Target.Address, Port, credential,
             SshCommandPolicy.Compile(platform.AllowPatterns), ctx.Transport.SshHostKeys, ct).ConfigureAwait(false);
         if (ssh.HostKeyKnown) ctx.MarkAuthenticated();
         else ctx.MarkLoginAccepted();
 
-        // Das enable-Kennwort nur an Geräte, die eingetragen sind oder deren Host-Schlüssel aus einem früheren Lauf bekannt
-        // ist: Banner und SNMP-Kennung liefert das Gerät selbst, ein nachgeahmter „Cisco“ bekäme es sonst beim ersten Kontakt.
+        // The enable password only goes to devices that are listed or whose host key is known from an earlier run: the device
+        // itself supplies banner and SNMP identifier, so a fake "Cisco" would otherwise get it on first contact.
         var enableTrusted = source == NetPlatforms.SourceListed || ssh.HostKeyKnown;
         await ReadAsync(ctx, platform, source, credential, enableTrusted, ssh.HostKeyFingerprint ?? "", c => ssh.OpenDeviceShellAsync(c), ct).ConfigureAwait(false);
     }
 
-    /// <summary>Höchstens so viele abgelehnte enable-Versuche je Profil und Lauf (TACACS+/RADIUS zählen Fehlversuche, sperren, alarmieren).</summary>
+    /// <summary>At most this many rejected enable attempts per profile and run (TACACS+/RADIUS count failed attempts, lock,
+    /// raise alarms).</summary>
     internal const int MaxEnableRejections = 2;
 
     internal const string EnableRejectedKey = "netcli.enable-rejected";
 
-    /// <summary>Alles nach der Anmeldung: Shell, enable, Befehle, Konfiguration. Eigene Methode, damit Tests ein Gerät nachspielen.</summary>
-    /// <param name="enableTrusted">Ob das enable-Kennwort an dieses Gerät darf (eingetragen oder Host-Schlüssel bekannt).</param>
-    /// <param name="hostKey">Fingerabdruck des Host-Schlüssels: Gleiche Seriennummer allein macht zwei Adressen nicht zu einem Gerät.</param>
+    /// <summary>Everything after logon: shell, enable, commands, configuration. A separate method so that tests can simulate a
+    /// device.</summary>
+    /// <param name="enableTrusted">Whether the enable password may go to this device (listed or host key known).</param>
+    /// <param name="hostKey">Fingerprint of the host key: the same serial number alone does not make two addresses one
+    /// device.</param>
     internal static async Task ReadAsync(CollectContext ctx, NetPlatform platform, string source, CredentialProfile credential, bool enableTrusted,
         string hostKey, Func<CancellationToken, Task<DeviceShell>> openShell, CancellationToken ct)
     {
@@ -88,18 +92,20 @@ public sealed class NetCliCollector : ICollector
         {
             string enable;
             var rejections = ctx.Published(EnableRejectedKey).Keys.Count(k => k.EndsWith("|" + credential.Name, StringComparison.Ordinal));
-            if (shell.Privileged || platform.Id == NetPlatforms.Comware) enable = "nicht nötig";
-            else if (!platform.SupportsEnable || !credential.HasEnableSecret) enable = "nicht verwendet";
+            if (shell.Privileged || platform.Id == NetPlatforms.Comware) enable = Tr("not needed");
+            else if (!platform.SupportsEnable || !credential.HasEnableSecret) enable = Tr("not used");
             else if (!enableTrusted)
             {
-                enable = "nicht gesendet";
-                ctx.Output.Warnings.Add("enable-Kennwort nicht gesendet: Gerät nur über SSH-Banner bzw. SNMP erkannt und Host-Schlüssel neu. "
-                                        + "Gerät in die Liste der Netzwerkgeräte eintragen oder den Lauf wiederholen (Host-Schlüssel dann bekannt).");
+                enable = Tr("not sent");
+                ctx.Output.Warnings.Add(Tr("enable password not sent: device detected only via SSH banner or SNMP and the host key "
+                                           + "is new. Add the device to the list of network devices or repeat the run (the host key is "
+                                           + "then known)."));
             }
             else if (rejections >= MaxEnableRejections)
             {
-                enable = "nicht versucht";
-                ctx.Output.Warnings.Add($"enable-Kennwort von „{credential.Name}“ an {rejections} Geräten abgelehnt; hier nicht mehr versucht (Kontosperre).");
+                enable = Tr("not attempted");
+                ctx.Output.Warnings.Add(Tr($"enable password of \"{credential.Name}\" rejected on {rejections} devices; not tried "
+                                           + $"again here (account lockout)."));
             }
             else
             {
@@ -107,10 +113,11 @@ public sealed class NetCliCollector : ICollector
                 if (await shell.EnableAsync(credential.RevealEnableSecret, ct).ConfigureAwait(false)) enable = "ok";
                 else
                 {
-                    // Die Abfrage steht womöglich noch offen: Sitzung schließen und ohne enable neu beginnen.
-                    enable = "abgelehnt";
+                    // The query may still be open: close the session and start again without enable.
+                    enable = Tr("rejected");
                     ctx.Publish(EnableRejectedKey, ctx.Target.Address + "|" + credential.Name);
-                    ctx.Output.Warnings.Add("enable-Kennwort abgelehnt; ohne privilegierte Stufe gelesen (Konfiguration fehlt dann meist).");
+                    ctx.Output.Warnings.Add(Tr("enable password rejected; read without privileged level (the configuration is then "
+                                               + "usually missing)."));
                     shell.Dispose();
                     shell = await openShell(ct).ConfigureAwait(false);
                 }
@@ -125,10 +132,11 @@ public sealed class NetCliCollector : ICollector
                 ctx.Step(read.Command);
                 var text = await shell.RunAsync(read.Command, ct).ConfigureAwait(false);
                 if (!IsRejected(text)) outputs[read.Key] = text;
-                else if (!read.Optional) ctx.Output.Warnings.Add($"„{read.Command}“ nicht ausgeführt (Rechte oder Befehl unbekannt).");
+                else if (!read.Optional) ctx.Output.Warnings.Add(Tr($"\"{read.Command}\" not executed (permissions or unknown "
+                                                                    + $"command)."));
             }
 
-            // Mehrere Adressen desselben Geräts nur einmal lesen und dokumentieren.
+            // Read and document several addresses of the same device only once.
             var identity = NetCliParser.Parse(platform, outputs, null, shell.Prompt)["system"];
             var key = "netcli:" + (Str(identity, "serial") ?? Str(identity, "baseMac") ?? ctx.Target.Address) + "|" + hostKey;
             var read2 = await ctx.OnceAsync(key, async () =>
@@ -138,10 +146,11 @@ public sealed class NetCliCollector : ICollector
                 var redactions = 0;
                 var raw = await shell.RunAsync(platform.ConfigCommand, ct).ConfigureAwait(false);
                 if (IsRejected(raw) || raw.Split('\n').Length < 5)
-                    ctx.Output.Warnings.Add("Konfiguration nicht lesbar (das Konto braucht die privilegierte Stufe bzw. Leserechte auf die Konfiguration).");
+                    ctx.Output.Warnings.Add(Tr("Configuration not readable (the account needs the privileged level or read "
+                                               + "permissions on the configuration)."));
                 else
                     (redacted, redactions) = ConfigRedactor.Redact(raw);
-                raw = null; // nur noch die geschwärzte Fassung weiterreichen
+                raw = null; // only pass on the redacted version from here on
 
                 var data = NetCliParser.Parse(platform, outputs, redacted, shell.Prompt);
                 data["platform"] = platform.Id;
@@ -159,8 +168,8 @@ public sealed class NetCliCollector : ICollector
                         ["redactions"] = redactions,
                     };
                 ctx.Output.Data["netcli"] = data;
-                // Ein WLAN-Controller zusätzlich im gemeinsamen WLAN-Modell (Kapitel WLAN-Controller).
-                // Ein unerwartetes Format kostet nur den WLAN-Teil, nicht das Gerät im Kapitel Netzwerkgeräte.
+                // A WLAN controller additionally in the common WLAN model (chapter WLAN controllers).
+                // An unexpected format costs only the WLAN part, not the device in the Network devices chapter.
                 if (platform.Id == NetPlatforms.Cisco9800Cli)
                 {
                     try
@@ -170,7 +179,8 @@ public sealed class NetCliCollector : ICollector
                     catch (Exception ex) when (ex is FormatException or OverflowException or ArgumentException or InvalidOperationException
                         or KeyNotFoundException or IndexOutOfRangeException)
                     {
-                        ctx.Output.Warnings.Add($"WLAN-Teil nicht auswertbar ({ex.GetType().Name}); der Controller steht nur unter Netzwerkgeräte.");
+                        ctx.Output.Warnings.Add(Tr($"WLAN part could not be evaluated ({ex.GetType().Name}); the controller is listed "
+                                                   + $"only under network devices."));
                     }
                 }
                 ctx.Publish(ReadByKey, key, replace: true);
@@ -178,10 +188,10 @@ public sealed class NetCliCollector : ICollector
             }).ConfigureAwait(false);
             if (!read2)
             {
-                var reader = ctx.Published(ReadByKey).GetValueOrDefault(key) ?? "eine andere Adresse";
+                var reader = ctx.Published(ReadByKey).GetValueOrDefault(key) ?? Tr("another address");
                 ctx.Output.Data.Clear();
                 ctx.Output.Status = CollectStatus.Covered;
-                ctx.Output.Warnings.Add($"Wird über {reader} dokumentiert (gleiches Gerät)");
+                ctx.Output.Warnings.Add(Tr($"Documented via {reader} (same device)"));
             }
         }
         finally
@@ -192,7 +202,8 @@ public sealed class NetCliCollector : ICollector
 
     internal const string ReadByKey = "netcli.read-by";
 
-    /// <summary>Typische Ablehnungen: Cisco/Dell „% Invalid input“, „% Authorization failed“, ProCurve „Invalid input“, Comware „% Unrecognized command“.</summary>
+    /// <summary>Typical rejections: Cisco/Dell "% Invalid input", "% Authorization failed", ProCurve "Invalid input", Comware
+    /// "% Unrecognized command".</summary>
     internal static bool IsRejected(string output)
     {
         var head = output.Length > 400 ? output[..400] : output;

@@ -6,10 +6,9 @@ using ItDoku.Core;
 namespace ItDoku.Transports.Windows;
 
 /// <summary>
-/// Führt ein mitgeliefertes, lesendes PowerShell-Skript auf einem Windows-Zielsystem aus
-/// (WinRM, Kerberos/Negotiate, ohne Proxy). Das Skript läuft auf dem Ziel im Endpunkt
-/// "Microsoft.PowerShell" (Windows PowerShell 5.1) und liefert JSON als Text zurück.
-/// Für Tests ohne WinRM kann es auch lokal laufen.
+/// Runs a shipped read-only PowerShell script on a Windows target system (WinRM, Kerberos/Negotiate, without proxy). The script
+/// runs on the target in the endpoint "Microsoft.PowerShell" (Windows PowerShell 5.1) and returns JSON as text.
+/// For tests without WinRM it can also run locally.
 /// </summary>
 public static class SafePsRemoting
 {
@@ -18,12 +17,12 @@ public static class SafePsRemoting
     public static async Task<ScriptResult> RunAsync(TransportSettings ctx, string computer, RemoteScript script, CredentialProfile? credential, CancellationToken ct)
     {
         AuthErrors.EnsureUsable(credential);
-        // Zweite Verteidigungslinie: Auch eingebettete Skripte werden vor jeder Ausführung geprüft.
+        // Second line of defense: embedded scripts are also checked before every execution.
         var problems = ScriptSafety.Analyze(script.Text);
         if (problems.Count > 0)
         {
-            ctx.Audit.Record(computer, "PS-Remoting", $"Skript {script.Name}", "blockiert", string.Join("; ", problems));
-            throw new ReadOnlyViolationException($"Skript {script.Name} ist nicht rein lesend: {string.Join("; ", problems)}");
+            ctx.Audit.Record(computer, "PS-Remoting", Tr($"Script {script.Name}"), Tr("blocked"), string.Join("; ", problems));
+            throw new ReadOnlyViolationException(Tr($"Script {script.Name} is not strictly read-only: {string.Join("; ", problems)}"));
         }
 
         Runspace runspace;
@@ -58,14 +57,14 @@ public static class SafePsRemoting
             }
             catch (Exception ex) when (AuthErrors.IsAuthFailure(ex))
             {
-                ctx.Audit.Record(computer, "PS-Remoting", $"Skript {script.Name}", "Anmeldung abgelehnt");
+                ctx.Audit.Record(computer, "PS-Remoting", Tr($"Script {script.Name}"), Tr("Logon rejected"));
                 throw AuthErrors.Fail(credential, computer, "WinRM", ex);
             }
 
             using var ps = PowerShell.Create();
             ps.Runspace = runspace;
             ps.AddScript(script.Text);
-            // BeginStop statt Stop: Stop() blockiert den Thread, der den Abbruch auslöst (z. B. Strg+C).
+            // BeginStop instead of Stop: Stop() blocks the thread that triggers the cancellation (e.g. Ctrl+C).
             using var reg = ct.Register(() => ps.BeginStop(null, null));
             try
             {
@@ -74,14 +73,14 @@ public static class SafePsRemoting
                 var warnings = ps.Streams.Error.Select(e => e.ToString())
                     .Concat(ps.Streams.Warning.Select(w => w.Message))
                     .ToArray();
-                ctx.Audit.Record(computer, "PS-Remoting", $"Skript {script.Name}", warnings.Length == 0 ? "ok" : $"ok, {warnings.Length} Hinweise",
+                ctx.Audit.Record(computer, "PS-Remoting", Tr($"Script {script.Name}"), warnings.Length == 0 ? "ok" : Tr($"ok, {warnings.Length} warnings"),
                     $"SHA256 {script.Sha256}");
                 return new ScriptResult(json, warnings);
             }
             catch (Exception ex)
             {
-                ctx.Audit.Record(computer, "PS-Remoting", $"Skript {script.Name}", ct.IsCancellationRequested ? "abgebrochen" : "Fehler", ex.GetType().Name);
-                // Ein gestoppter Pipeline-Lauf wirft PipelineStoppedException; als Abbruch weitergeben.
+                ctx.Audit.Record(computer, "PS-Remoting", Tr($"Script {script.Name}"), ct.IsCancellationRequested ? Tr("aborted") : Tr("Error"), ex.GetType().Name);
+                // A stopped pipeline run throws PipelineStoppedException; pass it on as a cancellation.
                 ct.ThrowIfCancellationRequested();
                 throw;
             }

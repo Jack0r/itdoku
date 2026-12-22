@@ -6,28 +6,27 @@ using ItDoku.Transports.Snmp;
 namespace ItDoku.Collectors.Snmp;
 
 /// <summary>
-/// Wählt das Geräteprofil (<see cref="DeviceProfiles"/>) und liest dessen herstellereigene Objekte. Ergebnis unter
-/// „profile“: Eckdaten (Modell, Seriennummer, Firmware), weitere Werte und Tabellen als fertige Texte, dazu was das Gerät
-/// selbst als Problem meldet. Ohne passendes Profil bleibt es bei den Standard-MIBs („Profil fehlt“ im Dokument).
+/// Selects the device profile (<see cref="DeviceProfiles"/>) and reads its vendor-specific objects. Result under "profile": key
+/// data (model, serial number, firmware), further values and tables as ready-made texts, plus what the device itself reports as
+/// a problem. Without a matching profile only the standard MIBs are used ("profile missing" in the document).
 /// </summary>
 internal static class ProfileReader
 {
-    private static readonly CultureInfo De = CultureInfo.GetCultureInfo("de-DE");
 
-    /// <summary>Objekte je GET bei Einzelabfragen: Antworten mit Modelltexten bleiben so unter einem UDP-Paket.</summary>
+    /// <summary>Objects per GET for single queries: responses with model texts thus stay below one UDP packet.</summary>
     internal const int ValuesPerGet = 16;
 
-    /// <summary>Zeilen je Block beim Lesen in Folge; ein ganz leerer Block beendet die Tabelle.</summary>
+    /// <summary>Rows per block when reading in sequence; a completely empty block ends the table.</summary>
     internal const int SequenceBlock = 8;
 
     /// <summary>
-    /// Profil zum Gerät nach sysObjectID; bei allgemeiner Kennung (Net-SNMP) die Profile mit <c>probeGeneric</c>.
-    /// Hat ein Kandidat eine Probe, wird sie immer gefragt, auch wenn er der einzige ist: Präfixe wie 4413 (FASTPATH)
-    /// melden mehrere Hersteller, und Geräte ohne den Herstellerbaum bekämen sonst ein leeres Profil mit falschem
-    /// Herstellernamen. Antwortet das Gerät klar mit „gibt es nicht“, passt der Kandidat nicht. Schweigt es zur Probe,
-    /// wird nicht weiter geprobt (jede stumme Probe kostet zwei Zeitlimits) und kein Profil mit Probe gewählt: Die
-    /// Probe gehört zu den Werten des Profils, deren Abfrage dann ebenso verstummte; bei geteilten Präfixen entschiede
-    /// sonst die Reihenfolge über den Herstellernamen. Ein Profil ohne Probe mit demselben Präfix bleibt Rückfall.
+    /// Profile for the device by sysObjectID; with a generic identifier (Net-SNMP) the profiles with <c>probeGeneric</c>.
+    /// If a candidate has a probe, it is always queried, even if it is the only one: prefixes such as 4413 (FASTPATH) are
+    /// reported by several vendors, and devices without the vendor subtree would otherwise get an empty profile with the wrong
+    /// vendor name. If the device clearly answers "does not exist", the candidate does not match. If it stays silent on the
+    /// probe, no further probing is done (each silent probe costs two timeouts) and no profile with a probe is chosen: the
+    /// probe belongs to the values of the profile, whose query would then stay silent too; with shared prefixes the order would
+    /// otherwise decide the vendor name. A profile without a probe with the same prefix remains the fallback.
     /// </summary>
     internal static async Task<DeviceProfile?> SelectAsync(SafeSnmp snmp, string? objectId, CancellationToken ct)
     {
@@ -48,7 +47,7 @@ internal static class ProfileReader
             }
             catch (SnmpErrorException)
             {
-                // v1-Agent: Objekt unbekannt.
+                // v1 agent: unknown object.
             }
             catch (SnmpNoResponseException)
             {
@@ -78,15 +77,15 @@ internal static class ProfileReader
                 }
                 catch (SnmpErrorException ex)
                 {
-                    // Eine Tabelle mit Fehlerstatus kostet nicht das übrige Profil.
-                    ctx.Output.Warnings.Add($"{table.Title}: nicht gelesen ({ex.Message})");
+                    // A table with an error status does not cost the rest of the profile.
+                    ctx.Output.Warnings.Add(Tr($"{Tr(table.Title)}: not read ({ex.Message})"));
                 }
             }
         }
         finally
         {
-            // Auch wenn das Gerät mitten im Lesen verstummt: Was schon gelesen ist, bleibt erhalten. Hat das Gerät gar
-            // nichts geliefert (z. B. Probe stumm, Rückfall-Profil), kein leeres Profil mit Herstellernamen.
+            // Even if the device goes silent in the middle of reading: what has already been read is kept. If the device
+            // delivered nothing at all (e.g. probe silent, fallback profile), no empty profile with a vendor name.
             if (values.Count > 0 || tables.Values.Any(t => t.Count > 0)) raw["profile"] = Build(profile, values, tables);
             else raw["profileMissing"] = true;
         }
@@ -101,25 +100,29 @@ internal static class ProfileReader
             case "entity":
                 var indexes = Indexes(raw["entityIndexes"], table.EntityClasses);
                 if (indexes.Count > DeviceProfiles.MaxRows)
-                    ctx.Output.Warnings.Add($"{table.Title}: mehr als {DeviceProfiles.MaxRows} Einträge in der ENTITY-MIB, nur die ersten gelesen");
+                    ctx.Output.Warnings.Add(Tr($"{Tr(table.Title)}: more than {DeviceProfiles.MaxRows} entries in the ENTITY-MIB, "
+                                               + $"only the first ones read"));
                 foreach (var chunk in indexes.Take(DeviceProfiles.MaxRows).Chunk(RowsPerGet(columns.Count)))
                     await GetRowsAsync(snmp, columns, chunk, tables, ct).ConfigureAwait(false);
                 break;
             case "sequence":
                 if (await ReadSequenceAsync(snmp, table, columns, tables, ct).ConfigureAwait(false))
-                    ctx.Output.Warnings.Add($"{table.Title}: Suche nach {DeviceProfiles.MaxRows} Indizes beendet, eventuell unvollständig");
+                    ctx.Output.Warnings.Add(Tr($"{Tr(table.Title)}: search stopped after {DeviceProfiles.MaxRows} indexes, possibly "
+                                               + $"incomplete"));
                 break;
             case "walk":
-                // Nur mit bestätigtem Anker: Dann gibt es hinter der Tabelle ein Objekt, bei dem der Überhang endet.
+                // Only with a confirmed anchor: then there is an object after the table where the overshoot ends.
                 if (table.Anchor is not { } anchor || !values.ContainsKey(anchor))
                 {
-                    ctx.Output.Warnings.Add($"{table.Title}: nicht gelesen (Gerät beantwortet das Ankerobjekt nicht; ohne Anker kein Walk im Herstellerbaum)");
+                    ctx.Output.Warnings.Add(Tr($"{Tr(table.Title)}: not read (the device does not answer the anchor object; no walk "
+                                               + $"in the vendor tree without an anchor)"));
                     break;
                 }
                 foreach (var oid in columns)
                 {
                     var walk = await snmp.WalkAsync(oid, ct, DeviceProfiles.MaxRows, singleSteps: true).ConfigureAwait(false);
-                    if (walk.Truncated) ctx.Output.Warnings.Add($"{table.Title}: mehr als {DeviceProfiles.MaxRows} Zeilen, gekürzt");
+                    if (walk.Truncated) ctx.Output.Warnings.Add(Tr($"{Tr(table.Title)}: more than {DeviceProfiles.MaxRows} rows, "
+                                                                   + $"truncated"));
                     foreach (var v in walk.Values)
                         if (!v.IsMissing && v.Oid.StartsWith(oid + ".", StringComparison.Ordinal))
                             tables[oid].TryAdd(v.Oid[(oid.Length + 1)..], v);
@@ -130,7 +133,7 @@ internal static class ProfileReader
 
     internal static int RowsPerGet(int columns) => Math.Max(1, ValuesPerGet / Math.Max(1, columns));
 
-    /// <summary>Gelesene ENTITY-Indizes (siehe SnmpReader), auf die Klassen der Tabelle beschränkt, aufsteigend.</summary>
+    /// <summary>ENTITY indexes that were read (see SnmpReader), restricted to the classes of the table, ascending.</summary>
     private static List<int> Indexes(JsonNode? rows, IReadOnlyList<int>? classes) =>
         (rows as JsonArray ?? [])
             .Select(r => (Index: (int?)r?["index"], Class: (int?)r?["class"]))
@@ -138,10 +141,10 @@ internal static class ProfileReader
             .Select(e => e.Index!.Value).Distinct().Order().ToList();
 
     /// <summary>
-    /// Fortlaufende Indizes je Startwert (Standard 0) in Blöcken zu <see cref="SequenceBlock"/> Zeilen, bis ein ganzer
-    /// Block leer bleibt; insgesamt höchstens <see cref="DeviceProfiles.MaxRows"/> Indizes. Lücken bis 7 Zeilen
-    /// überbrückt das, größere nur über <see cref="ProfileTable.Starts"/> (z. B. Cisco je Stack-Mitglied 1001, 2001 …).
-    /// Ergebnis: true, wenn die Obergrenze erreicht wurde.
+    /// Consecutive indexes per start value (default 0) in blocks of <see cref="SequenceBlock"/> rows until a whole block stays
+    /// empty; at most <see cref="DeviceProfiles.MaxRows"/> indexes in total. This bridges gaps of up to 7 rows, larger ones
+    /// only via <see cref="ProfileTable.Starts"/> (e.g. Cisco per stack member 1001, 2001 …).
+    /// Result: true if the upper limit was reached.
     /// </summary>
     private static async Task<bool> ReadSequenceAsync(SafeSnmp snmp, ProfileTable table, IReadOnlyList<string> columns,
         Dictionary<string, Dictionary<string, SnmpValue>> tables, CancellationToken ct)
@@ -163,7 +166,7 @@ internal static class ProfileReader
         return false;
     }
 
-    /// <summary>GET der Spalten für diese Zeilen; Ergebnis: Zahl gefundener Werte.</summary>
+    /// <summary>GET of the columns for these rows; result: number of values found.</summary>
     private static async Task<int> GetRowsAsync(SafeSnmp snmp, IReadOnlyList<string> columns, IReadOnlyList<int> rows,
         Dictionary<string, Dictionary<string, SnmpValue>> tables, CancellationToken ct)
     {
@@ -175,7 +178,7 @@ internal static class ProfileReader
         return found;
     }
 
-    /// <summary>Aufbereitung ohne Netzwerk (testbar).</summary>
+    /// <summary>Processing without network (testable).</summary>
     internal static JsonObject Build(DeviceProfile profile, IReadOnlyDictionary<string, SnmpValue> values,
         IReadOnlyDictionary<string, Dictionary<string, SnmpValue>> tables)
     {
@@ -195,8 +198,8 @@ internal static class ProfileReader
                 result[key] = text;
                 continue;
             }
-            list.Add(new JsonObject { ["label"] = value.Label, ["value"] = text });
-            if (IsProblem(value.Problems, v)) problems.Add($"{value.Label} „{text}“");
+            list.Add(new JsonObject { ["label"] = Tr(value.Label), ["value"] = text });
+            if (IsProblem(value.Problems, v)) problems.Add(Tr($"{Tr(value.Label)} \"{text}\""));
         }
         result["values"] = list;
 
@@ -217,14 +220,14 @@ internal static class ProfileReader
                     var text = v is null ? null : Display(v, column.Scale, column.Unit, column.States, column.Format);
                     cells.Add(text ?? "");
                     if (v is not null && IsProblem(column.Problems, v))
-                        problems.Add($"{table.Title} {RowName(columns, index)}: {column.Label} „{text}“");
+                        problems.Add(Tr($"{Tr(table.Title)} {RowName(columns, index)}: {Tr(column.Label)} \"{text}\""));
                 }
                 rows.Add(new JsonObject { ["index"] = index, ["cells"] = cells });
             }
             tableList.Add(new JsonObject
             {
-                ["title"] = table.Title,
-                ["columns"] = new JsonArray(table.Columns.Select(c => (JsonNode)c.Label).ToArray()),
+                ["title"] = Tr(table.Title),
+                ["columns"] = new JsonArray(table.Columns.Select(c => (JsonNode)Tr(c.Label)).ToArray()),
                 ["rows"] = rows,
             });
         }
@@ -233,19 +236,19 @@ internal static class ProfileReader
         return result;
     }
 
-    // Textzustände (QNAP diskSummary „Warning“) können je Firmware in anderer Schreibweise kommen.
+    // Text states (QNAP diskSummary "Warning") can come in a different spelling depending on the firmware.
     private static bool IsProblem(IReadOnlyList<string> problems, SnmpValue v) =>
         problems.Contains(v.Value.Trim(), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Name einer Zeile für Hinweise: die als Name markierte Spalte (eine reine Nummer mit ihrer Überschrift, „Platte 3“),
-    /// sonst die erste Textspalte mit nicht rein numerischem Wert (eine Messzahl wäre kein Name), sonst „Index n“.
+    /// Name of a row for hints: the column marked as name (a plain number with its heading, "Disk 3"), otherwise the first text
+    /// column with a not purely numeric value (a measurement would not be a name), otherwise "Index n".
     /// </summary>
     private static string RowName(List<(ProfileColumn Column, Dictionary<string, SnmpValue> Values)> columns, string index)
     {
         foreach (var (column, values) in columns.Where(c => c.Column.Name))
             if (values.GetValueOrDefault(index) is { } v && SnmpReader.Text(v) is { } text)
-                return long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) ? $"{column.Label} {text}" : text;
+                return long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) ? $"{Tr(column.Label)} {text}" : text;
         foreach (var (_, values) in columns.Where(c => c.Column is { Name: false, States: null, Scale: null, Format: null }))
             if (values.GetValueOrDefault(index) is { } v && SnmpReader.Text(v) is { } text
                 && !long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
@@ -256,16 +259,17 @@ internal static class ProfileReader
     private static string? Display(SnmpValue v, decimal? scale, string? unit, IReadOnlyDictionary<string, string>? states, string? format)
     {
         if (states is not null)
-            return states.TryGetValue(v.Value, out var name) ? name : SnmpReader.Text(v) is { } t ? $"Wert {t}" : null;
+            return states.TryGetValue(v.Value, out var name) ? Tr(name) : SnmpReader.Text(v) is { } t ? Tr($"value {t}") : null;
         if (format is not null)
             return decimal.TryParse(v.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var amount) && amount >= 0
                 ? Bytes(format == "kilobytes" ? amount * 1024 : amount) : null;
         if (scale is { } factor && decimal.TryParse(v.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n))
-            return Append((n * factor).ToString("#,0.##", De), unit);
+            return Append((n * factor).ToString("#,0.##", Texts.Culture), unit);
         return SnmpReader.Text(v) is { } text ? Append(text, unit) : null;
     }
 
-    /// <summary>Binärpräfixe mit Einheit KB/MB/GB/TB wie Fmt.Bytes im Bericht (die Rohdaten tragen hier fertige Texte).</summary>
+    /// <summary>Binary prefixes with unit KB/MB/GB/TB like Fmt.Bytes in the report (the raw data carries ready-made texts
+    /// here).</summary>
     internal static string Bytes(decimal bytes)
     {
         string[] units = ["B", "KB", "MB", "GB", "TB", "PB"];
@@ -275,12 +279,12 @@ internal static class ProfileReader
             bytes /= 1024;
             i++;
         }
-        return bytes.ToString(i == 0 ? "0" : "0.#", De) + " " + units[i];
+        return bytes.ToString(i == 0 ? "0" : "0.#", Texts.Culture) + " " + units[i];
     }
 
     private static string Append(string text, string? unit) => unit is null ? text : $"{text} {unit}";
 
-    /// <summary>Indexe numerisch sortieren (2 vor 10; mehrteilige Indexe Teil für Teil).</summary>
+    /// <summary>Sort indexes numerically (2 before 10; multi-part indexes part by part).</summary>
     private sealed class IndexComparer : IComparer<string>
     {
         public static readonly IndexComparer Instance = new();

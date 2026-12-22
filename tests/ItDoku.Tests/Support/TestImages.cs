@@ -4,18 +4,19 @@ using System.IO.Compression;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Echte kleine Bilder für Logo-Tests: ein vollständiges PNG (mit Prüfsummen, von jedem Betrachter lesbar) in einer Farbe mit
-/// einem Rahmen, und ein JPEG-Kopf mit Größenangabe.
+/// Real small images for logo tests: a complete PNG (with checksums, readable by any viewer) in one color with a border, and a
+/// JPEG header with a size specification.
 /// </summary>
 internal static class TestImages
 {
-    /// <summary>PNG in der Größe <paramref name="width"/> × <paramref name="height"/>: Fläche in einer Farbe, 2 Pixel Rahmen dunkler.</summary>
+    /// <summary>PNG of size <paramref name="width"/> × <paramref name="height"/>: area in one color, 2-pixel darker
+    /// border.</summary>
     public static byte[] Png(int width, int height, byte r, byte g, byte b)
     {
         using var raw = new MemoryStream();
         for (var y = 0; y < height; y++)
         {
-            raw.WriteByte(0); // Filter: keiner
+            raw.WriteByte(0); // filter: none
             for (var x = 0; x < width; x++)
             {
                 var border = x < 2 || y < 2 || x >= width - 2 || y >= height - 2;
@@ -30,7 +31,7 @@ internal static class TestImages
         var ihdr = new byte[13];
         BinaryPrimitives.WriteInt32BigEndian(ihdr, width);
         BinaryPrimitives.WriteInt32BigEndian(ihdr.AsSpan(4), height);
-        ihdr[8] = 8; // Bittiefe
+        ihdr[8] = 8; // bit depth
         ihdr[9] = 2; // RGB
 
         using var png = new MemoryStream();
@@ -41,14 +42,14 @@ internal static class TestImages
         return png.ToArray();
     }
 
-    /// <summary>JPEG-Kopf mit SOF0 (Höhe 20, Breite 40); mehr braucht das Lesen der Größe nicht.</summary>
+    /// <summary>JPEG header with SOF0 (height 20, width 40); reading the size needs no more.</summary>
     public static readonly byte[] Jpeg =
     [
         0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, (byte)'J', (byte)'F', (byte)'I', (byte)'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0,
         0xFF, 0xC0, 0x00, 0x11, 0x08, 0x00, 0x14, 0x00, 0x28, 0x03, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 0xFF, 0xD9,
     ];
 
-    /// <summary>Ein PNG-Abschnitt mit Länge, Typ, Daten und richtiger Prüfsumme.</summary>
+    /// <summary>A PNG chunk with length, type, data and correct checksum.</summary>
     internal static void Chunk(Stream s, string type, byte[] data)
     {
         Span<byte> len = stackalloc byte[4];

@@ -7,30 +7,30 @@ using ItDoku.Transports.Preflight;
 
 namespace ItDoku.ViewModels;
 
-/// <summary>Was der Assistent vom eigentlichen Lauf braucht; in Tests durch eine Attrappe ersetzbar.</summary>
+/// <summary>What the wizard needs from the actual run; replaceable by a fake in tests.</summary>
 public interface IRunEngine
 {
     IReadOnlyList<PreflightResult> Preflight(string outputDirectory);
     IRunHandle Start(ProjectDefinition project, IProgress<RunEvent> progress);
 }
 
-/// <summary>Ein gestarteter Lauf (Laufordner ist angelegt).</summary>
+/// <summary>A started run (run folder is created).</summary>
 public interface IRunHandle : IDisposable
 {
     string Directory { get; }
-    /// <summary>Kennung und Startzeit aus run.json (für die Laufliste des Kundenprofils).</summary>
+    /// <summary>ID and start time from run.json (for the run list of the customer profile).</summary>
     Guid RunId { get; }
     DateTimeOffset Started { get; }
-    /// <param name="found">Jedes gefundene System sofort, nicht erst am Ende.</param>
+    /// <param name="found">Every found system immediately, not only at the end.</param>
     Task<IReadOnlyList<Target>> DiscoverAsync(CancellationToken ct, IProgress<Target>? found = null);
-    /// <param name="deselected">Abgewählte Adressen: Die Liste der Netzwerkgeräte fügt sie nicht wieder hinzu.</param>
-    /// <param name="devices">Plattform je Gerät aus dem Assistenten (ersetzt die Liste des Projekts).</param>
+    /// <param name="deselected">Deselected addresses: the list of network devices does not add them again.</param>
+    /// <param name="devices">Platform per device from the wizard (replaces the project's list).</param>
     Task<IReadOnlyList<CollectorOutput>> CollectAsync(IReadOnlyList<Target> targets, IReadOnlyList<CredentialProfile> profiles, CancellationToken ct,
         IReadOnlyCollection<string>? deselected = null, IReadOnlyList<NetworkDeviceEntry>? devices = null);
     ReportFiles WriteReport();
 }
 
-/// <summary>Bindeglied zu <see cref="RunSession"/>, Vorabprüfung und Dokumenterzeugung.</summary>
+/// <summary>Link to <see cref="RunSession"/>, preflight check and document generation.</summary>
 public sealed class RunEngine : IRunEngine
 {
     public IReadOnlyList<PreflightResult> Preflight(string outputDirectory) => PreflightRunner.Run(outputDirectory);
@@ -56,18 +56,18 @@ public sealed class RunEngine : IRunEngine
     }
 }
 
-/// <summary>Aktionen, die nur die Oberfläche ausführen kann (Explorer, Ordnerauswahl).</summary>
+/// <summary>Actions only the UI can perform (Explorer, folder selection).</summary>
 public interface IShell
 {
     void Open(string path);
-    /// <param name="title">Titel des Dialogs; Standard „Ausgabeordner wählen“.</param>
+    /// <param name="title">Title of the dialog; default "Select output folder".</param>
     string? PickFolder(string initialDirectory, string? title = null);
-    /// <summary>Auswahl von RVTools-Exporten (xlsx); leer bei Abbruch.</summary>
+    /// <summary>Selection of RVTools exports (xlsx); empty on cancel.</summary>
     IReadOnlyList<string> PickRvToolsFiles();
-    /// <summary>Auswahl eines Logos (PNG oder JPEG); null bei Abbruch.</summary>
+    /// <summary>Selection of a logo (PNG or JPEG); null on cancel.</summary>
     string? PickImageFile();
-    /// <summary>Rückfrage mit Ja/Nein; true nur bei „Ja“.</summary>
+    /// <summary>Confirmation with yes/no; true only for "Yes".</summary>
     bool Confirm(string message);
-    /// <summary>Fenster „Firmenvorlage“ modal zeigen; true, wenn gespeichert wurde.</summary>
+    /// <summary>Show the "Company template" window modally; true if saved.</summary>
     bool EditCompanyTemplate(CompanyTemplateViewModel template);
 }

@@ -1,63 +1,63 @@
 {
-  // FortiGate. Modell aus ENTITY-MIB (Standard). Gesperrt: Admins, Policies, VPN, Logs, Konfiguration, DHCP, erkannte Endgeräte.
+  // FortiGate. Model from ENTITY-MIB (standard). Blocked: admins, policies, VPN, logs, configuration, DHCP, detected end devices.
   "vendor": "Fortinet",
   "mib": "FORTINET-FORTIGATE-MIB, FORTINET-CORE-MIB",
   "source": "https://github.com/librenms/librenms/blob/master/mibs/fortinet/FORTINET-FORTIGATE-MIB",
   "class": "network",
   "match": { "objectIds": [ "1.3.6.1.4.1.12356" ] },
   "values": [
-    { "key": "serial", "label": "Seriennummer", "oid": "1.3.6.1.4.1.12356.100.1.1.1.0", "object": "fnSysSerial" },
+    { "key": "serial", "label": "Serial number", "oid": "1.3.6.1.4.1.12356.100.1.1.1.0", "object": "fnSysSerial" },
     { "key": "firmware", "label": "FortiOS", "oid": "1.3.6.1.4.1.12356.101.4.1.1.0", "object": "fgSysVersion" },
-    { "label": "CPU-Last", "oid": "1.3.6.1.4.1.12356.101.4.1.3.0", "object": "fgSysCpuUsage", "unit": "%" },
-    { "label": "Speicherauslastung", "oid": "1.3.6.1.4.1.12356.101.4.1.4.0", "object": "fgSysMemUsage", "unit": "%" },
-    { "label": "Arbeitsspeicher", "oid": "1.3.6.1.4.1.12356.101.4.1.5.0", "object": "fgSysMemCapacity", "format": "kilobytes" },
-    { "label": "HA-Modus", "oid": "1.3.6.1.4.1.12356.101.13.1.1.0", "object": "fgHaSystemMode",
-      "states": { "1": "Einzelbetrieb", "2": "Aktiv-Aktiv", "3": "Aktiv-Passiv" } },
-    { "label": "HA-Gruppe", "oid": "1.3.6.1.4.1.12356.101.13.1.7.0", "object": "fgHaGroupName" }
+    { "label": "CPU load", "oid": "1.3.6.1.4.1.12356.101.4.1.3.0", "object": "fgSysCpuUsage", "unit": "%" },
+    { "label": "Memory utilization", "oid": "1.3.6.1.4.1.12356.101.4.1.4.0", "object": "fgSysMemUsage", "unit": "%" },
+    { "label": "Memory", "oid": "1.3.6.1.4.1.12356.101.4.1.5.0", "object": "fgSysMemCapacity", "format": "kilobytes" },
+    { "label": "HA mode", "oid": "1.3.6.1.4.1.12356.101.13.1.1.0", "object": "fgHaSystemMode",
+      "states": { "1": "Standalone", "2": "Active-active", "3": "Active-passive" } },
+    { "label": "HA group", "oid": "1.3.6.1.4.1.12356.101.13.1.7.0", "object": "fgHaGroupName" }
   ],
   "tables": [
     {
-      "title": "Hardware-Sensoren",
+      "title": "Hardware sensors",
       "entry": "1.3.6.1.4.1.12356.101.4.3.2.1",
       "object": "fgHwSensorEntry",
       "read": "sequence",
       "columns": [
         { "column": 2, "label": "Sensor", "object": "fgHwSensorEntName" },
-        { "column": 3, "label": "Wert", "object": "fgHwSensorEntValue" },
-        { "column": 4, "label": "Alarm", "object": "fgHwSensorEntAlarmStatus", "states": { "0": "nein", "1": "ja" }, "problems": [ "1" ] }
+        { "column": 3, "label": "Value", "object": "fgHwSensorEntValue" },
+        { "column": 4, "label": "Alarm", "object": "fgHwSensorEntAlarmStatus", "states": { "0": "no", "1": "yes" }, "problems": [ "1" ] }
       ]
     },
     {
-      "title": "HA-Mitglieder",
+      "title": "HA members",
       "entry": "1.3.6.1.4.1.12356.101.13.2.1.1",
       "object": "fgHaStatsEntry",
       "read": "sequence",
       "columns": [
         { "column": 11, "label": "Name", "object": "fgHaStatsHostname" },
-        { "column": 2, "label": "Seriennummer", "object": "fgHaStatsSerial" },
-        { "column": 12, "label": "Synchron", "object": "fgHaStatsSyncStatus", "states": { "0": "nein", "1": "ja" }, "problems": [ "0" ] }
+        { "column": 2, "label": "Serial number", "object": "fgHaStatsSerial" },
+        { "column": 12, "label": "In sync", "object": "fgHaStatsSyncStatus", "states": { "0": "no", "1": "yes" }, "problems": [ "0" ] }
       ]
     },
     {
-      "title": "Lizenzen und Verträge",
+      "title": "Licenses and contracts",
       "entry": "1.3.6.1.4.1.12356.101.4.6.3.1.2.1",
       "object": "fgLicContractEntry",
       "read": "sequence",
       "columns": [
-        { "column": 1, "label": "Vertrag", "object": "fgLicContractDesc" },
-        { "column": 2, "label": "Gültig bis", "object": "fgLicContractExpiry" }
+        { "column": 1, "label": "Contract", "object": "fgLicContractDesc" },
+        { "column": 2, "label": "Valid until", "object": "fgLicContractExpiry" }
       ]
     }
   ],
   "denied": [
-    { "oid": "1.3.6.1.4.1.12356.100.1.2.100", "object": "fnAdmin", "reason": "Benutzer" },
-    { "oid": "1.3.6.1.4.1.12356.101.3.2.2", "object": "fgVdTpTable", "reason": "Konfiguration" },
-    { "oid": "1.3.6.1.4.1.12356.101.5", "object": "fgFirewall", "reason": "Konfiguration" },
-    { "oid": "1.3.6.1.4.1.12356.101.6", "object": "fgMgmt", "reason": "Benutzer" },
+    { "oid": "1.3.6.1.4.1.12356.100.1.2.100", "object": "fnAdmin", "reason": "users" },
+    { "oid": "1.3.6.1.4.1.12356.101.3.2.2", "object": "fgVdTpTable", "reason": "configuration" },
+    { "oid": "1.3.6.1.4.1.12356.101.5", "object": "fgFirewall", "reason": "configuration" },
+    { "oid": "1.3.6.1.4.1.12356.101.6", "object": "fgMgmt", "reason": "users" },
     { "oid": "1.3.6.1.4.1.12356.101.12", "object": "fgVpn", "reason": "VPN" },
-    { "oid": "1.3.6.1.4.1.12356.101.18", "object": "fgDevice", "reason": "Clients" },
+    { "oid": "1.3.6.1.4.1.12356.101.18", "object": "fgDevice", "reason": "clients" },
     { "oid": "1.3.6.1.4.1.12356.101.21", "object": "fgLog", "reason": "Log" },
-    { "oid": "1.3.6.1.4.1.12356.101.22", "object": "fgConfig", "reason": "Konfiguration" },
-    { "oid": "1.3.6.1.4.1.12356.101.23", "object": "fgDhcp", "reason": "Clients" }
+    { "oid": "1.3.6.1.4.1.12356.101.22", "object": "fgConfig", "reason": "configuration" },
+    { "oid": "1.3.6.1.4.1.12356.101.23", "object": "fgDhcp", "reason": "clients" }
   ]
 }

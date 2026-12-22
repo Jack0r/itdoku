@@ -6,46 +6,49 @@ using ItDoku.Transports;
 namespace ItDoku.Collectors.Engine;
 
 /// <summary>
-/// Ein Collector liest einen Bereich eines Zielsystems aus (z. B. Windows-Basis, Redfish).
-/// Netzwerkzugriffe ausschließlich über ItDoku.Transports (Architekturtest).
+/// A collector reads one area of a target system (e.g. Windows basics, Redfish).
+/// Network access only via ItDoku.Transports (architecture test).
 /// </summary>
 public interface ICollector
 {
-    /// <summary>Technischer Name, auch Dateiname der Rohdaten, z. B. "windows".</summary>
+    /// <summary>Technical name, also the file name of the raw data, e.g. "windows".</summary>
     string Name { get; }
     string DisplayName { get; }
     CollectorCategory Category { get; }
-    /// <summary>Welche Profile hierher dürfen: solche für alles und solche mit genau diesem Zweck (Pflicht, damit neue Collectors das entscheiden).</summary>
+    /// <summary>Which profiles may go here: those for everything and those with exactly this purpose (mandatory, so that new
+    /// collectors decide this).</summary>
     CredentialPurpose Purpose { get; }
-    /// <summary>Profilarten, mit denen dieser Collector arbeiten kann.</summary>
+    /// <summary>Profile kinds this collector can work with.</summary>
     IReadOnlySet<CredentialKind> CredentialKinds { get; }
-    /// <summary>Entscheidung anhand der Discovery-Merkmale, ohne weitere Verbindung.</summary>
+    /// <summary>Decision based on the discovery facts, without a further connection.</summary>
     bool AppliesTo(Target target);
-    /// <summary>Ob ein Profil passender Art hier sinnvoll ist (z. B. am DC keine lokalen Konten).</summary>
+    /// <summary>Whether a profile of a matching kind makes sense here (e.g. no local accounts on a DC).</summary>
     bool Accepts(CredentialProfile profile) => true;
-    /// <summary>Wie <see cref="Accepts(CredentialProfile)"/>, für ein bestimmtes Ziel (z. B. Profilart je Firewall-Plattform).</summary>
+    /// <summary>Like <see cref="Accepts(CredentialProfile)"/>, for a specific target (e.g. profile kind per firewall
+    /// platform).</summary>
     bool Accepts(CredentialProfile profile, Target target) => true;
-    /// <summary>Reihenfolge der passenden Profile; Standard: wie vom Techniker eingetragen.</summary>
+    /// <summary>Order of the matching profiles; default: as entered by the technician.</summary>
     IEnumerable<CredentialProfile> Order(IEnumerable<CredentialProfile> profiles) => profiles;
 
     /// <summary>
-    /// Nach einer Ablehnung an einem System dort kein weiteres Profil versuchen. Für Dienste, die jeder im Netz vortäuschen
-    /// kann (SSH mit Banner): Ein Server, der alles ablehnt, bekäme sonst nacheinander alle Kennwörter.
+    /// After a rejection on a system, try no further profile there. For services anyone on the network can fake (SSH with
+    /// banner): a server that rejects everything would otherwise receive all passwords one after another.
     /// </summary>
     bool StopAfterRejection => false;
     /// <summary>
-    /// Ob die Ablehnungen aller Profile an einem Ziel nur heißen, dass der Dienst dort fehlt (SNMP: mit keinem Profil eine
-    /// Antwort). Dann gilt der Auftrag als übersprungen, nicht als fehlgeschlagen.
+    /// Whether the rejections of all profiles on a target only mean that the service is missing there (SNMP: no response with
+    /// any profile). The job then counts as skipped, not as failed.
     /// </summary>
     bool IsAbsent(IReadOnlyList<string> rejections) => false;
-    /// <summary>Name eines Collectors, dessen Aufträge alle fertig sein müssen, bevor dieser sich anmeldet (z. B. ESXi nach vCenter).</summary>
+    /// <summary>Name of a collector whose jobs must all be finished before this one logs on (e.g. ESXi after vCenter).</summary>
     string? RunsAfter => null;
-    /// <summary>Vor jeder Anmeldung: Grund, dieses Ziel auszulassen (z. B. schon über ein vCenter gelesen); null heißt abfragen.</summary>
+    /// <summary>Before every logon: reason to leave out this target (e.g. already read via a vCenter); null means
+    /// query.</summary>
     string? SkipReason(Target target, RunShared shared) => null;
     Task CollectAsync(CollectContext context, CancellationToken ct);
 }
 
-/// <summary>Alles, was ein Collector für einen Auftrag braucht, und wohin er schreibt.</summary>
+/// <summary>Everything a collector needs for a job, and where it writes to.</summary>
 public sealed class CollectContext
 {
     private readonly Action<string> _step;
@@ -75,23 +78,23 @@ public sealed class CollectContext
     public CredentialProfile? Credential { get; }
     public TransportSettings Transport { get; }
     public CollectorOutput Output { get; }
-    /// <summary>Schwellen des Projekts für USV-Hinweise; werden in die Rohdaten übernommen, damit das Dokument sie nennt.</summary>
+    /// <summary>The project's thresholds for UPS notes; copied into the raw data so that the document states them.</summary>
     public UpsThresholds Ups { get; init; } = new();
-    /// <summary>Einstellungen der Netzwerkkarte; der SNMP-Collector übernimmt sie in die Rohdaten.</summary>
+    /// <summary>Settings of the network map; the SNMP collector copies them into the raw data.</summary>
     public NetworkMapSettings Map { get; init; } = new();
-    /// <summary>SNMP-Mitschnitt des Laufs; null, wenn keiner gewählt ist.</summary>
+    /// <summary>SNMP capture of the run; null if none is chosen.</summary>
     public Snmp.SnmpCaptureStore? SnmpCapture { get; init; }
-    /// <summary>Linux: sudo -n für die Lesebefehle des Skripts, je Lauf gewählt.</summary>
+    /// <summary>Linux: sudo -n for the read commands of the script, chosen per run.</summary>
     public bool LinuxSudo { get; init; }
     private readonly RunShared _shared;
     private readonly SharedWait? _sharedWait;
     private readonly List<string> _claims = [];
 
     /// <summary>
-    /// Liest etwas, das im ganzen Lauf nur einmal gebraucht wird (siehe <see cref="RunShared.OnceAsync"/>).
-    /// Beim Warten auf einen anderen Auftrag ruht das eigene Zeitlimit, und der Parallel-Platz ist frei.
+    /// Reads something that is needed only once in the whole run (see <see cref="RunShared.OnceAsync"/>).
+    /// While waiting for another job, the own time limit is paused and the parallel slot is free.
     /// </summary>
-    /// <returns><c>true</c>, wenn dieser Auftrag gelesen hat.</returns>
+    /// <returns><c>true</c> if this job did the reading.</returns>
     public Task<bool> OnceAsync(string key, Func<Task<bool>> action) =>
         _shared.OnceAsync(key, async () =>
         {
@@ -101,13 +104,14 @@ public sealed class CollectContext
             return done;
         }, Cancellation, _sharedWait);
 
-    /// <summary>Hinterlegt einen Wert für spätere Aufträge (siehe <see cref="RunShared.Publish"/>).</summary>
+    /// <summary>Stores a value for later jobs (see <see cref="RunShared.Publish"/>).</summary>
     public void Publish(string key, string value, bool replace = false) => _shared.Publish(key, value, Target.DisplayName, replace);
 
-    /// <summary>Hinterlegte Werte mit dem Auftrag, der sie hinterlegt hat (siehe <see cref="RunShared.Published"/>).</summary>
+    /// <summary>Stored values with the job that stored them (see <see cref="RunShared.Published"/>).</summary>
     public IReadOnlyDictionary<string, string> Published(string key) => _shared.Published(key);
 
-    /// <summary>Vom Runner, bevor er die Daten dieses Versuchs verwirft: Das Gelesene muss ein anderer erneut lesen.</summary>
+    /// <summary>By the runner, before it discards the data of this attempt: what was read must be read again by another
+    /// one.</summary>
     public void ReleaseShared()
     {
         lock (_claims)
@@ -117,37 +121,37 @@ public sealed class CollectContext
         }
     }
 
-    /// <summary>Abbruch und Zeitlimit des Auftrags.</summary>
+    /// <summary>Cancellation and time limit of the job.</summary>
     public CancellationToken Cancellation { get; }
 
     /// <summary>
-    /// Vom Collector direkt nach der ersten erfolgreichen Anmeldung aufzurufen: Ab dann darf das
-    /// Profil parallel an weiteren Zielen verwendet werden, ohne das Ende dieses Auftrags abzuwarten.
+    /// To be called by the collector right after the first successful logon: from then on the profile may be used in parallel
+    /// on further targets without waiting for this job to end.
     /// </summary>
     public void MarkAuthenticated() => _authenticated?.Invoke();
 
     /// <summary>
-    /// Die Anmeldung wurde angenommen, aber über einen nicht bestätigten Kanal (z. B. selbstsigniertes Zertifikat, beim ersten Kontakt ungeprüft): Das Profil
-    /// gilt nicht als bestätigt, die nächste Anmeldung mit ihm darf aber schon beginnen (weiter eine nach der anderen).
+    /// The logon was accepted, but over an unconfirmed channel (e.g. self-signed certificate, unverified on first contact): the
+    /// profile does not count as confirmed, but the next logon with it may already begin (still one after another).
     /// </summary>
     public void MarkLoginAccepted() => _loginAccepted?.Invoke();
 
     private readonly Func<bool>? _credentialVerified;
 
     /// <summary>
-    /// Das Profil hat sich in diesem Lauf schon irgendwo angemeldet: Sein Kennwort ist richtig. Eine Ablehnung
-    /// heißt dann „keine Rechte hier“ und darf das Profil nicht für den ganzen Lauf sperren.
+    /// The profile has already logged on somewhere in this run: its password is correct. A rejection then means "no permissions
+    /// here" and must not disable the profile for the whole run.
     /// </summary>
     public bool CredentialVerified => _credentialVerified?.Invoke() ?? false;
 
-    /// <summary>Meldet den aktuellen Schritt an die Oberfläche („Dienste lesen“).</summary>
+    /// <summary>Reports the current step to the UI ("Reading services").</summary>
     public void Step(string message) => _step(message);
 
     /// <summary>
-    /// Führt einen Teilschritt aus; scheitert er, wird das als Warnung vermerkt und der
-    /// Collector macht mit dem Rest weiter (ein fehlender Teil soll nicht alles verhindern).
-    /// Anmeldefehler, Abbruch sowie Verstöße gegen Nur-Lesen und Zielbereich werden nicht geschluckt:
-    /// Sie sollen den Auftrag als fehlgeschlagen bzw. blockiert kennzeichnen, nicht als „mit Hinweisen“.
+    /// Runs a sub-step; if it fails, this is recorded as a warning and the collector continues with the rest (one missing part
+    /// should not prevent everything).
+    /// Logon errors, cancellation and violations of read-only and target range are not swallowed: they should mark the job as
+    /// failed or blocked, not as "with notes".
     /// </summary>
     public async Task SectionAsync(string step, Func<Task> action)
     {
@@ -164,12 +168,12 @@ public sealed class CollectContext
         }
     }
 
-    /// <summary>Fehler, die nie zu einem Hinweis werden dürfen (siehe <see cref="SectionAsync(string, Func{Task})"/>).</summary>
+    /// <summary>Errors that must never turn into a note (see <see cref="SectionAsync(string, Func{Task})"/>).</summary>
     public static bool IsFatal(Exception ex)
     {
-        // Auch eingepackt: HttpClient meldet einen Zielbereich-Verstoß aus dem Verbindungsaufbau als HttpRequestException.
+        // Also wrapped: HttpClient reports a target range violation during connection setup as HttpRequestException.
         for (var e = ex; e is not null; e = e.InnerException)
-            // Ein geändertes TLS-Zertifikat betrifft das ganze Ziel, nicht einen Abschnitt: kein „Teilergebnis“ mit Lücken.
+            // A changed TLS certificate concerns the whole target, not one section: no "partial result" with gaps.
             if (e is AuthenticationFailedException or OperationCanceledException or ReadOnlyViolationException or ScopeViolationException
                 or IdentityChangedException)
                 return true;

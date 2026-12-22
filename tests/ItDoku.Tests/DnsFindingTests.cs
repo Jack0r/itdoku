@@ -8,8 +8,9 @@ using ItDoku.Report.Compare;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Befundregeln zum DNS (dns-ptr-fehlt, dns-ptr-abweichend) und Folgen des neuen Verbindungsnamens aus dem DNS für Laufvergleich
-/// und Redaktion. Reine Funktionen, kein Netz. Testdaten: 10.0.0.x, 192.0.2.x, example.invalid, ZZZ QA, MAC 00-00-5E-00-53-xx.
+/// Finding rules for DNS (dns-ptr-missing, dns-ptr-mismatch) and the effects of the new connection name from DNS on run
+/// comparison and editing. Pure functions, no network. Test data: 10.0.0.x, 192.0.2.x, example.invalid, ZZZ QA, MAC
+/// 00-00-5E-00-53-xx.
 /// </summary>
 public sealed class DnsFindingTests
 {
@@ -38,19 +39,19 @@ public sealed class DnsFindingTests
     private static List<FindingSuggestion> Dns(IReadOnlyList<Target> targets, params CollectorOutput[] outputs) =>
         DocumentBuilder.SuggestFindings(outputs, new FindingThresholds(), targets).Where(f => f.Rule.StartsWith("dns-", StringComparison.Ordinal)).ToList();
 
-    // ---------- Regeln ----------
+    // ---------- Rules ----------
 
     [Fact]
     public void Server_without_ptr_gets_a_low_finding_in_the_devices_chapter()
     {
         var f = Assert.Single(Dns([Device(TargetKind.Linux, TargetFacts.DnsMissing)]));
-        Assert.Equal("dns-ptr-fehlt", f.Rule);
+        Assert.Equal("dns-ptr-missing", f.Rule);
         Assert.Equal(FindingPriority.Low, f.Priority);
         Assert.Equal(DocumentBuilder.Chapters.Devices, f.Chapter);
-        Assert.Equal("dns-ptr-fehlt|10.0.0.21|", f.Key);
+        Assert.Equal("dns-ptr-missing|10.0.0.21|", f.Key);
         Assert.StartsWith("Linux 10.0.0.21: kein PTR-Eintrag im DNS", f.Text);
         Assert.EndsWith($"(gefragt bei {DnsServer}).", f.Text);
-        // Gegenprobe: ohne Geräteliste keine DNS-Regeln.
+        // Counter-check: without a device list no DNS rules.
         Assert.Empty(DocumentBuilder.SuggestFindings([], new FindingThresholds()));
     }
 
@@ -58,7 +59,7 @@ public sealed class DnsFindingTests
     public void Server_with_stale_ptr_gets_a_finding_naming_the_ptr()
     {
         var f = Assert.Single(Dns([Device(TargetKind.Hypervisor, TargetFacts.DnsDiffers, name: "zzzqa-alt.example.invalid")]));
-        Assert.Equal("dns-ptr-abweichend", f.Rule);
+        Assert.Equal("dns-ptr-mismatch", f.Rule);
         Assert.Equal(FindingPriority.Low, f.Priority);
         Assert.Contains("zzzqa-alt.example.invalid", f.Text);
         Assert.Contains("nicht auf 10.0.0.21", f.Text);
@@ -72,13 +73,13 @@ public sealed class DnsFindingTests
     public void Ok_unanswered_and_unverified_give_no_finding(string check)
     {
         Assert.Empty(Dns([Device(TargetKind.Linux, check)]));
-        Assert.Single(Dns([Device(TargetKind.Linux, TargetFacts.DnsMissing)])); // Positivkontrolle
+        Assert.Single(Dns([Device(TargetKind.Linux, TargetFacts.DnsMissing)])); // Positive control
     }
 
     [Fact]
     public void Only_answers_of_a_customer_dns_server_count()
     {
-        // Über Windows ist „kein PTR“ nicht von „veraltet“ zu unterscheiden; ohne Quelle gar nicht gefragt.
+        // Via Windows, "no PTR" cannot be distinguished from "outdated"; without a source nothing was asked at all.
         Assert.Empty(Dns([Device(TargetKind.Linux, TargetFacts.DnsMissing, server: TargetFacts.DnsWindows)]));
         Assert.Empty(Dns([Device(TargetKind.Linux, TargetFacts.DnsDiffers, server: TargetFacts.DnsWindows)]));
         var noSource = new Target { Address = "10.0.0.21", Kind = TargetKind.Linux };
@@ -91,7 +92,7 @@ public sealed class DnsFindingTests
     [InlineData(TargetKind.Linux, true)]
     [InlineData(TargetKind.Hypervisor, true)]
     [InlineData(TargetKind.Storage, true)]
-    [InlineData(TargetKind.Windows, false)] // ohne Abfrage und ohne DC-Ports: könnte ein Arbeitsplatz sein
+    [InlineData(TargetKind.Windows, false)] // without query and without DC ports: could be a workstation
     [InlineData(TargetKind.Printer, false)]
     [InlineData(TargetKind.NetworkDevice, false)]
     [InlineData(TargetKind.Bmc, false)]
@@ -108,10 +109,10 @@ public sealed class DnsFindingTests
         Assert.Single(Dns([Device(TargetKind.Windows, TargetFacts.DnsMissing, ports: [88, 389])]));
 
         var win = Device(TargetKind.Windows, TargetFacts.DnsMissing);
-        Assert.Empty(Dns([win], WindowsOutput("10.0.0.21", 1))); // Arbeitsplatz
+        Assert.Empty(Dns([win], WindowsOutput("10.0.0.21", 1))); // Workstation
         Assert.Single(Dns([win], WindowsOutput("10.0.0.21", 2))); // DC
         Assert.Single(Dns([win], WindowsOutput("10.0.0.21", 3))); // Server
-        // Die Server-Ausgabe eines anderen Geräts zählt nicht.
+        // The server output of another device does not count.
         Assert.Empty(Dns([win], WindowsOutput("10.0.0.22", 3)));
     }
 
@@ -126,23 +127,23 @@ public sealed class DnsFindingTests
     [Fact]
     public void Key_is_the_address_and_stays_when_the_name_changes()
     {
-        // Der PTR gehört zur Adresse: Schlüssel immer die Adresse, auch wenn eine MAC bekannt ist; Name und MAC zählen nicht.
+        // The PTR belongs to the address: the key is always the address, even if a MAC is known; name and MAC do not count.
         var a = Device(TargetKind.Linux, TargetFacts.DnsDiffers, name: "zzzqa-a.example.invalid");
         a.Fingerprints[TargetFacts.Mac] = Mac;
         var b = Device(TargetKind.Linux, TargetFacts.DnsDiffers, name: "zzzqa-b.example.invalid");
         b.HostName = "zzzqa-b.example.invalid";
         var fa = Assert.Single(Dns([a]));
         var fb = Assert.Single(Dns([b]));
-        Assert.Equal("dns-ptr-abweichend|10.0.0.21|", fa.Key);
+        Assert.Equal("dns-ptr-mismatch|10.0.0.21|", fa.Key);
         Assert.Equal(fa.Key, fb.Key);
         Assert.NotEqual(fa.Text, fb.Text);
-        // Gegenprobe: dieselbe MAC unter neuer Adresse ist ein anderer Befund.
+        // Counter-check: the same MAC under a new address is a different finding.
         var moved = Device(TargetKind.Linux, TargetFacts.DnsDiffers, address: "10.0.0.31", name: "zzzqa-a.example.invalid");
         moved.Fingerprints[TargetFacts.Mac] = Mac;
-        Assert.Equal("dns-ptr-abweichend|10.0.0.31|", Assert.Single(Dns([moved])).Key);
+        Assert.Equal("dns-ptr-mismatch|10.0.0.31|", Assert.Single(Dns([moved])).Key);
     }
 
-    // ---------- Redaktion ----------
+    // ---------- Editing ----------
 
     private static CustomerRedaction Redaction(Action<CustomerRedaction>? change = null)
     {
@@ -157,8 +158,8 @@ public sealed class DnsFindingTests
         IReadOnlyList<Target> targets = [Device(TargetKind.Linux, TargetFacts.DnsMissing), Device(TargetKind.Storage, TargetFacts.DnsMissing, address: "10.0.0.22")];
         var hidden = Redaction(r => r.HiddenDevices.Add(new HiddenDevice { Label = "ZZZ QA", Addresses = ["10.0.0.21"] }));
         var s = DocumentRedaction.SuggestFindings(hidden, targets, []);
-        Assert.Equal(["dns-ptr-fehlt|10.0.0.22|"], s.Select(f => f.Key));
-        // Gegenprobe: ohne Ausblendung beide.
+        Assert.Equal(["dns-ptr-missing|10.0.0.22|"], s.Select(f => f.Key));
+        // Counter-check: without hiding, both.
         Assert.Equal(2, DocumentRedaction.SuggestFindings(Redaction(), targets, []).Count);
     }
 
@@ -168,7 +169,7 @@ public sealed class DnsFindingTests
     public void Accepted_dns_finding_reaches_the_document_unless_chapter_or_device_is_hidden()
     {
         IReadOnlyList<Target> targets = [Device(TargetKind.Linux, TargetFacts.DnsMissing)];
-        const string key = "dns-ptr-fehlt|10.0.0.21|";
+        const string key = "dns-ptr-missing|10.0.0.21|";
         const string text = "kein PTR-Eintrag im DNS (gefragt bei 10.0.0.2)";
         void Accept(CustomerRedaction r) => r.Findings.Add(new FindingChoice { Key = key, Decision = FindingDecision.Accepted });
 
@@ -191,7 +192,7 @@ public sealed class DnsFindingTests
         Assert.DoesNotContain(text, Html(deviceHidden));
     }
 
-    // ---------- Regressionen durch den neuen Verbindungsnamen ----------
+    // ---------- Regressions caused by the new connection name ----------
 
     private static Target Plain(string address = "192.0.2.10") => new() { Address = address, Kind = TargetKind.Linux, OpenPorts = [22] };
 
@@ -199,7 +200,7 @@ public sealed class DnsFindingTests
     {
         var t = Plain(address);
         DnsNames.Apply(t, new DnsNames.Result(DnsServer, TargetFacts.DnsOk, name, true));
-        Assert.Equal(name, t.HostName); // der echte Weg setzt den Verbindungsnamen
+        Assert.Equal(name, t.HostName); // the real path sets the connection name
         return t;
     }
 
@@ -214,7 +215,7 @@ public sealed class DnsFindingTests
         var c = RunComparer.Compare(old, renamed, TestContext.Current.CancellationToken);
         Assert.DoesNotContain(c.Changes, x => x.Area == CompareArea.Devices && x.Kind is ChangeKind.Added or ChangeKind.Removed);
 
-        // Gegenprobe: ein wirklich anderes Gerät unter neuer Adresse erscheint als Änderung.
+        // Counter-check: a really different device under a new address appears as a change.
         var other = Run("2026-07-20_090000", Date, Named("192.0.2.12"), Plain("192.0.2.11"));
         var d = RunComparer.Compare(old, other, TestContext.Current.CancellationToken);
         Assert.Contains(d.Changes, x => x.Area == CompareArea.Devices && x.Kind is ChangeKind.Added or ChangeKind.Removed);
@@ -223,14 +224,14 @@ public sealed class DnsFindingTests
     [Fact]
     public void Hidden_device_stays_hidden_after_getting_a_dns_name()
     {
-        // Ausgeblendet, als es nur eine Adresse hatte (so speichert die Redaktion es aus der Auswahl).
+        // Hidden when it had only an address (this is how editing stores it from the selection).
         var before = DocumentRedaction.DeviceChoices(null, [Plain()], []).Single();
         Assert.Empty(before.Facts.Names);
         var r = Redaction(x => x.HiddenDevices.Add(before.Facts));
 
         var after = DocumentRedaction.DeviceChoices(r, [Named(), Plain("192.0.2.11")], []);
         Assert.True(after.Single(c => c.Addresses.Contains("192.0.2.10")).Hidden);
-        Assert.False(after.Single(c => c.Addresses.Contains("192.0.2.11")).Hidden); // Gegenprobe
+        Assert.False(after.Single(c => c.Addresses.Contains("192.0.2.11")).Hidden); // Counter-check
         Assert.Empty(DocumentRedaction.Unmatched(r, [Named(), Plain("192.0.2.11")], []));
     }
 

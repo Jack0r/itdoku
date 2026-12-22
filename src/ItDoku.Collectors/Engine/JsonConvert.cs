@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 
 namespace ItDoku.Collectors.Engine;
 
-/// <summary>Wandelt Werte aus CIM/WMI und anderen Quellen in JSON für die Rohdaten.</summary>
+/// <summary>Converts values from CIM/WMI and other sources into JSON for the raw data.</summary>
 public static class JsonConvert
 {
     public static JsonNode? ToNode(object? value) => value switch
@@ -14,11 +14,11 @@ public static class JsonConvert
         bool b => JsonValue.Create(b),
         byte or sbyte or short or ushort or int or uint or long or ulong => JsonValue.Create(Convert.ToDecimal(value, CultureInfo.InvariantCulture)),
         decimal m => JsonValue.Create(m),
-        // NaN/Unendlich sind in JSON nicht darstellbar und würden das Speichern der Rohdaten verhindern.
+        // NaN/Infinity cannot be represented in JSON and would prevent the raw data from being saved.
         double d when !double.IsFinite(d) => null,
         float f when !float.IsFinite(f) => null,
         double d => JsonValue.Create(d),
-        // Über die kürzeste Textform, sonst wird 0.1f zu 0.100000001…
+        // Via the shortest text form, otherwise 0.1f becomes 0.100000001…
         float f => JsonValue.Create(decimal.Parse(f.ToString("R", CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture)),
         DateTime or DateTimeOffset => ToTime(value) is { } time ? JsonValue.Create(time) : null,
         TimeSpan ts => JsonValue.Create(ts.ToString("c", CultureInfo.InvariantCulture)),
@@ -29,8 +29,8 @@ public static class JsonConvert
     };
 
     /// <summary>
-    /// Zeitpunkt aus CIM: DateTime ohne Zeitzone gilt als lokale Zeit des Rechners, der die Werte umgewandelt hat.
-    /// Fehlende Werte (DateTime.MinValue) ergeben null statt einer Ausnahme bei Zeitzonen östlich von UTC.
+    /// Point in time from CIM: a DateTime without time zone counts as local time of the machine that converted the values.
+    /// Missing values (DateTime.MinValue) yield null instead of an exception for time zones east of UTC.
     /// </summary>
     public static DateTimeOffset? ToTime(object? value)
     {

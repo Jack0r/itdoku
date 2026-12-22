@@ -13,7 +13,7 @@ public static partial class WlanApiPolicy
 {
     // ---------- HPE Aruba ----------
 
-    // Formate nach den Handbüchern des Herstellers: „AOS-8.x API Guide“ (2025) und „Instant AOS-8.12.0.x REST API Guide“.
+    // Formats according to the vendor's manuals: "AOS-8.x API Guide" (2025) and "Instant AOS-8.12.0.x REST API Guide".
 
     public const string ArubaOs8Login = "/v1/api/login";
     public const string ArubaOs8Logout = "/v1/api/logout";
@@ -23,9 +23,10 @@ public static partial class WlanApiPolicy
     public const string ArubaInstantShow = "/rest/show-cmd";
 
     /// <summary>
-    /// Show-Befehle an AOS-8-Controllern, wörtlich. Die Schnittstelle nimmt jeden Show-Befehl an, daher steht hier jeder einzeln.
-    /// Bewusst nicht: show local-userdb (Kennwörter im Klartext, siehe Handbuch), show running-config, Clients und Benutzer
-    /// (show user, show user-table, show ap association) und jeder Befehl mit einem Namen oder einer Adresse als Argument.
+    /// Show commands on AOS-8 controllers, verbatim. The interface accepts any show command, so each one is listed individually
+    /// here.
+    /// Deliberately not: show local-userdb (passwords in plain text, see manual), show running-config, clients and users (show
+    /// user, show user-table, show ap association) and any command with a name or an address as argument.
     /// </summary>
     public static FrozenSet<string> ArubaOs8Commands { get; } = new[]
     {
@@ -34,8 +35,8 @@ public static partial class WlanApiPolicy
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
-    /// Show-Befehle am virtuellen Controller von Instant (Auswahl aus der Liste des Herstellers). Bewusst nicht: show clients,
-    /// show client …, show running-config (Passphrasen und Schlüssel, verschlüsselt), show summary (enthält Clients).
+    /// Show commands on the Instant virtual controller (selection from the vendor's list). Deliberately not: show clients, show
+    /// client …, show running-config (passphrases and keys, encrypted), show summary (contains clients).
     /// </summary>
     public static FrozenSet<string> ArubaInstantCommands { get; } = new[] { "show version", "show aps", "show network" }.ToFrozenSet(StringComparer.Ordinal);
 
@@ -45,16 +46,16 @@ public static partial class WlanApiPolicy
         var path = uri.AbsolutePath;
         if (request.Method == HttpMethod.Get)
         {
-            if (request.Content is not null) return "Aruba: GET ohne Inhalt";
-            if (path == ArubaOs8Logout) return uri.Query.Length == 0 ? null : "Aruba: Abmelden ohne Parameter in der Adresse";
+            if (request.Content is not null) return Tr("Aruba: GET must not have a body");
+            if (path == ArubaOs8Logout) return uri.Query.Length == 0 ? null : Tr("Aruba: logout must not have parameters in the address");
             if (path == ArubaOs8Show)
                 return CheckArubaQuery(uri.Query, required: [("command", v => ArubaCommand(v, ArubaOs8CommandText(), "+", ArubaOs8Commands))],
                     optional: [("UIDARUBA", ArubaTokenParameter)]);
-            return $"Aruba: Pfad {path} steht nicht auf der Freigabeliste";
+            return Tr($"Aruba: path {path} is not on the allow list");
         }
         if (request.Method == HttpMethod.Post && path == ArubaOs8Login && uri.Query.Length == 0)
-            return body is null ? "Aruba: Anmeldung ohne Inhalt" : CheckArubaForm(body, ["username", "password"]);
-        return $"Aruba: {request.Method} {path} ist nicht erlaubt (nur Anmelden, Abmelden und freigegebene Show-Befehle)";
+            return body is null ? Tr("Aruba: logon has no body") : CheckArubaForm(body, ["username", "password"]);
+        return Tr($"Aruba: {request.Method} {path} is not allowed (only logon, logout and allowed show commands)");
     }
 
     private static string? CheckArubaInstant(HttpRequestMessage request, string? body)
@@ -63,31 +64,31 @@ public static partial class WlanApiPolicy
         var path = uri.AbsolutePath;
         if (request.Method == HttpMethod.Get)
         {
-            if (request.Content is not null) return "Aruba Instant: GET ohne Inhalt";
-            if (path != ArubaInstantShow) return $"Aruba Instant: Pfad {path} steht nicht auf der Freigabeliste";
-            // iap_ip_addr nur die Adresse, an die die Anfrage geht: kein Befehl an andere APs des Verbunds.
+            if (request.Content is not null) return Tr("Aruba Instant: GET must not have a body");
+            if (path != ArubaInstantShow) return Tr($"Aruba Instant: path {path} is not on the allow list");
+            // iap_ip_addr only the address the request goes to: no command to other APs of the cluster.
             return CheckArubaQuery(uri.Query,
                 required: [("iap_ip_addr", v => v == uri.Host && IPAddress.TryParse(v, out var ip) && ip.AddressFamily == AddressFamily.InterNetwork),
                            ("cmd", v => ArubaCommand(v, ArubaInstantCommandText(), "%20", ArubaInstantCommands))],
                 optional: [("sid", v => ArubaSid().IsMatch(v))]);
         }
         if (request.Method != HttpMethod.Post || uri.Query.Length > 0)
-            return $"Aruba Instant: {request.Method} {path} ist nicht erlaubt (nur Anmelden, Abmelden und freigegebene Show-Befehle)";
+            return Tr($"Aruba Instant: {request.Method} {path} is not allowed (only logon, logout and allowed show commands)");
         return path switch
         {
             ArubaInstantLogin => body is null
-                ? "Aruba Instant: Anmeldung ohne Inhalt"
-                : CheckStringObject(body, ["user", "passwd"], "Aruba Instant: Anmeldung nur mit user und passwd", "Aruba Instant: Anmeldung ist kein gültiges JSON"),
+                ? Tr("Aruba Instant: logon has no body")
+                : CheckStringObject(body, ["user", "passwd"], Tr("Aruba Instant: logon only with user and passwd"), Tr("Aruba Instant: logon is not valid JSON")),
             ArubaInstantLogout => body is null
-                ? "Aruba Instant: Abmelden ohne Inhalt"
-                : CheckStringObject(body, ["sid"], "Aruba Instant: Abmelden nur mit sid", "Aruba Instant: Abmelden ist kein gültiges JSON"),
-            _ => $"Aruba Instant: POST {path} ist nicht erlaubt (nur Anmelden und Abmelden)",
+                ? Tr("Aruba Instant: logout has no body")
+                : CheckStringObject(body, ["sid"], Tr("Aruba Instant: logout only with sid"), Tr("Aruba Instant: logout is not valid JSON")),
+            _ => Tr($"Aruba Instant: POST {path} is not allowed (only logon and logout)"),
         };
     }
 
     /// <summary>
-    /// Parameter der Adresse: genau die Pflichtnamen, dazu höchstens die optionalen, jeder einmal und mit gültigem Wert (roh, also
-    /// noch kodiert geprüft: so gibt es keine zweite Lesart nach dem Dekodieren).
+    /// Parameters of the address: exactly the mandatory names, plus at most the optional ones, each once and with a valid value
+    /// (checked raw, i.e. still encoded: this way there is no second reading after decoding).
     /// </summary>
     private static string? CheckArubaQuery(string query, (string Name, Func<string, bool> Valid)[] required, (string Name, Func<string, bool> Valid)[] optional)
     {
@@ -96,15 +97,16 @@ public static partial class WlanApiPolicy
         {
             var parts = pair.Split('=', 2);
             var rule = required.Concat(optional).FirstOrDefault(r => r.Name == parts[0]);
-            // Nur Namen der Liste in den Grund (er steht im Audit): ein unbekanntes Stück könnte ein Wert sein.
-            if (rule.Name is null) return "Aruba: Parameter in der Adresse ist nicht erlaubt";
-            if (parts.Length != 2 || !seen.Add(parts[0])) return $"Aruba: Parameter „{rule.Name}“ fehlt der Wert oder steht doppelt";
-            if (!rule.Valid(parts[1])) return $"Aruba: Wert von „{rule.Name}“ ist nicht erlaubt";
+            // Only names from the list in the reason (it is written to the audit): an unknown piece could be a value.
+            if (rule.Name is null) return Tr("Aruba: parameter in the address is not allowed");
+            if (parts.Length != 2 || !seen.Add(parts[0])) return Tr($"Aruba: parameter \"{rule.Name}\" has no value or occurs twice");
+            if (!rule.Valid(parts[1])) return Tr($"Aruba: value of \"{rule.Name}\" is not allowed");
         }
-        return required.FirstOrDefault(r => !seen.Contains(r.Name)) is { Name: { } missing } ? $"Aruba: Parameter „{missing}“ fehlt" : null;
+        return required.FirstOrDefault(r => !seen.Contains(r.Name)) is { Name: { } missing } ? Tr($"Aruba: parameter \"{missing}\" is missing") : null;
     }
 
-    /// <summary>Befehl roh nur aus Kleinbuchstaben, Ziffern und Bindestrichen, Wörter mit genau diesem Trenner; dann wörtlich auf der Liste.</summary>
+    /// <summary>Command raw only of lowercase letters, digits and hyphens, words with exactly this separator; then verbatim on
+    /// the list.</summary>
     private static bool ArubaCommand(string raw, Regex form, string separator, FrozenSet<string> allowed) =>
         form.IsMatch(raw) && allowed.Contains(raw.Replace(separator, " ", StringComparison.Ordinal));
 
@@ -114,33 +116,33 @@ public static partial class WlanApiPolicy
     [GeneratedRegex(@"^[a-z0-9-]{1,32}(?:%20[a-z0-9-]{1,32}){0,7}\z", RegexOptions.CultureInvariant)]
     private static partial Regex ArubaInstantCommandText();
 
-    /// <summary>UIDARUBA in der Adresse (kodiert): nur die Zeichen einer Sitzungskennung, „+/=:“ kodiert; kein anderes %XX.</summary>
+    /// <summary>UIDARUBA in the address (encoded): only the characters of a session ID, "+/=:" encoded; no other %XX.</summary>
     private static bool ArubaTokenParameter(string raw) => ArubaTokenRaw().IsMatch(raw);
 
     [GeneratedRegex(@"^(?:[A-Za-z0-9._~-]|%2[BbFf]|%3[AaDd]){1,768}\z", RegexOptions.CultureInvariant)]
     private static partial Regex ArubaTokenRaw();
 
-    /// <summary>Sitzungskennung von Instant (Beispiele des Herstellers: 20 Buchstaben und Ziffern).</summary>
+    /// <summary>Instant session ID (vendor's examples: 20 letters and digits).</summary>
     public static bool IsArubaSid(string? value) => value is not null && ArubaSid().IsMatch(value);
 
     [GeneratedRegex(@"^[A-Za-z0-9]{8,128}\z", RegexOptions.CultureInvariant)]
     private static partial Regex ArubaSid();
 
-    /// <summary>Formular „a=…&amp;b=…“ mit genau diesen Namen, jeder einmal.</summary>
+    /// <summary>Form "a=…&amp;b=…" with exactly these names, each once.</summary>
     private static string? CheckArubaForm(string body, string[] names)
     {
         var keys = body.Split('&').Select(p => p.Split('=', 2)).ToList();
         return keys.All(k => k.Length == 2) && keys.Select(k => k[0]).Order(StringComparer.Ordinal).SequenceEqual(names.Order(StringComparer.Ordinal))
             ? null
-            : $"Aruba: Anmeldung nur mit {string.Join(" und ", names)}";
+            : Tr($"Aruba: logon only with {string.Join(Tr(" and "), names)}");
     }
 }
 
 /// <summary>
-/// Der einzige Weg zu einem Aruba-Controller mit AOS 8 (Mobility Conductor bzw. Controller, REST-API an Port 4343): meldet sich
-/// mit Benutzer und Kennwort an, liest nur Show-Befehle der Freigabeliste (<see cref="WlanApiPolicy.ArubaOs8Commands"/>) und
-/// meldet sich wieder ab (der Controller erlaubt nur 64 Sitzungen, gemeinsam mit Web-Oberfläche und CLI). Ohne Erkennung vor der
-/// Anmeldung: Das Kennwort geht nur an den eingetragenen Controller mit geprüftem TLS-Zertifikat (wie bei den Firewalls).
+/// The only way to an Aruba controller with AOS 8 (Mobility Conductor or controller, REST API on port 4343): logs on with user
+/// and password, reads only show commands of the allow list (<see cref="WlanApiPolicy.ArubaOs8Commands"/>) and logs off again
+/// (the controller allows only 64 sessions, shared with web interface and CLI). Without detection before logon: the password
+/// goes only to the entered controller with a verified TLS certificate (as with the firewalls).
 /// </summary>
 public sealed partial class SafeArubaOs8Api : IDisposable
 {
@@ -156,10 +158,11 @@ public sealed partial class SafeArubaOs8Api : IDisposable
     public SafeArubaOs8Api(TransportSettings settings, CredentialProfile credential, string host, int port)
     {
         AuthErrors.EnsureUsable(credential);
-        if (credential.Kind != CredentialKind.UserPassword) throw new ArgumentException("Aruba braucht Benutzer und Kennwort", nameof(credential));
+        if (credential.Kind != CredentialKind.UserPassword) throw new ArgumentException(Tr("Aruba needs a user and password"), nameof(credential));
         if (SafeUniFiApi.SecretProblem(credential) is { } problem) throw new ArgumentException(problem, nameof(credential));
         if (!settings.TlsCertificates.Enforced)
-            throw new ReadOnlyViolationException("Zugangsdaten nur mit geprüftem TLS-Zertifikat (nicht mit den Einstellungen der Gerätesuche)");
+            throw new ReadOnlyViolationException(Tr("Credentials only with a verified TLS certificate (not with the discovery "
+                                                    + "settings)"));
         _credential = credential;
         _host = host;
         _base = new UriBuilder(Uri.UriSchemeHttps, host, port).Uri;
@@ -167,8 +170,8 @@ public sealed partial class SafeArubaOs8Api : IDisposable
     }
 
     /// <summary>
-    /// Anmelden (Formular mit username und password). Laut Handbuch meldet ein falsches Kennwort status „1“ mit „authentication
-    /// failed“; das gilt nur für diesen Controller.
+    /// Log on (form with username and password). According to the manual a wrong password reports status "1" with
+    /// "authentication failed"; this applies only to this controller.
     /// </summary>
     public async Task LoginAsync(CancellationToken ct)
     {
@@ -180,19 +183,21 @@ public sealed partial class SafeArubaOs8Api : IDisposable
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         using var doc = ArubaJson.Parse(text)
-                        ?? throw new IOException($"Aruba: Anmeldung HTTP {(int)response.StatusCode}, Antwort ist kein JSON (antwortet nicht wie die REST-API von AOS 8)");
+                        ?? throw new IOException(Tr($"Aruba: logon HTTP {(int)response.StatusCode}, response is not JSON (does not "
+                                                    + $"respond like the AOS 8 REST API)"));
         var result = ArubaJson.Prop(doc.RootElement, "_global_result");
         var status = ArubaJson.Str(result, "status");
         var message = ArubaJson.Str(result, "status_str");
         if (status == "1" && message?.Contains("authentication failed", StringComparison.OrdinalIgnoreCase) == true)
-            throw AuthErrors.RejectedHere(_host, "HTTPS (Aruba-Anmeldung)");
+            throw AuthErrors.RejectedHere(_host, Tr("HTTPS (Aruba logon)"));
         if (!response.IsSuccessStatusCode || status != "0")
-            throw new IOException($"Aruba: Anmeldung {Describe(response, status, message)}");
+            throw new IOException(Tr($"Aruba: logon {Describe(response, status, message)}"));
         var uid = ArubaJson.Str(result, "UIDARUBA");
-        if (uid is null || !Token().IsMatch(uid)) throw new IOException("Aruba: Anmeldung ohne gültige Sitzung (antwortet nicht wie die REST-API von AOS 8)");
+        if (uid is null || !Token().IsMatch(uid)) throw new IOException(Tr("Aruba: logon without a valid session (does not respond "
+                                                                         + "like the AOS 8 REST API)"));
         _uid = uid;
-        // Sitzung als Cookie SESSION (so auch die Beispiele des Herstellers), ab AOS 8.7 zusätzlich das CSRF-Token im Header;
-        // ein Token einer früheren Sitzung gilt nicht weiter.
+        // Session as cookie SESSION (as in the vendor's examples), from AOS 8.7 additionally the CSRF token in the header; a
+        // token of an earlier session does not stay valid.
         _http.SetWlanHeader("Cookie", "SESSION=" + uid);
         _csrf = null;
         _http.RemoveWlanHeader("X-CSRF-Token");
@@ -205,14 +210,14 @@ public sealed partial class SafeArubaOs8Api : IDisposable
     }
 
     /// <summary>
-    /// Show-Befehl der Freigabeliste: das JSON-Objekt der Antwort (Tabellen unter ihrem Titel, Text unter „_data“); null, wenn
-    /// das Konto ihn nicht ausführen darf (403). Läuft die Sitzung ab (401), meldet sich ITDoku einmal neu an.
+    /// Show command of the allow list: the JSON object of the response (tables under their title, text under "_data"); null if
+    /// the account may not execute it (403). If the session expires (401), ITDoku logs on again once.
     /// </summary>
     public async Task<JsonElement?> ShowAsync(string command, CancellationToken ct)
     {
-        if (_renewFailed) throw new IOException($"Aruba: {command}: keine Sitzung mehr (erneute Anmeldung gescheitert)");
-        if (_uid is null) throw new InvalidOperationException("Erst LoginAsync");
-        if (!WlanApiPolicy.ArubaOs8Commands.Contains(command)) throw new ArgumentException("Befehl steht nicht auf der Freigabeliste", nameof(command));
+        if (_renewFailed) throw new IOException(Tr($"Aruba: {command}: no session any more (logging on again failed)"));
+        if (_uid is null) throw new InvalidOperationException(Tr("Call LoginAsync first"));
+        if (!WlanApiPolicy.ArubaOs8Commands.Contains(command)) throw new ArgumentException(Tr("Command is not on the allow list"), nameof(command));
         while (true)
         {
             AuthErrors.EnsureUsable(_credential);
@@ -223,7 +228,7 @@ public sealed partial class SafeArubaOs8Api : IDisposable
                 using var request = new HttpRequestMessage(HttpMethod.Get, uri);
                 sent = await _http.SendAsync(request, ct).ConfigureAwait(false);
             }
-            // Nach angenommener Anmeldung heißt 401 „Sitzung abgelaufen“ (oder keine Rechte), nicht „falsches Kennwort“.
+            // After an accepted logon, 401 means "session expired" (or no permissions), not "wrong password".
             catch (AuthenticationFailedException ex) when (ex.TargetOnly)
             {
                 if (!_renewed)
@@ -232,13 +237,14 @@ public sealed partial class SafeArubaOs8Api : IDisposable
                     await RenewAsync(ct).ConfigureAwait(false);
                     continue;
                 }
-                throw new IOException($"Aruba: {command}: HTTP 401 (keine Rechte für diesen Befehl oder Sitzung abgelaufen)");
+                throw new IOException(Tr($"Aruba: {command}: HTTP 401 (no permissions for this command or session expired)"));
             }
             using var response = sent;
             if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound) return null;
             var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             using var doc = ArubaJson.Parse(text)
-                            ?? throw new IOException($"Aruba: {command}: HTTP {(int)response.StatusCode}, Antwort ist kein JSON-Objekt (antwortet nicht wie die REST-API von AOS 8)");
+                            ?? throw new IOException(Tr($"Aruba: {command}: HTTP {(int)response.StatusCode}, response is not a JSON "
+                                                        + $"object (does not respond like the AOS 8 REST API)"));
             var result = ArubaJson.Prop(doc.RootElement, "_global_result");
             var status = ArubaJson.Str(result, "status");
             if (!response.IsSuccessStatusCode || status is not (null or "0"))
@@ -248,8 +254,9 @@ public sealed partial class SafeArubaOs8Api : IDisposable
     }
 
     /// <summary>
-    /// Neue Sitzung nach einem 401. Die alte wird vorher abgemeldet: War es nur ein Befehl ohne Rechte, belegt sie sonst einen der
-    /// 64 Plätze bis zum Ablauf. Eine Ablehnung jetzt ist kein falsches Kennwort (es wurde schon angenommen).
+    /// New session after a 401. The old one is logged off first: if it was only a command without permission, it would
+    /// otherwise occupy one of the 64 slots until expiry. A rejection now is not a wrong password (it has already been
+    /// accepted).
     /// </summary>
     private async Task RenewAsync(CancellationToken ct)
     {
@@ -261,11 +268,11 @@ public sealed partial class SafeArubaOs8Api : IDisposable
         catch (Exception ex) when (ex is AuthenticationFailedException or IOException)
         {
             _renewFailed = true;
-            throw new IOException("Aruba: Sitzung abgelaufen, die erneute Anmeldung ist gescheitert" + (ex is IOException ? $" ({ex.Message})" : ""));
+            throw new IOException(Tr($"Aruba: session expired, logging on again failed{(ex is IOException ? $" ({ex.Message})" : "")}"));
         }
     }
 
-    /// <summary>Abmelden (gibt eine der 64 Sitzungen frei); Fehler dabei sind kein Fehler des Laufs.</summary>
+    /// <summary>Log off (frees one of the 64 sessions); errors here are not errors of the run.</summary>
     public async Task LogoutAsync(CancellationToken ct)
     {
         if (_uid is null) return;
@@ -277,11 +284,12 @@ public sealed partial class SafeArubaOs8Api : IDisposable
         }
         catch (Exception)
         {
-            // Bewusst alles: läuft im finally und darf den eigentlichen Fehler nicht verdecken; der Versuch steht im Audit-Log.
+            // Deliberately catches everything: runs in the finally block and must not hide the actual error; the attempt is in
+            // the audit log.
         }
     }
 
-    /// <summary>Fehlertext mit der Meldung des Geräts, ohne Kennwort, Sitzung und CSRF-Token.</summary>
+    /// <summary>Error text with the device's message, without password, session and CSRF token.</summary>
     private string Describe(HttpResponseMessage response, string? status, string? message) =>
         (status is { } s && s != "0" ? $"Status {s}" : $"HTTP {(int)response.StatusCode}")
         + (message is null ? "" : ": " + WlanApiPolicy.DeviceText(ArubaJson.Redact(message, _credential.RevealSecret(), _uid, _csrf)));
@@ -293,9 +301,9 @@ public sealed partial class SafeArubaOs8Api : IDisposable
 }
 
 /// <summary>
-/// Der einzige Weg zum virtuellen Controller von Aruba Instant (REST-API an Port 4343, vom Kunden mit „allow-rest-api“
-/// einzuschalten): erkennt die API ohne Zugangsdaten, meldet sich mit Benutzer und Kennwort an, liest nur Show-Befehle der
-/// Freigabeliste (<see cref="WlanApiPolicy.ArubaInstantCommands"/>, Ausgabe als Text) und meldet sich wieder ab.
+/// The only way to the Aruba Instant virtual controller (REST API on port 4343, to be enabled by the customer with
+/// "allow-rest-api"): detects the API without credentials, logs on with user and password, reads only show commands of the
+/// allow list (<see cref="WlanApiPolicy.ArubaInstantCommands"/>, output as text) and logs off again.
 /// </summary>
 public sealed class SafeArubaInstantApi : IDisposable
 {
@@ -311,10 +319,11 @@ public sealed class SafeArubaInstantApi : IDisposable
     public SafeArubaInstantApi(TransportSettings settings, CredentialProfile credential, string host, int port)
     {
         AuthErrors.EnsureUsable(credential);
-        if (credential.Kind != CredentialKind.UserPassword) throw new ArgumentException("Aruba braucht Benutzer und Kennwort", nameof(credential));
+        if (credential.Kind != CredentialKind.UserPassword) throw new ArgumentException(Tr("Aruba needs a user and password"), nameof(credential));
         if (SafeUniFiApi.SecretProblem(credential) is { } problem) throw new ArgumentException(problem, nameof(credential));
         if (!settings.TlsCertificates.Enforced)
-            throw new ReadOnlyViolationException("Zugangsdaten nur mit geprüftem TLS-Zertifikat (nicht mit den Einstellungen der Gerätesuche)");
+            throw new ReadOnlyViolationException(Tr("Credentials only with a verified TLS certificate (not with the discovery "
+                                                    + "settings)"));
         _credential = credential;
         _host = host;
         _base = new UriBuilder(Uri.UriSchemeHttps, host, port).Uri;
@@ -323,35 +332,39 @@ public sealed class SafeArubaInstantApi : IDisposable
     }
 
     /// <summary>
-    /// Erkennung ohne Zugangsdaten: ein Show-Befehl ohne Sitzung. Instant antwortet laut Handbuch mit JSON („Invalid session id“)
-    /// bzw. mit „REST API Service is not enabled“; sonst geht kein Kennwort hinaus.
+    /// Detection without credentials: a show command without session. According to the manual Instant answers with JSON
+    /// ("Invalid session id") or with "REST API Service is not enabled"; otherwise no password is sent.
     /// </summary>
     public async Task DetectAsync(CancellationToken ct)
     {
         if (!IPAddress.TryParse(_host, out var ip) || ip.AddressFamily != AddressFamily.InterNetwork)
-            throw new IOException("Aruba Instant: Die API verlangt die IPv4-Adresse des Conductor-AP bzw. virtuellen Controllers; bitte sie statt eines Namens eintragen");
-        // Die API vergleicht iap_ip_addr mit ihrer Adresse: nur die übliche Schreibweise (nicht „192.0.2.04“ oder „10.1“).
+            throw new IOException(Tr("Aruba Instant: the API requires the IPv4 address of the conductor AP or virtual controller; "
+                                     + "enter it instead of a name"));
+        // The API compares iap_ip_addr with its address: only the usual notation (not "192.0.2.04" or "10.1").
         if (ip.ToString() != _host)
-            throw new IOException($"Aruba Instant: Adresse bitte in der üblichen Schreibweise eintragen ({ip})");
+            throw new IOException(Tr($"Aruba Instant: enter the address in the usual notation ({ip})"));
         var (status, _, body) = await _probe.ProbeAsync(ShowUri("show version", sid: null), ct).ConfigureAwait(false);
         if (body?.Contains("REST API Service is not enabled", StringComparison.OrdinalIgnoreCase) == true)
-            throw new IOException("Aruba Instant: Die REST-API ist ausgeschaltet; der Kunde kann sie mit „allow-rest-api“ und „commit apply“ einschalten. Kein Zugang gesendet");
+            throw new IOException(Tr("Aruba Instant: the REST API is disabled; the customer can enable it with \"allow-rest-api\" "
+                                     + "and \"commit apply\". No credentials sent"));
         if (body?.Contains("only on the master", StringComparison.OrdinalIgnoreCase) == true)
-            throw new IOException("Aruba Instant: Die REST-API gibt es nur am Conductor-AP (virtueller Controller); bitte dessen Adresse eintragen. Kein Zugang gesendet");
+            throw new IOException(Tr("Aruba Instant: the REST API exists only on the conductor AP (virtual controller); enter its "
+                                     + "address. No credentials sent"));
         using var doc = status == 200 && body is not null ? ArubaJson.Parse(body) : null;
         var root = doc?.RootElement;
-        // Streng: nur der Statuscode der REST-API von Instant (laut Handbuch bei jeder Antwort), kein beliebiges JSON.
+        // Strict: only the status code of the Instant REST API (in every response according to the manual), not any JSON.
         if (root is not { } r || ArubaJson.Code(r) is null)
-            throw new IOException("Aruba Instant: antwortet nicht wie die REST-API von Instant (ist „allow-rest-api“ eingeschaltet?); kein Zugang gesendet");
+            throw new IOException(Tr("Aruba Instant: does not respond like the Instant REST API (is \"allow-rest-api\" enabled?); no "
+                                     + "credentials sent"));
         _detected = true;
     }
 
-    /// <summary>Anmelden (JSON mit user und passwd). „Login failed“ gilt nur für diesen Controller.</summary>
+    /// <summary>Log on (JSON with user and passwd). "Login failed" applies only to this controller.</summary>
     public async Task LoginAsync(CancellationToken ct)
     {
-        if (!_detected) throw new InvalidOperationException("Erst DetectAsync");
+        if (!_detected) throw new InvalidOperationException(Tr("Call DetectAsync first"));
         AuthErrors.EnsureUsable(_credential);
-        // Serialisiert statt zusammengesetzt: Sonderzeichen im Kennwort werden maskiert.
+        // Serialized instead of concatenated: special characters in the password are escaped.
         var body = JsonSerializer.Serialize(new Dictionary<string, string> { ["user"] = _credential.UserName!.Trim(), ["passwd"] = _credential.RevealSecret() });
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(_base, WlanApiPolicy.ArubaInstantLogin))
         {
@@ -360,26 +373,27 @@ public sealed class SafeArubaInstantApi : IDisposable
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         using var doc = ArubaJson.Parse(text)
-                        ?? throw new IOException($"Aruba Instant: Anmeldung HTTP {(int)response.StatusCode}, Antwort ist kein JSON (antwortet nicht wie die REST-API von Instant)");
+                        ?? throw new IOException(Tr($"Aruba Instant: logon HTTP {(int)response.StatusCode}, response is not JSON "
+                                                    + $"(does not respond like the Instant REST API)"));
         var root = doc.RootElement;
         var status = ArubaJson.Str(root, "Status");
         var message = ArubaJson.Str(root, "Error message") ?? ArubaJson.Str(root, "message");
         if (status == "Failed" && message?.Contains("Login failed", StringComparison.OrdinalIgnoreCase) == true)
-            throw AuthErrors.RejectedHere(_host, "HTTPS (Aruba-Instant-Anmeldung)");
+            throw AuthErrors.RejectedHere(_host, Tr("HTTPS (Aruba Instant logon)"));
         var sid = ArubaJson.Str(root, "sid");
         if (!response.IsSuccessStatusCode || status != "Success" || !WlanApiPolicy.IsArubaSid(sid))
-            throw new IOException($"Aruba Instant: Anmeldung {Describe(response, ArubaJson.Code(root), message)}");
+            throw new IOException(Tr($"Aruba Instant: logon {Describe(response, ArubaJson.Code(root), message)}"));
         _sid = sid;
     }
 
     /// <summary>
-    /// Show-Befehl der Freigabeliste: die Textausgabe („Command output“); null, wenn der Controller den Befehl nicht kennt
-    /// (Status-code 6). Läuft die Sitzung ab (Status-code 1, nach 15 Minuten ohne Anfrage), meldet sich ITDoku einmal neu an.
+    /// Show command of the allow list: the text output ("Command output"); null if the controller does not know the command
+    /// (Status-code 6). If the session expires (Status-code 1, after 15 minutes without a request), ITDoku logs on again once.
     /// </summary>
     public async Task<string?> ShowAsync(string command, CancellationToken ct)
     {
-        if (_sid is null) throw new InvalidOperationException("Erst LoginAsync");
-        if (!WlanApiPolicy.ArubaInstantCommands.Contains(command)) throw new ArgumentException("Befehl steht nicht auf der Freigabeliste", nameof(command));
+        if (_sid is null) throw new InvalidOperationException(Tr("Call LoginAsync first"));
+        if (!WlanApiPolicy.ArubaInstantCommands.Contains(command)) throw new ArgumentException(Tr("Command is not on the allow list"), nameof(command));
         while (true)
         {
             AuthErrors.EnsureUsable(_credential);
@@ -389,16 +403,17 @@ public sealed class SafeArubaInstantApi : IDisposable
                 using var request = new HttpRequestMessage(HttpMethod.Get, ShowUri(command, _sid));
                 sent = await _http.SendAsync(request, ct).ConfigureAwait(false);
             }
-            // Nach angenommener Anmeldung ist ein 401 kein falsches Kennwort.
+            // After an accepted logon a 401 is not a wrong password.
             catch (AuthenticationFailedException ex) when (ex.TargetOnly)
             {
-                throw new IOException($"Aruba Instant: {command}: HTTP 401 (keine Rechte für diesen Befehl oder Sitzung abgelaufen)");
+                throw new IOException(Tr($"Aruba Instant: {command}: HTTP 401 (no permissions for this command or session expired)"));
             }
             using var response = sent;
             if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound) return null;
             var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             using var doc = ArubaJson.Parse(text)
-                            ?? throw new IOException($"Aruba Instant: {command}: HTTP {(int)response.StatusCode}, Antwort ist kein JSON-Objekt (antwortet nicht wie die REST-API von Instant)");
+                            ?? throw new IOException(Tr($"Aruba Instant: {command}: HTTP {(int)response.StatusCode}, response is not "
+                                                        + $"a JSON object (does not respond like the Instant REST API)"));
             var root = doc.RootElement;
             var code = ArubaJson.Code(root);
             if (code == 1 && !_renewed)
@@ -421,11 +436,11 @@ public sealed class SafeArubaInstantApi : IDisposable
         }
         catch (AuthenticationFailedException)
         {
-            throw new IOException("Aruba Instant: Sitzung abgelaufen, die erneute Anmeldung wurde abgelehnt");
+            throw new IOException(Tr("Aruba Instant: session expired, logging on again was rejected"));
         }
     }
 
-    /// <summary>Abmelden (JSON mit sid); Fehler dabei sind kein Fehler des Laufs.</summary>
+    /// <summary>Log off (JSON with sid); errors here are not errors of the run.</summary>
     public async Task LogoutAsync(CancellationToken ct)
     {
         if (_sid is not { } sid) return;
@@ -440,11 +455,12 @@ public sealed class SafeArubaInstantApi : IDisposable
         }
         catch (Exception)
         {
-            // Bewusst alles: läuft im finally und darf den eigentlichen Fehler nicht verdecken; der Versuch steht im Audit-Log.
+            // Deliberately catches everything: runs in the finally block and must not hide the actual error; the attempt is in
+            // the audit log.
         }
     }
 
-    /// <summary>Show-Befehl an diesen Controller: iap_ip_addr ist immer die eingetragene Adresse (kein Befehl an andere APs).</summary>
+    /// <summary>Show command to this controller: iap_ip_addr is always the entered address (no command to other APs).</summary>
     private Uri ShowUri(string command, string? sid) =>
         new(_base, $"{WlanApiPolicy.ArubaInstantShow}?iap_ip_addr={_base.Host}&cmd={command.Replace(" ", "%20", StringComparison.Ordinal)}{(sid is null ? "" : "&sid=" + sid)}");
 
@@ -459,7 +475,7 @@ public sealed class SafeArubaInstantApi : IDisposable
     }
 }
 
-/// <summary>Lesehilfen für die Antworten beider Aruba-APIs.</summary>
+/// <summary>Read helpers for the responses of both Aruba APIs.</summary>
 internal static class ArubaJson
 {
     public static JsonDocument? Parse(string text)
@@ -479,7 +495,7 @@ internal static class ArubaJson
     public static JsonElement? Prop(JsonElement? e, string name) =>
         e is { ValueKind: JsonValueKind.Object } o && o.TryGetProperty(name, out var v) ? v : null;
 
-    /// <summary>Text oder Zahl als Text (status kommt je nach Version als "0" oder 0).</summary>
+    /// <summary>Text or number as text (depending on the version, status comes as "0" or 0).</summary>
     public static string? Str(JsonElement? e, string name) => Prop(e, name) switch
     {
         { ValueKind: JsonValueKind.String } s => s.GetString(),
@@ -487,14 +503,14 @@ internal static class ArubaJson
         _ => null,
     };
 
-    /// <summary>„Status-code“ von Instant (Zahl oder Text).</summary>
+    /// <summary>Instant's "Status-code" (number or text).</summary>
     public static int? Code(JsonElement root) =>
         int.TryParse(Str(root, "Status-code"), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var c) ? c : null;
 
-    /// <summary>Geheimnisse aus einem Gerätetext entfernen (das Gerät könnte Kennwort oder Sitzung wiederholen).</summary>
+    /// <summary>Remove secrets from a device text (the device could repeat the password or session).</summary>
     public static string Redact(string text, params string?[] secrets)
     {
-        // Auch so, wie ein Gerät es wiederholen könnte: URL-, JSON- und HTML-kodiert.
+        // Also the way a device could repeat it: URL, JSON and HTML encoded.
         var forms = secrets.OfType<string>().Where(s => s.Length > 0)
             .SelectMany(s => new[] { s, Uri.EscapeDataString(s), JsonEncodedText.Encode(s).ToString(), WebUtility.HtmlEncode(s) })
             .Distinct(StringComparer.Ordinal).OrderByDescending(s => s.Length);

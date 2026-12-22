@@ -5,14 +5,15 @@ using ItDoku.Core.Model;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// <c>report --run</c> und <c>compare --run/--old</c> nehmen nur lokale Laufordner ohne Verknüpfung auf dem Weg. Die Tests
-/// referenzieren das CLI-Projekt nicht; sie starten die gebaute itdoku-cli.exe derselben Konfiguration (nach
-/// <c>dotnet build ItDoku.slnx</c>). Belegt wird „ohne Lesen“ dadurch, dass im echten Laufordner hinter der Junction nichts entsteht.
+/// <c>report --run</c> and <c>compare --run/--old</c> accept only local run folders without a link on the way. The tests
+/// do not reference the CLI project; they start the built itdoku-cli.exe of the same configuration (after
+/// <c>dotnet build ItDoku.slnx</c>). "Without reading" is proven by nothing being created in the real run folder behind the
+/// junction.
 /// </summary>
 public sealed partial class CliRunPathTests : IDisposable
 {
-    // Ohne Umlaut: Die Konsole der CLI schreibt umgeleitet in der OEM-Codepage.
-    private const string Rejected = "liegt im Netzwerk oder hinter einer Verkn";
+    // Without umlaut: the console of the CLI writes in the OEM code page when redirected.
+    private const string Rejected = "is on the network or behind a link";
     private const string Unc = @"\\zzzqa.example.invalid\freigabe\lauf";
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "itdoku-cli-pfad-" + Guid.NewGuid().ToString("N"));
 
@@ -71,7 +72,7 @@ public sealed partial class CliRunPathTests : IDisposable
     {
         var link = Path.Combine(_dir, name);
         TestJunction.Create(link, target);
-        Assert.True(File.Exists(Path.Combine(link, "run.json"))); // die Junction führt wirklich zum Lauf
+        Assert.True(File.Exists(Path.Combine(link, "run.json"))); // the junction really leads to the run
         return link;
     }
 
@@ -134,12 +135,12 @@ public sealed partial class CliRunPathTests : IDisposable
         Assert.Equal(1, exit);
         Assert.Contains(Rejected, err, StringComparison.Ordinal);
 
-        Assert.Empty(Directory.GetFiles(run, "Aenderungen_*"));
+        Assert.Empty(Directory.GetFiles(run, "Changes_*"));
         Assert.Empty(Documents(old));
 
-        // Gegenprobe: beide lokal, ohne Verknüpfung.
+        // Counter-check: both local, without a link.
         (exit, _, err) = Run("compare", "--run", run, "--old", old);
         Assert.True(exit == 0, err);
-        Assert.NotEmpty(Directory.GetFiles(run, "Aenderungen_*"));
+        Assert.NotEmpty(Directory.GetFiles(run, "Changes_*"));
     }
 }

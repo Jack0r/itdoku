@@ -4,36 +4,37 @@ using System.Text.RegularExpressions;
 namespace ItDoku.Collectors.Wlan;
 
 /// <summary>
-/// Tabellen aus Show-Befehlen von Aruba (eigener Code; Formate nach den Handbüchern des Herstellers und verbreiteten Clients).
-/// Spalten werden über ihren Namen gefunden, nie über ihre Stelle, und es werden nur benannte Spalten übernommen: Spalten wie
-/// „Password“, „PASSWD“ oder „Key“ gelangen so nie ins Modell.
+/// Tables from Aruba show commands (own code; formats per the vendor's manuals and common clients).
+/// Columns are found by their name, never by their position, and only named columns are taken over: columns such as "Password",
+/// "PASSWD" or "Key" thus never get into the model.
 /// </summary>
 internal static partial class ArubaTables
 {
-    /// <summary>Zeile einer Tabelle: Wert einer Spalte über einen oder mehrere mögliche Namen (z. B. „IP Address|IP“).</summary>
+    /// <summary>Row of a table: value of a column via one or more possible names (e.g. "IP Address|IP").</summary>
     internal sealed class Row(IReadOnlyDictionary<string, string> cells)
     {
-        /// <summary>Erster echter Wert unter den Namen (ein Platzhalter wie „--“ in der ersten Spalte verdeckt keinen in der nächsten).</summary>
+        /// <summary>First real value among the names (a placeholder such as "--" in the first column does not hide one in the
+        /// next).</summary>
         public string? this[string names] =>
             names.Split('|').Select(n => cells.GetValueOrDefault(Key(n))).FirstOrDefault(v => v is not null && !IsPlaceholder(v))?.Trim();
 
-        /// <summary>Ob die Zeile eine der Spalten überhaupt hat (auch mit Platzhalter als Wert).</summary>
+        /// <summary>Whether the row has one of the columns at all (also with a placeholder as value).</summary>
         public bool Has(string names) => names.Split('|').Any(n => cells.ContainsKey(Key(n)));
     }
 
-    /// <summary>Spaltenname ohne Groß-/Kleinschreibung, Leer- und Satzzeichen („Serial #“ = „serial“).</summary>
+    /// <summary>Column name ignoring case, spaces and punctuation ("Serial #" = "serial").</summary>
     private static string Key(string name) => new(name.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
 
-    /// <summary>Platzhalter der CLI für „kein Wert“.</summary>
+    /// <summary>CLI placeholder for "no value".</summary>
     private static bool IsPlaceholder(string value) => value.Trim() is "" or "-" or "--" or "N/A" or "n/a" or "NA";
 
     // ---------- AOS 8 (JSON) ----------
 
     /// <summary>
-    /// Tabelle aus der JSON-Antwort eines Show-Befehls von AOS 8: ein Feld mit dem Titel der Tabelle als Liste von Zeilen. Gesucht
-    /// wird die Tabelle, die alle verlangten Spalten hat (Titel sind nicht dokumentiert). Leere Liste nur, wenn die Antwort
-    /// ausschließlich leere Tabellen enthält; null, wenn eine Tabelle mit Zeilen nicht passt oder gar keine da ist (unbekanntes
-    /// Format statt still „keine Einträge“).
+    /// Table from the JSON response of an AOS 8 show command: a field with the title of the table as a list of rows. The table
+    /// that has all required columns is searched for (titles are not documented). Empty list only if the response contains
+    /// nothing but empty tables; null if a table with rows does not match or there is none at all (unknown format instead of a
+    /// silent "no entries").
     /// </summary>
     public static List<Row>? Aos8(JsonElement root, params string[] required)
     {
@@ -67,20 +68,20 @@ internal static partial class ArubaTables
         return new Row(cells);
     }
 
-    /// <summary>Textzeilen („_data“) einer Antwort von AOS 8, z. B. von show version.</summary>
+    /// <summary>Text lines ("_data") of an AOS 8 response, e.g. from show version.</summary>
     public static IEnumerable<string> Aos8Lines(JsonElement root) =>
         root.TryGetProperty("_data", out var d) && d.ValueKind == JsonValueKind.Array
             ? d.EnumerateArray().Where(l => l.ValueKind == JsonValueKind.String).SelectMany(l => l.GetString()!.Split('\n'))
             : [];
 
-    // ---------- Instant (Text) ----------
+    // ---------- Instant (text) ----------
 
     /// <summary>
-    /// Textausgabe von Instant als Tabellen: Kopfzeile über einer Strichzeile mit mindestens zwei Gruppen („Name IP Address“ über
-    /// „---- ----------“). Die Gruppen geben Zahl und Lage der Spalten. Eine Zeile wird an den Spaltenanfängen zerlegt, wenn dort
-    /// jeweils eine Lücke steht (ausgerichtete Ausgabe: Werte dürfen Leerzeichen enthalten, Zellen leer sein), sonst nach Leerraum,
-    /// wenn das genau die Spaltenzahl ergibt (so wie im Beispiel des Herstellers); passt beides nicht, zählt sie als nicht lesbar.
-    /// Eine Tabelle endet an einer Leerzeile.
+    /// Instant text output as tables: header line above a line of dashes with at least two groups ("Name IP Address" above
+    /// "---- ----------"). The groups give the number and position of the columns. A row is split at the column starts if there
+    /// is a gap before each of them (aligned output: values may contain spaces, cells may be empty), otherwise at whitespace if
+    /// that yields exactly the number of columns (as in the vendor's example); if neither fits, it counts as not readable.
+    /// A table ends at an empty line.
     /// </summary>
     public static List<(string[] Columns, List<Row> Rows, int Unreadable)> InstantTables(string output)
     {
@@ -111,7 +112,8 @@ internal static partial class ArubaTables
         return tables;
     }
 
-    /// <summary>Erste Tabelle, deren Kopf alle verlangten Spalten hat (Namen wie bei <see cref="Row"/>; auch ohne Zeilen), sonst null.</summary>
+    /// <summary>First table whose header has all required columns (names as with <see cref="Row"/>; also without rows),
+    /// otherwise null.</summary>
     public static (List<Row> Rows, int Unreadable)? Instant(string output, params string[] required)
     {
         foreach (var (columns, rows, unreadable) in InstantTables(output))
@@ -121,8 +123,8 @@ internal static partial class ArubaTables
 
     private static string[]? Cells(string line, int[] starts, int[] ends)
     {
-        // Ausgerichtet: Zwischen dem Ende jeder Strichgruppe und dem nächsten Spaltenanfang steht nur Leerraum (die Striche sind so
-        // breit wie der längste Wert). Ein Anfang hinter dem Zeilenende ist eine leere Zelle.
+        // Aligned: between the end of each dash group and the next column start there is only whitespace (the dashes are as
+        // wide as the longest value). A start beyond the end of the line is an empty cell.
         if (starts.Skip(1).Select((s, k) => (From: ends[k], To: s)).All(gap => Slice(line, gap.From, gap.To).Trim().Length == 0))
             return starts.Select((s, k) => Slice(line, s, k + 1 < starts.Length ? starts[k + 1] : int.MaxValue).Trim()).ToArray();
         var tokens = line.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

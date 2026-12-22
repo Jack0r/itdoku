@@ -3,44 +3,46 @@ using ItDoku.Core.Model;
 
 namespace ItDoku.Report;
 
-/// <summary>Wirksame Firmenvorlage eines Dokuments (Kunde vor global, schon zusammengeführt) mit gelesenem, geprüftem Firmenlogo.</summary>
+/// <summary>Effective company template of a document (customer before global, already merged) with read and checked company
+/// logo.</summary>
 public sealed record DocumentStyle(CompanyTemplate Company, byte[]? CompanyLogo = null)
 {
     /// <summary>
-    /// Ohne Vorlage: Farben von Überschriften und Tabellen wie vor der Firmenvorlage; Deckblatt, Kopf- und Fußzeile gehören zum
-    /// festen Design und erscheinen auch dann (Deckblatt nur mit Titel, Kunde und Datum). Je Aufruf neu (die Vorlage ist veränderlich).
+    /// Without template: colors of headings and tables as before the company template; cover page, header and footer belong to
+    /// the fixed design and appear even then (cover page only with title, customer and date). New on each call (the template is
+    /// mutable).
     /// </summary>
     public static DocumentStyle Default => new(new CompanyTemplate());
 
     public AccentColors Colors => AccentColors.From(Company.AccentColor);
 
-    /// <summary>Angaben unter dem Firmennamen (Anschriftzeilen, Telefon, E-Mail, Web); eine Stelle für Word und HTML.</summary>
+    /// <summary>Details below the company name (address lines, phone, e-mail, web); one place for Word and HTML.</summary>
     public IReadOnlyList<string> CompanyDetails()
     {
         var lines = new List<string>();
         if (Company.Address is { } address) lines.AddRange(address.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0));
-        if (Company.Phone is { } phone) lines.Add("Telefon: " + phone);
-        if (Company.Email is { } email) lines.Add("E-Mail: " + email);
+        if (Company.Phone is { } phone) lines.Add(Tr($"Phone: {phone}"));
+        if (Company.Email is { } email) lines.Add(Tr($"Email: {email}"));
         if (Company.Web is { } web) lines.Add(web);
         return lines;
     }
 }
 
 /// <summary>
-/// Farben des Dokuments aus der Akzentfarbe. Lesbarkeit wird automatisch gesichert: Überschriften stehen in der Akzentfarbe auf
-/// Weiß, sie braucht daher mindestens 4,5 : 1 Kontrast (WCAG AA für Text); eine zu helle Farbe wird im selben Farbton so weit
-/// abgedunkelt, bis das gilt. Tabellenköpfe bekommen eine sehr helle Stufe derselben Farbe mit dunkler Schrift. Feste Regel,
-/// bewusst keine Einstellung.
+/// Colors of the document derived from the accent color. Readability is ensured automatically: headings are in the accent color
+/// on white, so it needs at least 4.5 : 1 contrast (WCAG AA for text); a color that is too light is darkened within the same
+/// hue until this holds. Table heads get a very light shade of the same color with dark text. Fixed rule, deliberately not a
+/// setting.
 /// </summary>
-/// <param name="Title">Titel und Überschrift 1 (RRGGBB, ohne #).</param>
-/// <param name="Heading">Überschrift 2 und 3.</param>
-/// <param name="TableHead">Füllung der Tabellenköpfe.</param>
-/// <param name="HtmlAccent">Akzent der HTML-Datei (Linien, Verweise).</param>
-/// <param name="Custom">false: keine Akzentfarbe eingestellt, Farben wie bisher.</param>
+/// <param name="Title">Title and heading 1 (RRGGBB, without #).</param>
+/// <param name="Heading">Headings 2 and 3.</param>
+/// <param name="TableHead">Fill of the table heads.</param>
+/// <param name="HtmlAccent">Accent of the HTML file (lines, links).</param>
+/// <param name="Custom">false: no accent color set, colors as before.</param>
 public sealed record AccentColors(string Title, string Heading, string TableHead, string HtmlAccent, bool Custom)
 {
     public const double MinContrast = 4.5;
-    /// <summary>Anteil Weiß in der Füllung der Tabellenköpfe.</summary>
+    /// <summary>Share of white in the fill of the table heads.</summary>
     private const double HeadTint = 0.88;
 
     public static AccentColors Default { get; } = new("1F3864", "2F5496", "F2F2F2", "0B5CAD", false);
@@ -52,24 +54,26 @@ public sealed record AccentColors(string Title, string Heading, string TableHead
         return new AccentColors(readable, readable, Tint(readable, HeadTint), readable, true);
     }
 
-    /// <summary>Hinweis für die Oberfläche, wenn die Farbe für die Lesbarkeit angepasst wird; null: bleibt wie eingegeben.</summary>
+    /// <summary>Hint for the UI when the color is adjusted for readability; null: stays as entered.</summary>
     public static string? AdjustmentNote(string? color)
     {
         if (CompanyTemplate.NormalizeColor(color) is not { } normalized) return null;
         var readable = Readable(normalized[1..]);
         return readable == normalized[1..] ? null
-            : $"Für die Lesbarkeit auf Weiß abgedunkelt auf #{readable} (Kontrast mindestens {MinContrast.ToString("0.0", CultureInfo.GetCultureInfo("de-DE"))} : 1).";
+            : Tr($"Darkened to #{readable} for readability on white (contrast at least {MinContrast.ToString("0.0", Texts.Culture)} : "
+                 + $"1).");
     }
 
-    /// <summary>Kontrast gegen Weiß nach WCAG 2.x.</summary>
+    /// <summary>Contrast against white according to WCAG 2.x.</summary>
     public static double ContrastOnWhite(string rgb) => 1.05 / (Luminance(rgb) + 0.05);
 
-    /// <summary>Dieselbe Farbe, im Farbton gleich und so wenig dunkler wie nötig, mit mindestens <see cref="MinContrast"/> auf Weiß.</summary>
+    /// <summary>The same color, same hue and only as much darker as necessary, with at least <see cref="MinContrast"/> on
+    /// white.</summary>
     internal static string Readable(string rgb)
     {
         if (ContrastOnWhite(rgb) >= MinContrast) return rgb;
         var (h, s, l) = ToHsl(rgb);
-        // In kleinen Schritten: so nah wie möglich an der gewünschten Farbe. Schwarz (l = 0) erfüllt die Bedingung immer.
+        // In small steps: as close as possible to the desired color. Black (l = 0) always satisfies the condition.
         for (var step = l; step > 0; step -= 0.005)
         {
             var candidate = FromHsl(h, s, step);

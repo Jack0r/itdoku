@@ -3,9 +3,8 @@ using System.Text.Json.Nodes;
 namespace ItDoku.Collectors.Veeam;
 
 /// <summary>
-/// Gemeinsames Datenmodell beider Lesewege (REST und PowerShell). Eine Stelle für die erlaubten Felder:
-/// Was hier nicht steht, gelangt nicht in die Rohdaten. Fehlt ein Teil (null), wurde er nicht gelesen;
-/// ein leeres Array heißt „keine“.
+/// Shared data model of both read paths (REST and PowerShell). One place for the allowed fields: what is not listed here does
+/// not get into the raw data. If a part is missing (null), it was not read; an empty array means "none".
 /// </summary>
 internal static class VeeamModel
 {
@@ -14,7 +13,7 @@ internal static class VeeamModel
     private static readonly string[] JobKeys = ["name", "type", "description", "enabled", "lastResult", "lastRun", "nextRun", "repository"];
     /// <summary>kind: daily, monthly, periodically, continuous, after, manual.</summary>
     private static readonly string[] ScheduleKeys = ["kind", "time", "days", "frequency", "unit", "afterJob"];
-    /// <summary>type: points (Wiederherstellungspunkte) oder days.</summary>
+    /// <summary>type: points (restore points) or days.</summary>
     private static readonly string[] RetentionKeys = ["type", "quantity"];
     private static readonly string[] RepositoryKeys = ["name", "type", "path", "host", "capacityBytes", "freeBytes", "immutable", "immutableDays"];
     private static readonly string[] ProxyKeys = ["name", "type", "maxTasks", "transportMode"];
@@ -39,7 +38,7 @@ internal static class VeeamModel
         ["configBackup"] = Pick(raw["configBackup"], ConfigBackupKeys),
     };
 
-    /// <summary>Nur einfache Werte (und Listen einfacher Werte) der erlaubten Felder.</summary>
+    /// <summary>Only simple values (and lists of simple values) of the allowed fields.</summary>
     private static JsonObject? Pick(JsonNode? source, string[] keys)
     {
         if (source is not JsonObject obj) return null;

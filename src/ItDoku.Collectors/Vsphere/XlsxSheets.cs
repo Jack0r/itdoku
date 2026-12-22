@@ -9,31 +9,30 @@ using ItDoku.Core;
 namespace ItDoku.Collectors.Vsphere;
 
 /// <summary>
-/// Liest einzelne Tabellenblätter einer fremden xlsx-Datei als Datenstrom, nur lesend und mit Grenzen:
-/// Die Datei kommt vom Kunden oder aus einem Export und ist nicht vertrauenswürdig (gepackte Riesendateien,
-/// Millionen Zeilen, dünn besetzte Spalten). Behalten werden nur die erlaubten Spalten; gefunden werden sie über
-/// die Überschrift in der ersten Zeile.
+/// Reads individual worksheets of a foreign xlsx file as a stream, read-only and with limits: the file comes from the customer
+/// or from an export and is not trustworthy (huge packed files, millions of rows, sparse columns). Only the allowed columns are
+/// kept; they are found via the heading in the first row.
 /// </summary>
 internal sealed class XlsxSheets : IDisposable
 {
-    /// <summary>Größte angenommene Datei (gepackt). Ein RVTools-Export mit einigen Tausend VMs hat wenige MB.</summary>
+    /// <summary>Largest accepted file (packed). An RVTools export with a few thousand VMs is a few MB.</summary>
     public const long MaxFileBytes = 200L * 1024 * 1024;
-    /// <summary>Größter entpackter Teil (Zeichen), gegen gepackte Riesendateien.</summary>
+    /// <summary>Largest unpacked part (characters), against huge packed files.</summary>
     public const long DefaultMaxCharactersInPart = 200_000_000;
-    /// <summary>Zeilen je Blatt; darüber wird abgeschnitten und gewarnt.</summary>
+    /// <summary>Rows per sheet; beyond that it is truncated with a warning.</summary>
     public const int DefaultMaxRows = 200_000;
-    /// <summary>Längere Zellen werden gekürzt (wie Freitexte aus der Live-Abfrage).</summary>
+    /// <summary>Longer cells are truncated (like free text from the live query).</summary>
     public const int MaxCellLength = VsphereReader.MaxTextLength;
-    /// <summary>Zeichen, die über alle Blätter und die Textliste behalten werden (rund 200 MB Speicher).</summary>
+    /// <summary>Characters kept across all sheets and the shared string list (about 200 MB of memory).</summary>
     public const long MaxKeptCharacters = 100_000_000;
-    /// <summary>Einträge im Archiv; ein RVTools-Export hat gut 40.</summary>
+    /// <summary>Entries in the archive; an RVTools export has a good 40.</summary>
     private const int MaxEntries = 1000;
     /// <summary>
-    /// Entpackte Größe der übrigen Teile (Eigenschaften, Beziehungen, Stile): Die liest das Paket selbst, ohne
-    /// <see cref="OpenSettings.MaxCharactersInPart"/>. Nur Blätter und Textliste dürfen größer sein.
+    /// Unpacked size of the other parts (properties, relationships, styles): the package reads these itself, without <see
+    /// cref="OpenSettings.MaxCharactersInPart"/>. Only sheets and the shared string list may be larger.
     /// </summary>
     private const long MaxSmallPartBytes = 10L * 1024 * 1024;
-    /// <summary>Spaltenindex, ab dem Zellen nicht mehr betrachtet werden (RVTools hat gut 100 Spalten).</summary>
+    /// <summary>Column index from which cells are no longer considered (RVTools has a good 100 columns).</summary>
     private const int MaxColumns = 2000;
 
     private readonly FileStream _stream;
@@ -45,7 +44,7 @@ internal sealed class XlsxSheets : IDisposable
 
     public string FileName { get; }
 
-    /// <summary>Blätter, bei denen die Zeilengrenze griff.</summary>
+    /// <summary>Sheets where the row limit took effect.</summary>
     public List<string> Truncated { get; } = [];
 
     private XlsxSheets(string path, long maxCharactersInPart, int maxRows)
@@ -53,15 +52,15 @@ internal sealed class XlsxSheets : IDisposable
         FileName = Path.GetFileName(path);
         _maxCharactersInPart = maxCharactersInPart;
         _maxRows = maxRows;
-        // Nur lesen; FileShare.ReadWrite, damit eine in Excel geöffnete Datei trotzdem lesbar ist.
+        // Read only; FileShare.ReadWrite so that a file open in Excel is still readable.
         _stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         try
         {
             if (_stream.Length > MaxFileBytes)
-                throw new InvalidDataException($"{FileName}: größer als {MaxFileBytes / 1024 / 1024} MB");
+                throw new InvalidDataException(Tr($"{FileName}: larger than {MaxFileBytes / 1024 / 1024} MB"));
             CheckArchive();
             _stream.Position = 0;
-            // Nur lesend geöffnet; Makros und eingebettete Objekte werden nie ausgeführt oder ausgewertet.
+            // Opened read-only; macros and embedded objects are never executed or evaluated.
             _doc = SpreadsheetDocument.Open(_stream, false, new OpenSettings { MaxCharactersInPart = maxCharactersInPart });
         }
         catch
@@ -71,24 +70,24 @@ internal sealed class XlsxSheets : IDisposable
         }
     }
 
-    /// <summary>Prüft die angegebenen Größen im Archiv, bevor ein Teil entpackt wird.</summary>
+    /// <summary>Checks the declared sizes in the archive before a part is unpacked.</summary>
     private void CheckArchive()
     {
         using var zip = new ZipArchive(_stream, ZipArchiveMode.Read, leaveOpen: true);
         if (zip.Entries.Count > MaxEntries)
-            throw new InvalidDataException($"{FileName}: mehr als {MaxEntries} Teile im Archiv");
-        // Ein Zeichen braucht in UTF-8 höchstens 4 Byte; so bleibt die Prüfung nie strenger als die Zeichengrenze.
+            throw new InvalidDataException(Tr($"{FileName}: more than {MaxEntries} parts in the archive"));
+        // A character needs at most 4 bytes in UTF-8; this way the check is never stricter than the character limit.
         var maxLargePart = _maxCharactersInPart * 4;
         foreach (var e in zip.Entries)
         {
             var large = e.FullName.StartsWith("xl/worksheets/", StringComparison.OrdinalIgnoreCase)
                         || e.FullName.Equals("xl/sharedStrings.xml", StringComparison.OrdinalIgnoreCase);
             if (e.Length > (large ? maxLargePart : Math.Min(maxLargePart, MaxSmallPartBytes)))
-                throw new InvalidDataException($"{FileName}: Teil {e.FullName} ist entpackt zu groß");
+                throw new InvalidDataException(Tr($"{FileName}: part {e.FullName} is too large when unpacked"));
         }
     }
 
-    /// <summary>Öffnet die Datei; Formatfehler kommen als <see cref="InvalidDataException"/>.</summary>
+    /// <summary>Opens the file; format errors come as <see cref="InvalidDataException"/>.</summary>
     public static XlsxSheets Open(string path, long maxCharactersInPart = DefaultMaxCharactersInPart, int maxRows = DefaultMaxRows)
     {
         try
@@ -97,11 +96,11 @@ internal sealed class XlsxSheets : IDisposable
         }
         catch (Exception ex) when (ex is OpenXmlPackageException or FileFormatException or System.Xml.XmlException)
         {
-            throw new InvalidDataException($"{Path.GetFileName(path)}: keine lesbare Excel-Datei (xlsx): {ex.Message}", ex);
+            throw new InvalidDataException(Tr($"{Path.GetFileName(path)}: not a readable Excel file (xlsx): {ex.Message}"), ex);
         }
     }
 
-    /// <summary>Erstellungszeit laut Dokumenteigenschaften (wann RVTools die Datei geschrieben hat).</summary>
+    /// <summary>Creation time according to the document properties (when RVTools wrote the file).</summary>
     public DateTime? Created
     {
         get
@@ -112,15 +111,15 @@ internal sealed class XlsxSheets : IDisposable
             }
             catch (Exception ex) when (ex is System.Xml.XmlException or InvalidOperationException or OpenXmlPackageException or FileFormatException)
             {
-                // Unlesbare Eigenschaften: dann gilt das Änderungsdatum der Datei.
+                // Unreadable properties: then the file's modification date applies.
                 return null;
             }
         }
     }
 
     /// <summary>
-    /// Liest ein Blatt mit den genannten Spalten; null, wenn es fehlt (ältere RVTools-Versionen haben nicht alle Blätter).
-    /// Andere Spalten werden nicht behalten (Speicher, und Geheimnisse in fremden Spalten bleiben ungelesen).
+    /// Reads a sheet with the named columns; null if it is missing (older RVTools versions do not have all sheets). Other
+    /// columns are not kept (memory, and secrets in foreign columns stay unread).
     /// </summary>
     public XlsxTable? Read(string sheetName, IReadOnlyCollection<string> columns, CancellationToken ct)
     {
@@ -129,20 +128,20 @@ internal sealed class XlsxSheets : IDisposable
             var wb = _doc.WorkbookPart;
             var sheet = wb?.Workbook?.Sheets?.Elements<Sheet>()
                 .FirstOrDefault(s => string.Equals(s.Name?.Value, sheetName, StringComparison.OrdinalIgnoreCase));
-            // TryGetPartById: Ein Verweis ohne Ziel (präparierte Datei) wirft sonst eine ArgumentOutOfRangeException.
+            // TryGetPartById: a reference without a target (crafted file) would otherwise throw an ArgumentOutOfRangeException.
             if (wb is null || sheet?.Id?.Value is not { } id || !wb.TryGetPartById(id, out var p) || p is not WorksheetPart part) return null;
             return ReadRows(sheetName, part, columns, ct);
         }
         catch (Exception ex) when (ex is System.Xml.XmlException or InvalidOperationException or OpenXmlPackageException)
         {
-            // Auch „Teil zu groß“ (MaxCharactersInPart) und verbotene DTDs kommen als XmlException.
-            throw new InvalidDataException($"{FileName}, Blatt {sheetName}: nicht lesbar: {ex.Message}", ex);
+            // "Part too large" (MaxCharactersInPart) and forbidden DTDs also come as XmlException.
+            throw new InvalidDataException(Tr($"{FileName}, sheet {sheetName}: not readable: {ex.Message}"), ex);
         }
     }
 
     /// <summary>
-    /// Ohne Zeilen-DOM: Eine präparierte Zeile mit Millionen Zellen würde sonst ganz in den Speicher geladen.
-    /// Eine Zelle gilt als fertig, wenn die nächste Zelle oder Zeile beginnt (leere Elemente melden kein Ende).
+    /// Without a row DOM: a crafted row with millions of cells would otherwise be loaded into memory entirely. A cell counts as
+    /// complete when the next cell or row begins (empty elements report no end).
     /// </summary>
     private XlsxTable ReadRows(string sheetName, WorksheetPart part, IReadOnlyCollection<string> columns, CancellationToken ct)
     {
@@ -165,7 +164,7 @@ internal sealed class XlsxSheets : IDisposable
             col = null;
             if (table is null)
             {
-                // Überschrift: alle Spalten bis zur Grenze, damit die Zuordnung stimmt.
+                // Heading: all columns up to the limit, so that the assignment is correct.
                 while (header!.Count < c) header.Add(null);
                 if (header.Count == c) header.Add(CellText(type, value, inline, strings));
                 return;
@@ -187,7 +186,7 @@ internal sealed class XlsxSheets : IDisposable
                 table = new XlsxTable(header!, columns);
                 return;
             }
-            // Leere (nur formatierte) Zeilen zählen nicht und lösen auch keinen Hinweis auf Abschneiden aus.
+            // Empty (only formatted) rows do not count and do not trigger a truncation hint either.
             if (!row!.Any(c => !string.IsNullOrWhiteSpace(c))) return;
             if (table.Rows.Count >= _maxRows) truncated = true;
             else table.Rows.Add(row!);
@@ -231,7 +230,7 @@ internal sealed class XlsxSheets : IDisposable
             }
             else if (col is not null && reader.IsStartElement)
             {
-                // Inhalt nur für Zellen, die behalten werden (Überschrift oder erlaubte Spalte).
+                // Content only for cells that are kept (heading or allowed column).
                 var wanted = table is null || table.Slot(col.Value) is not null;
                 if (!wanted) continue;
                 if (t == typeof(CellValue)) value = Shorten(reader.GetText());
@@ -256,7 +255,8 @@ internal sealed class XlsxSheets : IDisposable
     {
         _kept += characters;
         if (_kept > MaxKeptCharacters)
-            throw new InvalidDataException($"{FileName}: zu viele Daten (mehr als {MaxKeptCharacters / 1_000_000} Mio. Zeichen)");
+            throw new InvalidDataException(Tr($"{FileName}: too much data (more than {MaxKeptCharacters / 1_000_000} million "
+                                              + $"characters)"));
     }
 
     private List<string> SharedStrings()
@@ -271,7 +271,7 @@ internal sealed class XlsxSheets : IDisposable
             {
                 if (reader.ElementType != typeof(SharedStringItem) || !reader.IsStartElement) continue;
                 var item = (SharedStringItem)reader.LoadCurrentElement()!;
-                // Formatierter Text besteht aus Runs; Lautschrift (rPh) gehört nicht zum Wert.
+                // Formatted text consists of runs; phonetic text (rPh) is not part of the value.
                 var text = Shorten(item.Text?.Text ?? string.Concat(item.Elements<Run>().Select(r => r.Text?.Text)));
                 Keep(text.Length);
                 _sharedStrings.Add(text);
@@ -279,12 +279,12 @@ internal sealed class XlsxSheets : IDisposable
         }
         catch (Exception ex) when (ex is System.Xml.XmlException or InvalidOperationException or OpenXmlPackageException)
         {
-            throw new InvalidDataException($"{FileName}: Textliste nicht lesbar: {ex.Message}", ex);
+            throw new InvalidDataException(Tr($"{FileName}: shared string table not readable: {ex.Message}"), ex);
         }
         return _sharedStrings;
     }
 
-    /// <summary>„AB12“ → 27 (nullbasiert).</summary>
+    /// <summary>"AB12" → 27 (zero-based).</summary>
     internal static int? ColumnIndex(string? reference)
     {
         if (string.IsNullOrEmpty(reference)) return null;
@@ -309,18 +309,18 @@ internal sealed class XlsxSheets : IDisposable
     }
 }
 
-/// <summary>Ein gelesenes Blatt: nur die erlaubten Spalten, in ihrer Reihenfolge.</summary>
+/// <summary>A read sheet: only the allowed columns, in their order.</summary>
 internal sealed class XlsxTable
 {
     private readonly HashSet<string> _allowed;
     private readonly Dictionary<string, int> _slots = new(StringComparer.Ordinal);
     private readonly Dictionary<int, int> _byColumn = [];
-    // Get läuft je Zelle: die Namen nur einmal normalisieren.
+    // Get runs per cell: normalize the names only once.
     private readonly Dictionary<string, string> _keys = new(StringComparer.Ordinal);
 
     public List<string?[]> Rows { get; } = [];
 
-    /// <summary>Zahl der behaltenen Spalten (Breite jeder Zeile).</summary>
+    /// <summary>Number of kept columns (width of each row).</summary>
     public int Width => _slots.Count;
 
     public XlsxTable(IReadOnlyList<string?> header, IReadOnlyCollection<string> columns)
@@ -334,26 +334,26 @@ internal sealed class XlsxTable
             }
     }
 
-    /// <summary>Platz einer Tabellenspalte in der Zeile; null, wenn die Spalte nicht behalten wird.</summary>
+    /// <summary>Position of a sheet column in the row; null if the column is not kept.</summary>
     internal int? Slot(int column) => _byColumn.TryGetValue(column, out var s) ? s : null;
 
     public bool Has(params string[] names) => names.Any(n => _slots.ContainsKey(Normalize(n)));
 
-    /// <summary>Wert der ersten vorhandenen Spalte (Namen unterscheiden sich je RVTools-Version, z. B. „MB“ und „MiB“).</summary>
+    /// <summary>Value of the first existing column (names differ by RVTools version, e.g. "MB" and "MiB").</summary>
     public string? Get(string?[] row, params string[] names)
     {
         foreach (var n in names)
         {
             if (!_keys.TryGetValue(n, out var key)) _keys[n] = key = Normalize(n);
-            // Programmierfehler: Eine Spalte, die nicht angefordert wurde, wäre still immer leer.
-            if (!_allowed.Contains(key)) throw new InvalidOperationException($"Spalte „{n}“ wurde nicht angefordert");
+            // Programming error: a column that was not requested would silently always be empty.
+            if (!_allowed.Contains(key)) throw new InvalidOperationException(Tr($"column \"{n}\" was not requested"));
             if (_slots.TryGetValue(key, out var i))
                 return i < row.Length && !string.IsNullOrWhiteSpace(row[i]) ? row[i]!.Trim() : null;
         }
         return null;
     }
 
-    // Groß/Klein und Leerzeichen sind je Version verschieden („in Maintenance Mode“, „Date / time“).
+    // Case and spaces differ between versions ("in Maintenance Mode", "Date / time").
     private static string Normalize(string name)
     {
         var sb = new StringBuilder(name.Length);

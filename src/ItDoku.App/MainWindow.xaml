@@ -8,17 +8,20 @@
         xmlns:vm="clr-namespace:ItDoku.ViewModels;assembly=ItDoku.ViewModels"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:WizardViewModel}"
-        Title="ITDoku – IT-Dokumentation (nur lesend)" Height="780" Width="1180" MinHeight="600" MinWidth="880"
+        Title="{local:Tr 'ITDoku – IT documentation (read-only)'}" Height="780" Width="1180" MinHeight="600" MinWidth="880"
         WindowStartupLocation="CenterScreen" FontSize="13"
         Background="{StaticResource LsBg}" Foreground="{StaticResource LsText}">
     <DockPanel>
-        <!-- Kopf: Name, Kunde, Zusagen und Schrittanzeige -->
+        <!-- Header: name, customer, guarantees and step indicator -->
         <Border DockPanel.Dock="Top" Background="{StaticResource LsSurface}" BorderBrush="{StaticResource LsStroke}" BorderThickness="0,0,0,1" Padding="24,14,24,0">
             <StackPanel>
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Style="{StaticResource Badge}"><TextBlock Text="● nur lesend" /></Border>
-                        <Border Style="{StaticResource Badge}"><TextBlock Text="● kein Internet" /></Border>
+                        <ComboBox AutomationProperties.AutomationId="Language" AutomationProperties.Name="{local:Tr 'Language'}" Margin="0,0,12,0" MinWidth="110"
+                                  ItemsSource="{x:Static vm:LanguageOption.Options}" SelectedItem="{Binding SelectedLanguage}" IsEnabled="{Binding CanChangeLanguage}"
+                                  ToolTip="{local:Tr 'Language of the program and of the documents of the next run; can be changed in the first step.'}" ToolTipService.ShowOnDisabled="True" />
+                        <Border Style="{StaticResource Badge}"><TextBlock Text="{local:Tr '● read-only'}" /></Border>
+                        <Border Style="{StaticResource Badge}"><TextBlock Text="{local:Tr '● no internet'}" /></Border>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Border Width="10" Height="10" CornerRadius="2" Background="{StaticResource LsAccent}" VerticalAlignment="Center" Margin="0,0,10,0" />
@@ -28,30 +31,30 @@
                     </StackPanel>
                 </DockPanel>
                 <WrapPanel Margin="0,8,0,0">
-                    <local:StepIndicator Number="01" Title="Projekt" State="{Binding StepView, Converter={StaticResource StepState}, ConverterParameter=Project}" />
-                    <local:StepIndicator Number="02" Title="Vorabprüfung" State="{Binding StepView, Converter={StaticResource StepState}, ConverterParameter=Preflight}" />
-                    <local:StepIndicator Number="03" Title="Geräte" State="{Binding StepView, Converter={StaticResource StepState}, ConverterParameter=Targets}" />
-                    <local:StepIndicator Number="04" Title="Auslesen" State="{Binding StepView, Converter={StaticResource StepState}, ConverterParameter=Run}" />
-                    <local:StepIndicator Number="05" Title="Ergebnis" State="{Binding StepView, Converter={StaticResource StepState}, ConverterParameter=Result}" />
-                    <local:StepIndicator Number="06" Title="Redaktion" State="{Binding StepView, Converter={StaticResource StepState}, ConverterParameter=Redaction}" />
+                    <local:StepIndicator Number="01" Title="{local:Tr 'Project'}" State="{Binding StepView, Converter={StaticResource StepState}, ConverterParameter=Project}" />
+                    <local:StepIndicator Number="02" Title="{local:Tr 'Preflight'}" State="{Binding StepView, Converter={StaticResource StepState}, ConverterParameter=Preflight}" />
+                    <local:StepIndicator Number="03" Title="{local:Tr 'Devices'}" State="{Binding StepView, Converter={StaticResource StepState}, ConverterParameter=Targets}" />
+                    <local:StepIndicator Number="04" Title="{local:Tr 'Read'}" State="{Binding StepView, Converter={StaticResource StepState}, ConverterParameter=Run}" />
+                    <local:StepIndicator Number="05" Title="{local:Tr 'Result'}" State="{Binding StepView, Converter={StaticResource StepState}, ConverterParameter=Result}" />
+                    <local:StepIndicator Number="06" Title="{local:Tr 'Editing'}" State="{Binding StepView, Converter={StaticResource StepState}, ConverterParameter=Redaction}" />
                 </WrapPanel>
             </StackPanel>
         </Border>
 
-        <!-- Fußzeile: Meldung und Navigation -->
+        <!-- Footer: message and navigation -->
         <Border DockPanel.Dock="Bottom" Background="{StaticResource LsSurface}" BorderBrush="{StaticResource LsStroke}" BorderThickness="0,1,0,0" Padding="24,12">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Content="Zurück" Command="{Binding BackCommand}" />
-                    <Button Content="Abbrechen" Command="{Binding CancelCommand}"
+                    <Button Content="{local:Tr 'Back'}" Command="{Binding BackCommand}" />
+                    <Button Content="{local:Tr 'Cancel'}" Command="{Binding CancelCommand}"
                             Visibility="{Binding IsEnabled, RelativeSource={RelativeSource Self}, Converter={StaticResource BoolVisible}}" />
                     <Button x:Name="NextButton" Command="{Binding NextCommand}">
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
-                                <Setter Property="Content" Value="Weiter" />
+                                <Setter Property="Content" Value="{local:Tr 'Next'}" />
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding Step}" Value="Targets">
-                                        <Setter Property="Content" Value="Auslesen starten" />
+                                        <Setter Property="Content" Value="{local:Tr 'Start reading'}" />
                                     </DataTrigger>
                                     <DataTrigger Binding="{Binding Step}" Value="Run">
                                         <Setter Property="Visibility" Value="Collapsed" />
@@ -72,7 +75,7 @@
             </DockPanel>
         </Border>
 
-        <!-- Je Schritt ein eigenes Element (Views/); sichtbar ist nur der aktuelle. -->
+        <!-- One element per step (Views/); only the current one is visible. -->
         <Grid Margin="24,18,24,12">
             <views:ProjectStep x:Name="ProjectView" local:Motion.EnterOnShow="True"
                                Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Project}" />

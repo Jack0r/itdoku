@@ -20,51 +20,55 @@ namespace ItDoku.Collectors.Discovery;
 public sealed class DiscoveryOptions
 {
     /// <summary>
-    /// Geprüfte Ports. 22 SSH, 53 DNS (Vorschlag als DNS-Server des Kunden), 80/443 Web/Redfish, 88/389 Domänencontroller (Kerberos, LDAP), 135/445 Windows,
-    /// 161 ist UDP (SNMP, über Profile), 623 IPMI ist UDP, 5985/5986 WinRM, 8006 Proxmox, 9392 Veeam (Konsole), 9419 Veeam (REST-API ab v12), 902 ESXi.
+    /// Probed ports. 22 SSH, 53 DNS (suggestion for the customer's DNS server), 80/443 web/Redfish, 88/389 domain controller
+    /// (Kerberos, LDAP), 135/445 Windows,
+    /// 161 is UDP (SNMP, via profiles), 623 IPMI is UDP, 5985/5986 WinRM, 8006 Proxmox, 9392 Veeam (console), 9419 Veeam (REST
+    /// API from v12), 902 ESXi.
     /// </summary>
     public IReadOnlyList<int> TcpPorts { get; init; } = [22, 53, 80, 88, 135, 389, 443, 445, 902, 5985, 5986, 8006, 9392, 9419];
     public TimeSpan ProbeTimeout { get; init; } = TimeSpan.FromMilliseconds(1500);
-    /// <summary>Gleichzeitig geprüfte Hosts (begrenzt die Last und EDR-Auffälligkeit).</summary>
+    /// <summary>Hosts probed at the same time (limits the load and EDR conspicuousness).</summary>
     public int Parallelism { get; init; } = 32;
-    /// <summary>Schutz vor versehentlich riesigen Bereichen (z. B. /8).</summary>
+    /// <summary>Protection against accidentally huge ranges (e.g. /8).</summary>
     public int MaxHosts { get; init; } = 4096;
     public bool UsePing { get; init; } = true;
     public bool ReverseDns { get; init; } = true;
-    /// <summary>DNS-Server des Kunden (schon geprüft, siehe <see cref="DnsNames.Usable"/>); leer: Windows-Resolver bei privatem DNS.</summary>
+    /// <summary>The customer's DNS servers (already checked, see <see cref="DnsNames.Usable"/>); empty: Windows resolver with
+    /// private DNS.</summary>
     public IReadOnlyList<IPAddress> DnsServers { get; init; } = [];
-    /// <summary>Nur für Tests (Antwortgeber auf localhost).</summary>
+    /// <summary>Only for tests (responder on localhost).</summary>
     internal int DnsPort { get; init; } = 53;
 
-    /// <summary>Gleiche Einstellungen mit den DNS-Servern des Projekts.</summary>
+    /// <summary>Same settings with the project's DNS servers.</summary>
     internal DiscoveryOptions WithDnsServers(IReadOnlyList<IPAddress> servers) => new()
     {
         TcpPorts = TcpPorts, ProbeTimeout = ProbeTimeout, Parallelism = Parallelism, MaxHosts = MaxHosts, UsePing = UsePing,
         ReverseDns = ReverseDns, NetBios = NetBios, DnsServers = servers, DnsPort = DnsPort,
     };
-    /// <summary>NetBIOS-Name abfragen (UDP 137, jedes erreichbare Gerät).</summary>
+    /// <summary>Query the NetBIOS name (UDP 137, every reachable device).</summary>
     public bool NetBios { get; init; } = true;
 }
 
 /// <summary>
-/// Findet Systeme in den freigegebenen Bereichen und ordnet sie grob ein (Windows, Linux,
-/// BMC, …). Liest nur: Ping, TCP-Verbindungsaufbau, SSH-Banner, das öffentliche
-/// Redfish-Verzeichnis (/redfish/v1 ohne Anmeldung), dazu für die Anzeige die Nachbartabelle (MAC),
-/// den NetBIOS-Namen, das TLS-Zertifikat und Server-Kennung und Titel der Startseite.
+/// Finds systems in the allowed ranges and roughly classifies them (Windows, Linux, BMC, …). Only reads: ping, TCP connect, SSH
+/// banner, the public Redfish directory (/redfish/v1 without logon), plus for display the neighbor table (MAC), the NetBIOS
+/// name, the TLS certificate and the server identification and title of the start page.
 /// </summary>
 public sealed class DiscoveryService(TransportSettings transport, IProgress<RunEvent> progress)
 {
-    /// <param name="found">Meldet jedes gefundene System sofort (fertig eingeordnet), damit die Liste schon während der Suche wächst.</param>
+    /// <param name="found">Reports each found system immediately (fully classified), so that the list already grows during
+    /// discovery.</param>
     public async Task<IReadOnlyList<Target>> DiscoverAsync(IEnumerable<IpRange> ranges, DiscoveryOptions options, CancellationToken ct,
         IProgress<Target>? found = null)
     {
         var rangeList = ranges.ToArray();
         foreach (var r in rangeList.Where(r => !r.IsIPv4))
-            Report(RunEventLevel.Warning, $"IPv6-Bereich {r} wird nicht durchsucht (zu groß); Ziele dort bitte einzeln eingeben.");
-        // Vor dem Aufzählen begrenzen: ein /8 hätte sonst 16 Mio. Adressen im Speicher.
+            Report(RunEventLevel.Warning, Tr($"IPv6 range {r} is not searched (too large); enter targets there individually."));
+        // Limit before enumerating: a /8 would otherwise put 16 million addresses into memory.
         var total = rangeList.Where(r => r.IsIPv4).Aggregate(System.Numerics.BigInteger.Zero, (sum, r) => sum + r.Count);
         if (total > 4L * options.MaxHosts)
-            throw new InvalidOperationException($"{total} Adressen sind mehr als das Limit von {options.MaxHosts}. Bereiche verkleinern.");
+            throw new InvalidOperationException(Tr($"{total} addresses are more than the limit of {options.MaxHosts}. Reduce the "
+                                                   + $"ranges."));
         var hosts = rangeList
             .SelectMany(r => r.IsIPv4 ? r.EnumerateHosts() : [])
             .Where(ip => transport.Scope.Check(ip).Allowed)
@@ -72,16 +76,18 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
             .Take(options.MaxHosts + 1)
             .ToArray();
         if (hosts.Length > options.MaxHosts)
-            throw new InvalidOperationException($"Mehr als {options.MaxHosts} Adressen (Limit). Bereiche verkleinern.");
+            throw new InvalidOperationException(Tr($"More than {options.MaxHosts} addresses (limit). Reduce the ranges."));
 
         var names = options.ReverseDns ? new DnsNames(transport, options.DnsServers, DnsNames.QueryTimeout, options.DnsPort) : null;
         if (names is { Active: false })
-            Report(RunEventLevel.Warning, $"DNS-Rückwärtsauflösung abgeschaltet: Der Rechner nutzt DNS-Server außerhalb des internen Netzes ({string.Join(", ", SafeDns.PublicDnsServers())}; "
-                                          + "auch lokale Weiterleiter wie 127.0.0.1 leiten meist ins Internet weiter), und es gibt keinen nutzbaren DNS-Server des Kunden.");
+            Report(RunEventLevel.Warning, Tr($"DNS reverse lookup disabled: this computer uses DNS servers outside the internal "
+                                             + $"network ({string.Join(", ", SafeDns.PublicDnsServers())}; local forwarders such as "
+                                             + $"127.0.0.1 usually forward to the internet as well), and there is no usable DNS server "
+                                             + $"of the customer."));
         if (names is { Active: false }) names = null;
 
-        Report(RunEventLevel.Info, $"Suche in {hosts.Length} Adressen ({string.Join(", ", rangeList.Select(r => r.Text))})");
-        // Einmal je Suche: Die Liste der eigenen Netzwerkkarten zu lesen ist unter Windows teuer.
+        Report(RunEventLevel.Info, Tr($"Discovery in {hosts.Length} addresses ({string.Join(", ", rangeList.Select(r => r.Text))})"));
+        // Once per discovery: reading the list of the own network cards is expensive on Windows.
         var own = SafeNeighbors.OwnAddresses();
         var hits = new ConcurrentBag<Target>();
         var done = 0;
@@ -93,16 +99,16 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
             {
                 hits.Add(target);
                 found?.Report(target);
-                Report(RunEventLevel.Success, $"gefunden: {Describe(target)}", target.DisplayName, null, n, hosts.Length);
+                Report(RunEventLevel.Success, Tr($"found: {Describe(target)}"), target.DisplayName, null, n, hosts.Length);
             }
             else if (n % 64 == 0 || n == hosts.Length)
             {
-                Report(RunEventLevel.Step, "Suche läuft", null, null, n, hosts.Length);
+                Report(RunEventLevel.Step, Tr("Discovery running"), null, null, n, hosts.Length);
             }
         }).ConfigureAwait(false);
 
         var result = hits.OrderBy(t => t.Address, AddressSort.Comparer).ToArray();
-        Report(RunEventLevel.Success, $"{result.Length} Systeme gefunden");
+        Report(RunEventLevel.Success, Tr($"{result.Length} systems found"));
         return result;
     }
 
@@ -129,11 +135,11 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
         }
         catch
         {
-            // Die DNS-Abfrage läuft noch: ihren Fehler beobachten, sonst meldet ihn die Laufzeit später als unbeobachtet.
+            // The DNS query is still running: observe its error, otherwise the runtime later reports it as unobserved.
             _ = dnsTask.ContinueWith(t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
             throw;
         }
-        // Erst nach den übrigen Merkmalen eintragen: Beide schreiben in dieselben Merkmale.
+        // Enter only after the other facts: both write into the same facts.
         if (await dnsTask.ConfigureAwait(false) is { } dns) DnsNames.Apply(target, dns);
 
         if (open.Contains(22))
@@ -149,14 +155,14 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
             await ProbeProxmoxAsync(target, ct).ConfigureAwait(false);
 
         target.Kind = Classify(target);
-        transport.Audit.Record(target.Address, "Discovery", options.NetBios ? "Ping/Port-Check, NetBIOS, TLS-Zertifikat, GET /" : "Ping/Port-Check, TLS-Zertifikat, GET /", "gefunden",
+        transport.Audit.Record(target.Address, "Discovery", options.NetBios ? Tr("Ping/port check, NetBIOS, TLS certificate, GET /") : Tr("Ping/port check, TLS certificate, GET /"), Tr("found"),
             $"Ports {string.Join(",", open)}{(target.HostName is null ? "" : ", " + target.HostName)}");
         return target;
     }
 
     /// <summary>
-    /// NetBIOS-Name, Webserver, Zertifikat und MAC, nur zur Anzeige. Ein Fehler dabei (fremdes Gerät, TLS-Stapel, Tabelle)
-    /// kostet nur diese Angaben, nie die Suche; außerhalb des Zielbereichs bleibt es ein Fehler.
+    /// NetBIOS name, web server, certificate and MAC, for display only. An error here (foreign device, TLS stack, table) only
+    /// costs these details, never the discovery; outside the target range it remains an error.
     /// </summary>
     private async Task AddDisplayFactsAsync(Target target, IPAddress ip, DiscoveryOptions options, IReadOnlyDictionary<IPAddress, string> own, CancellationToken ct)
     {
@@ -164,14 +170,15 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
         {
             var open = target.OpenPorts;
             var netBiosTask = options.NetBios ? SafeNetBios.QueryAsync(transport, ip, options.ProbeTimeout, ct) : Task.FromResult<NetBiosInfo?>(null);
-            // Nacheinander statt gleichzeitig: Alte Management-Boards vertragen parallele TLS-Sitzungen schlecht.
+            // One after another instead of at the same time: old management boards cope badly with parallel TLS sessions.
             (string? Server, string? Title) web = (null, null);
             if (open.Contains(443)) web = await ProbeWebAsync(target.Address, https: true, ct).ConfigureAwait(false);
             if (web == (null, null) && open.Contains(80)) web = await ProbeWebAsync(target.Address, https: false, ct).ConfigureAwait(false);
             var tls = open.Contains(443) ? await SafeProbe.ReadCertificateAsync(transport, ip, 443, WebTimeout, ct).ConfigureAwait(false) : null;
             var netBios = await netBiosTask.ConfigureAwait(false);
             AddFacts(target, netBios, tls, web);
-            // Nach Ping und Port-Prüfung steht ein Gerät im selben Netz in der Nachbartabelle; sonst nennt es Windows per NetBIOS.
+            // After ping and port probe a device on the same network is in the neighbor table; otherwise Windows names it via
+            // NetBIOS.
             if (SafeNeighbors.MacFor(transport, ip, own) is { } neighbor)
             {
                 target.Fingerprints[TargetFacts.Mac] = neighbor.Mac;
@@ -185,14 +192,16 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
         }
         catch (Exception ex) when (ex is not ScopeViolationException && (ex is not OperationCanceledException || !ct.IsCancellationRequested))
         {
-            // Nur Anzeige: ohne diese Angaben weiter.
+            // Display only: carry on without these details.
         }
     }
 
-    /// <summary>Zeitlimit für Webserver und Zertifikat: langsame Management-Boards brauchen für den Handshake länger als für einen Port-Check.</summary>
+    /// <summary>Time limit for web server and certificate: slow management boards need longer for the handshake than for a port
+    /// check.</summary>
     private static readonly TimeSpan WebTimeout = TimeSpan.FromSeconds(5);
 
-    /// <summary>Merkmale nur zur Anzeige (siehe <see cref="TargetFacts"/>): keine Wirkung auf Einstufung oder Verbindungsnamen.</summary>
+    /// <summary>Facts for display only (see <see cref="TargetFacts"/>): no effect on classification or connection
+    /// names.</summary>
     internal static void AddFacts(Target target, NetBiosInfo? netBios, TlsCertificateInfo? tls, (string? Server, string? Title) web)
     {
         void Set(string key, string? value)
@@ -208,8 +217,8 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
         Set(TargetFacts.HttpTitle, web.Title);
     }
 
-    /// <summary>Server-Kennung und Titel der Startseite (ohne Anmeldung, wie die übrige Erkennung).</summary>
-    /// <param name="port">Nur für Tests (Testserver); sonst 443 bzw. 80.</param>
+    /// <summary>Server identification and title of the start page (without logon, like the rest of the detection).</summary>
+    /// <param name="port">Only for tests (test server); otherwise 443 or 80.</param>
     internal async Task<(string? Server, string? Title)> ProbeWebAsync(string address, bool https, CancellationToken ct, int? port = null)
     {
         try
@@ -221,11 +230,11 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            return (null, null); // kein Webserver oder keine Antwort
+            return (null, null); // no web server or no response
         }
     }
 
-    /// <summary>Inhalt von &lt;title&gt; (dekodiert, gekürzt), sonst null.</summary>
+    /// <summary>Content of &lt;title&gt; (decoded, truncated), otherwise null.</summary>
     internal static string? PageTitle(string? html)
     {
         if (html is null) return null;
@@ -242,7 +251,7 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
 
     private async Task ProbeRedfishAsync(Target target, CancellationToken ct)
     {
-        // Das Redfish-Stammverzeichnis ist laut Standard ohne Anmeldung lesbar und nennt Hersteller und Produkt.
+        // According to the standard the Redfish root directory is readable without logon and names vendor and product.
         try
         {
             var settings = transport.ForDiscovery(TimeSpan.FromSeconds(5));
@@ -255,14 +264,14 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            // Kein Redfish: normal für Webserver, Switches, NAS.
+            // No Redfish: normal for web servers, switches, NAS.
         }
     }
 
-    /// <param name="port">Nur für Tests (Testserver); vSphere antwortet immer auf 443.</param>
+    /// <param name="port">Only for tests (test server); vSphere always answers on 443.</param>
     internal async Task ProbeVsphereAsync(Target target, CancellationToken ct, int port = 443)
     {
-        // Die Dienstbeschreibung (RetrieveServiceContent) ist ohne Anmeldung abrufbar: vCenter oder ESXi, Version, Build.
+        // The service description (RetrieveServiceContent) is available without logon: vCenter or ESXi, version, build.
         try
         {
             using var vim = new SafeVim(transport.ForDiscovery(TimeSpan.FromSeconds(5)), target.Address, port: port);
@@ -277,17 +286,19 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            // Kein vSphere: normal für Webserver, NAS, Firewalls.
+            // No vSphere: normal for web servers, NAS, firewalls.
         }
     }
 
-    /// <param name="port">Nur für Tests (Testserver); Proxmox antwortet auf 8006.</param>
+    /// <param name="port">Only for tests (test server); Proxmox answers on 8006.</param>
     internal async Task ProbeProxmoxAsync(Target target, CancellationToken ct, int port = ProxmoxFingerprints.Port)
     {
-        // Die Liste der Anmeldebereiche ist ohne Anmeldung lesbar (sonst 401 mit 3 s Verzögerung); jede Antwort nennt
-        // den Dienst im Server-Header, und nur Proxmox VE hat den Bereich „pve“ (das Mail Gateway antwortet gleich, hat aber „pmg“).
-        // Nur so erkannte Ziele bekommen später das Token. Das schützt vor Verwechslung, nicht vor Täuschung: Ein Gerät im
-        // Netz kann beides vorspielen. Deshalb soll das Token nur lesen dürfen (PVEAuditor), siehe Datenblatt.
+        // The list of logon realms is readable without logon (otherwise 401 with a 3 s delay); every response names
+        // the service in the Server header, and only Proxmox VE has the realm "pve" (the Mail Gateway answers the same way but
+        // has "pmg").
+        // Only targets recognized this way get the token later. That protects against mix-ups, not against deception: a device
+        // on the
+        // network can fake both. So the token should only be allowed to read (PVEAuditor), see data sheet.
         try
         {
             using var http = new SafeHttp(transport.ForDiscovery(TimeSpan.FromSeconds(5)));
@@ -296,7 +307,7 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            // Kein Proxmox: normal für andere Dienste auf diesem Port.
+            // No Proxmox: normal for other services on this port.
         }
     }
 
@@ -306,8 +317,8 @@ public sealed class DiscoveryService(TransportSettings transport, IProgress<RunE
         if (t.Fingerprints.ContainsKey("redfish.version")) return TargetKind.Bmc;
         if (t.OpenPorts.Contains(5985) || t.OpenPorts.Contains(5986) || t.OpenPorts.Contains(135) && t.OpenPorts.Contains(445))
             return TargetKind.Windows;
-        // Nur die Einstufung im Ergebnis (z. B. bei abgeschalteter Prüfung): Ein Mail Gateway auf 8006 erscheint so auch als
-        // Hypervisor, bekommt aber kein Token (das hängt an der Kennung, siehe ProxmoxCollector.AppliesTo).
+        // Only the classification in the result (e.g. with the probe turned off): a Mail Gateway on 8006 thus also appears as a
+        // hypervisor but gets no token (that depends on the identification, see ProxmoxCollector.AppliesTo).
         if (t.OpenPorts.Contains(8006) || t.OpenPorts.Contains(902)) return TargetKind.Hypervisor;
         var banner = t.Fingerprint("ssh.banner") ?? "";
         if (banner.Contains("OpenSSH", StringComparison.OrdinalIgnoreCase) && !banner.Contains("Cisco", StringComparison.OrdinalIgnoreCase))

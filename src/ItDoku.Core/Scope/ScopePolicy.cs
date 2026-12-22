@@ -5,10 +5,10 @@ namespace ItDoku.Core.Scope;
 public readonly record struct ScopeDecision(bool Allowed, string Reason);
 
 /// <summary>
-/// Zentrale Zielbereich-Sperre: Jede Verbindung der App wird vor dem Aufbau hiergegen geprüft.
-/// Erlaubt ist nur, was in einem freigegebenen Bereich liegt, nicht ausgeschlossen ist und
-/// (ohne ausdrückliche Freigabe) keine öffentliche Adresse ist. Damit kann auch ein
-/// Tippfehler in einem Bereich keine Verbindung ins Internet auslösen.
+/// Central target range guard: every connection of the app is checked against it before it is established.
+/// Allowed is only what lies in an approved range, is not excluded and
+/// (without explicit approval) is not a public address. This way even a
+/// typo in a range cannot trigger a connection to the internet.
 /// </summary>
 public sealed class ScopePolicy
 {
@@ -17,7 +17,7 @@ public sealed class ScopePolicy
         IpRange.Parse("10.0.0.0/8"),
         IpRange.Parse("172.16.0.0/12"),
         IpRange.Parse("192.168.0.0/16"),
-        IpRange.Parse("100.64.0.0/10"),   // Carrier-Grade-NAT, intern genutzt
+        IpRange.Parse("100.64.0.0/10"),   // Carrier-grade NAT, used internally
         IpRange.Parse("169.254.0.0/16"),  // Link-Local
         IpRange.Parse("127.0.0.0/8"),
         IpRange.Parse("::1/128"),
@@ -29,8 +29,8 @@ public sealed class ScopePolicy
     public IReadOnlyList<IpRange> Exclude { get; }
 
     /// <summary>
-    /// Manche Unternehmen nutzen intern öffentliche Adressbereiche. Nur dann bewusst einschalten;
-    /// auch dann gilt weiterhin, dass die Adresse in einem freigegebenen Bereich liegen muss.
+    /// Some companies use public address ranges internally. Only then switch this on deliberately;
+    /// even then the address must still lie in an approved range.
     /// </summary>
     public bool AllowPublic { get; }
 
@@ -48,13 +48,13 @@ public sealed class ScopePolicy
     {
         var ip = IpRange.Normalize(address);
         if (!Include.Any(r => r.Contains(ip)))
-            return new(false, $"{ip} liegt außerhalb der freigegebenen Bereiche");
+            return new(false, Tr($"{ip} is outside the allowed ranges"));
         var ex = Exclude.FirstOrDefault(r => r.Contains(ip));
         if (ex is not null)
-            return new(false, $"{ip} ist ausgeschlossen ({ex})");
+            return new(false, Tr($"{ip} is excluded ({ex})"));
         if (!AllowPublic && !IsPrivate(ip))
-            return new(false, $"{ip} ist eine öffentliche Adresse (öffentliche Bereiche sind nicht freigegeben)");
-        return new(true, "erlaubt");
+            return new(false, Tr($"{ip} is a public address (public ranges are not allowed)"));
+        return new(true, Tr("allowed"));
     }
 
     public static bool IsPrivate(IPAddress address)
@@ -64,5 +64,5 @@ public sealed class ScopePolicy
     }
 }
 
-/// <summary>Eine Verbindung wurde verweigert, weil das Ziel außerhalb des Zielbereichs liegt.</summary>
+/// <summary>A connection was refused because the target lies outside the target range.</summary>
 public sealed class ScopeViolationException(string message) : Exception(message);

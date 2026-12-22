@@ -1,6 +1,6 @@
 {
-  // Ubiquiti UniFi Access Points. Viele APs melden die allgemeine Net-SNMP-Kennung; deshalb Probe auf das Modell.
-  // Keine Seriennummer in der UniFi-MIB. Gesperrt: VAP-Tabelle (SSIDs, BSSIDs, Stationszahlen je Netz).
+  // Ubiquiti UniFi access points. Many APs report the generic Net-SNMP ID; therefore a probe for the model.
+  // No serial number in the UniFi MIB. Blocked: VAP table (SSIDs, BSSIDs, station counts per network).
   "vendor": "Ubiquiti",
   "family": "UniFi AP",
   "mib": "UBNT-UniFi-MIB",
@@ -12,13 +12,13 @@
     "probeGeneric": true
   },
   "values": [
-    { "key": "model", "label": "Modell", "oid": "1.3.6.1.4.1.41112.1.6.3.3.0", "object": "unifiApSystemModel" },
+    { "key": "model", "label": "Model", "oid": "1.3.6.1.4.1.41112.1.6.3.3.0", "object": "unifiApSystemModel" },
     { "key": "firmware", "label": "Firmware", "oid": "1.3.6.1.4.1.41112.1.6.3.6.0", "object": "unifiApSystemVersion" },
     { "label": "Uplink", "oid": "1.3.6.1.4.1.41112.1.6.3.4.0", "object": "unifiApSystemUplink" },
-    { "label": "Isoliert", "oid": "1.3.6.1.4.1.41112.1.6.3.2.0", "object": "unifiApSystemIsolated",
-      "states": { "1": "ja", "2": "nein" }, "problems": [ "1" ] }
+    { "label": "Isolated", "oid": "1.3.6.1.4.1.41112.1.6.3.2.0", "object": "unifiApSystemIsolated",
+      "states": { "1": "yes", "2": "no" }, "problems": [ "1" ] }
   ],
   "denied": [
-    { "oid": "1.3.6.1.4.1.41112.1.6.1.2", "object": "unifiVapTable", "reason": "Clients/Netze" }
+    { "oid": "1.3.6.1.4.1.41112.1.6.1.2", "object": "unifiVapTable", "reason": "clients/networks" }
   ]
 }

@@ -7,23 +7,24 @@ using Renci.SshNet.Common;
 
 namespace ItDoku.Transports.Ssh;
 
-/// <summary>Host-Schlüssel nach "Trust on first use" je Kunde, Eintrag je Host (siehe <see cref="TofuStore"/>).</summary>
+/// <summary>Host keys by "trust on first use" per customer, one entry per host (see <see cref="TofuStore"/>).</summary>
 public sealed class SshHostKeyStore(string? path) : TofuStore(path)
 {
     public const string FileName = "ssh-hostkeys.json";
 
-    /// <summary>Datei des Kunden (Ordner mit seinen Laufordnern).</summary>
+    /// <summary>The customer's file (folder with their run folders).</summary>
     public static string PathIn(string customerDirectory) => Path.Combine(customerDirectory, FileName);
 }
 
-/// <summary>Ergebnis eines Befehls im eigenen Kanal: Ausgabe, Exit-Status (null bei Zeitlimit) und Anfang der Fehlerausgabe.</summary>
+/// <summary>Result of a command in its own channel: output, exit status (null on time limit) and start of the error
+/// output.</summary>
 public sealed record SshExecResult(string Output, int? ExitStatus, string Error, bool TimedOut);
 
 /// <summary>
-/// SSH nur lesend:
-/// - Befehle an Geräte nur aus der Freigabeliste des Geräteprofils (<see cref="SshCommandPolicy"/>),
-/// - Linux: ausschließlich mitgelieferte Skripte (<see cref="RemoteScript"/>) per "sh -s",
-/// - Verbindung nur zur geprüften IP, Host-Schlüssel per TOFU.
+/// SSH read-only:
+/// - Commands to devices only from the allow list of the device profile (<see cref="SshCommandPolicy"/>),
+/// - Linux: exclusively shipped scripts (<see cref="RemoteScript"/>) via "sh -s",
+/// - connection only to the checked IP, host key via TOFU.
 /// </summary>
 public sealed partial class SafeSsh : IDisposable
 {
@@ -32,10 +33,11 @@ public sealed partial class SafeSsh : IDisposable
     private readonly IReadOnlyList<Regex> _allowed;
     public string Host { get; }
 
-    /// <summary>Der Host-Schlüssel war schon vor dieser Verbindung bekannt (und stimmte); false beim ersten Kontakt.</summary>
+    /// <summary>The host key was already known before this connection (and matched); false on first contact.</summary>
     public bool HostKeyKnown { get; }
 
-    /// <summary>Fingerabdruck des Host-Schlüssels („ssh-ed25519 SHA256:…“), z. B. um mehrere Adressen desselben Geräts zu erkennen.</summary>
+    /// <summary>Fingerprint of the host key ("ssh-ed25519 SHA256:…"), e.g. to recognize several addresses of the same
+    /// device.</summary>
     public string? HostKeyFingerprint { get; private init; }
 
     private SafeSsh(SshClient client, TransportSettings ctx, string host, IReadOnlyList<Regex> allowed, bool hostKeyKnown)
@@ -52,7 +54,7 @@ public sealed partial class SafeSsh : IDisposable
     {
         AuthErrors.EnsureUsable(credential);
         var ip = await ScopedResolver.ResolveAllowedAsync(host, ctx.Scope, ct).ConfigureAwait(false);
-        var user = credential.UserName ?? throw new ArgumentException("SSH-Profil ohne Benutzername");
+        var user = credential.UserName ?? throw new ArgumentException(Tr("SSH profile without a username"));
         AuthenticationMethod[] auth = credential.Kind switch
         {
             CredentialKind.SshKey when credential.KeyFile is not null =>
@@ -61,11 +63,11 @@ public sealed partial class SafeSsh : IDisposable
                     ? new PrivateKeyFile(credential.KeyFile)
                     : new PrivateKeyFile(credential.KeyFile, credential.RevealSecret())),
             ],
-            // Viele Server fragen das Kennwort nur über „keyboard-interactive“ (PAM) ab.
+            // Many servers ask for the password only via "keyboard-interactive" (PAM).
             CredentialKind.UserPassword => [PasswordMethod(user, credential), KeyboardInteractive(user, credential)],
-            _ => throw new ArgumentException($"Profil {credential.Name} ist für SSH nicht geeignet"),
+            _ => throw new ArgumentException(Tr($"Profile {credential.Name} is not suitable for SSH")),
         };
-        // Verbunden wird mit der geprüften IP, nicht erneut über den Namen.
+        // The connection goes to the checked IP, not via the name again.
         var info = new ConnectionInfo(ip.ToString(), port, user, auth) { Timeout = ctx.Timeout };
         var client = new SshClient(info);
         var known = hostKeys.KnownBeforeRun(host);
@@ -85,27 +87,29 @@ public sealed partial class SafeSsh : IDisposable
         catch (SshAuthenticationException ex)
         {
             client.Dispose();
-            ctx.Audit.Record(host, "SSH", "Verbindung", "Anmeldung abgelehnt");
+            ctx.Audit.Record(host, "SSH", Tr("Connection"), Tr("Logon rejected"));
             throw AuthErrors.Fail(credential, host, "SSH", ex);
         }
         catch (Exception) when (mismatch is not null)
         {
             client.Dispose();
-            ctx.Audit.Record(host, "SSH", "Verbindung", "abgebrochen", $"Host-Schlüssel weicht ab: {mismatch}");
-            throw new IdentityChangedException($"{host}: SSH-Host-Schlüssel hat sich geändert ({mismatch}). Abbruch wegen möglichem Mittelsmann. Ist der Wechsel bekannt (Neuinstallation, Firmware-Update), den gespeicherten Schlüssel unter „Erweitert“ bzw. mit itdoku-cli forget vergessen.");
+            ctx.Audit.Record(host, "SSH", Tr("Connection"), Tr("aborted"), Tr($"Host key differs: {mismatch}"));
+            throw new IdentityChangedException(Tr($"{host}: the SSH host key has changed ({mismatch}). Canceled because of a possible "
+                                                  + $"man-in-the-middle. If the change is expected (reinstallation, firmware update), "
+                                                  + $"forget the stored key under \"Advanced\" or with itdoku-cli forget."));
         }
         catch
         {
             client.Dispose();
             throw;
         }
-        ctx.Audit.Record(host, "SSH", "Verbindung", "ok", known ? "Host-Schlüssel bekannt" : "Host-Schlüssel neu gespeichert");
+        ctx.Audit.Record(host, "SSH", Tr("Connection"), "ok", known ? Tr("Host key known") : Tr("Host key newly stored"));
         return new SafeSsh(client, ctx, host, allowedCommands, known) { HostKeyFingerprint = seen };
     }
 
     /// <summary>
-    /// Antwortet mit dem Kennwort nur auf eine verdeckte Abfrage, die nach einem Kennwort fragt. Eine andere Abfrage (Einmalcode,
-    /// Rückfrage) bekommt eine leere Antwort: Das Kennwort soll nicht in einem Feld landen, das etwas anderes erwartet.
+    /// Answers with the password only to a hidden prompt that asks for a password. Any other prompt (one-time code,
+    /// confirmation) gets an empty answer: the password must not end up in a field that expects something else.
     /// </summary>
     private static KeyboardInteractiveAuthenticationMethod KeyboardInteractive(string user, CredentialProfile credential)
     {
@@ -113,7 +117,7 @@ public sealed partial class SafeSsh : IDisposable
         var changing = false;
         method.AuthenticationPrompt += (_, e) =>
         {
-            // Nennt eine Runde einen Kennwortwechsel (PAM: „Password expired“), bekommt ab da keine Abfrage mehr das Kennwort.
+            // If a round mentions a password change (PAM: "Password expired"), no prompt gets the password from then on.
             if (IsPasswordChangeText(e.Instruction) || e.Prompts.Any(p => IsPasswordChangeText(PromptText(p.Request)))) changing = true;
             foreach (var prompt in e.Prompts)
                 prompt.Response = !changing && IsPasswordPrompt(prompt.Request, prompt.IsEchoed) ? credential.RevealSecret() : "";
@@ -122,20 +126,20 @@ public sealed partial class SafeSsh : IDisposable
     }
 
     /// <summary>
-    /// Kennwort-Methode ohne Kennwortwechsel: Meldet der Server das Kennwort als abgelaufen, bricht die Anmeldung ab, statt
-    /// SSH.NET einen Wechsel anfragen zu lassen (das wäre Schreiben).
+    /// Password method without password change: if the server reports the password as expired, the logon is aborted instead of
+    /// letting SSH.NET request a change (that would be writing).
     /// </summary>
     private static PasswordAuthenticationMethod PasswordMethod(string user, CredentialProfile credential)
     {
         var method = new PasswordAuthenticationMethod(user, credential.RevealSecret());
-        method.PasswordExpired += (_, _) => throw new SshAuthenticationException("Kennwort abgelaufen; ITDoku ändert es nicht.");
+        method.PasswordExpired += (_, _) => throw new SshAuthenticationException(Tr("Password expired; ITDoku does not change it."));
         return method;
     }
 
     /// <summary>
-    /// Verdeckte Abfrage nach dem Anmeldekennwort. Geprüft wird nur der Text hinter „…'s“ (Benutzer und Host wie in
-    /// „neumann@srv's password:“ zählen nicht), Wörter als ganze Wörter. Fragen nach einem neuen Kennwort (abgelaufen) oder
-    /// dem aktuellen für einen Wechsel bekommen nie das Kennwort.
+    /// Hidden prompt for the logon password. Only the text after "…'s" is checked (user and host as in "newman@srv's password:"
+    /// do not count), words as whole words. Questions for a new password (expired) or for the current one for a change never
+    /// get the password.
     /// </summary>
     internal static bool IsPasswordPrompt(string? request, bool echoed)
     {
@@ -161,9 +165,9 @@ public sealed partial class SafeSsh : IDisposable
     private static partial Regex PasswordChangeWord();
 
     /// <summary>
-    /// Führt einen freigegebenen Befehl in einem eigenen Kanal aus (Nimble). Liefert Ausgabe, Exit-Status und den Anfang der
-    /// Fehlerausgabe: Eine abgelehnte Abfrage kommt dort meist mit leerer Ausgabe und Exit ungleich 0 zurück. Ein Zeitlimit
-    /// bricht nur diesen Befehl ab (Teilausgabe bleibt).
+    /// Runs an allowed command in its own channel (Nimble). Returns output, exit status and the start of the error output: a
+    /// rejected query usually comes back there with empty output and a non-zero exit. A time limit cancels only this command
+    /// (partial output is kept).
     /// </summary>
     public async Task<SshExecResult> RunAsync(string command, CancellationToken ct)
     {
@@ -174,13 +178,13 @@ public sealed partial class SafeSsh : IDisposable
         }
         catch (ReadOnlyViolationException ex)
         {
-            _ctx.Audit.Record(Host, "SSH", "(abgelehnter Befehl)", "blockiert", ex.Message);
+            _ctx.Audit.Record(Host, "SSH", Tr("(rejected command)"), Tr("blocked"), ex.Message);
             throw;
         }
         using var cmd = _client.CreateCommand(checkedCommand);
         cmd.CommandTimeout = _ctx.Timeout;
         var execution = cmd.ExecuteAsync(ct);
-        // Wie beim Skript: Ausgabe mit Obergrenze lesen, sonst pufferte SSH.NET alles, was ein Gerät schickt.
+        // As for the script: read output with a limit, otherwise SSH.NET would buffer everything a device sends.
         var output = new MemoryStream();
         var errors = new MemoryStream();
         var stdout = CopyLimitedAsync(cmd.OutputStream, output, MaxScriptOutputBytes, ct);
@@ -191,13 +195,13 @@ public sealed partial class SafeSsh : IDisposable
         }
         catch (InvalidDataException ex)
         {
-            _ctx.Audit.Record(Host, "SSH", checkedCommand, "abgebrochen", ex.Message);
+            _ctx.Audit.Record(Host, "SSH", checkedCommand, Tr("aborted"), ex.Message);
             await TryCancelAsync(cmd).ConfigureAwait(false);
-            throw new InvalidOperationException($"{Host}: {ex.Message}; Abfrage abgebrochen.", ex);
+            throw new InvalidOperationException(Tr($"{Host}: {ex.Message}; query canceled."), ex);
         }
         catch (SshOperationTimeoutException)
         {
-            _ctx.Audit.Record(Host, "SSH", checkedCommand, "Zeitlimit");
+            _ctx.Audit.Record(Host, "SSH", checkedCommand, Tr("timeout"));
             await TryCancelAsync(cmd).ConfigureAwait(false);
             lock (output) lock (errors) return new SshExecResult(Decode(output), null, ErrorHead(errors), TimedOut: true);
         }
@@ -206,7 +210,7 @@ public sealed partial class SafeSsh : IDisposable
         return new SshExecResult(Decode(output), exit, ErrorHead(errors), TimedOut: false);
     }
 
-    /// <summary>Anfang der Fehlerausgabe, für Hinweise; Gerätetext, deshalb kurz.</summary>
+    /// <summary>Start of the error output, for hints; device text, therefore short.</summary>
     private static string ErrorHead(MemoryStream errors)
     {
         var text = Decode(errors).Trim();
@@ -214,13 +218,14 @@ public sealed partial class SafeSsh : IDisposable
     }
 
     /// <summary>
-    /// Öffnet eine interaktive Geräte-Shell (Switches, Router) mit derselben Freigabeliste wie <see cref="RunAsync"/>.
-    /// Breites Terminal, damit lange Zeilen (Beschreibungen, Konfiguration) nicht umbrechen.
+    /// Opens an interactive device shell (switches, routers) with the same allow list as <see cref="RunAsync"/>.
+    /// Wide terminal so that long lines (descriptions, configuration) do not wrap.
     /// </summary>
-    /// <param name="promptPattern">Prompt der Plattform, wenn er nicht wie bei Switches aussieht (MSA „#“, ETERNUS „CLI&gt;“).</param>
+    /// <param name="promptPattern">Prompt of the platform if it does not look like that of switches (MSA "#", ETERNUS
+    /// "CLI&gt;").</param>
     public async Task<DeviceShell> OpenDeviceShellAsync(CancellationToken ct, Regex? promptPattern = null)
     {
-        if (_allowed.Count == 0) throw new ReadOnlyViolationException("Geräte-Shell ohne freigegebene Befehle");
+        if (_allowed.Count == 0) throw new ReadOnlyViolationException(Tr("Device shell without permitted commands"));
         var stream = _client.CreateShellStream("vt100", 511, 200, 0, 0, 65536);
         var shell = new DeviceShell(stream, _ctx.Audit, Host, _allowed, _ctx.Timeout, promptPattern: promptPattern);
         try
@@ -235,35 +240,36 @@ public sealed partial class SafeSsh : IDisposable
         return shell;
     }
 
-    /// <summary>Erlaubte Schalter für mitgelieferte Skripte (als $1): nur Kleinbuchstaben, kein Leerraum, keine Shell-Zeichen.</summary>
+    /// <summary>Allowed switches for shipped scripts (as $1): lowercase letters only, no whitespace, no shell
+    /// characters.</summary>
     private static readonly Regex ScriptArgument = new("^[a-z]{1,16}$", RegexOptions.CultureInvariant);
 
     /// <summary>
-    /// Überträgt ein mitgeliefertes Skript per stdin an "sh -s" (Linux-Collector); <paramref name="argument"/> wird zu $1.
-    /// Der Befehl selbst ist fest: Es gibt keinen Weg, eigenen Text als Befehl auszuführen.
+    /// Sends a shipped script via stdin to "sh -s" (Linux collector); <paramref name="argument"/> becomes $1.
+    /// The command itself is fixed: there is no way to run own text as a command.
     /// </summary>
     public async Task<string> RunScriptAsync(RemoteScript script, CancellationToken ct, string? argument = null, TimeSpan? timeout = null)
     {
         if (argument is not null && !ScriptArgument.IsMatch(argument))
         {
-            _ctx.Audit.Record(Host, "SSH", $"Skript {script.Name}", "blockiert", "unzulässiger Schalter");
-            throw new ReadOnlyViolationException($"Unzulässiger Schalter für {script.Name}");
+            _ctx.Audit.Record(Host, "SSH", Tr($"Script {script.Name}"), Tr("blocked"), Tr("switch not permitted"));
+            throw new ReadOnlyViolationException(Tr($"Switch not permitted for {script.Name}"));
         }
-        // Wie bei PowerShell: Jedes Skript wird vor dem Senden geprüft, zusätzlich zur Prüfsumme im Collector.
+        // As with PowerShell: every script is checked before sending, in addition to the checksum in the collector.
         if (ShellScriptSafety.Analyze(script.ShellText) is { Count: > 0 } findings)
         {
-            _ctx.Audit.Record(Host, "SSH", $"Skript {script.Name}", "blockiert", string.Join("; ", findings.Take(3)));
-            throw new ReadOnlyViolationException($"Skript {script.Name} nicht freigegeben: {findings[0]}");
+            _ctx.Audit.Record(Host, "SSH", Tr($"Script {script.Name}"), Tr("blocked"), string.Join("; ", findings.Take(3)));
+            throw new ReadOnlyViolationException(Tr($"Script {script.Name} not permitted: {findings[0]}"));
         }
         using var cmd = _client.CreateCommand(argument is null ? "sh -s" : $"sh -s -- {argument}");
         cmd.CommandTimeout = timeout ?? _ctx.Timeout * 4;
         var execution = cmd.ExecuteAsync(ct);
-        // Ausgabe schon während des Laufs mit Obergrenze lesen: Ein fremder Server könnte sonst bis zum Zeitlimit Daten
-        // schicken, die SSH.NET vollständig im Speicher puffert. Fehlerausgabe wird nur gezählt und verworfen.
+        // Read output with a limit already while it runs: a foreign server could otherwise send data until the time limit,
+        // which SSH.NET buffers completely in memory. Error output is only counted and discarded.
         var output = new MemoryStream();
         var stdout = CopyLimitedAsync(cmd.OutputStream, output, MaxScriptOutputBytes, ct);
         var stderr = CopyLimitedAsync(cmd.ExtendedOutputStream, null, MaxScriptErrorBytes, ct);
-        var label = $"Skript {script.Name}{(argument is null ? "" : " " + argument)}";
+        var label = Tr($"Script {script.Name}{(argument is null ? "" : " " + argument)}");
         try
         {
             await using (var input = cmd.CreateInputStream())
@@ -271,19 +277,19 @@ public sealed partial class SafeSsh : IDisposable
                 var bytes = Encoding.UTF8.GetBytes(script.ShellText);
                 await input.WriteAsync(bytes, ct).ConfigureAwait(false);
             }
-            // Der erste Fehler (Obergrenze, Zeitlimit) beendet das Warten, nicht erst das Ende des Befehls.
+            // The first error (limit, time limit) ends the waiting, not only the end of the command.
             await FirstFailureAsync([execution, stdout, stderr]).ConfigureAwait(false);
         }
         catch (InvalidDataException ex)
         {
-            _ctx.Audit.Record(Host, "SSH", label, "abgebrochen", ex.Message);
+            _ctx.Audit.Record(Host, "SSH", label, Tr("aborted"), ex.Message);
             await TryCancelAsync(cmd).ConfigureAwait(false);
-            throw new InvalidOperationException($"{Host}: {ex.Message}; Abfrage abgebrochen.", ex);
+            throw new InvalidOperationException(Tr($"{Host}: {ex.Message}; query canceled."), ex);
         }
         catch (SshOperationTimeoutException)
         {
-            // Teilausgabe behalten: Der Collector erkennt am fehlenden Endabschnitt, dass sie unvollständig ist.
-            _ctx.Audit.Record(Host, "SSH", label, "Zeitlimit", $"SHA256 {script.ShellSha256}");
+            // Keep partial output: the collector recognizes from the missing end section that it is incomplete.
+            _ctx.Audit.Record(Host, "SSH", label, Tr("timeout"), $"SHA256 {script.ShellSha256}");
             await TryCancelAsync(cmd).ConfigureAwait(false);
             lock (output) return Decode(output);
         }
@@ -293,15 +299,15 @@ public sealed partial class SafeSsh : IDisposable
 
     private static string Decode(MemoryStream output) => Encoding.UTF8.GetString(output.GetBuffer(), 0, (int)output.Length);
 
-    /// <summary>CancelAsync ist trotz des Namens synchron und wartet höchstens kurz auf die Antwort des Servers.</summary>
+    /// <summary>Despite its name CancelAsync is synchronous and waits at most briefly for the server's reply.</summary>
     private static Task TryCancelAsync(SshCommand cmd)
     {
         try { cmd.CancelAsync(forceKill: true, millisecondsTimeout: 2000); }
-        catch (Exception) { /* Die Verbindung wird ohnehin gleich geschlossen. */ }
+        catch (Exception) { /* The connection is about to be closed anyway. */ }
         return Task.CompletedTask;
     }
 
-    /// <summary>Wartet auf alle Aufgaben; scheitert eine, sofort mit deren Fehler.</summary>
+    /// <summary>Waits for all tasks; if one fails, fails immediately with its error.</summary>
     internal static async Task FirstFailureAsync(IEnumerable<Task> tasks)
     {
         var pending = tasks.ToList();
@@ -313,13 +319,13 @@ public sealed partial class SafeSsh : IDisposable
         }
     }
 
-    /// <summary>Obergrenzen für die Ausgabe eines Skripts (das Linux-Skript liefert typisch unter 1 MB).</summary>
+    /// <summary>Limits for the output of a script (the Linux script typically delivers under 1 MB).</summary>
     internal const int MaxScriptOutputBytes = 16 * 1024 * 1024;
     internal const int MaxScriptErrorBytes = 1024 * 1024;
 
     /// <summary>
-    /// Kopiert bis zum Ende, höchstens <paramref name="max"/> Bytes, nach <paramref name="sink"/> (null = verwerfen);
-    /// darüber <see cref="InvalidDataException"/>. Schreibt unter Sperre auf das Ziel, damit eine Teilausgabe lesbar bleibt.
+    /// Copies to the end, at most <paramref name="max"/> bytes, to <paramref name="sink"/> (null = discard); beyond that <see
+    /// cref="InvalidDataException"/>. Writes to the target under a lock so that a partial output stays readable.
     /// </summary>
     internal static async Task CopyLimitedAsync(Stream stream, MemoryStream? sink, int max, CancellationToken ct)
     {
@@ -329,7 +335,7 @@ public sealed partial class SafeSsh : IDisposable
         while ((n = await stream.ReadAsync(chunk, ct).ConfigureAwait(false)) > 0)
         {
             total += n;
-            if (total > max) throw new InvalidDataException($"Ausgabe größer als {max / (1024 * 1024)} MB");
+            if (total > max) throw new InvalidDataException(Tr($"Output larger than {max / (1024 * 1024)} MB"));
             if (sink is not null)
                 lock (sink) sink.Write(chunk, 0, n);
         }

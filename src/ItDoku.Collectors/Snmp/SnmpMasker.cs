@@ -9,19 +9,19 @@ using ItDoku.Transports.Snmp;
 namespace ItDoku.Collectors.Snmp;
 
 /// <summary>
-/// Maskiert SNMP-Werte für den Mitschnitt, einheitlich über alle Geräte eines Laufs (ein Schlüssel je Lauf, zufällig
-/// und nirgends gespeichert): Dieselbe Adresse, MAC oder derselbe Name wird überall gleich ersetzt, damit Netzwerkkarte
-/// und Zuordnungen beim Abspielen gleich bleiben. Zuerst <see cref="Learn"/> für alle Geräte, dann <see cref="Mask"/>.
+/// Masks SNMP values for the capture, consistently across all devices of a run (one key per run, random and not stored
+/// anywhere): the same address, MAC or name is replaced the same way everywhere, so that network map and assignments stay the
+/// same on replay. First <see cref="Learn"/> for all devices, then <see cref="Mask"/>.
 /// <list type="bullet">
-/// <item>IPv4: präfixerhaltend (zwei Adressen im selben Subnetz bleiben es, bei jeder Maske), letztes Oktett und private
-/// Bereiche (10/8, 172.16/12, 192.168/16, 100.64/10) bleiben; Masken, 0/8, Loopback, APIPA und ab 224 unverändert.</item>
-/// <item>MAC: Herstellerteil (OUI) bleibt, der Rest wird eindeutig ersetzt.</item>
-/// <item>Namen (sysName, LLDP/CDP-Namen, Zielnamen) je Namensteil, freie Texte (Standort, Kontakt, Port-Beschreibungen)
-/// ganz, Seriennummern formgleich ersetzt; in allen übrigen Texten Adressen, MACs, E-Mail-Adressen und die bekannten
-/// Namen und Texte.</item>
-/// <item>Adressen und MACs in OID-Indizes (ARP, Routen, MAC-Tabelle, LLDP-Adressen) wie in den Werten.</item>
+/// <item>IPv4: prefix-preserving (two addresses in the same subnet stay so, with any mask), last octet and private ranges
+/// (10/8, 172.16/12, 192.168/16, 100.64/10) are kept; masks, 0/8, loopback, APIPA and from 224 upwards unchanged.</item>
+/// <item>MAC: the vendor part (OUI) is kept, the rest is replaced uniquely.</item>
+/// <item>Names (sysName, LLDP/CDP names, target names) per name part, free texts (location, contact, port descriptions) as a
+/// whole, serial numbers replaced preserving their shape; in all other texts addresses, MACs, email addresses and the known
+/// names and texts.</item>
+/// <item>Addresses and MACs in OID indexes (ARP, routes, MAC table, LLDP addresses) as in the values.</item>
 /// </list>
-/// Unbekannte Freitexte in Herstellerbäumen werden nur so durchsucht, nicht ersetzt: Sie können weitere Kundendaten enthalten.
+/// Unknown free texts in vendor subtrees are only searched this way, not replaced: they may contain further customer data.
 /// </summary>
 internal sealed class SnmpMasker
 {
@@ -29,7 +29,7 @@ internal sealed class SnmpMasker
     private const string OctetType = "OctetString";
     private const string MaskedEmail = "zzzqa@example.invalid";
 
-    // Spalten bzw. Skalare (ohne Index), deren Inhalt eine Rolle hat.
+    // Columns or scalars (without index) whose content has a role.
     private static readonly string[] NameColumns =
     [
         "1.3.6.1.2.1.1.5", // sysName
@@ -45,21 +45,21 @@ internal sealed class SnmpMasker
         "1.3.6.1.2.1.1.6", // sysLocation
         "1.3.6.1.2.1.31.1.1.1.18", // ifAlias
         "1.0.8802.1.1.2.1.3.7.1.4", // lldpLocPortDesc
-        "1.0.8802.1.1.2.1.4.1.1.8", // lldpRemPortDesc (meist die Port-Beschreibung des Nachbarn)
+        "1.0.8802.1.1.2.1.4.1.1.8", // lldpRemPortDesc (usually the port description of the neighbor)
         "1.3.6.1.2.1.47.1.1.1.1.14", // entPhysicalAlias
         "1.3.6.1.2.1.47.1.1.1.1.15", // entPhysicalAssetID
         "1.3.6.1.2.1.33.1.1.5", // upsIdentName
         "1.3.6.1.2.1.33.1.1.6", // upsIdentAttachedDevices
         "1.3.6.1.4.1.318.1.1.1.1.1.2", // APC upsBasicIdentName
         "1.3.6.1.4.1.14179.2.1.1.1.2", // AireOS bsnDot11EssSsid
-        "1.3.6.1.4.1.14179.2.1.1.1.42", // AireOS bsnDot11EssInterfaceName (wie der Name im Index der Schnittstellen)
-        "1.3.6.1.4.1.14179.2.2.1.1.30", // AireOS bsnAPGroupVlanName (AP-Gruppe)
+        "1.3.6.1.4.1.14179.2.1.1.1.42", // AireOS bsnDot11EssInterfaceName (like the name in the index of the interfaces)
+        "1.3.6.1.4.1.14179.2.2.1.1.30", // AireOS bsnAPGroupVlanName (AP group)
         "1.3.6.1.4.1.9.9.512.1.1.1.1.3", // AireOS cLWlanProfileName
     ];
 
     /// <summary>
-    /// Port-Beschreibungen werden ersetzt, aber nicht als Text gelernt: „Uplink“ oder „Drucker“ stünden sonst in jedem
-    /// anderen Text ersetzt, ohne ein Kundendatum zu sein.
+    /// Port descriptions are replaced but not learned as text: otherwise "Uplink" or "Printer" would be replaced in every other
+    /// text without being customer data.
     /// </summary>
     private static readonly string[] PortDescriptionColumns =
     [
@@ -78,8 +78,8 @@ internal sealed class SnmpMasker
     ];
 
     /// <summary>
-    /// Tabellen mit einem Namen im Index (Länge, dann die Zeichen): AireOS-Schnittstellen und lokale Verwaltungskonten.
-    /// Der Name wird wie ein freier Text ersetzt, damit Index und Verweise darauf (bsnDot11EssInterfaceName) gleich bleiben.
+    /// Tables with a name in the index (length, then the characters): AireOS interfaces and local management accounts.
+    /// The name is replaced like a free text, so that the index and references to it (bsnDot11EssInterfaceName) stay the same.
     /// </summary>
     private static readonly string[] TextIndexTables =
     [
@@ -87,7 +87,7 @@ internal sealed class SnmpMasker
         "1.3.6.1.4.1.14179.2.5.11.1", // bsnLocalManagementUserEntry
     ];
 
-    /// <summary>Spalten, die immer eine MAC enthalten (auch wenn die Bytes zufällig lesbar sind).</summary>
+    /// <summary>Columns that always contain a MAC (even if the bytes happen to be readable).</summary>
     private static readonly string[] MacColumns =
     [
         "1.3.6.1.2.1.2.2.1.6", // ifPhysAddress
@@ -96,7 +96,8 @@ internal sealed class SnmpMasker
         "1.3.6.1.4.1.14179.2.2.1.1.33", // AireOS bsnAPEthernetMacAddress
     ];
 
-    /// <summary>LLDP-Kennungen: je nach Untertyp MAC, Netzadresse (1 + IPv4) oder Name; „Gi0/10“ hat auch sechs Byte.</summary>
+    /// <summary>LLDP IDs: depending on the subtype MAC, network address (1 + IPv4) or name; "Gi0/10" also has six
+    /// bytes.</summary>
     private static readonly string[] IdColumns =
     [
         "1.0.8802.1.1.2.1.3.2", // lldpLocChassisId
@@ -105,10 +106,10 @@ internal sealed class SnmpMasker
         "1.0.8802.1.1.2.1.4.1.1.7", // lldpRemPortId
     ];
 
-    private const string Stp = "1.3.6.1.2.1.17.2"; // Bridge-IDs (8 Byte: Priorität und MAC)
+    private const string Stp = "1.3.6.1.2.1.17.2"; // Bridge IDs (8 bytes: priority and MAC)
     private const string CdpAddress = "1.3.6.1.4.1.9.9.23.1.2.1.1.4";
 
-    /// <summary>Bereiche, die beim Maskieren nicht verlassen und nicht betreten werden; die ersten vier bleiben ganz unverändert.</summary>
+    /// <summary>Ranges that are neither left nor entered during masking; the first four stay entirely unchanged.</summary>
     private static readonly (uint Net, int Len)[] Kept = [(Ip(0, 0, 0, 0), 8), (Ip(127, 0, 0, 0), 8), (Ip(169, 254, 0, 0), 16), (Ip(224, 0, 0, 0), 3)];
     private static readonly (uint Net, int Len)[] Private = [(Ip(10, 0, 0, 0), 8), (Ip(172, 16, 0, 0), 12), (Ip(192, 168, 0, 0), 16), (Ip(100, 64, 0, 0), 10)];
     private static readonly (uint Net, int Len)[] Special = [.. Kept, .. Private];
@@ -119,7 +120,8 @@ internal sealed class SnmpMasker
         RegexOptions.CultureInvariant);
     private static readonly Regex IpTextPattern = new(@"(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\d]|\.\d)", RegexOptions.CultureInvariant);
 
-    /// <summary>Allgemeine Namensteile, die in Texten nicht ersetzt werden („Local Area Connection“); im Namen selbst schon.</summary>
+    /// <summary>Generic name parts that are not replaced in texts ("Local Area Connection"); in the name itself they
+    /// are.</summary>
     private static readonly HashSet<string> GenericLabels = new(StringComparer.OrdinalIgnoreCase)
     {
         "local", "localdomain", "lan", "intern", "internal", "corp", "home", "domain", "com", "net", "org", "int", "edu", "gov", "biz", "info",
@@ -136,15 +138,16 @@ internal sealed class SnmpMasker
     private readonly Dictionary<(string, int, ulong), bool> _bits = [];
     private Regex? _textPattern;
 
-    /// <param name="key">Schlüssel des Laufs (Tests: fest, damit Ergebnisse vergleichbar sind).</param>
-    /// <param name="serialColumns">Zusätzliche Seriennummer-Spalten (aus den Geräteprofilen).</param>
-    /// <param name="secrets">Zugangsdaten des Laufs (Communities, v3-Benutzer und Passphrasen): Werte, die eine davon enthalten,
-    /// fallen ganz weg (<see cref="ContainsSecret"/>). Ein Herstellerbaum ohne recherchierte Sperren kann sie enthalten.</param>
+    /// <param name="key">Key of the run (tests: fixed, so that results are comparable).</param>
+    /// <param name="serialColumns">Additional serial number columns (from the device profiles).</param>
+    /// <param name="secrets">Credentials of the run (communities, v3 users and passphrases): values that contain one of them
+    /// are dropped entirely (<see cref="ContainsSecret"/>). A vendor subtree without researched blocks may contain
+    /// them.</param>
     public SnmpMasker(byte[] key, IEnumerable<string>? serialColumns = null, IEnumerable<string>? secrets = null)
     {
         _key = key;
         _serialColumns = [.. StandardSerialColumns, .. serialColumns ?? []];
-        // Kürzere Geheimnisse träfen zu viele Werte zufällig; als Community oder Passphrase kommen sie praktisch nicht vor.
+        // Shorter secrets would hit too many values by chance; as a community or passphrase they practically never occur.
         foreach (var secret in secrets ?? [])
             if (secret.Length >= 3)
             {
@@ -153,21 +156,22 @@ internal sealed class SnmpMasker
             }
     }
 
-    /// <summary>Muster für Kennungen in Profilen: Seriennummer, Service-Tag (Dell), SN/ESN (Huawei), System-ID (Extreme).</summary>
+    /// <summary>Pattern for identifiers in profiles: serial number, service tag (Dell), SN/ESN (Huawei), system ID
+    /// (Extreme).</summary>
     private static readonly Regex IdentifierObject = new(@"(serial|servicetag|service-tag|sn$|esn$|systemid)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static bool IsIdentifier(string label, string obj) =>
-        label.StartsWith("Seriennummer", StringComparison.Ordinal) || label.Contains("Service-Tag", StringComparison.Ordinal) || IdentifierObject.IsMatch(obj);
+        label.StartsWith("Serial number", StringComparison.Ordinal) || label.Contains("Service tag", StringComparison.Ordinal) || IdentifierObject.IsMatch(obj);
 
-    /// <summary>Seriennummern und gleichwertige Kennungen aller Geräteprofile (Spalten bzw. Skalare ohne .0).</summary>
+    /// <summary>Serial numbers and equivalent identifiers of all device profiles (columns or scalars without .0).</summary>
     public static IEnumerable<string> ProfileSerialColumns() =>
         DeviceProfiles.All.SelectMany(p =>
             p.Values.Where(v => v.Key == "serial" || IsIdentifier(v.Label, v.Object)).Select(v => Column(v.Oid))
                 .Concat(p.Tables.SelectMany(t => t.Columns.Where(c => IsIdentifier(c.Label, c.Object)).Select(c => c.Oid(t)))));
 
     /// <summary>
-    /// Vom Kunden vergebene Namen in Profilen (Volume, RAID, Gehäuse, HA-Gruppe, Name eines HA-Mitglieds): als freier Text
-    /// ersetzt. Modell-, Sensor- und Baugruppennamen kommen vom Hersteller und bleiben.
+    /// Customer-assigned names in profiles (volume, RAID, enclosure, HA group, name of an HA member): replaced as free text.
+    /// Model, sensor and module names come from the vendor and are kept.
     /// </summary>
     internal static IEnumerable<string> ProfileNameColumns() =>
         DeviceProfiles.All.SelectMany(p =>
@@ -175,14 +179,14 @@ internal sealed class SnmpMasker
                 .Concat(p.Tables.SelectMany(t => t.Columns.Where(c => IsCustomerName(c.Label, c.Object)).Select(c => c.Oid(t)))));
 
     private static bool IsCustomerName(string label, string obj) =>
-        label is "Name" or "HA-Gruppe" || obj.EndsWith("Hostname", StringComparison.OrdinalIgnoreCase) || obj.EndsWith("GroupName", StringComparison.Ordinal);
+        label is "Name" or "HA group" || obj.EndsWith("Hostname", StringComparison.OrdinalIgnoreCase) || obj.EndsWith("GroupName", StringComparison.Ordinal);
 
-    // Für Skalare die OID ohne „.0“, damit sie wie eine Spalte geprüft werden.
+    // For scalars the OID without ".0", so that they are checked like a column.
     private static string Column(string oid) => oid.EndsWith(".0", StringComparison.Ordinal) ? oid[..^2] : oid;
 
-    // ---------- Lernen ----------
+    // ---------- Learning ----------
 
-    /// <summary>Merkt sich Adressen, MACs, Namen und freie Texte eines Geräts, damit sie überall ersetzt werden.</summary>
+    /// <summary>Remembers addresses, MACs, names and free texts of a device so that they are replaced everywhere.</summary>
     public void Learn(IEnumerable<SnmpValue> values, string target, string? hostName)
     {
         _textPattern = null;
@@ -244,7 +248,8 @@ internal sealed class SnmpMasker
         if (serial.Length >= 5) _texts.TryAdd(serial, Shape(serial));
     }
 
-    /// <summary>Kundenname des Projekts: ganz und seine längeren Wörter (stehen oft in VLAN-Namen und Bannern).</summary>
+    /// <summary>Customer name of the project: as a whole and its longer words (often appear in VLAN names and
+    /// banners).</summary>
     public void LearnCustomer(string customer)
     {
         _textPattern = null;
@@ -253,7 +258,7 @@ internal sealed class SnmpMasker
             if (word.Length >= 4 && !CompanyForms.Contains(word)) _texts.TryAdd(word, Token(word));
     }
 
-    /// <summary>Benutzername aus den Zugangsdaten (z. B. SNMPv3-Benutzer): in Texten und Tabellen der Hersteller ersetzt.</summary>
+    /// <summary>User name from the credentials (e.g. SNMPv3 user): replaced in vendor texts and tables.</summary>
     public void LearnUser(string user)
     {
         _textPattern = null;
@@ -261,7 +266,7 @@ internal sealed class SnmpMasker
         if (user.Length >= 3) _texts.TryAdd(user, Token(user));
     }
 
-    /// <summary>Löscht die Geheimnisse, sobald alle Werte geprüft sind.</summary>
+    /// <summary>Deletes the secrets once all values have been checked.</summary>
     public void ForgetSecrets()
     {
         foreach (var secret in _secrets) CryptographicOperations.ZeroMemory(secret);
@@ -276,15 +281,15 @@ internal sealed class SnmpMasker
         if (text.Length >= 4) _texts.TryAdd(text, Token(text));
     }
 
-    // ---------- Maskieren ----------
+    // ---------- Masking ----------
 
-    /// <summary>Wert oder OID-Index enthält eine Zugangsdate des Laufs: Der Wert gehört nicht in den Mitschnitt.</summary>
+    /// <summary>Value or OID index contains a credential of the run: the value does not belong in the capture.</summary>
     public bool ContainsSecret(SnmpValue v)
     {
         if (_secrets.Count == 0) return false;
         var bytes = v.Raw ?? Encoding.UTF8.GetBytes(v.Value);
         var text = Encoding.UTF8.GetBytes(v.Value);
-        // Im Index stehen Zeichenketten als eine Stelle je Byte (z. B. Community-Tabellen eines Herstellers).
+        // In the index, strings are stored as one position per byte (e.g. community tables of a vendor).
         var arcs = Arcs(v.Oid) ?? [];
         return _secrets.Any(secret => bytes.AsSpan().IndexOf(secret) >= 0 || text.AsSpan().IndexOf(secret) >= 0
                                       || arcs.AsSpan().IndexOf(secret.Select(b => (uint)b).ToArray()) >= 0);
@@ -295,7 +300,7 @@ internal sealed class SnmpMasker
         var oid = MaskOid(v.Oid);
         if (v.Type == IpType)
             return TryParseIp(v.Value, out var a) ? v with { Oid = oid, Value = Text(MapIp(a)) } : v with { Oid = oid };
-        // OID-Werte (z. B. lldpLocManAddrOID, Herstellerverweise) können einen Index mit Adresse tragen.
+        // OID values (e.g. lldpLocManAddrOID, vendor references) can carry an index with an address.
         if (v.Type == "ObjectIdentifier") return v with { Oid = oid, Value = MaskOid(v.Value) };
         if (v.Type != OctetType) return v with { Oid = oid };
         var bytes = Bytes(v);
@@ -314,8 +319,8 @@ internal sealed class SnmpMasker
         if (bytes.Length == 6 && (!IsText(bytes) || _macs.Contains(Mac(bytes, 0)))) return BytesValue(oid, v, MacBytes(bytes, 0));
         if (bytes.Length == 4 && !IsText(bytes) && _ips.Contains(BinaryPrimitives.ReadUInt32BigEndian(bytes)))
             return BytesValue(oid, v, IpBytes(MapIp(BinaryPrimitives.ReadUInt32BigEndian(bytes))));
-        // Bytefolgen ohne Text (Port-Listen, Schlüssel-IDs) bleiben; Text wird durchsucht, in seiner Kodierung (UTF-8 oder,
-        // bei älteren Geräten mit Umlauten, Latin-1).
+        // Byte sequences without text (port lists, key IDs) are kept; text is searched, in its encoding (UTF-8 or, on older
+        // devices with umlauts, Latin-1).
         return TextEncoding(bytes) is { } encoding ? TextValue(oid, v, Scrub(encoding.GetString(bytes).TrimEnd('\0')), encoding) : v with { Oid = oid };
     }
 
@@ -325,20 +330,21 @@ internal sealed class SnmpMasker
     private static SnmpValue BytesValue(string oid, SnmpValue v, byte[] bytes) =>
         v with { Oid = oid, Value = string.Join(" ", bytes.Select(b => b.ToString("X2", CultureInfo.InvariantCulture))), Raw = bytes };
 
-    /// <summary>Ziel (Adresse oder Name) für Dateien und Übersicht.</summary>
+    /// <summary>Target (address or name) for files and overview.</summary>
     public string MaskTarget(string target) => TryParseIp(target, out var a) ? Text(MapIp(a)) : MapName(target);
 
     /// <summary>
-    /// Bekannte Adressen und MACs im OID-Index: in den Standard-Tabellen genau an den Stellen ihres Index-Aufbaus (eine
-    /// Suche würde dort auch Zähler oder ifIndex-Folgen treffen, die zufällig einer Adresse gleichen); in Herstellerbäumen,
-    /// deren Index-Aufbau unbekannt ist, überall ab der dritten Stelle unter der Herstellernummer.
+    /// Known addresses and MACs in the OID index: in the standard tables exactly at the positions of their index layout (a
+    /// search would also hit counters or ifIndex sequences there that happen to look like an address); in vendor subtrees,
+    /// whose index layout is unknown, anywhere from the third position below the vendor number.
     /// </summary>
     internal string MaskOid(string oid)
     {
         var arcs = Arcs(oid);
         if (arcs is not null && TextIndexStart(arcs) is { } indexStart)
         {
-            // Ein Index, der nicht wie erwartet aussieht (ohne Länge, Stellen über 255), wird als Ganzes ersetzt statt durchgelassen.
+            // An index that does not look as expected (without length, positions above 255) is replaced as a whole instead of
+            // being let through.
             var text = IndexText(arcs)?.Text.TrimEnd('\0').Trim() ?? string.Join(".", arcs[indexStart..]);
             var masked = Encoding.ASCII.GetBytes(Token(text));
             return string.Join(".", arcs[..indexStart].Select(a => a.ToString(CultureInfo.InvariantCulture))
@@ -366,7 +372,7 @@ internal sealed class SnmpMasker
 
     private const string Enterprises = "1.3.6.1.4.1";
 
-    /// <summary>Stelle des Index (nach der Spalte) in einer <see cref="TextIndexTables"/>-Tabelle, sonst null.</summary>
+    /// <summary>Position of the index (after the column) in a <see cref="TextIndexTables"/> table, otherwise null.</summary>
     private static int? TextIndexStart(uint[] arcs)
     {
         foreach (var table in TextIndexTables)
@@ -375,7 +381,8 @@ internal sealed class SnmpMasker
         return null;
     }
 
-    /// <summary>Name im Index einer <see cref="TextIndexTables"/>-Tabelle (Länge, dann die Zeichen); Start ist die Stelle der Längenangabe.</summary>
+    /// <summary>Name in the index of a <see cref="TextIndexTables"/> table (length, then the characters); Start is the position
+    /// of the length.</summary>
     private static (string Text, int Start)? IndexText(uint[] arcs)
     {
         if (TextIndexStart(arcs) is not { } start) return null;
@@ -383,7 +390,7 @@ internal sealed class SnmpMasker
         return (Encoding.UTF8.GetString([.. arcs[(start + 1)..].Select(x => (byte)x)]), start);
     }
 
-    /// <summary>Ersetzt eine bekannte Adresse (4), MAC (6) oder IPv6-Adresse (16) ab <paramref name="start"/>.</summary>
+    /// <summary>Replaces a known address (4), MAC (6) or IPv6 address (16) from <paramref name="start"/>.</summary>
     private bool Replace(uint[] arcs, int start, int length)
     {
         if (start + length > arcs.Length || arcs.AsSpan(start, length).ContainsAnyExceptInRange(0u, 255u)) return false;
@@ -404,29 +411,29 @@ internal sealed class SnmpMasker
     private const string LldpLocManAddr = "1.0.8802.1.1.2.1.3.8.1";
 
     /// <summary>
-    /// Stellen von Adressen (4), MACs (6) und IPv6-Adressen (16) im Index der bekannten Tabellen (Masken im Index von
-    /// ipCidrRouteTable bleiben außen vor). LLDP-Adressen stehen nach Untertyp (1 = IPv4, 2 = IPv6) mit Längenstelle,
-    /// manche Geräte lassen die Länge weg; die Gesamtlänge unterscheidet beide Formen.
+    /// Positions of addresses (4), MACs (6) and IPv6 addresses (16) in the index of the known tables (masks in the index of
+    /// ipCidrRouteTable are left out). LLDP addresses follow the subtype (1 = IPv4, 2 = IPv6) with a length position, some
+    /// devices omit the length; the total length distinguishes the two forms.
     /// </summary>
     private static IEnumerable<(int Start, int Length)> IndexFields(uint[] a)
     {
         if (Starts(a, "1.3.6.1.2.1.4.20.1") || Starts(a, "1.3.6.1.2.1.4.21.1")) yield return (10, 4); // ipAddrTable, ipRouteTable
-        else if (Starts(a, "1.3.6.1.2.1.4.22.1")) yield return (11, 4); // ipNetToMediaTable: ifIndex, Adresse
-        else if (Starts(a, "1.3.6.1.2.1.4.24.4.1")) // ipCidrRouteTable: Ziel, Maske, ToS, Next Hop
+        else if (Starts(a, "1.3.6.1.2.1.4.22.1")) yield return (11, 4); // ipNetToMediaTable: ifIndex, address
+        else if (Starts(a, "1.3.6.1.2.1.4.24.4.1")) // ipCidrRouteTable: destination, mask, ToS, next hop
         {
             yield return (11, 4);
             yield return (20, 4);
         }
         else if (Starts(a, "1.3.6.1.2.1.17.4.3.1")) yield return (11, 6); // dot1dTpFdbTable
-        // Nur zum Lernen: Ersetzt werden MACs unter enterprises an jeder Stelle (MaskOid).
-        else if (Starts(a, "1.3.6.1.4.1.14179.2.2.1.1") || Starts(a, "1.3.6.1.4.1.14179.2.2.2.1")) yield return (12, 6); // AireOS-APs und -Funk: Basis-MAC
-        else if (Starts(a, "1.3.6.1.4.1.9.9.513.1.2.1.1")) yield return (14, 6); // cLAp11Cap…: AP-MAC
-        else if (Starts(a, "1.3.6.1.2.1.17.7.1.2.2.1")) yield return (14, 6); // dot1qTpFdbTable: FDB-ID, MAC
-        else if (Starts(a, LldpRemManAddr) && a.Length > 15) // Spalte, TimeMark, Port, Index, Untertyp, [Länge,] Adresse
+        // Only for learning: MACs below enterprises are replaced at every position (MaskOid).
+        else if (Starts(a, "1.3.6.1.4.1.14179.2.2.1.1") || Starts(a, "1.3.6.1.4.1.14179.2.2.2.1")) yield return (12, 6); // AireOS APs and radios: base MAC
+        else if (Starts(a, "1.3.6.1.4.1.9.9.513.1.2.1.1")) yield return (14, 6); // cLAp11Cap…: AP MAC
+        else if (Starts(a, "1.3.6.1.2.1.17.7.1.2.2.1")) yield return (14, 6); // dot1qTpFdbTable: FDB ID, MAC
+        else if (Starts(a, LldpRemManAddr) && a.Length > 15) // Column, TimeMark, port, index, subtype, [length,] address
         {
             if (LldpAddress(a, 14) is { } field) yield return field;
         }
-        else if (Starts(a, LldpLocManAddr) && a.Length > 12) // Spalte, Untertyp, [Länge,] Adresse
+        else if (Starts(a, LldpLocManAddr) && a.Length > 12) // Column, subtype, [length,] address
         {
             if (LldpAddress(a, 11) is { } field) yield return field;
         }
@@ -447,7 +454,7 @@ internal sealed class SnmpMasker
         return arcs.Length > p.Length && arcs.AsSpan(0, p.Length).SequenceEqual(p);
     }
 
-    /// <summary>Durchsucht einen Text nach E-Mail-Adressen, bekannten Namen und Texten, MACs und Adressen.</summary>
+    /// <summary>Searches a text for email addresses, known names and texts, MACs and addresses.</summary>
     internal string Scrub(string text)
     {
         text = EmailPattern.Replace(text, MaskedEmail);
@@ -456,11 +463,11 @@ internal sealed class SnmpMasker
         {
             var hex = new string(m.Value.Where(char.IsAsciiHexDigit).ToArray());
             var mac = ulong.Parse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
-            // Zwölf Ziffern ohne Trenner können auch eine Seriennummer sein: nur bekannte MACs.
+            // Twelve digits without separators can also be a serial number: known MACs only.
             if (m.Value.Length == 12 && !_macs.Contains(mac)) return m.Value;
             var mapped = MapMac(mac).ToString("X12", CultureInfo.InvariantCulture);
             if (m.Value.All(c => !char.IsAsciiLetterUpper(c))) mapped = mapped.ToLowerInvariant();
-            // Trenner an denselben Stellen wie im Original.
+            // Separators at the same positions as in the original.
             var sb = new StringBuilder(m.Value.Length);
             var d = 0;
             foreach (var c in m.Value) sb.Append(char.IsAsciiHexDigit(c) ? mapped[d++] : c);
@@ -469,7 +476,7 @@ internal sealed class SnmpMasker
         return IpTextPattern.Replace(text, m =>
         {
             if (!TryParseIp(m.Value, out var ip) || IsKept(ip)) return m.Value;
-            // Versionsnummern wie „16.10.0.9“ sehen aus wie Adressen: nur bekannte und private Adressen ersetzen.
+            // Version numbers such as "16.10.0.9" look like addresses: replace only known and private addresses.
             return _ips.Contains(ip) || In(ip, Private) ? Text(MapIp(ip)) : m.Value;
         });
     }
@@ -483,16 +490,17 @@ internal sealed class SnmpMasker
         return _textPattern;
     }
 
-    // ---------- Abbildungen ----------
+    // ---------- Mappings ----------
 
-    /// <summary>Name je Namensteil (Groß-/Kleinschreibung egal), damit „sw1“ und „sw1.firma.local“ zueinander passen.</summary>
+    /// <summary>Name per name part (case-insensitive), so that "sw1" and "sw1.firma.local" match each other.</summary>
     internal string MapName(string name) =>
         string.Join(".", name.Split('.').Select(l => l.Length == 0 ? l : "zzzqa-" + Hex("name", l.ToLowerInvariant(), 5)));
 
-    // Groß-/Kleinschreibung egal wie beim Wiedererkennen in Texten; 5 Byte, damit sich zwei Texte praktisch nie gleichen.
+    // Case-insensitive as with recognition in texts; 5 bytes, so that two texts practically never coincide.
     private string Token(string text) => text.Length == 0 ? text : "zzzqa-text-" + Hex("text", text.ToLowerInvariant(), 5);
 
-    /// <summary>Gleiche Länge und Zeichenarten (Ziffer, Groß-, Kleinbuchstabe), damit Profile das Format noch erkennen.</summary>
+    /// <summary>Same length and character types (digit, upper case, lower case letter), so that profiles still recognize the
+    /// format.</summary>
     internal string Shape(string serial)
     {
         var stream = Hmac("serial", serial);
@@ -510,9 +518,9 @@ internal sealed class SnmpMasker
     }
 
     /// <summary>
-    /// Präfixerhaltend über die ersten 24 Bit: Bit i wird abhängig nur von den Bits davor gekippt (eindeutig umkehrbar),
-    /// nie solange die Adresse noch in einen besonderen Bereich führen kann. So bleibt jede Adresse in ihrem Bereich und keine
-    /// gerät hinein; das letzte Oktett bleibt, damit Netz- und Hostteil kleiner Netze erhalten bleiben.
+    /// Prefix-preserving over the first 24 bits: bit i is flipped depending only on the bits before it (uniquely reversible),
+    /// never as long as the address can still lead into a special range. This way every address stays in its range and none
+    /// gets into one; the last octet is kept so that network and host part of small networks are preserved.
     /// </summary>
     internal uint MapIp(uint ip)
     {
@@ -528,8 +536,8 @@ internal sealed class SnmpMasker
     }
 
     /// <summary>
-    /// IPv6: die ersten 16 Bit bleiben (Art der Adresse, z. B. fe80 oder 2001), der Rest wird je Adresse ersetzt. Nicht
-    /// präfixerhaltend (die Netzwerkkarte rechnet nur mit IPv4); verdeckt auch die MAC in EUI-64-Adressen.
+    /// IPv6: the first 16 bits are kept (address type, e.g. fe80 or 2001), the rest is replaced per address. Not
+    /// prefix-preserving (the network map only calculates with IPv4); also hides the MAC in EUI-64 addresses.
     /// </summary>
     internal byte[] MapIp6(byte[] address)
     {
@@ -586,7 +594,7 @@ internal sealed class SnmpMasker
         return result;
     }
 
-    // ---------- Hilfen ----------
+    // ---------- Helpers ----------
 
     private static ulong Mac(byte[] b, int offset)
     {
@@ -619,7 +627,7 @@ internal sealed class SnmpMasker
         return true;
     }
 
-    /// <summary>Unverändert: besondere Bereiche und Netzmasken (zusammenhängende Einsen), z. B. in ipAdEntNetMask.</summary>
+    /// <summary>Unchanged: special ranges and netmasks (contiguous ones), e.g. in ipAdEntNetMask.</summary>
     private static bool IsKept(uint ip) => In(ip, Kept) || (~ip & (~ip + 1)) == 0;
 
     private static bool In(uint ip, (uint Net, int Len)[] ranges) => ranges.Any(r => ip >> (32 - r.Len) == r.Net >> (32 - r.Len));
@@ -641,12 +649,13 @@ internal sealed class SnmpMasker
 
     private static string Decode(byte[] bytes) => Encoding.UTF8.GetString(bytes).TrimEnd('\0');
 
-    /// <summary>Lesbarer Text: gültiges UTF-8 ohne Steuerzeichen außer Zeilenumbruch und Tab (eine Null am Ende ist üblich).</summary>
+    /// <summary>Readable text: valid UTF-8 without control characters except line break and tab (a trailing null is
+    /// common).</summary>
     internal static bool IsText(byte[] bytes) => TextEncoding(bytes) == Encoding.UTF8 || bytes.Length == 0;
 
     /// <summary>
-    /// Kodierung eines lesbaren Texts: UTF-8, sonst Latin-1 (ältere Geräte schreiben Umlaute so); null für Bytefolgen, die
-    /// in keiner davon Text ohne Steuerzeichen ergeben.
+    /// Encoding of a readable text: UTF-8, otherwise Latin-1 (older devices write umlauts that way); null for byte sequences
+    /// that yield no text without control characters in either.
     /// </summary>
     internal static Encoding? TextEncoding(byte[] bytes)
     {
@@ -659,7 +668,7 @@ internal sealed class SnmpMasker
         }
         catch (DecoderFallbackException)
         {
-            // Latin-1: 0x80–0x9F sind Steuerzeichen und fallen so heraus; was bleibt, ist Text mit Umlauten.
+            // Latin-1: 0x80–0x9F are control characters and thus drop out; what remains is text with umlauts.
             return Readable(Encoding.Latin1.GetString(trimmed)) ? Encoding.Latin1 : null;
         }
     }

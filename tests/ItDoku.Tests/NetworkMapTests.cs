@@ -11,9 +11,9 @@ using ItDoku.Report;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Netzwerkkarte aus erfundenen Rohdaten (zzzqa): Zuordnung der Geräte über MAC und Seriennummer, Verbindungen aus LLDP
-/// (beidseitig) und MAC-Tabellen mit Uplink-Schwelle, STP, Sammelkasten, Darstellung in HTML, Word und draw.io.
-/// Nicht prüfbar hier: wie Word das SVG zeichnet und ins PDF übernimmt, wie draw.io die Datei öffnet, das Skript im Browser.
+/// Network map from made-up raw data (zzzqa): assignment of devices via MAC and serial number, connections from LLDP (both
+/// directions) and MAC tables with uplink threshold, STP, group box, rendering in HTML, Word and draw.io.
+/// Not testable here: how Word draws the SVG and carries it into the PDF, how draw.io opens the file, the script in the browser.
 /// </summary>
 public sealed partial class NetworkMapTests : IDisposable
 {
@@ -25,7 +25,7 @@ public sealed partial class NetworkMapTests : IDisposable
         if (Directory.Exists(_dir)) Directory.Delete(_dir, recursive: true);
     }
 
-    // MAC-Adressen (lokal verwaltet, 02:…)
+    // MAC addresses (locally administered, 02:…)
     private const string CoreMac = "02:00:5E:10:00:01";
     private const string Sw2Mac = "02:00:5E:10:00:02";
     private const string Win1Mac = "02:00:5E:20:00:01";
@@ -53,10 +53,10 @@ public sealed partial class NetworkMapTests : IDisposable
     private static string Mac(int n) => $"02:00:5E:EE:{n / 256:X2}:{n % 256:X2}";
 
     /// <summary>
-    /// Core (STP-Root) – sw2 über LLDP, beidseitig. sw2 hat zusätzlich einen von STP blockierten zweiten Link zum Core
-    /// (nur von sw2 gemeldet), 8 IP-Telefone per CDP und einen Nachbarn mit Markup im Namen. Win1 (mit BMC über die
-    /// Seriennummer zusammengeführt) an sw2 Gi0/5 und Gi0/7; ESX an Core Gi1/0/2 mit drei VMs; Win2 an Core Gi1/0/3
-    /// hinter einem nicht verwalteten Switch (6 weitere MACs); Win3 an zwei Access-Ports (nicht eindeutig).
+    /// Core (STP root) – sw2 via LLDP, both directions. sw2 additionally has a second link to the core blocked by STP (reported
+    /// only by sw2), 8 IP phones via CDP and a neighbor with markup in its name. Win1 (merged with BMC via the serial number)
+    /// on sw2 Gi0/5 and Gi0/7; ESX on core Gi1/0/2 with three VMs; Win2 on core Gi1/0/3 behind an unmanaged switch (6 further
+    /// MACs); Win3 on two access ports (ambiguous).
     /// </summary>
     internal static List<CollectorOutput> Scenario(int coreUplinkMacs = 5)
     {
@@ -65,12 +65,12 @@ public sealed partial class NetworkMapTests : IDisposable
             ["system"] = new JsonObject { ["name"] = "zzzqa-core1", ["bridgeMac"] = CoreMac, ["vendor"] = "Cisco" },
             ["entities"] = new JsonArray(new JsonObject { ["class"] = "chassis", ["model"] = "zzzqa-C9500" }),
             ["ports"] = new JsonArray(Port(1, "Gi1/0/1"), Port(2, "Gi1/0/2"), Port(3, "Gi1/0/3"), Port(4, "Gi1/0/4"), Port(5, "Gi1/0/5"), Port(9, "Gi1/0/9")),
-            ["neighbors"] = new JsonArray(Lldp(1, "Gi1/0/1", Sw2Mac, "zzzqa-sw2", "zzzqa Gi0/24")), // Gegenseite nennt die Beschreibung
+            ["neighbors"] = new JsonArray(Lldp(1, "Gi1/0/1", Sw2Mac, "zzzqa-sw2", "zzzqa Gi0/24")), // the other side names the description
             ["macTable"] = new JsonArray(
-                Fdb(Win1Mac, 1), Fdb(Sw2Mac, 1), // hinter dem LLDP-Uplink: nur hindurch gesehen
-                Fdb(EsxMac, 2), Fdb(Mac(901), 2), Fdb(Mac(902), 2), Fdb(Mac(903), 2), // ESX mit drei VMs
+                Fdb(Win1Mac, 1), Fdb(Sw2Mac, 1), // behind the LLDP uplink: only seen passing through
+                Fdb(EsxMac, 2), Fdb(Mac(901), 2), Fdb(Mac(902), 2), Fdb(Mac(903), 2), // ESX with three VMs
                 Fdb(Win2Mac, 3), Fdb(Mac(1), 3), Fdb(Mac(2), 3), Fdb(Mac(3), 3), Fdb(Mac(4), 3), Fdb(Mac(5), 3), Fdb(Mac(6), 3),
-                Fdb(Mac(10), 4), Fdb(Mac(11), 4), // zwei Endgeräte
+                Fdb(Mac(10), 4), Fdb(Mac(11), 4), // two end devices
                 Fdb(Win3Mac, 5)),
             ["stp"] = new JsonObject { ["rootBridge"] = CoreMac, ["isRoot"] = true },
             ["uplinkMacs"] = coreUplinkMacs,
@@ -154,12 +154,12 @@ public sealed partial class NetworkMapTests : IDisposable
         var labels = g.Nodes.Where(n => n.Kind != MapNodeKind.Unread).Select(n => n.Label).Order(StringComparer.Ordinal).ToList();
         Assert.Equal(["zzzqa-core1", "zzzqa-esx1", "zzzqa-sw2", "zzzqa-win1", "zzzqa-win2", "zzzqa-win3"], labels);
         var win1 = g.Nodes.Single(n => n.Label == "zzzqa-win1");
-        // BMC und Windows über die Seriennummer ein Gerät; Name und Abschnitt von Windows.
+        // BMC and Windows are one device via the serial number; name and section from Windows.
         Assert.Equal((MapNodeKind.Server, "windows:192.0.2.11"), (win1.Kind, win1.Key));
         Assert.Equal(MapNodeKind.Hypervisor, g.Nodes.Single(n => n.Label == "zzzqa-esx1").Kind);
         Assert.True(g.Nodes.Single(n => n.Label == "zzzqa-core1").StpRoot);
         Assert.False(g.Nodes.Single(n => n.Label == "zzzqa-sw2").StpRoot);
-        // Endgeräte: nur die zwei an Gi1/0/4 (der Port mit sechs fremden MACs gilt als Uplink, VMs zählen nicht).
+        // End devices: only the two on Gi1/0/4 (the port with six foreign MACs counts as an uplink, VMs do not count).
         Assert.Equal(2, g.Nodes.Single(n => n.Label == "zzzqa-core1").Endpoints);
     }
 
@@ -170,7 +170,7 @@ public sealed partial class NetworkMapTests : IDisposable
         var links = g.Links.Where(l => (Label(g, l.A), Label(g, l.B)) is ("zzzqa-core1", "zzzqa-sw2") or ("zzzqa-sw2", "zzzqa-core1")).ToList();
         Assert.Equal(2, links.Count);
         var main = Assert.Single(links, l => l.BothSides);
-        // Portnamen über ifAlias/ifDescr der Gegenseite erkannt; beide Ports bleiben.
+        // Port names recognized via the other side's ifAlias/ifDescr; both ports remain.
         Assert.Equal(MapLinkSource.Lldp, main.Source);
         Assert.Equal(["Gi0/24", "Gi1/0/1"], new[] { main.PortA, main.PortB }.Order(StringComparer.Ordinal));
         var blocked = Assert.Single(links, l => !l.BothSides);
@@ -182,16 +182,16 @@ public sealed partial class NetworkMapTests : IDisposable
     public void Mac_tables_attach_known_systems_to_access_ports_only()
     {
         var g = NetworkMap.Build(Scenario());
-        // ESX: drei VM-MACs am Port zählen nicht als fremde Geräte.
+        // ESX: three VM MACs on the port do not count as foreign devices.
         var esx = Link(g, "zzzqa-core1", "zzzqa-esx1");
         Assert.Equal((MapLinkSource.MacTable, "Gi1/0/2", (string?)null), (esx.Source, esx.PortA, esx.Note));
-        // Win1 nicht am LLDP-Uplink des Core, sondern zweimal an sw2 (Netzwerkkarte und BMC).
+        // Win1 not on the core's LLDP uplink, but twice on sw2 (network card and BMC).
         var win1 = g.Links.Where(l => Label(g, l.B) == "zzzqa-win1").ToList();
         Assert.Equal([("zzzqa-sw2", "Gi0/5"), ("zzzqa-sw2", "Gi0/7")], win1.Select(l => (Label(g, l.A), l.PortA!)));
-        // Win2: einziger Port, aber mit sechs weiteren MACs → Hinweis auf einen nicht verwalteten Switch.
+        // Win2: a single port, but with six further MACs → hint of an unmanaged switch.
         var win2 = Link(g, "zzzqa-core1", "zzzqa-win2");
         Assert.Contains("6 weiteren MAC-Adressen", win2.Note, StringComparison.Ordinal);
-        // Win3 an zwei Access-Ports: keine Linie, sondern ein Hinweis.
+        // Win3 on two access ports: no line, but a note.
         Assert.DoesNotContain(g.Links, l => Label(g, l.B) == "zzzqa-win3");
         Assert.Contains(g.Ambiguous, a => a.Device == "zzzqa-win3" && a.Text.Contains("Gi1/0/5", StringComparison.Ordinal) && a.Text.Contains("Gi0/8", StringComparison.Ordinal));
     }
@@ -199,17 +199,17 @@ public sealed partial class NetworkMapTests : IDisposable
     [Fact]
     public void Uplink_threshold_from_the_project_decides_about_the_note()
     {
-        // Gegenprobe zur Schwelle: Bei 10 gilt der Port mit sechs fremden MACs als Access-Port, ohne Hinweis.
+        // Counter-check for the threshold: at 10 the port with six foreign MACs counts as an access port, without a note.
         var g = NetworkMap.Build(Scenario(coreUplinkMacs: 10));
         Assert.Null(Link(g, "zzzqa-core1", "zzzqa-win2").Note);
-        // … und dann zählen seine MACs als Endgeräte.
+        // … and then its MACs count as end devices.
         Assert.Equal(8, g.Nodes.Single(n => n.Label == "zzzqa-core1").Endpoints);
     }
 
     [Fact]
     public void Same_name_without_mac_or_address_is_not_merged()
     {
-        // Werksname „switch“ zweimal: zwei Geräte, kein Link zwischen ihnen über den Namen.
+        // Factory name "switch" twice: two devices, no link between them via the name.
         var a = Snmp("192.0.2.70", new JsonObject
         {
             ["system"] = new JsonObject { ["name"] = "switch", ["bridgeMac"] = "02:00:5E:70:00:01" },
@@ -222,7 +222,7 @@ public sealed partial class NetworkMapTests : IDisposable
         var link = Assert.Single(g.Links);
         Assert.Equal(MapNodeKind.Unread, g.Node(link.B).Kind);
 
-        // Positivkontrolle: mit der Verwaltungsadresse des zweiten wird es dieser.
+        // Positive control: with the second one's management address it becomes that one.
         a.Data["snmp"]!["neighbors"]![0]!["address"] = "192.0.2.71";
         var g2 = NetworkMap.Build([a, b]);
         Assert.Equal("snmp:192.0.2.71", Assert.Single(g2.Links).B);
@@ -249,31 +249,31 @@ public sealed partial class NetworkMapTests : IDisposable
     {
         var outputs = Scenario();
         var first = MapSvg.Render(MapLayout.Build(NetworkMap.Build(outputs), "Karte"));
-        // Reihenfolge innerhalb der Rohdaten umkehren (Ports, Nachbarn, MAC-Tabelle) und die der Ausgaben.
+        // Reverse the order within the raw data (ports, neighbors, MAC table) and that of the outputs.
         foreach (var o in outputs.Where(o => o.Collector == "snmp"))
             foreach (var key in new[] { "ports", "neighbors", "macTable" })
                 if (o.Data["snmp"]![key] is JsonArray rows)
                     o.Data["snmp"]![key] = new JsonArray(Enumerable.Reverse(rows).Select(n => n!.DeepClone()).ToArray());
         outputs.Reverse();
-        // Gegenprobe: die Umkehr hat die Rohdaten wirklich verändert.
+        // Counter-check: the reversal really changed the raw data.
         Assert.NotEqual(Scenario()[1].Data["snmp"]!["neighbors"]!.ToJsonString(),
             outputs.Single(o => o.Target == "192.0.2.2").Data["snmp"]!["neighbors"]!.ToJsonString());
         Assert.Equal(first, MapSvg.Render(MapLayout.Build(NetworkMap.Build(outputs), "Karte")));
 
         var d = MapLayout.Build(NetworkMap.Build(Scenario()), "Karte");
-        // Acht Telefone und der Nachbar mit Markup hängen nur an sw2: ein Sammelkasten.
+        // Eight phones and the neighbor with markup hang only on sw2: one group box.
         var group = Assert.Single(d.Boxes, b => b.Grouped > 0);
         Assert.Equal((9, "9 weitere Nachbarn"), (group.Grouped, group.Label));
         Assert.Contains("zzzqa-phone10", group.Tooltip, StringComparison.Ordinal);
-        // Die Root-Bridge steht oben, nichts überlappt.
+        // The root bridge is at the top, nothing overlaps.
         var core = d.Boxes.Single(b => b.Label == "zzzqa-core1");
         Assert.Equal(d.Boxes.Min(b => b.Y), core.Y);
         foreach (var a in d.Boxes)
             foreach (var b in d.Boxes.Where(b => string.CompareOrdinal(b.Id, a.Id) > 0))
                 Assert.False(a.X < b.X + b.W && b.X < a.X + a.W && a.Y < b.Y + b.H && b.Y < a.Y + a.H, $"{a.Label} überlappt {b.Label}");
-        // Win3 ohne Verbindung im eigenen Bereich unten.
+        // Win3 without a connection in its own area at the bottom.
         Assert.True(d.Boxes.Single(b => b.Label == "zzzqa-win3").Y > d.LooseTop);
-        // Eine Linie je Paar: Core–sw2 (zwei Links) mit Anzahl; nur einer blockiert, die Linie bleibt normal.
+        // One line per pair: core–sw2 (two links) with count; only one is blocked, the line stays normal.
         var pair = Assert.Single(d.Lines, l => d.Boxes.Single(b => b.Id == l.A).Label is "zzzqa-core1" or "zzzqa-sw2"
                                                && d.Boxes.Single(b => b.Id == l.B).Label is "zzzqa-core1" or "zzzqa-sw2");
         Assert.Equal((2, false, 1, false), (pair.Count, pair.Blocked, pair.BlockedCount, pair.Derived));
@@ -283,7 +283,7 @@ public sealed partial class NetworkMapTests : IDisposable
     [Fact]
     public void Line_is_blocked_only_when_every_link_of_the_pair_is()
     {
-        // Gegenprobe zur Zusammenfassung oben: Bleibt nur der blockierte Link, ist die Linie blockiert.
+        // Counter-check for the combining above: if only the blocked link remains, the line is blocked.
         var outputs = Scenario();
         outputs[0].Data["snmp"]!["neighbors"] = new JsonArray();
         outputs[1].Data["snmp"]!["neighbors"]!.AsArray().RemoveAt(0);
@@ -298,7 +298,7 @@ public sealed partial class NetworkMapTests : IDisposable
     [Fact]
     public void Few_unread_leaves_stay_single()
     {
-        // Gegenprobe zum Sammelkasten: höchstens MaxUnreadLeaves bleiben einzeln.
+        // Counter-check for the group box: at most MaxUnreadLeaves stay individual.
         var outputs = Scenario();
         var neighbors = outputs[1].Data["snmp"]!["neighbors"]!.AsArray();
         while (neighbors.Count > 2 + MapLayout.MaxUnreadLeaves) neighbors.RemoveAt(neighbors.Count - 1);
@@ -307,12 +307,12 @@ public sealed partial class NetworkMapTests : IDisposable
         Assert.Equal(MapLayout.MaxUnreadLeaves, d.Boxes.Count(b => b.Kind == MapNodeKind.Unread));
     }
 
-    // ---------- Ausgaben ----------
+    // ---------- Outputs ----------
 
     private DocumentModel Document(List<CollectorOutput>? outputs = null)
     {
         var o = outputs ?? Scenario();
-        // Ein einzeln stehender Nachbar mit Markup im Namen (nicht im Sammelkasten): auch der sichtbare Text muss maskiert sein.
+        // A single neighbor with markup in its name (not in the group box): the visible text must be escaped too.
         o.Add(Snmp("192.0.2.80", new JsonObject
         {
             ["system"] = new JsonObject { ["name"] = "zzzqa-sw3", ["bridgeMac"] = "02:00:5E:80:00:01" },
@@ -327,20 +327,20 @@ public sealed partial class NetworkMapTests : IDisposable
     {
         var html = HtmlRenderer.Render(Document());
         var script = Assert.Single(ScriptTag().Matches(html));
-        // Mit LF, auch wenn Git die Quelldatei mit CRLF auscheckt: Der Browser hasht den Text mit LF.
+        // With LF, even if Git checks out the source file with CRLF: the browser hashes the text with LF.
         Assert.DoesNotContain('\r', script.Groups[1].Value);
         Assert.Contains('\n', script.Groups[1].Value);
         var hash = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(script.Groups[1].Value)));
         Assert.Contains($"script-src 'sha256-{hash}'", html, StringComparison.Ordinal);
-        // Gegenprobe zum Hash-Vergleich: ein verändertes Skript hätte einen anderen.
+        // Counter-check for the hash comparison: a modified script would have a different one.
         Assert.NotEqual(hash, Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(script.Groups[1].Value + " "))));
         Assert.Contains("<svg", html, StringComparison.Ordinal);
         Assert.Contains("&lt;script&gt;alert(1)&lt;/script&gt;", html, StringComparison.Ordinal);
-        // Steuerzeichen aus Gerätenamen sind im SVG (XML) ungültig.
+        // Control characters from device names are invalid in SVG (XML).
         var svg = html[html.IndexOf("<svg", StringComparison.Ordinal)..(html.IndexOf("</svg>", StringComparison.Ordinal) + 6)];
         Assert.DoesNotContain("\u0001", svg, StringComparison.Ordinal);
-        Assert.Contains("\u0001", html, StringComparison.Ordinal); // Gegenprobe: der Testname trug es wirklich
-        // Klick auf ein Gerät führt zu seinem Abschnitt: data-href zeigt auf einen vorhandenen Anker.
+        Assert.Contains("\u0001", html, StringComparison.Ordinal); // Counter-check: the test name really did contain it
+        // Clicking a device leads to its section: data-href points to an existing anchor.
         var href = Regex.Match(html, "data-id=\"snmp:192.0.2.1\" data-href=\"#(s\\d+)\"").Groups[1].Value;
         Assert.Matches($"<h\\d id=\"{href}\">zzzqa-core1<", html);
     }
@@ -364,7 +364,7 @@ public sealed partial class NetworkMapTests : IDisposable
         var blip = Assert.Single(main.Document!.Descendants<DocumentFormat.OpenXml.Drawing.Blip>());
         Assert.Equal(main.GetIdOfPart(png), blip.Embed?.Value);
         Assert.Equal(main.GetIdOfPart(svg), blip.Descendants<DocumentFormat.OpenXml.Office2019.Drawing.SVG.SVGBlip>().Single().Embed?.Value);
-        // Das SVG ist gültiges XML mit maskiertem Markup, das PNG ein PNG.
+        // The SVG is valid XML with escaped markup, the PNG is a PNG.
         using (var s = svg.GetStream())
         {
             var x = XDocument.Load(s);
@@ -383,7 +383,7 @@ public sealed partial class NetworkMapTests : IDisposable
     [Fact]
     public void Png_placeholder_has_correct_checksums()
     {
-        // CRC je Block prüfen (sonst zeigen ältere Word-Versionen gar nichts).
+        // Check the CRC of each chunk (otherwise older Word versions show nothing at all).
         var png = WordRenderer.PlaceholderPng();
         var pos = 8;
         var chunks = 0;
@@ -396,11 +396,11 @@ public sealed partial class NetworkMapTests : IDisposable
             chunks++;
         }
         Assert.Equal(3, chunks);
-        // Gegenprobe: ein verändertes Byte ergäbe eine andere Prüfsumme.
+        // Counter-check: one changed byte would give a different checksum.
         Assert.NotEqual(Crc32("IEND"u8), Crc32("IENE"u8));
     }
 
-    /// <summary>Eigene Tabellen-Variante (nicht die des Produktcodes), Polynom wie in PNG/zlib.</summary>
+    /// <summary>Own table variant (not the one in the product code), polynomial as in PNG/zlib.</summary>
     private static uint Crc32(ReadOnlySpan<byte> data)
     {
         var table = new uint[256];
@@ -435,7 +435,7 @@ public sealed partial class NetworkMapTests : IDisposable
         }
         Assert.All(x.Descendants("mxCell").Select(e => e.Attribute("style")?.Value).OfType<string>().Where(s => s.Contains("html", StringComparison.Ordinal)),
             s => Assert.Contains("html=0", s, StringComparison.Ordinal));
-        // Der Markup-Name steht lesbar im Sammelkasten-Hinweis, ohne spitze Klammern (draw.io zeigt Tooltips als HTML).
+        // The markup name is readable in the group box tooltip, without angle brackets (draw.io renders tooltips as HTML).
         Assert.Contains(x.Descendants("UserObject"), e => (e.Attribute("tooltip")?.Value ?? "").Contains("‹script›alert(1)‹/script›", StringComparison.Ordinal));
         Assert.DoesNotContain(x.Descendants("UserObject"), e => (e.Attribute("tooltip")?.Value ?? "").Contains('<'));
         Assert.DoesNotContain("<script", File.ReadAllText(files.DrawIo), StringComparison.Ordinal);
@@ -444,8 +444,8 @@ public sealed partial class NetworkMapTests : IDisposable
     [Fact]
     public void Edited_drawio_is_kept_when_only_the_document_is_rewritten()
     {
-        // Der Laufvergleich schreibt das Hauptdokument neu (Hinweis auf den Änderungsbericht); eine in draw.io
-        // nachbearbeitete Karte darf dabei nicht verloren gehen.
+        // The run comparison rewrites the main document (note pointing to the change report); a map edited in draw.io must not
+        // be lost in the process.
         Directory.CreateDirectory(_dir);
         using var store = RunStore.Create(_dir, "ZZZ QA Kunde", DateTimeOffset.Now);
         foreach (var o in Scenario()) store.WriteRaw(o);
@@ -454,7 +454,7 @@ public sealed partial class NetworkMapTests : IDisposable
         File.WriteAllText(drawIo, "ZZZ QA von Hand bearbeitet");
         ReportWriter.WriteAll(store.Directory, "ZZZ QA Kunde", date, writeDrawIo: false);
         Assert.Equal("ZZZ QA von Hand bearbeitet", File.ReadAllText(drawIo));
-        // Gegenprobe: ohne den Schalter wird die Karte wie bisher neu geschrieben.
+        // Counter-check: without the switch the map is rewritten as before.
         ReportWriter.WriteAll(store.Directory, "ZZZ QA Kunde", date);
         Assert.StartsWith("<", File.ReadAllText(drawIo), StringComparison.Ordinal);
     }
@@ -473,7 +473,7 @@ public sealed partial class NetworkMapTests : IDisposable
         TestJunction.HardLink(drawIo, outside);
         ReportWriter.WriteAll(store.Directory, "ZZZ QA Kunde", date);
         Assert.Equal("ZZZ QA außerhalb", File.ReadAllText(outside));
-        // Positivkontrolle: Die Karte im Laufordner ist neu geschrieben.
+        // Positive control: the map in the run folder has been rewritten.
         Assert.StartsWith("<", File.ReadAllText(drawIo), StringComparison.Ordinal);
     }
 
@@ -483,7 +483,7 @@ public sealed partial class NetworkMapTests : IDisposable
         var doc = DocumentBuilder.Build("ZZZ QA", [Scenario()[2]], DateTimeOffset.Now);
         Assert.DoesNotContain(doc.Sections, s => s.Title == "Netzwerkkarte");
         Assert.Empty(doc.Figures());
-        // Positivkontrolle: mit den Switches gibt es Kapitel, Tabelle und Karte.
+        // Positive control: with the switches there is a chapter, a table and a map.
         var full = Document();
         var map = full.Sections.Single(s => s.Title == "Netzwerkkarte");
         Assert.Single(full.Figures());
@@ -491,9 +491,10 @@ public sealed partial class NetworkMapTests : IDisposable
         Assert.Contains(map.Subsections, s => s.Title == "Nicht eindeutig zugeordnet");
     }
 
-    // ---------- Fälle aus dem Review ----------
+    // ---------- Cases from the review ----------
 
-    /// <summary>Global verwaltete MAC aus dem Dokumentationsbereich (RFC 7042); 02:… ist lokal verwaltet und führt nichts zusammen.</summary>
+    /// <summary>Globally administered MAC from the documentation range (RFC 7042); 02:… is locally administered and merges
+    /// nothing.</summary>
     private static string U(int n) => $"00:00:5E:00:53:{n:X2}";
 
     private static CollectorOutput Proxmox(string target, string node) => new()
@@ -534,12 +535,12 @@ public sealed partial class NetworkMapTests : IDisposable
     [Fact]
     public void Two_standalone_proxmox_hosts_with_the_factory_name_are_two_devices()
     {
-        // Beide heißen ab Werk „pve“: zwei Geräte, keine doppelte Kennung (die brach die Dokumenterzeugung ab).
+        // Both are named "pve" out of the box: two devices, no duplicate identifier (that aborted document generation).
         var outputs = new List<CollectorOutput> { Proxmox("192.0.2.81", "pve"), Proxmox("192.0.2.82", "pve") };
         var g = NetworkMap.Build(outputs);
         Assert.Equal(2, g.Nodes.Count(n => n.Label == "pve"));
         Assert.Equal(g.Nodes.Count, g.Nodes.Select(n => n.Id).Distinct().Count());
-        // Mit einem Switch: MAC der Hosts aus seiner ARP-Tabelle, beide hängen an ihrem Port, das Dokument entsteht.
+        // With one switch: host MACs from its ARP table, both are on their port, the document is generated.
         outputs.Add(Snmp("192.0.2.1", new JsonObject
         {
             ["system"] = new JsonObject { ["name"] = "zzzqa-core1", ["bridgeMac"] = CoreMac },
@@ -550,7 +551,7 @@ public sealed partial class NetworkMapTests : IDisposable
         Assert.Single(DocumentBuilder.Build("ZZZ QA", outputs, DateTimeOffset.Now).Figures());
         var g2 = NetworkMap.Build(outputs);
         Assert.Equal(["1", "2"], g2.Links.Where(l => Label(g2, l.B) == "pve").Select(l => l.PortA!).Order(StringComparer.Ordinal));
-        // Gegenprobe: ohne ARP-Eintrag kennt die Karte die MAC der Hosts nicht, also keine Verbindung.
+        // Counter-check: without an ARP entry the map does not know the hosts' MACs, so there is no connection.
         outputs[^1].Data["snmp"]!["arp"] = new JsonArray();
         Assert.DoesNotContain(NetworkMap.Build(outputs).Links, l => l.B.StartsWith("pve:", StringComparison.Ordinal));
     }
@@ -558,13 +559,13 @@ public sealed partial class NetworkMapTests : IDisposable
     [Fact]
     public void Shared_virtual_macs_and_placeholder_serials_do_not_merge_servers()
     {
-        // Npcap-Loopback-Adapter: auf jedem Rechner dieselbe MAC; ebenso ein kollidierender Hyper-V-MAC-Pool.
+        // Npcap loopback adapter: the same MAC on every machine; likewise a colliding Hyper-V MAC pool.
         const string npcap = "02:00:4C:4F:4F:50";
         Assert.Equal(2, NetworkMap.Build([Windows("192.0.2.21", "zzzqa-a", npcap, null), Windows("192.0.2.22", "zzzqa-b", npcap, null)]).Nodes.Count);
         Assert.Equal(2, NetworkMap.Build([Windows("192.0.2.21", "zzzqa-a", "00:15:5D:00:00:01", null),
             Windows("192.0.2.22", "zzzqa-b", "00:15:5D:00:00:01", null)]).Nodes.Count);
         Assert.Equal(2, NetworkMap.Build([Windows("192.0.2.21", "zzzqa-a", U(1), "123456789"), Windows("192.0.2.22", "zzzqa-b", U(2), "123456789")]).Nodes.Count);
-        // Positivkontrollen: gleiche echte Seriennummer oder gleiche global verwaltete MAC (Windows und BMC) sind ein Gerät.
+        // Positive controls: same real serial number or same globally administered MAC (Windows and BMC) are one device.
         Assert.Single(NetworkMap.Build([Windows("192.0.2.21", "zzzqa-a", npcap, "ZZZQA-SN-7"), Windows("192.0.2.22", "zzzqa-b", npcap, "ZZZQA-SN-7")]).Nodes);
         var merged = Assert.Single(NetworkMap.Build([Windows("192.0.2.21", "zzzqa-a", U(1), null), Bmc("192.0.2.121", U(1), null)]).Nodes);
         Assert.Equal("zzzqa-a", merged.Label);
@@ -587,7 +588,7 @@ public sealed partial class NetworkMapTests : IDisposable
         var link = Assert.Single(NetworkMap.Build([a, b]).Links);
         Assert.Equal((MapLinkSource.Lldp, true), (link.Source, link.BothSides));
 
-        // Gegenprobe: ein zweiter Link an einem anderen Port bleibt eigener Link.
+        // Counter-check: a second link on a different port remains a separate link.
         a.Data["snmp"]!["neighbors"]!.AsArray().Add(Lldp(2, "Gi1/0/1-2", U(0x32), "zzzqa-b", "Gi2/0/1-2"));
         b.Data["snmp"]!["neighbors"]!.AsArray().Add(Lldp(2, "Gi2/0/1-2", U(0x31), "zzzqa-a", "Gi1/0/1-2"));
         Assert.Equal(2, NetworkMap.Build([a, b]).Links.Count(l => l.BothSides));
@@ -596,7 +597,7 @@ public sealed partial class NetworkMapTests : IDisposable
     [Fact]
     public void Chain_of_switches_without_lldp_is_found_from_the_mac_tables()
     {
-        // s3 – s1 – s2 ohne LLDP. s2 sieht s1 und s3 am selben Port, s3 ebenso s1 und s2; hinter s2 drei Endgeräte.
+        // s3 – s1 – s2 without LLDP. s2 sees s1 and s3 on the same port, s3 likewise s1 and s2; three end devices behind s2.
         List<CollectorOutput> Chain(bool s3SeesS1)
         {
             var endpoints = Enumerable.Range(1, 3).Select(Mac).ToList();
@@ -616,11 +617,11 @@ public sealed partial class NetworkMapTests : IDisposable
         var s13 = Link(g, "zzzqa-s1", "zzzqa-s3");
         Assert.All(new[] { s12, s13 }, l => Assert.Equal((true, (string?)null), (l.BothSides, l.Note)));
         Assert.Equal(["p12", "p21"], new[] { s12.PortA!, s12.PortB! }.Order(StringComparer.Ordinal));
-        // Endgeräte nur an s2, nicht noch einmal an den Switch-Verbindungen von s1 und s3.
+        // End devices only on s2, not again on the switch connections of s1 and s3.
         Assert.Equal((0, 3, 0), (g.Nodes.Single(n => n.Label == "zzzqa-s1").Endpoints, g.Nodes.Single(n => n.Label == "zzzqa-s2").Endpoints,
             g.Nodes.Single(n => n.Label == "zzzqa-s3").Endpoints));
 
-        // Gegenprobe: Kennt s3 die MAC von s1 nicht, lässt sich s2 nicht sicher zuordnen. Dann ein Hinweis, nie eine falsche Linie.
+        // Counter-check: if s3 does not know the MAC of s1, s2 cannot be placed reliably. Then a note, never a wrong line.
         var g2 = NetworkMap.Build(Chain(s3SeesS1: false));
         Assert.Contains(g2.Ambiguous, a => a.Device == "zzzqa-s2");
         Assert.DoesNotContain(g2.Links, l => new[] { Label(g2, l.A), Label(g2, l.B) }.Order(StringComparer.Ordinal).SequenceEqual(["zzzqa-s2", "zzzqa-s3"]));
@@ -629,7 +630,7 @@ public sealed partial class NetworkMapTests : IDisposable
     [Fact]
     public void Port_reported_as_ifindex_is_recognised()
     {
-        // Juniper meldet die LLDP-Port-ID als ifIndex („523“); die Gegenseite kennt den Port als ge-0/0/1.
+        // Juniper reports the LLDP port ID as ifIndex ("523"); the other side knows the port as ge-0/0/1.
         var ex = Snmp("192.0.2.51", new JsonObject
         {
             ["system"] = new JsonObject { ["name"] = "zzzqa-ex", ["bridgeMac"] = U(0x51) },
@@ -645,7 +646,7 @@ public sealed partial class NetworkMapTests : IDisposable
         var link = Assert.Single(NetworkMap.Build([ex, b]).Links);
         Assert.True(link.BothSides);
         Assert.Equal(["Gi1/0/1", "ge-0/0/1"], new[] { link.PortA!, link.PortB! }.Order(StringComparer.Ordinal));
-        // Gegenprobe: eine andere Zahl ist ein anderer Port.
+        // Counter-check: a different number is a different port.
         b.Data["snmp"]!["neighbors"]![0]!["port"] = "524";
         Assert.Equal(2, NetworkMap.Build([ex, b]).Links.Count);
     }
@@ -662,7 +663,7 @@ public sealed partial class NetworkMapTests : IDisposable
         var g = NetworkMap.Build([sw]);
         Assert.Single(g.Nodes, n => n.Kind == MapNodeKind.Unread);
         Assert.Equal(MapLinkSource.Lldp, Assert.Single(g.Links).Source);
-        // Gegenprobe: derselbe Name an einem anderen Port ist ein eigenes Gerät (nie nur über den Namen).
+        // Counter-check: the same name on a different port is a separate device (never by name alone).
         sw.Data["snmp"]!["neighbors"]![1]!["ifIndex"] = 2;
         sw.Data["snmp"]!["neighbors"]![1]!["localPort"] = "Gi2";
         Assert.Equal(2, NetworkMap.Build([sw]).Nodes.Count(n => n.Kind == MapNodeKind.Unread));
@@ -679,7 +680,7 @@ public sealed partial class NetworkMapTests : IDisposable
         });
         var node = Assert.Single(NetworkMap.Build([win, snmp]).Nodes);
         Assert.Equal(("zzzqa-srv", MapNodeKind.Server, "windows:192.0.2.71"), (node.Label, node.Kind, node.Key));
-        // Gegenprobe: mit Bridge-Daten ist es ein Switch, dann bestimmt SNMP.
+        // Counter-check: with bridge data it is a switch, then SNMP decides.
         snmp.Data["snmp"]!["system"]!["bridgeMac"] = U(0x72);
         node = Assert.Single(NetworkMap.Build([win, snmp]).Nodes);
         Assert.Equal(("ZZZQA-SNMPNAME", MapNodeKind.Network), (node.Label, node.Kind));
@@ -699,7 +700,7 @@ public sealed partial class NetworkMapTests : IDisposable
         var g = NetworkMap.Build(Site(hyperV: true));
         Assert.Null(Link(g, "zzzqa-sw", "zzzqa-hv").Note);
         Assert.Equal(1, g.Nodes.Single(n => n.Label == "zzzqa-sw").Endpoints);
-        // Gegenprobe: ohne Hyper-V gelten die sechs als fremde Geräte hinter dem Port.
+        // Counter-check: without Hyper-V the six count as foreign devices behind the port.
         var g2 = NetworkMap.Build(Site(hyperV: false));
         Assert.Contains("6 weiteren MAC-Adressen", Link(g2, "zzzqa-sw", "zzzqa-hv").Note, StringComparison.Ordinal);
     }
@@ -708,9 +709,9 @@ public sealed partial class NetworkMapTests : IDisposable
     public void Emoji_in_names_survive_and_are_never_split()
     {
         Assert.Equal("a😀b&lt;", MapSvg.E("a😀b<"));
-        Assert.Equal("ab", MapSvg.E("a\uD83Db")); // einzelnes Surrogat: kein gültiges XML
+        Assert.Equal("ab", MapSvg.E("a\uD83Db")); // single surrogate: not valid XML
         Assert.Equal(new string('x', 22) + "…", MapSvg.Cut(new string('x', 22) + "😀yyyy", 24));
-        // Gegenprobe: ohne Emoji an der Schnittstelle bleibt die volle Länge.
+        // Counter-check: without an emoji at the cut point the full length remains.
         Assert.Equal(new string('x', 23) + "…", MapSvg.Cut(new string('x', 30), 24));
     }
 

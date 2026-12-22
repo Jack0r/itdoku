@@ -5,21 +5,21 @@ using static ItDoku.Report.Fmt;
 
 namespace ItDoku.Report;
 
-/// <summary>Abschnitte aus Etappe 1a: Aufgaben, Zertifikate, Ereignisse, BitLocker, Sicherheit, Rollen, Hyper-V.</summary>
+/// <summary>Sections from stage 1a: scheduled tasks, certificates, events, BitLocker, security, roles, Hyper-V.</summary>
 public static partial class DocumentBuilder
 {
     private static void AddSecurityDetails(Section security, JsonNode? d)
     {
         var bitlocker = Rows(d, "bitlocker").ToList();
         if (bitlocker.Count > 0)
-            security.Table(["Laufwerk", "Schutz", "Verschlüsselung"],
+            security.Table([Tr("Drive"), Tr("Protection"), Tr("Encryption")],
                 bitlocker.Select(b => (IReadOnlyList<string>)[Str(b, "DriveLetter") ?? Str(b, "DeviceID") ?? "", BitLockerProtection(Num(b, "ProtectionStatus")), BitLockerConversion(Num(b, "ConversionStatus"))]),
                 "BitLocker");
 
         var smb = Obj(d, "smbServer");
         security.KeyValues(
-            ("SMB1 (Server)", smb is null ? "nicht ermittelt" : Bool(smb, "EnableSMB1Protocol") == true ? "aktiv" : "aus"),
-            ("SMB-Signierung erforderlich", smb is null ? "nicht ermittelt" : YesNo(Bool(smb, "RequireSecuritySignature"))));
+            ("SMB1 (Server)", smb is null ? Tr("not determined") : Bool(smb, "EnableSMB1Protocol") == true ? Tr("active") : Tr("off")),
+            (Tr("SMB signing required"), smb is null ? Tr("not determined") : YesNo(Bool(smb, "RequireSecuritySignature"))));
 
         var sec = Obj(d, "security");
         if (sec is null) return;
@@ -27,18 +27,18 @@ public static partial class DocumentBuilder
         var rdpDeny = Num(rdp, "policyDenyConnections") ?? Num(rdp, "denyConnections");
         var nla = Num(rdp, "policyNetworkLevelAuthentication") ?? Num(rdp, "networkLevelAuthentication");
         security.KeyValues(
-            ("Remotedesktop", rdpDeny switch { 0 => "erlaubt", 1 => "gesperrt", _ => "" }
-                + (Num(rdp, "policyDenyConnections") is not null ? " (per Gruppenrichtlinie)" : "")),
-            ("Remotedesktop mit NLA", nla switch { 1 => "ja", 0 => "nein", _ => "" }),
-            ("Remotedesktop-Port", Num(rdp, "port")?.ToString(CultureInfo.InvariantCulture)));
+            (Tr("Remote Desktop"), rdpDeny switch { 0 => Tr("allowed"), 1 => Tr("not allowed"), _ => "" }
+                + (Num(rdp, "policyDenyConnections") is not null ? Tr(" (by group policy)") : "")),
+            (Tr("Remote Desktop with NLA"), nla switch { 1 => Tr("yes"), 0 => Tr("no"), _ => "" }),
+            (Tr("Remote Desktop port"), Num(rdp, "port")?.ToString(CultureInfo.InvariantCulture)));
 
-        // Fehlt der Teil ganz, war er nicht lesbar (Hinweis steht im Lauf); dann nicht „Standard“ behaupten.
+        // If the part is missing entirely, it was not readable (the warning is in the run); then do not claim "default".
         if (sec["schannel"] is JsonObject { Count: > 0 } schannel)
-            security.Table(["Protokoll", "Aktiviert", "Standardmäßig aus"],
+            security.Table([Tr("Protocol"), Tr("Enabled"), Tr("Disabled by default")],
                 schannel.Select(p => (IReadOnlyList<string>)[p.Key, RegBool(Num(p.Value, "enabled")), RegBool(Num(p.Value, "disabledByDefault"))]),
-                "Ausdrücklich gesetzte TLS/SSL-Einstellungen (alle anderen: Standard des Betriebssystems)");
+                Tr("Explicitly set TLS/SSL settings (all others: operating system default)"));
         else if (sec["schannel"] is JsonObject)
-            security.Note("TLS/SSL: keine ausdrücklichen Einstellungen, es gilt der Standard des Betriebssystems.");
+            security.Note(Tr("TLS/SSL: no explicit settings, the operating system default applies."));
     }
 
     private static void AddUpdateSource(Section updates, JsonNode? d)
@@ -47,21 +47,21 @@ public static partial class DocumentBuilder
         if (source is null) return;
         var wsus = Str(source, "wsusServer");
         updates.KeyValues(
-            ("Updatequelle", wsus is not null && Num(source, "useWsus") == 1 ? $"WSUS: {wsus}" : "Windows Update (keine WSUS-Richtlinie)"),
-            ("WSUS-Zielgruppe", Str(source, "targetGroup")));
+            (Tr("Update source"), wsus is not null && Num(source, "useWsus") == 1 ? $"WSUS: {wsus}" : Tr("Windows Update (no WSUS policy)")),
+            (Tr("WSUS target group"), Str(source, "targetGroup")));
     }
 
     private static void AddScheduledTasks(Section s, JsonNode? d)
     {
         if (Field(d, "scheduledTasks") is null) return;
         var tasks = Rows(d, "scheduledTasks").ToList();
-        var t = s.Sub("Geplante Aufgaben");
+        var t = s.Sub(Tr("Scheduled tasks"));
         if (tasks.Count == 0)
         {
-            t.Paragraph("Keine eigenen geplanten Aufgaben (Aufgaben von Windows selbst sind nicht aufgeführt).");
+            t.Paragraph(Tr("No custom scheduled tasks (tasks of Windows itself are not listed)."));
             return;
         }
-        t.Table(["Aufgabe", "Status", "Konto", "Aktion"],
+        t.Table([Tr("Task"), "Status", Tr("Account"), Tr("Action")],
             tasks.Select(task => (IReadOnlyList<string>)
             [
                 $"{Str(task, "path")}{Str(task, "name")}",
@@ -69,33 +69,34 @@ public static partial class DocumentBuilder
                 Str(task, "user") ?? "",
                 string.Join("; ", Rows(task, "actions").Select(TaskAction)),
             ]),
-            "Ohne Aufgaben von Windows selbst.");
-        t.Note(UnchangedTextNote("Aufrufparameter und Beschreibungen der Aufgaben"));
+            Tr("Without tasks of Windows itself."));
+        t.Note(UnchangedTextNote(Tr("Command-line arguments and descriptions of the tasks")));
     }
 
     private static string TaskAction(JsonNode action) =>
         Str(action, "execute") is { } exe
             ? $"{exe} {Str(action, "arguments")}".Trim()
-            : Str(action, "classId") is { } classId ? $"COM-Handler {classId}" : "";
+            : Str(action, "classId") is { } classId ? Tr($"COM handler {classId}") : "";
 
     /// <summary>
-    /// Freitexte vom Zielsystem werden unverändert übernommen (Entscheidung des Auftraggebers, keine Maskierung);
-    /// wer das Dokument weitergibt, soll das wissen.
+    /// Free texts from the target system are taken over unchanged (client's decision, no masking);
+    /// whoever passes the document on should know this.
     /// </summary>
     private static string UnchangedTextNote(string what) =>
-        $"{what} sind unverändert vom System übernommen. Sie können Kennwörter, Namen oder andere personenbezogene Daten enthalten: vor der Weitergabe prüfen.";
+        Tr($"{what} are taken unchanged from the system. They may contain passwords, names or other personal data: check before "
+           + $"passing on.");
 
     private static void AddCertificates(Section s, CollectorOutput o)
     {
         if (o.Data["certificates"] is null) return;
         var certs = Rows(o.Data, "certificates").OrderBy(c => Date(c, "notAfter") ?? DateTimeOffset.MaxValue).ToList();
-        var c = s.Sub("Zertifikate");
+        var c = s.Sub(Tr("Certificates"));
         if (certs.Count == 0)
         {
-            c.Paragraph("Keine Zertifikate in den Computerspeichern „Eigene Zertifikate“, „Webhosting“ und „Remotedesktop“.");
+            c.Paragraph(Tr("No certificates in the computer stores \"Personal\", \"Web Hosting\" and \"Remote Desktop\"."));
             return;
         }
-        c.Table(["Speicher", "Ausgestellt für", "Aussteller", "Gültig bis", "Tage bis Ablauf"],
+        c.Table([Tr("Storage"), Tr("Issued to"), Tr("Issuer"), Tr("Valid until"), Tr("Days until expiry")],
             certs.Select(cert => (IReadOnlyList<string>)
             [
                 Str(cert, "store") ?? "",
@@ -104,7 +105,7 @@ public static partial class DocumentBuilder
                 DateText(Date(cert, "notAfter")),
                 DaysUntil(Date(cert, "notAfter"), o.CollectedAt),
             ]),
-            "Tage bis Ablauf gerechnet ab dem Zeitpunkt der Abfrage; negativ = abgelaufen.");
+            Tr("Days until expiry calculated from the time of the query; negative = expired."));
     }
 
     private static string Subject(JsonNode cert)
@@ -119,29 +120,30 @@ public static partial class DocumentBuilder
     {
         var events = o.Data["events"];
         if (events is null) return;
-        var e = s.Sub("Fehler der letzten 7 Tage");
+        var e = s.Sub(Tr("Errors of the last 7 days"));
         var total = Num(events, "total") ?? 0;
         var groups = Num(events, "groupCount") ?? 0;
         var rows = Rows(events, "groups").ToList();
         if (total == 0)
         {
-            e.Paragraph("Keine Fehler oder kritischen Ereignisse in den Protokollen System und Anwendung.");
+            e.Paragraph(Tr("No errors or critical events in the System and Application logs."));
             return;
         }
-        e.Paragraph($"{total} Fehler und kritische Ereignisse seit {DateTimeText(Date(events, "since"))} in {groups} Gruppen (Protokoll, Quelle, Ereignis-ID)."
-                    + (rows.Count < groups ? $" Aufgeführt sind die {rows.Count} häufigsten Gruppen." : ""));
-        e.Table(["Protokoll", "Quelle", "ID", "Anzahl", "Zuletzt", "Meldung (jüngste)"],
+        e.Paragraph(Tr($"{total} errors and critical events since {DateTimeText(Date(events, "since"))} in {groups} groups (log, "
+                       + $"source, event ID).{(rows.Count < groups ? Tr($" The {rows.Count} most frequent groups are listed.") : "")}"));
+        e.Table([Tr("Log"), Tr("Source"), "ID", Tr("Count"), Tr("Last occurrence"), Tr("Message (most recent)")],
             rows.Select(g => (IReadOnlyList<string>)
             [
                 Str(g, "log") ?? "", Str(g, "source") ?? "", Str(g, "eventId") ?? "", Str(g, "count") ?? "",
                 DateTimeText(Date(g, "last")), Flatten(Str(g, "message")),
             ]));
         if (Str(events, "messageError") is { } messageError)
-            e.Note($"Nicht alle Meldungstexte konnten gelesen werden ({messageError}); die Zählung ist davon nicht betroffen.");
-        e.Note(UnchangedTextNote("Die Ereignismeldungen"));
+            e.Note(Tr($"Not all message texts could be read ({messageError}); the count is not affected."));
+        e.Note(UnchangedTextNote(Tr("The event messages")));
     }
 
-    /// <summary>Zeilenumbrüche und Mehrfach-Leerzeichen zusammenfassen, damit die Tabelle lesbar bleibt; der Text selbst bleibt vollständig.</summary>
+    /// <summary>Collapse line breaks and multiple spaces so that the table stays readable; the text itself stays
+    /// complete.</summary>
     internal static string Flatten(string? text) => text is null ? "" : Whitespace().Replace(text, " ").Trim();
 
     [System.Text.RegularExpressions.GeneratedRegex(@"\s+")]
@@ -153,30 +155,31 @@ public static partial class DocumentBuilder
         if (r is null) return;
         var zones = Rows(r, "dnsZones").ToList();
         if (zones.Count > 0)
-            roles.Table(["DNS-Zone", "Typ", "AD-integriert", "Reverse", "Dynamische Updates"],
+            roles.Table([Tr("DNS zone"), Tr("Type"), Tr("AD-integrated"), "Reverse", Tr("Dynamic updates")],
                 zones.Select(z => (IReadOnlyList<string>)
                 [
                     Str(z, "Name") ?? "", DnsZoneType(Num(z, "ZoneType")), YesNo(Bool(z, "DsIntegrated")), YesNo(Bool(z, "Reverse")), DnsUpdates(Num(z, "AllowUpdate")),
                 ]),
-                "DNS-Server: Zonen");
+                Tr("DNS server: zones"));
         if (r["dnsForwarders"] is JsonArray forwarders)
-            roles.KeyValues(("DNS-Weiterleitungen", forwarders.Count == 0 ? "keine" : string.Join(", ", forwarders.Select(f => f?.ToString()))));
+            roles.KeyValues((Tr("DNS forwarders"), forwarders.Count == 0 ? Tr("none") : string.Join(", ", forwarders.Select(f => f?.ToString()))));
 
         var sql = Rows(r, "sqlInstances").ToList();
         if (sql.Count > 0)
-            roles.Table(["SQL-Instanz", "Edition", "Version", "Patchstand"],
+            roles.Table([Tr("SQL instance"), "Edition", "Version", Tr("Patch level")],
                 sql.Select(i => (IReadOnlyList<string>)
-                    [Str(i, "name") ?? "", Str(i, "error") is { } err ? $"nicht lesbar ({err})" : Str(i, "edition") ?? "", Str(i, "version") ?? "", Str(i, "patchLevel") ?? ""]),
+                    [Str(i, "name") ?? "", Str(i, "error") is { } err ? Tr($"not readable ({err})") : Str(i, "edition") ?? "", Str(i, "version") ?? "", Str(i, "patchLevel") ?? ""]),
                 "SQL Server");
 
         if (r["certificateAuthority"] is { } ca)
-            roles.KeyValues(("Zertifizierungsstelle", $"{Str(ca, "name")} ({CaType(Num(ca, "type"))})"));
+            roles.KeyValues((Tr("Certification authority"), $"{Str(ca, "name")} ({CaType(Num(ca, "type"))})"));
         if (r["wsus"] is { } wsus)
-            roles.KeyValues(("WSUS", $"Inhalte: {Str(wsus, "contentDirectory")}, Port {Str(wsus, "port")}, Datenbank: {Str(wsus, "sqlServer")}"));
+            roles.KeyValues(("WSUS", Tr($"Content: {Str(wsus, "contentDirectory")}, port {Str(wsus, "port")}, database: "
+                                        + $"{Str(wsus, "sqlServer")}")));
 
         var missing = Rows(r, "notCollected").Select(n => n.ToString()).ToList();
         if (missing.Count > 0)
-            roles.Note($"Vorhanden, Details in dieser Version noch nicht erfasst: {string.Join(", ", missing)}.");
+            roles.Note(Tr($"Present, details not yet recorded in this version: {string.Join(", ", missing)}."));
     }
 
     private static void AddHyperV(Section s, CollectorOutput o)
@@ -186,13 +189,13 @@ public static partial class DocumentBuilder
         var section = s.Sub("Hyper-V");
         var vms = Rows(h, "vms").ToList();
         section.KeyValues(
-            ("Virtuelle Maschinen", vms.Count.ToString(CultureInfo.InvariantCulture)),
-            ("Virtuelle Switches", Join(h, "switches")),
-            ("Standardpfad VHDs", Str(h["host"], "DefaultVirtualHardDiskPath")),
-            ("Standardpfad VM-Konfiguration", Str(h["host"], "DefaultExternalDataRoot")));
+            (Tr("Virtual machines"), vms.Count.ToString(CultureInfo.InvariantCulture)),
+            (Tr("Virtual switches"), Join(h, "switches")),
+            (Tr("Default path for VHDs"), Str(h["host"], "DefaultVirtualHardDiskPath")),
+            (Tr("Default path VM configuration"), Str(h["host"], "DefaultExternalDataRoot")));
         if (vms.Count == 0) return;
 
-        section.Table(["VM", "Zustand", "Gen.", "vCPU", "RAM", "Datenträger", "Switch / VLAN", "Heartbeat", "Checkpoints"],
+        section.Table(["VM", Tr("State"), "Gen.", "vCPU", "RAM", Tr("Disks"), "Switch / VLAN", "Heartbeat", "Checkpoints"],
             vms.Select(vm => (IReadOnlyList<string>)
             [
                 Str(vm, "name") ?? "",
@@ -209,21 +212,21 @@ public static partial class DocumentBuilder
 
         var checkpoints = vms.SelectMany(vm => Rows(vm, "checkpoints").Select(c => (Vm: Str(vm, "name") ?? "", Checkpoint: c))).ToList();
         if (checkpoints.Count > 0)
-            section.Table(["VM", "Checkpoint", "Art", "Erstellt", "Alter (Tage)"],
+            section.Table(["VM", "Checkpoint", Tr("Kind"), Tr("Created"), Tr("Age (days)")],
                 checkpoints.OrderBy(c => Date(c.Checkpoint, "created") ?? DateTimeOffset.MaxValue).Select(c => (IReadOnlyList<string>)
                 [
                     c.Vm, Str(c.Checkpoint, "name") ?? "",
-                    Str(c.Checkpoint, "type") == "recovery" ? "Sicherung (Recovery)" : "Standard",
+                    Str(c.Checkpoint, "type") == "recovery" ? Tr("Backup (recovery)") : "Standard",
                     DateTimeText(Date(c.Checkpoint, "created")), AgeDays(Date(c.Checkpoint, "created"), o.CollectedAt),
                 ]),
-                "Checkpoints mit Alter zum Zeitpunkt der Abfrage. Alte Checkpoints wachsen und bremsen die VM; "
-                + "liegengebliebene Recovery-Checkpoints deuten auf eine abgebrochene Sicherung hin.");
+                Tr("Checkpoints with their age at the time of the query. Old checkpoints grow and slow down the VM; leftover "
+                   + "recovery checkpoints indicate an aborted backup."));
 
         var notes = vms.Select(vm => (Vm: Str(vm, "name") ?? "", Text: Join(vm, "notes", " "))).Where(n => !string.IsNullOrWhiteSpace(n.Text)).ToList();
         if (notes.Count > 0)
         {
-            section.Table(["VM", "Notiz"], notes.Select(n => (IReadOnlyList<string>)[n.Vm, Flatten(n.Text)]), "Notizen der virtuellen Maschinen");
-            section.Note(UnchangedTextNote("Die VM-Notizen"));
+            section.Table(["VM", Tr("Note text")], notes.Select(n => (IReadOnlyList<string>)[n.Vm, Flatten(n.Text)]), Tr("Notes of the virtual machines"));
+            section.Note(UnchangedTextNote(Tr("The VM notes")));
         }
     }
 
@@ -236,10 +239,10 @@ public static partial class DocumentBuilder
         var max = Num(vm, "memoryMaximumMB");
         return (min, max) switch
         {
-            (null, null) => $"{text} dynamisch",
-            (_, null) => $"{text} dynamisch (ab {Bytes(min * 1024 * 1024)})",
-            (null, _) => $"{text} dynamisch (bis {Bytes(max * 1024 * 1024)})",
-            _ => $"{text} dynamisch ({Bytes(min * 1024 * 1024)} – {Bytes(max * 1024 * 1024)})",
+            (null, null) => Tr($"{text} dynamic"),
+            (_, null) => Tr($"{text} dynamic (from {Bytes(min * 1024 * 1024)})"),
+            (null, _) => Tr($"{text} dynamic (up to {Bytes(max * 1024 * 1024)})"),
+            _ => Tr($"{text} dynamic ({Bytes(min * 1024 * 1024)} – {Bytes(max * 1024 * 1024)})"),
         };
     }
 
@@ -258,9 +261,9 @@ public static partial class DocumentBuilder
     private static string Heartbeat(JsonNode? hb)
     {
         if (hb is null) return "";
-        if (Num(hb, "EnabledState") == 3) return "aus";
+        if (Num(hb, "EnabledState") == 3) return Tr("off");
         var status = Rows(hb, "OperationalStatus").Select(s => s is JsonValue v && v.TryGetValue<decimal>(out var n) ? n : 0).FirstOrDefault();
-        return status switch { 2 => "OK", 12 or 13 => "keine Antwort", 0 => "", _ => $"Status {status}" };
+        return status switch { 2 => "OK", 12 or 13 => Tr("no response"), 0 => "", _ => $"Status {status}" };
     }
 
     private static string DaysUntil(DateTimeOffset? end, DateTimeOffset from) =>
@@ -269,35 +272,35 @@ public static partial class DocumentBuilder
     private static string AgeDays(DateTimeOffset? start, DateTimeOffset at) =>
         start is null ? "" : ((int)Math.Floor((at - start.Value).TotalDays)).ToString(CultureInfo.InvariantCulture);
 
-    private static string RegBool(decimal? v) => v switch { null => "", 0 => "nein", _ => "ja" };
+    private static string RegBool(decimal? v) => v switch { null => "", 0 => Tr("no"), _ => Tr("yes") };
 
     private static string TaskState(decimal? v) => v switch
     {
-        1 => "deaktiviert", 2 => "in Warteschlange", 3 => "bereit", 4 => "läuft", _ => "unbekannt",
+        1 => Tr("disabled"), 2 => Tr("queued"), 3 => Tr("ready"), 4 => Tr("running"), _ => Tr("unknown"),
     };
 
-    private static string BitLockerProtection(decimal? v) => v switch { 0 => "aus", 1 => "ein", 2 => "unbekannt (gesperrt)", _ => "" };
+    private static string BitLockerProtection(decimal? v) => v switch { 0 => Tr("off"), 1 => Tr("on"), 2 => Tr("unknown (locked)"), _ => "" };
 
     private static string BitLockerConversion(decimal? v) => v switch
     {
-        0 => "nicht verschlüsselt", 1 => "vollständig verschlüsselt", 2 => "wird verschlüsselt", 3 => "wird entschlüsselt",
-        4 => "Verschlüsselung angehalten", 5 => "Entschlüsselung angehalten", _ => "",
+        0 => Tr("not encrypted"), 1 => Tr("fully encrypted"), 2 => Tr("encrypting"), 3 => Tr("decrypting"),
+        4 => Tr("encryption paused"), 5 => Tr("decryption paused"), _ => "",
     };
 
-    private static string DnsZoneType(decimal? v) => v switch { 0 => "Cache", 1 => "primär", 2 => "sekundär", 3 => "Stub", 4 => "Weiterleitung", _ => "" };
+    private static string DnsZoneType(decimal? v) => v switch { 0 => "Cache", 1 => Tr("primary"), 2 => Tr("secondary"), 3 => "Stub", 4 => Tr("Forwarder"), _ => "" };
 
-    private static string DnsUpdates(decimal? v) => v switch { 0 => "keine", 1 => "unsicher und sicher", 2 => "nur sicher", _ => "" };
+    private static string DnsUpdates(decimal? v) => v switch { 0 => Tr("none"), 1 => Tr("nonsecure and secure"), 2 => Tr("secure only"), _ => "" };
 
     private static string CaType(decimal? v) => v switch
     {
-        0 => "Unternehmen, Stamm", 1 => "Unternehmen, untergeordnet", 3 => "eigenständig, Stamm", 4 => "eigenständig, untergeordnet", _ => "Typ unbekannt",
+        0 => Tr("enterprise, root"), 1 => Tr("enterprise, subordinate"), 3 => Tr("standalone, root"), 4 => Tr("standalone, subordinate"), _ => Tr("unknown type"),
     };
 
     // Msvm_ComputerSystem.EnabledState
     private static string VmState(decimal? v) => v switch
     {
-        2 => "läuft", 3 => "aus", 6 => "gespeichert", 9 => "angehalten", 32768 => "angehalten", 32769 => "gespeichert",
-        32770 => "startet", 32773 => "wird gespeichert", 32774 => "fährt herunter", 32776 => "wird angehalten", 32777 => "wird fortgesetzt",
-        _ => "unbekannt",
+        2 => Tr("running"), 3 => Tr("off"), 6 => Tr("saved"), 9 => Tr("paused"), 32768 => Tr("paused"), 32769 => Tr("saved"),
+        32770 => Tr("starting"), 32773 => Tr("saving"), 32774 => Tr("shutting down"), 32776 => Tr("pausing"), 32777 => Tr("resuming"),
+        _ => Tr("unknown"),
     };
 }

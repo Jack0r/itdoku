@@ -2,7 +2,7 @@ using ItDoku.Core;
 
 namespace ItDoku.Tests;
 
-/// <summary>Die gemeinsame Kürzregel: höchstens max Zeichen plus „…“, nie ein halbes Zeichenpaar.</summary>
+/// <summary>The shared shortening rule: at most max characters plus "…", never half a surrogate pair.</summary>
 public sealed class TextLimitTests
 {
     [Fact]
@@ -23,12 +23,12 @@ public sealed class TextLimitTests
     [Fact]
     public void A_surrogate_pair_at_the_cut_is_never_split()
     {
-        // "ab" + Emoji (zwei UTF-16-Zeichen) + "c": Schnitt nach 3 Zeichen läge mitten im Emoji.
+        // "ab" + emoji (two UTF-16 characters) + "c": a cut after 3 characters would fall inside the emoji.
         var text = "ab\U0001F600c";
         var cut = TextLimit.Shorten(text, 3);
         Assert.Equal("ab…", cut);
         Assert.DoesNotContain(cut, char.IsSurrogate);
-        // Gegenprobe: Bei 4 passt das ganze Emoji hinein und bleibt erhalten.
+        // Counter-check: at 4 the whole emoji fits and is kept.
         Assert.Equal("ab\U0001F600…", TextLimit.Shorten(text, 4));
     }
 

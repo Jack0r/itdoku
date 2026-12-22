@@ -1,25 +1,25 @@
 {
-  // Palo Alto PAN-OS. CPU nur über HOST-RESOURCES, Sensoren nur über ENTITY-SENSOR-MIB (Standard); Lizenzen gibt es per SNMP nicht.
+  // Palo Alto PAN-OS. CPU only via HOST-RESOURCES, sensors only via ENTITY-SENSOR-MIB (standard); licenses are not available via SNMP.
   "vendor": "Palo Alto Networks",
   "mib": "PAN-COMMON-MIB",
   "source": "https://github.com/librenms/librenms/blob/master/mibs/paloaltonetworks/PAN-COMMON-MIB",
   "class": "network",
   "match": { "objectIds": [ "1.3.6.1.4.1.25461" ] },
   "values": [
-    { "key": "model", "label": "Modell", "oid": "1.3.6.1.4.1.25461.2.1.2.2.1.0", "object": "panChassisType" },
-    { "key": "serial", "label": "Seriennummer", "oid": "1.3.6.1.4.1.25461.2.1.2.1.3.0", "object": "panSysSerialNumber" },
+    { "key": "model", "label": "Model", "oid": "1.3.6.1.4.1.25461.2.1.2.2.1.0", "object": "panChassisType" },
+    { "key": "serial", "label": "Serial number", "oid": "1.3.6.1.4.1.25461.2.1.2.1.3.0", "object": "panSysSerialNumber" },
     { "key": "firmware", "label": "PAN-OS", "oid": "1.3.6.1.4.1.25461.2.1.2.1.1.0", "object": "panSysSwVersion" },
-    { "label": "Hardware-Version", "oid": "1.3.6.1.4.1.25461.2.1.2.1.2.0", "object": "panSysHwVersion" },
-    { "label": "HA-Modus", "oid": "1.3.6.1.4.1.25461.2.1.2.1.13.0", "object": "panSysHAMode" },
-    { "label": "HA-Zustand", "oid": "1.3.6.1.4.1.25461.2.1.2.1.11.0", "object": "panSysHAState", "problems": [ "non-functional", "suspended" ] },
-    { "label": "HA-Zustand Partner", "oid": "1.3.6.1.4.1.25461.2.1.2.1.12.0", "object": "panSysHAPeerState", "problems": [ "non-functional", "suspended" ] }
+    { "label": "Hardware version", "oid": "1.3.6.1.4.1.25461.2.1.2.1.2.0", "object": "panSysHwVersion" },
+    { "label": "HA mode", "oid": "1.3.6.1.4.1.25461.2.1.2.1.13.0", "object": "panSysHAMode" },
+    { "label": "HA state", "oid": "1.3.6.1.4.1.25461.2.1.2.1.11.0", "object": "panSysHAState", "problems": [ "non-functional", "suspended" ] },
+    { "label": "HA peer state", "oid": "1.3.6.1.4.1.25461.2.1.2.1.12.0", "object": "panSysHAPeerState", "problems": [ "non-functional", "suspended" ] }
   ],
   "denied": [
-    { "oid": "1.3.6.1.4.1.25461.2.1.2.3", "object": "panSession", "reason": "Sitzungen" },
-    { "oid": "1.3.6.1.4.1.25461.2.1.2.4", "object": "panMgmt", "reason": "Steuerung" },
+    { "oid": "1.3.6.1.4.1.25461.2.1.2.3", "object": "panSession", "reason": "sessions" },
+    { "oid": "1.3.6.1.4.1.25461.2.1.2.4", "object": "panMgmt", "reason": "control" },
     { "oid": "1.3.6.1.4.1.25461.2.1.2.5", "object": "panGlobalProtect", "reason": "VPN" },
     { "oid": "1.3.6.1.4.1.25461.2.1.2.6", "object": "panLogCollector", "reason": "Log" },
     { "oid": "1.3.6.1.4.1.25461.2.1.2.7", "object": "panDeviceLogging", "reason": "Log" },
-    { "oid": "1.3.6.1.4.1.25461.2.1.2.8", "object": "panSSLBroker", "reason": "Schlüssel" }
+    { "oid": "1.3.6.1.4.1.25461.2.1.2.8", "object": "panSSLBroker", "reason": "key" }
   ]
 }

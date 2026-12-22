@@ -12,27 +12,27 @@ public static partial class WlanApiPolicy
     // ---------- Omada ----------
 
     /// <summary>
-    /// Open API (Spezifikation „Omada Open API“ des Herstellers): Controller-Status, Sites, Benutzer und je Site Geräte,
-    /// SSIDs (v2 je Site, v1 je WLAN-Gruppe), LAN-Netze (v2, v1) und RADIUS-Profile. Bewusst nicht: die Einzelansicht einer SSID
-    /// (pskSetting.securityKey ist das WLAN-Kennwort), Clients, Hotspot, die Benutzer des eingebauten RADIUS-Servers, globale
-    /// RADIUS-Einstellungen, alles unter „msp“ und jede Suche, Sortierung oder Filterung in der Adresse.
+    /// Open API (the vendor's "Omada Open API" specification): controller status, sites, users and per site devices, SSIDs (v2
+    /// per site, v1 per WLAN group), LAN networks (v2, v1) and RADIUS profiles. Deliberately not: the single view of an SSID
+    /// (pskSetting.securityKey is the WLAN password), clients, hotspot, the users of the built-in RADIUS server, global RADIUS
+    /// settings, everything under "msp" and any search, sorting or filtering in the address.
     /// </summary>
     [GeneratedRegex(@"^/openapi/(?:v1/" + OmadaId + @"/(?:sites|system/setting/controller-status|users|sites/" + OmadaId
                     + @"/(?:devices|wireless-network/wlans|wireless-network/wlans/" + OmadaId + @"/ssids|lan-networks|profiles/radius))"
                     + @"|v2/" + OmadaId + @"/sites/" + OmadaId + @"/(?:wireless-network/ssids|lan-networks))\z", RegexOptions.CultureInvariant)]
     private static partial Regex OmadaReadPath();
 
-    /// <summary>Kennung ohne Anmeldung: Omada-ID und Version (Erkennung, bevor ein Zugangsdatum hinausgeht).</summary>
+    /// <summary>Identification without logon: Omada ID and version (detection before any credential goes out).</summary>
     public const string OmadaInfoPath = "/api/info";
 
-    /// <summary>Token für Client-ID und Secret; nur dieses Verfahren, keine Anmeldung mit Benutzer und Kennwort, kein refresh_token.</summary>
+    /// <summary>Token for client ID and secret; only this method, no logon with user and password, no refresh_token.</summary>
     public const string OmadaTokenPath = "/openapi/authorize/token";
     public const string OmadaTokenQuery = "?grant_type=client_credentials";
 
-    /// <summary>Höchstzahl je Seite laut Spezifikation (1–1000).</summary>
+    /// <summary>Maximum number per page according to the specification (1–1000).</summary>
     public const int OmadaPageLimit = 1000;
 
-    /// <summary>Omada-ID, Site-, WLAN- und Netz-Kennungen (Hex-Kennungen), ohne Punkt und Schrägstrich.</summary>
+    /// <summary>Omada ID, site, WLAN and network identifiers (hex identifiers), without dot and slash.</summary>
     private const string OmadaId = "[A-Za-z0-9]{1,64}";
 
     public static bool IsOmadaId(string? value) => value is not null && OmadaIdPattern().IsMatch(value);
@@ -41,8 +41,8 @@ public static partial class WlanApiPolicy
     private static partial Regex OmadaIdPattern();
 
     /// <summary>
-    /// Authorization-Header für Omada: nur „Bearer &lt;API-Schlüssel&gt;“ oder „AccessToken=&lt;Token&gt;“, nur druckbare Zeichen ohne
-    /// Leerzeichen und Zeilenumbruch (sonst ließe sich ein weiterer Header anhängen).
+    /// Authorization header for Omada: only "Bearer &lt;API key&gt;" or "AccessToken=&lt;token&gt;", only printable characters
+    /// without spaces and line breaks (otherwise a further header could be appended).
     /// </summary>
     public static bool IsOmadaAuthorization(string value) => OmadaAuthorization().IsMatch(value);
 
@@ -55,37 +55,37 @@ public static partial class WlanApiPolicy
         var path = uri.AbsolutePath;
         if (request.Method == HttpMethod.Get)
         {
-            if (request.Content is not null) return "Omada: GET ohne Inhalt";
+            if (request.Content is not null) return Tr("Omada: GET without content");
             if (OmadaReadPath().IsMatch(path)) return CheckPaging("Omada", uri.Query, ("page", 1, 999_999), ("pageSize", 1, OmadaPageLimit));
-            if (path == OmadaInfoPath) return uri.Query.Length == 0 ? null : $"Omada: {path} ohne Parameter in der Adresse";
-            return $"Omada: Pfad {path} steht nicht auf der Freigabeliste";
+            if (path == OmadaInfoPath) return uri.Query.Length == 0 ? null : Tr($"Omada: {path} without parameters in the address");
+            return Tr($"Omada: path {path} is not on the allow list");
         }
         if (request.Method == HttpMethod.Post && path == OmadaTokenPath && uri.Query == OmadaTokenQuery)
             return request.Content is null
-                ? "Omada: Token-Anfrage ohne Inhalt"
+                ? Tr("Omada: token request without content")
                 : CheckStringObject(await request.Content.ReadAsStringAsync(ct).ConfigureAwait(false), ["omadacId", "client_id", "client_secret"],
-                    "Omada: Token-Anfrage nur mit omadacId, client_id und client_secret", "Omada: Token-Anfrage ist kein gültiges JSON");
-        return $"Omada: {request.Method} {path}{uri.Query} ist nicht erlaubt (nur das Token mit Client-ID und Secret)";
+                    Tr("Omada: token request only with omadacId, client_id and client_secret"), Tr("Omada: token request is not valid JSON"));
+        return Tr($"Omada: {request.Method} {path}{uri.Query} is not allowed (only the token with client ID and secret)");
     }
 
 }
 
 /// <summary>
-/// Der einzige Weg zu einem Omada-Controller (Open API): liest die Omada-ID ohne Zugangsdaten (oder nimmt die eingetragene),
-/// meldet sich mit API-Schlüssel (Recht „View“, ab Controller 6.4) oder Client-ID und Secret (Token, Rolle des Clients) an und
-/// liest nur Pfade der Freigabeliste (<see cref="WlanApiPolicy"/>), die der Wächter von <see cref="SafeHttp"/> bei jeder Anfrage
-/// prüft. Eine Ablehnung gilt nur für diesen Controller. Fehler meldet Omada meist mit HTTP 200 und „errorCode“ ungleich 0.
+/// The only way to an Omada controller (Open API): reads the Omada ID without credentials (or takes the entered one), logs on
+/// with an API key ("View" permission, from controller 6.4) or client ID and secret (token, role of the client) and reads only
+/// paths from the allow list (<see cref="WlanApiPolicy"/>), which the guard of <see cref="SafeHttp"/> checks on every request.
+/// A rejection applies only to this controller. Omada usually reports errors with HTTP 200 and an "errorCode" other than 0.
 /// </summary>
 public sealed partial class SafeOmadaApi : IDisposable
 {
-    /// <summary>Höchstzahl der Seiten je Liste (1000 je Seite).</summary>
+    /// <summary>Maximum number of pages per list (1000 per page).</summary>
     public const int MaxPages = 50;
 
-    /// <summary>API-Schlüssel gibt es laut Hersteller ab Controller 6.4, die Open API ab 5.12.</summary>
+    /// <summary>According to the vendor, API keys exist from controller 6.4, the Open API from 5.12.</summary>
     public static readonly System.Version KeyMinimum = new(6, 4);
     public static readonly System.Version OpenApiMinimum = new(5, 12);
 
-    // Fehlercodes im Rumpf (Spezifikation, Kapitel 1.2, und je Schnittstelle).
+    // Error codes in the body (specification, chapter 1.2, and per interface).
     private const int InvalidClient = -44106;
     private const int TokenExpired = -44112;
     private const int TokenInvalid = -44113;
@@ -105,15 +105,16 @@ public sealed partial class SafeOmadaApi : IDisposable
     private bool _authorized;
     private bool _accepted;
 
-    /// <param name="controllerId">Omada-ID aus der Geräteliste („omada@…“) oder null (dann aus /api/info).</param>
+    /// <param name="controllerId">Omada ID from the device list ("omada@…") or null (then from /api/info).</param>
     public SafeOmadaApi(TransportSettings settings, CredentialProfile credential, string host, int port, string? controllerId)
     {
         AuthErrors.EnsureUsable(credential);
-        if (credential.Kind != CredentialKind.ApiKey) throw new ArgumentException("Omada braucht einen API-Schlüssel oder Client-ID:Secret", nameof(credential));
+        if (credential.Kind != CredentialKind.ApiKey) throw new ArgumentException(Tr("Omada requires an API key or client ID:secret"), nameof(credential));
         if (SecretProblem(credential) is { } problem) throw new ArgumentException(problem, nameof(credential));
-        if (controllerId is not null && !WlanApiPolicy.IsOmadaId(controllerId)) throw new ArgumentException("Omada-ID mit unzulässigen Zeichen", nameof(controllerId));
+        if (controllerId is not null && !WlanApiPolicy.IsOmadaId(controllerId)) throw new ArgumentException(Tr("Omada ID with characters that are not permitted"), nameof(controllerId));
         if (!settings.TlsCertificates.Enforced)
-            throw new ReadOnlyViolationException("Zugangsdaten nur mit geprüftem TLS-Zertifikat (nicht mit den Einstellungen der Gerätesuche)");
+            throw new ReadOnlyViolationException(Tr("Credentials only with a verified TLS certificate (not with the discovery "
+                                                    + "settings)"));
         _credential = credential;
         _host = host;
         _listedId = controllerId;
@@ -124,19 +125,20 @@ public sealed partial class SafeOmadaApi : IDisposable
     }
 
     /// <summary>
-    /// Prüfung des Schlüssels (Assistent, Befehlszeile, hier): entweder ein API-Schlüssel oder „Client-ID:Client-Secret“. Die Art
-    /// erkennt ITDoku am Doppelpunkt: Omada-API-Schlüssel („AK-…“) und Client-IDs enthalten keinen. Fehlertext oder null.
+    /// Check of the key (wizard, command line, here): either an API key or "client ID:client secret". ITDoku recognizes the
+    /// type by the colon: Omada API keys ("AK-…") and client IDs contain none. Error text or null.
     /// </summary>
     public static string? SecretProblem(CredentialProfile profile)
     {
         if (profile.Secret is null) return null;
         var secret = profile.RevealSecret();
         if (SafeFirewallApi.SecretProblem(secret) is { } problem) return problem;
-        if (secret.Contains(' ', StringComparison.Ordinal)) return "Omada: Schlüssel ohne Leerzeichen (API-Schlüssel oder Client-ID:Client-Secret).";
+        if (secret.Contains(' ', StringComparison.Ordinal)) return Tr("Omada: key without spaces (API key or client ID:client "
+                                                                      + "secret).");
         if (SplitClient(secret) is not { } client) return null;
         return ClientIdPattern().IsMatch(client.Id) && client.Secret.Length > 0
             ? null
-            : "Omada: Client-ID:Client-Secret erwartet (Client-ID nur aus Buchstaben, Ziffern, - und _).";
+            : Tr("Omada: client ID:client secret expected (client ID of letters, digits, - and _ only).");
     }
 
     private static (string Id, string Secret)? SplitClient(string secret)
@@ -145,20 +147,21 @@ public sealed partial class SafeOmadaApi : IDisposable
         return i < 0 ? null : (secret[..i], secret[(i + 1)..]);
     }
 
-    /// <summary>Client-ID und Secret statt API-Schlüssel.</summary>
+    /// <summary>Client ID and secret instead of API key.</summary>
     public bool UsesClientCredentials => _clientMode;
 
     public string? ControllerId { get; private set; }
 
-    /// <summary>Omada-ID, die der Controller ohne Anmeldung nennt (null, wenn er keine nennt); zum Vergleich mit der eingetragenen.</summary>
+    /// <summary>Omada ID that the controller names without logon (null if it names none); for comparison with the entered
+    /// one.</summary>
     public string? ProbedControllerId { get; private set; }
 
-    /// <summary>Version des Controllers aus /api/info (null, wenn er sie nicht nennt).</summary>
+    /// <summary>Version of the controller from /api/info (null if it does not name it).</summary>
     public string? Version { get; private set; }
 
     /// <summary>
-    /// Omada-ID und Version ohne Zugangsdaten über /api/info (eigene Verbindung ohne Schlüssel). Antwortet der Controller nicht
-    /// wie Omada, geht ohne eingetragene Omada-ID kein Zugangsdatum hinaus.
+    /// Omada ID and version without credentials via /api/info (own connection without key). If the controller does not answer
+    /// like Omada, no credential goes out without an entered Omada ID.
     /// </summary>
     public async Task DetectAsync(CancellationToken ct)
     {
@@ -181,28 +184,31 @@ public sealed partial class SafeOmadaApi : IDisposable
         }
         ProbedControllerId = probed;
         ControllerId = _listedId ?? probed
-                       ?? throw new IOException("Omada: antwortet nicht wie ein Omada-Controller (/api/info ohne Omada-ID); kein Zugang gesendet. "
-                                                + "Ist es einer, die Omada-ID (Einstellungen > Plattform-Integration > Open API > Ansicht) in der Geräteliste "
-                                                + "angeben: Adresse=omada@<Omada-ID> bzw. omada:<Port>@<Omada-ID>");
+                       ?? throw new IOException(Tr("Omada: does not respond like an Omada controller (/api/info without Omada ID); "
+                                                   + "no credentials sent. If it is one, enter the Omada ID (Settings > Platform "
+                                                   + "Integration > Open API > View) in the device list: address=omada@<Omada ID> or "
+                                                   + "omada:<port>@<Omada ID>"));
     }
 
     /// <summary>
-    /// Zugang setzen: API-Schlüssel als „Bearer“, Client-ID und Secret als Token. Ein Controller vor 6.4 (Schlüssel) bzw. 5.12
-    /// (Open API) bekommt nichts: Dann versucht der Runner das nächste Profil, ohne eine Ablehnung zu zählen.
+    /// Set the access: API key as "Bearer", client ID and secret as token. A controller below 6.4 (key) or 5.12 (Open API) gets
+    /// nothing: the runner then tries the next profile without counting a rejection.
     /// </summary>
     public async Task AuthorizeAsync(CancellationToken ct)
     {
-        if (ControllerId is null) throw new InvalidOperationException("Erst DetectAsync");
+        if (ControllerId is null) throw new InvalidOperationException(Tr("Call DetectAsync first"));
         AuthErrors.EnsureUsable(_credential);
         var version = System.Version.TryParse(Version, out var v) ? v : null;
         if (version is not null && version < OpenApiMinimum)
-            throw new ProfileNotSuitableException($"Omada: Controller {Version} hat noch keine Open API (ab {OpenApiMinimum}); bitte den Controller aktualisieren");
+            throw new ProfileNotSuitableException(Tr($"Omada: controller {Version} has no Open API yet (from {OpenApiMinimum}); "
+                                                     + $"update the controller"));
         if (UsesClientCredentials)
             await RequestTokenAsync(ct).ConfigureAwait(false);
         else
         {
             if (version is not null && version < KeyMinimum)
-                throw new ProfileNotSuitableException($"Omada: API-Schlüssel gibt es erst ab Controller {KeyMinimum} (hier {Version}); Client-ID:Secret einer Open-API-Anwendung verwenden");
+                throw new ProfileNotSuitableException(Tr($"Omada: API keys exist only from controller {KeyMinimum} (here {Version}); "
+                                                         + $"use client ID:secret of an Open API application"));
             _http.SetWlanAuthorization("Bearer " + _credential.RevealSecret());
         }
         _authorized = true;
@@ -212,7 +218,7 @@ public sealed partial class SafeOmadaApi : IDisposable
     {
         AuthErrors.EnsureUsable(_credential);
         var (id, secret) = SplitClient(_credential.RevealSecret())!.Value;
-        // Serialisiert statt zusammengesetzt: Sonderzeichen im Secret werden maskiert.
+        // Serialized instead of concatenated: special characters in the secret are escaped.
         var body = JsonSerializer.Serialize(new Dictionary<string, string> { ["omadacId"] = ControllerId!, ["client_id"] = id, ["client_secret"] = secret });
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(_base, WlanApiPolicy.OmadaTokenPath + WlanApiPolicy.OmadaTokenQuery))
         {
@@ -220,25 +226,27 @@ public sealed partial class SafeOmadaApi : IDisposable
         };
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        using var doc = Parse(text) ?? throw new IOException($"Omada: Token-Anfrage HTTP {(int)response.StatusCode}, Antwort ist kein JSON (antwortet nicht wie die Omada Open API)");
+        using var doc = Parse(text) ?? throw new IOException(Tr($"Omada: token request HTTP {(int)response.StatusCode}, response is "
+                                                                + $"not JSON (does not respond like the Omada Open API)"));
         var code = ErrorCode(doc.RootElement);
-        if (code == InvalidClient) throw AuthErrors.RejectedHere(_host, "HTTPS (Omada-Token)");
+        if (code == InvalidClient) throw AuthErrors.RejectedHere(_host, Tr("HTTPS (Omada token)"));
         if (code == UnknownController) throw UnknownControllerError();
         if (!response.IsSuccessStatusCode || code != 0)
-            throw new IOException($"Omada: Token-Anfrage {Describe(response, code, doc.RootElement)}");
+            throw new IOException(Tr($"Omada: token request {Describe(response, code, doc.RootElement)}"));
         var token = Result(doc.RootElement) is { ValueKind: JsonValueKind.Object } r ? Str(r, "accessToken") : null;
-        if (token is null || !TokenPattern().IsMatch(token)) throw new IOException("Omada: Token-Anfrage ohne gültiges Token (antwortet nicht wie die Omada Open API)");
+        if (token is null || !TokenPattern().IsMatch(token)) throw new IOException(Tr("Omada: token request without a valid token (does not "
+                                                                         + "respond like the Omada Open API)"));
         _token = token;
         _http.SetWlanAuthorization("AccessToken=" + token);
     }
 
     /// <summary>
-    /// GET an die Open API, z. B. („v1“, „system/setting/controller-status“): „result“ der Antwort; null, wenn es den Pfad nicht gibt
-    /// (404) oder das Konto ihn nicht lesen darf (403, -1005, -1505, -44118), damit nur dieser Abschnitt fehlt.
+    /// GET to the Open API, e.g. ("v1", "system/setting/controller-status"): "result" of the response; null if the path does
+    /// not exist (404) or the account may not read it (403, -1005, -1505, -44118), so that only this section is missing.
     /// </summary>
     public async Task<JsonElement?> GetAsync(string version, string path, CancellationToken ct, string query = "")
     {
-        if (!_authorized) throw new InvalidOperationException("Erst AuthorizeAsync");
+        if (!_authorized) throw new InvalidOperationException(Tr("Call AuthorizeAsync first"));
         for (var attempt = 0; ; attempt++)
         {
             AuthErrors.EnsureUsable(_credential);
@@ -251,31 +259,34 @@ public sealed partial class SafeOmadaApi : IDisposable
             }
             catch (AuthenticationFailedException ex) when (ex.TargetOnly && _accepted)
             {
-                // Nach angenommenem Zugang ist ein 401 kein falscher Schlüssel: im Client-Verfahren einmal ein neues Token holen,
-                // sonst fehlt nur dieser Abschnitt.
+                // After the access has been accepted, a 401 is not a wrong key: in the client method fetch a new token once,
+                // otherwise only this section is missing.
                 if (_clientMode && attempt == 0)
                 {
                     await RequestTokenAsync(ct).ConfigureAwait(false);
                     continue;
                 }
-                throw new IOException($"Omada: {path}: HTTP 401 (keine Rechte für diesen Abschnitt oder Token abgelaufen)");
+                throw new IOException(Tr($"Omada: {path}: HTTP 401 (no permissions for this section or token expired)"));
             }
             using var response = sent;
             if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden) return null;
             if (response.StatusCode == HttpStatusCode.TooManyRequests)
-                throw new IOException($"Omada: {path}: zu viele Anfragen (HTTP 429), der Controller begrenzt die Open API; später erneut versuchen");
+                throw new IOException(Tr($"Omada: {path}: too many requests (HTTP 429), the controller limits the Open API; try again "
+                                         + $"later"));
             var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            using var doc = Parse(text) ?? throw new IOException($"Omada: {path}: HTTP {(int)response.StatusCode}, Antwort ist kein JSON-Objekt (antwortet nicht wie die Omada Open API)");
+            using var doc = Parse(text) ?? throw new IOException(Tr($"Omada: {path}: HTTP {(int)response.StatusCode}, response is not "
+                                                                    + $"a JSON object (does not respond like the Omada Open API)"));
             var code = ErrorCode(doc.RootElement);
             switch (code)
             {
                 case 0 when response.IsSuccessStatusCode:
                     _accepted = true;
-                    // „result“: null heißt bei Omada „nichts vorhanden“ (z. B. keine RADIUS-Profile).
+                    // "result": null at Omada means "nothing there" (e.g. no RADIUS profiles).
                     return Result(doc.RootElement)?.Clone() ?? NullResult;
                 case TokenExpired or TokenInvalid when !_accepted:
                     throw AuthErrors.RejectedHere(_host, "HTTPS (Omada Open API)");
-                // Abgelaufenes Token (2 Stunden) im Client-Verfahren: einmal ein neues holen, dann gilt es als Fehler des Abschnitts.
+                // Expired token (2 hours) in the client method: fetch a new one once, after that it counts as an error of the
+                // section.
                 case TokenExpired or TokenInvalid when _clientMode && attempt == 0:
                     await RequestTokenAsync(ct).ConfigureAwait(false);
                     continue;
@@ -290,9 +301,9 @@ public sealed partial class SafeOmadaApi : IDisposable
     }
 
     /// <summary>
-    /// Alle Einträge einer Liste mit Seiten (page ab 1, pageSize 1000); null wie bei <see cref="GetAsync"/>. Truncated: mehr als
-    /// <see cref="MaxPages"/> Seiten, eine Folgeseite fehlt oder ist leer, obwohl „totalRows“ mehr nennt. Ohne „totalRows“ wird
-    /// weitergeblättert, solange eine Seite voll ist.
+    /// All entries of a paged list (page from 1, pageSize 1000); null as with <see cref="GetAsync"/>. Truncated: more than <see
+    /// cref="MaxPages"/> pages, or a following page is missing or empty although "totalRows" names more. Without "totalRows",
+    /// paging continues as long as a page is full.
     /// </summary>
     public async Task<(IReadOnlyList<JsonElement> Items, bool Truncated)?> ListAsync(string version, string path, CancellationToken ct)
     {
@@ -304,7 +315,7 @@ public sealed partial class SafeOmadaApi : IDisposable
             if (result is not { } r) return page == 1 ? null : (items, true);
             if (r.ValueKind == JsonValueKind.Null) return (items, false);
             if (r.ValueKind != JsonValueKind.Object || !r.TryGetProperty("data", out var data) || data.ValueKind is not (JsonValueKind.Array or JsonValueKind.Null))
-                throw new IOException($"Omada: {path}: Antwort ohne Liste (antwortet nicht wie die Omada Open API)");
+                throw new IOException(Tr($"Omada: {path}: response without a list (does not respond like the Omada Open API)"));
             var count = data.ValueKind == JsonValueKind.Array ? data.GetArrayLength() : 0;
             if (count > 0) items.AddRange(data.EnumerateArray().Select(e => e.Clone()));
             var total = TotalRows(r);
@@ -318,7 +329,7 @@ public sealed partial class SafeOmadaApi : IDisposable
         return (items, true);
     }
 
-    /// <summary>„totalRows“ als Zahl oder Text; null, wenn es fehlt.</summary>
+    /// <summary>"totalRows" as number or text; null if it is missing.</summary>
     private static long? TotalRows(JsonElement r)
     {
         if (!r.TryGetProperty("totalRows", out var t)) return null;
@@ -329,12 +340,13 @@ public sealed partial class SafeOmadaApi : IDisposable
     private static readonly JsonElement NullResult = JsonDocument.Parse("null").RootElement.Clone();
 
     private IOException UnknownControllerError() =>
-        new($"Omada: Der Controller kennt die Omada-ID {ControllerId} nicht (Fehler {UnknownController}). Die Omada-ID unter Einstellungen > "
-            + "Plattform-Integration > Open API > Ansicht prüfen und in der Geräteliste angeben (omada@<Omada-ID>)");
+        new(Tr($"Omada: the controller does not know the Omada ID {ControllerId} (error {UnknownController}). Check the Omada ID "
+               + $"under Settings > Platform Integration > Open API > View and enter it in the device list (omada@<Omada ID>)"));
 
-    /// <summary>Fehlertext mit der Meldung des Geräts; Schlüssel, Client-ID, Secret und Token daraus entfernt (das Gerät könnte sie wiederholen).</summary>
+    /// <summary>Error text with the device's message; key, client ID, secret and token removed from it (the device could repeat
+    /// them).</summary>
     private string Describe(HttpResponseMessage response, int? code, JsonElement root) =>
-        (code is { } c && c != 0 ? $"Fehler {c.ToString(CultureInfo.InvariantCulture)}" : $"HTTP {(int)response.StatusCode}")
+        (code is { } c && c != 0 ? Tr($"Error {c.ToString(CultureInfo.InvariantCulture)}") : $"HTTP {(int)response.StatusCode}")
         + (Str(root, "msg") is { } msg ? ": " + WlanApiPolicy.DeviceText(Redact(msg)) : "");
 
     private string Redact(string text)

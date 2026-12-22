@@ -9,8 +9,8 @@ using static ItDoku.Tests.StorageCliFixtures;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Ablauf des Speicher-Collectors nach der Anmeldung: nachgespielte MSA (Geräte-Shell mit Prompt „#“ und Pager), Nimble
-/// (Exec je Befehl) und ETERNUS (Prompt „CLI&gt;“); nur die festen Befehle, Ablehnungen, dasselbe System nur einmal.
+/// Sequence of the storage collector after logon: replayed MSA (device shell with prompt "#" and pager), Nimble (exec per
+/// command) and ETERNUS (prompt "CLI&gt;"); only the fixed commands, rejections, the same system only once.
 /// </summary>
 public sealed class StorageCliCollectorTests
 {
@@ -22,7 +22,8 @@ public sealed class StorageCliCollectorTests
     private static Dictionary<string, string> Answers(StoragePlatform platform, Dictionary<string, string> byKey) =>
         platform.Reads.ToDictionary(r => r.Command, r => byKey.GetValueOrDefault(r.Key, ""), StringComparer.Ordinal);
 
-    /// <summary>Ein System mit Geräte-Shell: Echo, Ausgabe, Prompt; „show disks“ kommt in zwei Seiten mit MSA-Pager.</summary>
+    /// <summary>A system with a device shell: echo, output, prompt; "show disks" comes in two pages with the MSA
+    /// pager.</summary>
     private sealed class ShellSystem(StoragePlatform platform, Dictionary<string, string> answers, string prompt)
     {
         public DeviceShellTests.FakeDevice Fake { get; } = new();
@@ -44,7 +45,7 @@ public sealed class StorageCliCollectorTests
                 text = text.Replace("\n", "\r\n", StringComparison.Ordinal);
                 if (line == "show disks" && platform.Id == StoragePlatforms.HpeMsa)
                 {
-                    // Erste Seite bis zur zweiten Laufwerkszeile, dann „Press any key“.
+                    // First page up to the second drive row, then "Press any key".
                     var cut = text.IndexOf("1.3 ", StringComparison.Ordinal);
                     rest = text[cut..];
                     return line + "\r\n" + text[..cut] + MsaPager;
@@ -83,13 +84,13 @@ public sealed class StorageCliCollectorTests
 
         var d = output.Data["storagecli"]!;
         Assert.Equal("ZZZ-QA-MSA01", d["system"]!["name"]!.GetValue<string>());
-        // Beide Seiten von „show disks“ sind da, der Pager-Text nicht.
+        // Both pages of "show disks" are there, the pager text is not.
         Assert.Equal(4, d["disks"]!.AsArray().Count);
         Assert.DoesNotContain("Press any key", d.ToJsonString(), StringComparison.Ordinal);
         Assert.Equal("eingetragen", d["detectedBy"]!.GetValue<string>());
-        // Gesendet: genau die festen Befehle der Plattform und ein Leerzeichen für den Pager – kein „set cli-parameters“.
+        // Sent: exactly the fixed commands of the platform and one space for the pager – no "set cli-parameters".
         Assert.Equal(Msa.Commands.Append(" ").Order(StringComparer.Ordinal), system.Fake.Received.Order(StringComparer.Ordinal));
-        // Rohausgaben je beantwortetem Befehl (ports und enclosures hat das nachgespielte System nicht: leere Ausgabe zählt mit).
+        // Raw outputs per answered command (the replayed system has no ports and enclosures: empty output counts too).
         Assert.Equal(Msa.Commands.Count, d["outputs"]!.AsArray().Count);
         Assert.Contains(d["outputs"]!.AsArray(), o => o!["command"]!.GetValue<string>() == "show maps"
                                                          && o["text"]!.GetValue<string>().Contains("ZZZQA-Vol01", StringComparison.Ordinal));
@@ -103,7 +104,7 @@ public sealed class StorageCliCollectorTests
         await StorageCliCollector.ReadAsync(ctx, Msa, "eingetragen", "k1", await system.OpenAsync(Ct), Ct);
         Assert.Equal(2, output.Warnings.Count(w => w.Contains("nicht ausgeführt", StringComparison.Ordinal)));
         Assert.Empty(output.Data["storagecli"]!["mappings"]!.AsArray());
-        Assert.Equal(4, output.Data["storagecli"]!["disks"]!.AsArray().Count); // Gegenprobe: der Rest ist gelesen
+        Assert.Equal(4, output.Data["storagecli"]!["disks"]!.AsArray().Count); // Counter-check: the rest is read
 
         var none = new ShellSystem(Msa, [], "#") { Reject = [.. Msa.Commands] };
         var (ctx2, _) = Context("192.0.2.51", new RunShared());
@@ -150,7 +151,7 @@ public sealed class StorageCliCollectorTests
         var (ctx3, out3) = Context("192.0.2.62", shared);
         await StorageCliCollector.ReadAsync(ctx1, Nimble, "SNMP", "ssh-ed25519 SHA256:zzzqa1", run, Ct);
         await StorageCliCollector.ReadAsync(ctx2, Nimble, "SNMP", "ssh-ed25519 SHA256:zzzqa1", run, Ct);
-        // Gleiche Seriennummer, aber anderer Host-Schlüssel: ein anderes System (oder ein nachgeahmtes), wird gelesen.
+        // Same serial number but a different host key: a different system (or an imitated one), it is read.
         await StorageCliCollector.ReadAsync(ctx3, Nimble, "SNMP", "ssh-ed25519 SHA256:zzzqa2", run, Ct);
 
         Assert.NotNull(out1.Data["storagecli"]);
@@ -163,7 +164,7 @@ public sealed class StorageCliCollectorTests
     [Fact]
     public async Task Both_controller_addresses_of_one_msa_are_one_system_even_with_two_host_keys()
     {
-        // Die MSA meldet ihre Controller unter 192.0.2.51 und .52; jeder Controller hat einen eigenen Host-Schlüssel.
+        // The MSA reports its controllers as 192.0.2.51 and .52; each controller has its own host key.
         var answers = Answers(Msa, StorageCliTests.MsaOutputs);
         Func<string, CancellationToken, Task<CliReply>> run = (c, _) => Task.FromResult(new CliReply(answers.GetValueOrDefault(c, "")));
         var shared = new RunShared();
@@ -172,7 +173,7 @@ public sealed class StorageCliCollectorTests
         var (ctxC, outC) = Context("192.0.2.70", shared);
         await StorageCliCollector.ReadAsync(ctxA, Msa, "eingetragen", "ssh-rsa SHA256:zzzqaA", run, Ct);
         await StorageCliCollector.ReadAsync(ctxB, Msa, "eingetragen", "ssh-rsa SHA256:zzzqaB", run, Ct);
-        // Gegenprobe: eine Adresse, die das System nicht als eigene meldet, mit anderem Schlüssel wird gelesen.
+        // Counter-check: an address the system does not report as its own, with a different key, is read.
         await StorageCliCollector.ReadAsync(ctxC, Msa, "eingetragen", "ssh-rsa SHA256:zzzqaC", run, Ct);
         Assert.NotNull(outA.Data["storagecli"]);
         Assert.Equal(CollectStatus.Covered, outB.Status);
@@ -190,7 +191,7 @@ public sealed class StorageCliCollectorTests
         Assert.Contains(output.Warnings, w => w.Contains("„partner --list“ nicht ausgeführt (Exit 1: ERROR: Not authorized", StringComparison.Ordinal));
         Assert.Equal(2, output.Data["storagecli"]!["disks"]!.AsArray().Count(d => d!["status"]!.GetValue<string>() == "in use"));
 
-        // Alle Befehle abgelehnt (Konto ohne CLI-Rechte, leere Ausgabe): ein Fehler, kein leeres „gelesenes“ System.
+        // All commands rejected (account without CLI permissions, empty output): an error, not an empty "read" system.
         var (ctx2, _) = Context("192.0.2.61", new RunShared());
         await Assert.ThrowsAsync<InvalidOperationException>(() => StorageCliCollector.ReadAsync(ctx2, Nimble, "SNMP", "k1",
             (_, _) => Task.FromResult(StorageCliCollector.FromExec(new SshExecResult("", 255, "", false))), Ct));
@@ -199,7 +200,7 @@ public sealed class StorageCliCollectorTests
     [Fact]
     public void Exec_results_map_to_replies()
     {
-        Assert.Null(StorageCliCollector.FromExec(new SshExecResult("", 0, "", false)).Problem); // leer, aber erfolgreich
+        Assert.Null(StorageCliCollector.FromExec(new SshExecResult("", 0, "", false)).Problem); // empty, but successful
         Assert.Equal("Exit 2: rbash: x", StorageCliCollector.FromExec(new SshExecResult("teil", 2, "rbash: x", false)).Problem);
         Assert.Equal("Exit 1", StorageCliCollector.FromExec(new SshExecResult("", 1, " ", false)).Problem);
         Assert.Equal("Zeitlimit", StorageCliCollector.FromExec(new SshExecResult("teil", null, "", true)).Problem);
@@ -213,7 +214,7 @@ public sealed class StorageCliCollectorTests
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => StorageCliCollector.ReadAsync(ctx, Nimble, "SNMP", "k1",
             (_, _) => Task.FromResult(new CliReply(big)), Ct));
         Assert.Contains("zusammen größer", ex.Message, StringComparison.Ordinal);
-        // Gegenprobe: knapp darunter (vier Befehle zu je einem Viertel minus eins, Rest leer) geht durch.
+        // Counter-check: just below (four commands of a quarter each minus one, rest empty) goes through.
         var calls = 0;
         var (ctx2, output2) = Context("192.0.2.61", new RunShared());
         await StorageCliCollector.ReadAsync(ctx2, Nimble, "SNMP", "k1",
@@ -231,7 +232,7 @@ public sealed class StorageCliCollectorTests
         await StorageCliCollector.ReadAsync(ctx, Msa, "eingetragen", "k1", (c, _) => Task.FromResult(new CliReply(answers[c])), Ct);
         var json = output.Data.ToJsonString();
         Assert.DoesNotContain("ZZZCANARY", json, StringComparison.Ordinal);
-        // Gegenprobe: Harmloses bleibt lesbar.
+        // Counter-check: harmless content stays readable.
         Assert.Contains("Midplane Serial Number: ZZZQA00MSA0001", json, StringComparison.Ordinal);
         Assert.Contains("Login failed", json, StringComparison.Ordinal);
     }
@@ -247,25 +248,26 @@ public sealed class StorageCliCollectorTests
         var redacted = StorageCliCollector.Redact(line);
         Assert.DoesNotContain("zzzqasecret", redacted, StringComparison.Ordinal);
         Assert.StartsWith(keyPart, redacted, StringComparison.Ordinal);
-        Assert.Contains("<geschwärzt>", redacted, StringComparison.Ordinal);
+        Assert.Contains("<redacted>", redacted, StringComparison.Ordinal);
     }
 
     [Fact]
     public void A_huge_line_is_cut_before_redaction_and_its_secret_still_goes()
     {
-        // Ohne Kürzung bräuchte die Schwärzung für diese Zeilen Sekunden (bei Millionen Zeichen Minuten); die Länge zeigt es sofort.
+        // Without truncation the redaction would need seconds for these lines (minutes with millions of characters); the
+        // length shows it immediately.
         var line = "Password: zzzqasecret " + new string('x', 200_000);
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var plain = "Daten " + new string('x', 200_000);
         var redacted = StorageCliCollector.Redact("Kopf\n" + line + "\n" + plain + "\nFuss");
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"{sw.Elapsed}");
         Assert.DoesNotContain("zzzqasecret", redacted, StringComparison.Ordinal);
-        // Die Kennwortzeile schwärzt bis zum Zeilenende; die harmlose lange Zeile zeigt den Kürzungsvermerk.
-        Assert.Contains("\nPassword: <geschwärzt>\nDaten xxx", redacted, StringComparison.Ordinal);
+        // The password line redacts to the end of the line; the harmless long line shows the truncation marker.
+        Assert.Contains("\nPassword: <redacted>\nDaten xxx", redacted, StringComparison.Ordinal);
         Assert.Contains("x …(gekürzt)\nFuss", redacted, StringComparison.Ordinal);
         Assert.StartsWith("Kopf\n", redacted, StringComparison.Ordinal);
         Assert.True(redacted.Length < 2 * StorageCliParser.MaxLineChars);
-        // Gegenprobe: Zeilen bis zur Grenze bleiben unverändert.
+        // Counter-check: lines up to the limit remain unchanged.
         var normal = "Kopf\n" + new string('y', StorageCliParser.MaxLineChars) + "\nFuss";
         Assert.Same(normal, StorageCliParser.CapLines(normal));
     }
@@ -273,9 +275,9 @@ public sealed class StorageCliCollectorTests
     [Fact]
     public void Auth_key_is_redacted_by_the_config_rule_including_the_word_key()
     {
-        // Die Regel der Netzwerk-Konfigurationen („key <Wert>“, z. B. Cisco) greift zuerst und nimmt das Wort „Key“ mit:
-        // stärker geschwärzt als nötig, der Wert ist aber sicher weg.
-        Assert.Equal("Auth <geschwärzt>", StorageCliCollector.Redact("Auth Key [zzzqasecret]"));
+        // The rule of the network configurations ("key <Wert>", e.g. Cisco) applies first and takes the word "Key" with it:
+        // redacted more than necessary, but the value is safely gone.
+        Assert.Equal("Auth <redacted>", StorageCliCollector.Redact("Auth Key [zzzqasecret]"));
     }
 
     [Theory]
@@ -292,7 +294,7 @@ public sealed class StorageCliCollectorTests
         Assert.True(StorageCliCollector.PasswordAllowed("SNMP", hostKeyKnownBeforeRun: true));
         Assert.False(StorageCliCollector.PasswordAllowed("SNMP", hostKeyKnownBeforeRun: false));
 
-        // Nur per SNMP erkannt, Host-Schlüssel unbekannt: übersprungen, bevor eine Verbindung aufgebaut wird.
+        // Detected only via SNMP, host key unknown: skipped before a connection is established.
         var shared = new RunShared();
         shared.Publish(StoragePlatforms.SnmpPublishedKey, "192.0.2.50|" + StoragePlatforms.HpeMsa, "snmp");
         var (ctx, output) = Context("192.0.2.50", shared);
@@ -301,7 +303,7 @@ public sealed class StorageCliCollectorTests
         Assert.Contains(StorageCliCollector.PasswordWithheld, output.Warnings);
     }
 
-    // ---------- Geräte-Shell mit Plattform-Prompt ----------
+    // ---------- Device shell with platform prompt ----------
 
     [Fact]
     public async Task A_bare_hash_line_at_a_block_boundary_does_not_end_the_output()
@@ -315,7 +317,7 @@ public sealed class StorageCliCollectorTests
         fake.Respond = l =>
         {
             if (l != "show disks") return null;
-            // Zwei Blöcke: Der erste endet genau mit einer Zeile, die nur „#“ ist.
+            // Two blocks: the first ends exactly with a line that is only "#".
             fake.Emit("show disks\r\nZeile 1\r\n#");
             fake.Emit("\r\nZeile 2\r\n# ");
             return null;
@@ -332,7 +334,7 @@ public sealed class StorageCliCollectorTests
     [InlineData("zzzqa msa#", false)]
     public void Msa_prompt_allows_a_name_but_no_banner_line(string line, bool prompt) => Assert.Equal(prompt, Msa.PromptRegex!.IsMatch(line));
 
-    // ---------- Geräte-Shell mit Plattform-Prompt (Start) ----------
+    // ---------- Device shell with platform prompt (start) ----------
 
     [Theory]
     [InlineData("^#$", "# ")]
@@ -355,7 +357,8 @@ public sealed class StorageCliCollectorTests
     [Fact]
     public async Task Without_the_platform_pattern_a_bare_hash_is_no_prompt()
     {
-        // Gegenprobe zum MSA-Prompt: Das Switch-Muster verlangt einen Namen vor „#“, sonst wartet die Shell bis zum Zeitlimit.
+        // Counter-check for the MSA prompt: the switch pattern requires a name before "#", otherwise the shell waits until the
+        // timeout.
         var fake = new DeviceShellTests.FakeDevice();
         using var shell = new DeviceShell(fake, new MemoryAuditSink(), "192.0.2.50", SshCommandPolicy.Compile(["show disks"]), TimeSpan.FromMilliseconds(300))
         {

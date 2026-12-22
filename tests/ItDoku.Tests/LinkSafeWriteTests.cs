@@ -4,9 +4,9 @@ using ItDoku.Report;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Dokumente und Berichte entstehen in schon vorhandenen Ordnern (Neuschreiben, Laufvergleich, frei gewählter Ordner bei
-/// <c>itdoku-cli compare --run</c>). Ein dort vorab angelegter Link unter dem Zielnamen darf das Schreiben nicht nach außen
-/// umleiten: Ersetzt wird der Link, nie die Datei, auf die er zeigt.
+/// Documents and reports are created in already existing folders (rewriting, run comparison, freely chosen folder with
+/// <c>itdoku-cli compare --run</c>). A link placed there in advance under the target name must not redirect the write outside:
+/// the link is replaced, never the file it points to.
 /// </summary>
 public sealed class LinkSafeWriteTests : IDisposable
 {
@@ -44,7 +44,7 @@ public sealed class LinkSafeWriteTests : IDisposable
         Assert.Equal(Outside, File.ReadAllText(target));
         Assert.Equal("neu", File.ReadAllText(path));
 
-        // Gegenprobe: Der Hardlink ist echt; gewöhnliches Schreiben ginge durch ihn hindurch.
+        // Counter-check: the hard link is real; ordinary writing would go through it.
         var probe = Path.Combine(_dir, "probe.html");
         TestJunction.HardLink(probe, target);
         File.WriteAllText(probe, "durch den Link");
@@ -62,7 +62,7 @@ public sealed class LinkSafeWriteTests : IDisposable
         Assert.False(File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint));
         Assert.Equal("neu", File.ReadAllText(path));
 
-        // Gegenprobe: Gewöhnliches Schreiben folgt dem symbolischen Link.
+        // Counter-check: ordinary writing follows the symbolic link.
         var probe = Path.Combine(_dir, "probe.html");
         File.CreateSymbolicLink(probe, target);
         File.WriteAllText(probe, "durch den Link");
@@ -72,13 +72,13 @@ public sealed class LinkSafeWriteTests : IDisposable
     [Fact]
     public void A_subfolder_that_is_a_junction_is_refused()
     {
-        var link = Path.Combine(_dir, "Konfigurationen");
+        var link = Path.Combine(_dir, "Configurations");
         TestJunction.Create(link, _outside);
         Assert.Throws<IOException>(() => AtomicFile.CreateDirectory(link));
         Assert.Empty(Directory.GetFileSystemEntries(_outside));
-        // Nur die Junction selbst entfernen; das rekursive Aufräumen scheitert sonst an ihr.
+        // Remove only the junction itself; the recursive cleanup would otherwise fail on it.
         Directory.Delete(link);
-        // Positivkontrolle: Ein gewöhnlicher (auch schon vorhandener) Ordner geht.
+        // Positive control: an ordinary (also already existing) folder works.
         var plain = Path.Combine(_dir, "Speicher");
         AtomicFile.CreateDirectory(plain);
         AtomicFile.CreateDirectory(plain);
@@ -93,7 +93,7 @@ public sealed class LinkSafeWriteTests : IDisposable
         Assert.Throws<IOException>(() => RunStore.Create(_dir, "ZZZ QA Kunde", Date));
         Assert.Empty(Directory.GetFileSystemEntries(_outside));
         Directory.Delete(customerDir);
-        // Positivkontrolle: Ohne Junction entsteht der Laufordner.
+        // Positive control: without a junction the run folder is created.
         using var store = RunStore.Create(_dir, "ZZZ QA Kunde", Date);
         Assert.True(Directory.Exists(store.RawDirectory));
     }
@@ -113,11 +113,11 @@ public sealed class LinkSafeWriteTests : IDisposable
 
         Assert.Equal(Outside, File.ReadAllText(wordTarget));
         Assert.Equal(Outside, File.ReadAllText(htmlTarget));
-        // Positivkontrolle: Die Dokumente sind trotzdem im Laufordner geschrieben.
+        // Positive control: the documents are still written to the run folder.
         Assert.Contains("ZZZ QA Kunde", File.ReadAllText(files.Html), StringComparison.Ordinal);
         Assert.Equal("PK", File.ReadAllText(files.Word)[..2]);
         Assert.Empty(Directory.GetFiles(run, "*.tmp"));
-        // Gleiche Schreibzeit, sonst hielte der Laufvergleich ein langsam erzeugtes Word-Dokument für „von Hand bearbeitet“.
+        // Same write time, otherwise the run comparison would take a slowly generated Word document for "edited by hand".
         Assert.Equal(File.GetLastWriteTimeUtc(files.Word), File.GetLastWriteTimeUtc(files.Html));
     }
 
@@ -126,7 +126,7 @@ public sealed class LinkSafeWriteTests : IDisposable
     {
         var path = Path.Combine(_dir, "bericht.docx");
         File.WriteAllText(path, "alt");
-        // Word hält ein geöffnetes Dokument ohne Löschfreigabe.
+        // Word holds an open document without delete sharing.
         using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             var ex = Assert.Throws<IOException>(() => AtomicFile.WriteText(path, "neu"));
@@ -135,7 +135,7 @@ public sealed class LinkSafeWriteTests : IDisposable
         }
         Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
         Assert.Equal("alt", File.ReadAllText(path));
-        // Gegenprobe: geschlossen wird ersetzt.
+        // Counter-check: once closed it is replaced.
         AtomicFile.WriteText(path, "neu");
         Assert.Equal("neu", File.ReadAllText(path));
     }

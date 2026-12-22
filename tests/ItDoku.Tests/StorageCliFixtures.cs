@@ -1,9 +1,9 @@
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Anonymisierte Beispielausgaben der Speicher-CLIs (Dokumentationsadressen, Namen mit „zzzqa“). Nach Herstellerdokumentation
-/// nachgebaut, nicht von echten Systemen mitgeschnitten; die echten Spaltenbreiten und -namen können je Firmware abweichen.
-/// Erzeugt mit einem Skript, damit die Spalten genau übereinander stehen.
+/// Anonymized sample outputs of the storage CLIs (documentation addresses, names with "zzzqa"). Rebuilt after vendor
+/// documentation, not captured from real systems; the real column widths and names may differ by firmware. Generated with a
+/// script so that the columns line up exactly.
 /// </summary>
 internal static class StorageCliFixtures
 {

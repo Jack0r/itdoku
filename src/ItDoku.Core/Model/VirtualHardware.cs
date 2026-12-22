@@ -1,8 +1,8 @@
 namespace ItDoku.Core.Model;
 
 /// <summary>
-/// Erkennung virtueller Maschinen an Hersteller und Modell (WMI Win32_ComputerSystem, Linux DMI). Eine Regel für Windows
-/// und Linux, damit Dokument und Karte dieselbe Antwort geben.
+/// Detection of virtual machines by manufacturer and model (WMI Win32_ComputerSystem, Linux DMI). One rule for Windows and
+/// Linux, so that document and map give the same answer.
 /// </summary>
 public static class VirtualHardware
 {

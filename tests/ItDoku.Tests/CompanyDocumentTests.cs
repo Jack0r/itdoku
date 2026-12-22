@@ -10,7 +10,8 @@ using ItDoku.Report.Compare;
 
 namespace ItDoku.Tests;
 
-/// <summary>Firmenvorlage im Dokument: Word (gültig, Deckblatt, Kopf/Fuß, Farben), HTML (Farben, Maskierung) und der Weg über den ReportWriter.</summary>
+/// <summary>Company template in the document: Word (valid, cover page, header/footer, colors), HTML (colors, escaping) and the
+/// path via the ReportWriter.</summary>
 public sealed partial class CompanyDocumentTests : IDisposable
 {
     private const string Customer = "ZZZ QA Kunde Vorlage";
@@ -24,7 +25,7 @@ public sealed partial class CompanyDocumentTests : IDisposable
         if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
     }
 
-    // ---------- Testdaten ----------
+    // ---------- Test data ----------
 
     private static readonly byte[] FirmLogo = TestImages.Png(60, 24, 227, 0, 122);
     private static readonly byte[] CustomerLogo = TestImages.Png(40, 40, 30, 120, 200);
@@ -91,7 +92,7 @@ public sealed partial class CompanyDocumentTests : IDisposable
         var fills = word.MainDocumentPart!.Document!.Body!.Descendants<Shading>().Select(s => s.Fill?.Value).Distinct().ToList();
         Assert.Equal(["F2F2F2"], fills);
 
-        // Kopfzeile nur mit Kunde, Fußzeile ohne Vermerk, aber mit Seitenzahlen; keine Firmenangaben auf dem Deckblatt.
+        // Header with customer only, footer without notice but with page numbers; no company details on the cover page.
         var header = Assert.Single(word.MainDocumentPart.HeaderParts).Header!.InnerText;
         Assert.Equal(Customer, header);
         var footer = Assert.Single(word.MainDocumentPart.FooterParts).Footer!;
@@ -112,7 +113,7 @@ public sealed partial class CompanyDocumentTests : IDisposable
         var main = word.MainDocumentPart!;
         var body = main.Document!.Body!;
 
-        // Farben in styles.xml und in den Tabellenköpfen; die alten Standardfarben sind weg.
+        // Colors in styles.xml and in the table headers; the old default colors are gone.
         Assert.Equal(colors.Title, StyleColor(word, "Title"));
         Assert.Equal(colors.Title, StyleColor(word, "Heading1"));
         Assert.Equal(colors.Heading, StyleColor(word, "Heading2"));
@@ -123,7 +124,7 @@ public sealed partial class CompanyDocumentTests : IDisposable
         Assert.Equal(colors.Title, h1Border.Color!.Value);
         Assert.Equal([colors.TableHead], body.Descendants<Shading>().Select(s => s.Fill?.Value).Distinct().ToList());
 
-        // Deckblatt: zwei Logos in einer rahmenlosen Tabelle, Firma links (9001), Kunde rechts (9000).
+        // Cover page: two logos in a borderless table, company left (9001), customer right (9000).
         var first = body.ChildElements.First();
         var table = Assert.IsType<Table>(first);
         var cells = table.Descendants<TableCell>().ToList();
@@ -136,7 +137,7 @@ public sealed partial class CompanyDocumentTests : IDisposable
             b => Assert.Equal(BorderValues.None, ((BorderType)b).Val!.Value));
         Assert.Equal(2, main.ImageParts.Count(p => p.ContentType == "image/png"));
 
-        // Firmenangaben auf dem Deckblatt, Anschrift zeilenweise.
+        // Company details on the cover page, address line by line.
         var texts = body.Descendants<Paragraph>().Select(p => p.InnerText).ToList();
         Assert.Contains("ZZZ QA Systemhaus GmbH", texts);
         Assert.Contains("Musterweg 1", texts);
@@ -145,12 +146,12 @@ public sealed partial class CompanyDocumentTests : IDisposable
         Assert.Contains("E-Mail: kontakt@example.invalid", texts);
         Assert.Contains("https://systemhaus.example.invalid", texts);
 
-        // Inhaltsverzeichnis beginnt per PageBreakBefore auf Seite 2; kein zusätzlicher Umbruch-Absatz (sonst eine leere Seite).
+        // Table of contents starts on page 2 via PageBreakBefore; no additional break paragraph (otherwise an empty page).
         var toc = body.Descendants<Paragraph>().First(p => p.Descendants<FieldCode>().Any(c => c.Text.Contains("TOC", StringComparison.Ordinal)));
         Assert.NotNull(toc.ParagraphProperties?.GetFirstChild<PageBreakBefore>());
         Assert.DoesNotContain(body.Descendants<Break>(), b => b.Type?.Value == BreakValues.Page);
 
-        // Kopf- und Fußzeile, Deckblatt ohne beides.
+        // Header and footer, cover page without both.
         var section = body.Elements<SectionProperties>().Single();
         Assert.NotNull(section.GetFirstChild<TitlePage>());
         var header = Assert.Single(main.HeaderParts);
@@ -180,7 +181,7 @@ public sealed partial class CompanyDocumentTests : IDisposable
             Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors.Take(6)));
             var first = Assert.IsType<Paragraph>(word.MainDocumentPart!.Document!.Body!.ChildElements.First());
             Assert.Equal(9001U, first.Descendants<DocumentFormat.OpenXml.Drawing.Wordprocessing.DocProperties>().Single().Id!.Value);
-            // Nur Name, keine Farbe: Farben wie bisher.
+            // Name only, no color: colors as before.
             Assert.Equal("1F3864", StyleColor(word, "Title"));
         }
     }
@@ -198,7 +199,7 @@ public sealed partial class CompanyDocumentTests : IDisposable
         Assert.DoesNotContain('\u0007', word.MainDocumentPart.FooterParts.Single().Footer!.InnerText);
     }
 
-    // ---------- Kompakt (Änderungsbericht) ----------
+    // ---------- Compact (change report) ----------
 
     private static bool HasToc(Body body) =>
         body.Descendants<FieldCode>().Any(c => c.Text.Contains("TOC", StringComparison.Ordinal));
@@ -228,10 +229,10 @@ public sealed partial class CompanyDocumentTests : IDisposable
         Assert.False(HasCoverSpacing(body));
         Assert.False(Heading1BreaksPage(word));
         Assert.DoesNotContain(body.Descendants<ParagraphStyleId>(), s => s.Val == "CoverCompany" || s.Val == "CoverDetail");
-        // Ohne Inhaltsverzeichnis keine Rückfrage „Felder aktualisieren“ beim Öffnen.
+        // Without a table of contents no "update fields" prompt on opening.
         Assert.Null(main.DocumentSettingsPart!.Settings!.GetFirstChild<UpdateFieldsOnOpen>());
 
-        // Titel, Kunde und Stand stehen oben; Kopf- und Fußzeile (mit Vermerk) und Farben wie im Hauptdokument.
+        // Title, customer and date are at the top; header and footer (with notice) and colors as in the main document.
         var first = Assert.IsType<Paragraph>(body.ChildElements.First());
         Assert.Equal("Title", first.ParagraphProperties?.ParagraphStyleId?.Val?.Value);
         Assert.Equal(doc.Title, first.InnerText);
@@ -244,14 +245,14 @@ public sealed partial class CompanyDocumentTests : IDisposable
         Assert.StartsWith("Vertraulich – nur für ZZZ QA", footer.Footer!.InnerText, StringComparison.Ordinal);
         Assert.Equal(style.Colors.Title, StyleColor(word, "Title"));
         Assert.Equal(style.Colors.Title, StyleColor(word, "Heading1"));
-        // Kapitel gibt es weiterhin (nur ohne Seitenumbruch).
+        // Chapters still exist (only without page breaks).
         Assert.Contains(body.Descendants<ParagraphStyleId>(), s => s.Val == "Heading1");
     }
 
     [Fact]
     public void Not_compact_word_keeps_cover_toc_and_page_breaks()
     {
-        // Gegenprobe zum kompakten Dokument: dasselbe Modell ohne Compact (Standard) wie bisher.
+        // Counter-check to the compact document: the same model without Compact (default) as before.
         var doc = Doc(new DocumentStyle(Full(), FirmLogo), CustomerLogo);
         Assert.False(doc.Compact);
         using var word = Open(Word(doc));
@@ -265,7 +266,7 @@ public sealed partial class CompanyDocumentTests : IDisposable
         Assert.Contains(body.Descendants<ParagraphStyleId>(), s => s.Val == "CoverCompany");
         Assert.True(word.MainDocumentPart!.DocumentSettingsPart!.Settings!.GetFirstChild<UpdateFieldsOnOpen>()!.Val!.Value);
 
-        // Auch ohne Vorlage: kompakt gültig und ohne Deckblatt, nicht kompakt mit.
+        // Even without a template: compact is valid and without cover page, not compact has one.
         var plain = Doc();
         plain.Compact = true;
         using (var compact = Open(Word(plain)))
@@ -292,13 +293,13 @@ public sealed partial class CompanyDocumentTests : IDisposable
         Assert.Contains($"--accent:#{c.HtmlAccent}", html, StringComparison.Ordinal);
         Assert.Contains($"--head:#{c.TableHead}", html, StringComparison.Ordinal);
 
-        // Gegenprobe ohne Farbe: keine Überschreibung, keine der Akzentfarben.
+        // Counter-check without color: no override, none of the accent colors.
         var plain = HtmlRenderer.Render(Doc());
         Assert.DoesNotContain(c.Title, plain, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(":root { --title:", plain, StringComparison.Ordinal);
         Assert.DoesNotContain("--title:#", plain, StringComparison.Ordinal);
         Assert.Equal(1, Regex.Count(plain, ":root"));
-        // Ohne Vorlage folgen Überschriften und Linie der Textfarbe wie vor der Firmenvorlage.
+        // Without a template, headings and rule follow the text color as before the company template.
         Assert.Contains("--title:var(--fg); --heading:var(--fg); --rule:var(--fg)", plain, StringComparison.Ordinal);
     }
 
@@ -312,28 +313,28 @@ public sealed partial class CompanyDocumentTests : IDisposable
         company.Name = "<b>ZZZ QA & Co</b>";
         company.Address = "Zeile <1>\nZeile \"2\"";
         var doc = Doc(new DocumentStyle(company, FirmLogo), CustomerLogo);
-        Assert.Empty(doc.Figures()); // sonst stünde das Kartenskript legitim im Dokument
+        Assert.Empty(doc.Figures()); // otherwise the map script would legitimately be in the document
         var raw = HtmlRenderer.Render(doc);
 
-        // Im Rohtext: genau ein </style>, kein Skript, kein ungeschütztes Markup der Angaben.
+        // In the raw text: exactly one </style>, no script, no unescaped markup from the details.
         Assert.Equal(1, Regex.Count(raw, "</style>", RegexOptions.IgnoreCase));
         Assert.DoesNotContain("<script", raw, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("<b>", raw, StringComparison.Ordinal);
         Assert.DoesNotContain("<1>", raw, StringComparison.Ordinal);
-        // Im Stilblock als CSS-Escape (\3C für „<“, \22 für „"“).
+        // In the style block as a CSS escape (\3C for "<", \22 for '"').
         var css = raw[..raw.IndexOf("</style>", StringComparison.Ordinal)];
         Assert.Contains("@bottom-left", css, StringComparison.Ordinal);
         Assert.Contains("\\3C ", css, StringComparison.Ordinal);
         Assert.Contains("\\22 ", css, StringComparison.Ordinal);
         Assert.DoesNotContain("alert(", css, StringComparison.Ordinal);
 
-        // Positivkontrolle: dekodiert stehen die Texte sichtbar im Dokument.
+        // Positive control: decoded, the texts are visibly in the document.
         var decoded = WebUtility.HtmlDecode(raw);
         Assert.Contains("<b>ZZZ QA & Co</b>", decoded, StringComparison.Ordinal);
         Assert.Contains("Zeile <1>", decoded, StringComparison.Ordinal);
         var footer = Regex.Match(raw, "<footer class=\"doc\">(.*?)</footer>").Groups[1].Value;
         Assert.Equal(Hostile + " · <b>ZZZ QA & Co</b>", WebUtility.HtmlDecode(footer));
-        // Logos: Firma mit eigener Klasse, Kunde wie bisher.
+        // Logos: company with its own class, customer as before.
         Assert.Contains("class=\"logo company\" alt=\"Firmenlogo\"", raw, StringComparison.Ordinal);
         Assert.Contains("class=\"logo\" alt=\"Logo\"", raw, StringComparison.Ordinal);
     }
@@ -355,7 +356,7 @@ public sealed partial class CompanyDocumentTests : IDisposable
         Assert.DoesNotContain("<footer class=\"doc\">", raw, StringComparison.Ordinal);
         Assert.DoesNotContain("<div class=\"company\">", raw, StringComparison.Ordinal);
         Assert.DoesNotContain("@bottom-left", raw, StringComparison.Ordinal);
-        // Gegenprobe: Seitenzahl beim Druck gibt es immer.
+        // Counter-check: a page number when printing always exists.
         Assert.Contains("counter(pages)", raw, StringComparison.Ordinal);
     }
 }

@@ -1,15 +1,15 @@
-# ITDoku: Veeam Backup & Replication lesen (nur lesend, nur Get-VBR*-Befehle).
-# Laeuft auf dem VBR-Server in Windows PowerShell 5.1 (Remoting-Endpunkt Microsoft.PowerShell).
-# Ausgabe: ein JSON-Objekt im Modell von VeeamModel.cs. Jeder Teil ist einzeln abgesichert:
-# Scheitert einer, steht er als null im Ergebnis und als Warnung im Bericht.
+# ITDoku: read Veeam Backup & Replication (read-only, only Get-VBR* commands).
+# Runs on the VBR server in Windows PowerShell 5.1 (remoting endpoint Microsoft.PowerShell).
+# Output: one JSON object in the model of VeeamModel.cs. Each part is guarded separately:
+# if one fails, it is null in the result and a warning in the report.
 $ErrorActionPreference = 'Stop'
 
 function ConvertTo-IsoTime($Value) {
     if ($null -eq $Value) { return $null }
     try {
-        # Text kommt im Format des Servers (z. B. 28.11.2026 21:00:00); [datetime]'...' liest nur das invariante Format.
+        # Text comes in the format of the server (e.g. 28.11.2026 21:00:00); [datetime]'...' only reads the invariant format.
         if ($Value -is [string]) { $d = [datetime]::Parse($Value, (Get-Culture)) } else { $d = [datetime]$Value }
-        # Veeam meldet "nie" als 01.01.1900 oder DateTime.MinValue.
+        # Veeam reports "never" as 1900-01-01 or DateTime.MinValue.
         if ($d.Year -lt 1971) { return $null }
         return $d.ToUniversalTime().ToString('o')
     } catch {
@@ -17,8 +17,8 @@ function ConvertTo-IsoTime($Value) {
     }
 }
 
-# Zahlen und Texte ausdruecklich umwandeln: Liefert eine Version statt eines Werts ein Objekt, soll nicht dessen
-# ganzer Objektbaum uebertragen werden. Fehlt der Wert, bleibt er leer (nicht 0, nicht "").
+# Convert numbers and texts explicitly: if a version returns an object instead of a value, its whole object tree
+# must not be transferred. A missing value stays empty (not 0, not "").
 function ConvertTo-Number($Value) {
     if ($null -eq $Value) { return $null }
     try { return [long]$Value } catch { return $null }
@@ -38,7 +38,7 @@ if (-not (Get-Command Get-VBRJob -ErrorAction SilentlyContinue)) {
     try {
         Import-Module Veeam.Backup.PowerShell -DisableNameChecking -WarningAction SilentlyContinue
     } catch {
-        [pscustomobject]@{ error = 'Veeam-PowerShell-Modul nicht gefunden (Veeam B&R v11 oder v12 auf diesem Server?): ' + $_.Exception.Message } | ConvertTo-Json -Compress
+        [pscustomobject]@{ error = 'Veeam PowerShell module not found (Veeam B&R v11 or v12 on this server?): ' + $_.Exception.Message } | ConvertTo-Json -Compress
         return
     }
 }
@@ -68,7 +68,7 @@ try {
         instancesUsed     = (ConvertTo-Number $l.InstanceLicenseSummary.UsedInstancesNumber)
     }
 } catch {
-    Write-Warning ('Lizenz: ' + $_.Exception.Message)
+    Write-Warning ('License: ' + $_.Exception.Message)
 }
 
 $jobs = $null
@@ -127,8 +127,8 @@ try {
             $capacity = (ConvertTo-Number $c.CachedTotalSpace.InBytes)
             $free = (ConvertTo-Number $c.CachedFreeSpace.InBytes)
         } catch { }
-        # Wo die Unveraenderbarkeit steht, haengt von Art und Version ab: alle Eigenschaften mit "Immutab" im Namen,
-        # ausser Faehigkeiten ("...Supported", "Can..."): die sagen nicht, dass sie eingeschaltet ist.
+        # Where immutability is stored depends on type and version: all properties with "Immutab" in their name,
+        # except capabilities ("...Supported", "Can..."): they do not say that it is turned on.
         $immutable = $false
         $days = $null
         foreach ($p in $r.PSObject.Properties) {
@@ -175,7 +175,7 @@ try {
         [ordered]@{ name = [string]$_.Name; type = [string]$_.Type; description = [string]$_.Description; status = $status }
     })
 } catch {
-    Write-Warning ('Verwaltete Server: ' + $_.Exception.Message)
+    Write-Warning ('Managed servers: ' + $_.Exception.Message)
 }
 
 $configBackup = $null
@@ -189,14 +189,14 @@ try {
         enabled       = (ConvertTo-Bool $cb.Enabled)
         repository    = (ConvertTo-Text $target)
         restorePoints = (ConvertTo-Number $cb.RestorePointsToKeep)
-        # VBRConfigurationBackupJob nennt laut Veeam-Referenz keinen Zeitpunkt der letzten erfolgreichen Sicherung;
-        # bekannt ist er nur ueber die REST-API (dort lastSuccessfulBackup). Bewusst leer statt geraten.
+        # According to the Veeam reference, VBRConfigurationBackupJob does not give the time of the last successful backup;
+        # it is only known through the REST API (lastSuccessfulBackup there). Deliberately empty instead of guessed.
         lastSuccess   = $null
         lastResult    = (ConvertTo-Text $cb.LastResult)
         encrypted     = $encrypted
     }
 } catch {
-    Write-Warning ('Konfigurations-Backup: ' + $_.Exception.Message)
+    Write-Warning ('Configuration backup: ' + $_.Exception.Message)
 }
 
 [ordered]@{

@@ -8,9 +8,9 @@ using ItDoku.Transports.Http;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Wächter der WLAN-Controller-APIs (UniFi): Erlaubt sind nur die Lesepfade der Freigabeliste, Anmelden mit genau Benutzer und
-/// Kennwort und Abmelden. Jede gesperrte Form muss abgewiesen werden, bevor etwas beim Gerät ankommt; die erlaubten Formen gehen
-/// durch (Positivkontrolle).
+/// Guard of the Wi-Fi controller APIs (UniFi): only the read paths of the allow list, logon with exactly user and password and
+/// logout are permitted. Every blocked form must be refused before anything reaches the device; the allowed forms go through
+/// (positive control).
 /// </summary>
 public sealed class WlanApiTests
 {
@@ -45,7 +45,7 @@ public sealed class WlanApiTests
     public async Task Reads_on_the_list_pass(string path) => Assert.Null(await Check(HttpMethod.Get, path));
 
     [Theory]
-    // Einzelansicht einer SSID: enthält die Passphrase.
+    // Detail view of an SSID: contains the passphrase.
     [InlineData("/proxy/network/integration/v1/sites/" + Site + "/wifi/broadcasts/" + Id)]
     [InlineData("/proxy/network/integration/v1/sites/" + Site + "/clients")]
     [InlineData("/proxy/network/integration/v1/sites/" + Site + "/hotspot/vouchers")]
@@ -55,7 +55,7 @@ public sealed class WlanApiTests
     [InlineData("/proxy/network/integration/v1/sites/" + Site + "/devices?limit=500")]
     [InlineData("/proxy/network/integration/v1/sites/" + Site + "/devices?offset=0&offset=1")]
     [InlineData("/proxy/network/integration/v1/sites/" + Site + "/devices?limit=-1")]
-    [InlineData("/proxy/network/integration/v1/sites/default/devices")] // keine UUID
+    [InlineData("/proxy/network/integration/v1/sites/default/devices")] // not a UUID
     [InlineData("/proxy/network/integration/v1/sites/" + Site + "/devices/" + Id + "/x")]
     [InlineData("/proxy/network/integration/v2/sites")]
     [InlineData("/api/s/default/stat/sta")] // Clients
@@ -113,7 +113,7 @@ public sealed class WlanApiTests
         Assert.Empty(server.Requests);
         Assert.Equal(5, audit.Entries.Count(e => e.Outcome == "blockiert"));
 
-        // Positivkontrolle: eine Leseanfrage der Liste geht hinaus.
+        // Positive control: a read request from the list goes out.
         (await http.SendAsync(new HttpRequestMessage(HttpMethod.Get, new Uri(baseUri, "api/self/sites")), Ct)).Dispose();
         Assert.Single(server.Requests);
     }
@@ -129,12 +129,12 @@ public sealed class WlanApiTests
             {
                 discovery.SetWlanHeader(name, value);
                 await Assert.ThrowsAsync<ReadOnlyViolationException>(() => discovery.GetAsync(new Uri(server.BaseUri, "status"), Ct));
-                // Auch die Erkennung ohne Zugangsdaten verweigert eine Instanz, die einen solchen Header trägt.
+                // Detection without credentials also refuses an instance that carries such a header.
                 await Assert.ThrowsAsync<InvalidOperationException>(() => discovery.ProbeAsync(new Uri(server.BaseUri, "status"), Ct));
             }
         }
         Assert.Empty(server.Requests);
-        // Positivkontrolle: mit geprüften Zertifikaten geht derselbe Header hinaus.
+        // Positive control: with verified certificates the same header goes out.
         using var checkedHttp = new SafeHttp(settings, HttpWritePolicy.ForWlan(WlanApiKind.UniFi));
         checkedHttp.SetWlanHeader("X-API-KEY", "zzzqa");
         (await checkedHttp.GetAsync(new Uri(server.BaseUri, "status"), Ct)).Dispose();
@@ -172,7 +172,7 @@ public sealed class WlanApiTests
     public async Task Omada_reads_on_the_list_pass(string path) => Assert.Null(await CheckOmada(HttpMethod.Get, path));
 
     [Theory]
-    // Einzelansicht einer SSID: enthält das WLAN-Kennwort (pskSetting.securityKey).
+    // Detail view of an SSID: contains the Wi-Fi password (pskSetting.securityKey).
     [InlineData("/openapi/v1/" + Oid + "/sites/" + Osite + "/wireless-network/ssids/s1")]
     [InlineData("/openapi/v1/" + Oid + "/sites/" + Osite + "/wireless-network/wlans/" + Owlan + "/ssids/s1")]
     [InlineData("/openapi/v1/" + Oid + "/sites/" + Osite + "/clients?page=1&pageSize=10")]
@@ -234,7 +234,7 @@ public sealed class WlanApiTests
             await Assert.ThrowsAsync<ReadOnlyViolationException>(() => http.SendAsync(new HttpRequestMessage(method, new Uri(server.BaseUri, path)), Ct));
         Assert.Empty(server.Requests);
         Assert.Equal(5, audit.Entries.Count(e => e.Outcome == "blockiert"));
-        // Positivkontrolle: eine Leseanfrage der Liste geht hinaus.
+        // Positive control: a read request from the list goes out.
         (await http.SendAsync(new HttpRequestMessage(HttpMethod.Get, new Uri(server.BaseUri, $"openapi/v1/{Oid}/sites?page=1&pageSize=1000")), Ct)).Dispose();
         Assert.Single(server.Requests);
     }
@@ -258,7 +258,7 @@ public sealed class WlanApiTests
             await Assert.ThrowsAsync<ReadOnlyViolationException>(() => discovery.GetAsync(new Uri(server.BaseUri, "api/info"), Ct));
         }
         Assert.Empty(server.Requests);
-        // Positivkontrolle: mit geprüften Zertifikaten geht der Header hinaus, unverändert.
+        // Positive control: with verified certificates the header goes out, unchanged.
         using var checkedHttp = new SafeHttp(settings, HttpWritePolicy.ForWlan(WlanApiKind.Omada));
         checkedHttp.SetWlanAuthorization("AccessToken=AT-zzzqa");
         (await checkedHttp.GetAsync(new Uri(server.BaseUri, "api/info"), Ct)).Dispose();
@@ -286,7 +286,7 @@ public sealed class WlanApiTests
         Assert.NotNull(await CheckOmada(HttpMethod.Patch, token, ok));
         Assert.NotNull(await CheckOmada(HttpMethod.Head, "/openapi/v1/" + Oid + "/sites"));
         Assert.NotNull(await CheckOmada(HttpMethod.Post, token, """{"omadacId":"x","omadacId":"y","client_id":"a","client_secret":"b"}"""));
-        // Positivkontrolle: dasselbe als POST bzw. GET geht.
+        // Positive control: the same as POST or GET works.
         Assert.Null(await CheckOmada(HttpMethod.Post, token, ok));
         Assert.Null(await CheckOmada(HttpMethod.Get, "/openapi/v1/" + Oid + "/sites"));
     }
@@ -300,7 +300,7 @@ public sealed class WlanApiTests
     public void Omada_authorization_header_rejects_line_breaks_and_other_forms(string value)
     {
         Assert.False(WlanApiPolicy.IsOmadaAuthorization(value));
-        // Gegenprobe: die beiden erlaubten Formen.
+        // Counter-check: the two allowed forms.
         Assert.True(WlanApiPolicy.IsOmadaAuthorization("Bearer AK-zzzqa"));
         Assert.True(WlanApiPolicy.IsOmadaAuthorization("AccessToken=AT-zzzqa"));
     }

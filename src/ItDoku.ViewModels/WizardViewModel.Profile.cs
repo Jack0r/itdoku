@@ -8,19 +8,19 @@ using ItDoku.Core.Model;
 namespace ItDoku.ViewModels;
 
 /// <summary>
-/// Kundenprofil (kunde.json im Kundenordner): Projektangaben laden, beim Laufstart speichern, frühere Läufe wiederfinden.
-/// Geladen wird nur auf Knopfdruck, damit nichts Eingetipptes überschrieben wird; Kennwörter stehen nie im Profil.
+/// Customer profile (customer.json in the customer folder): load project details, save at run start, find earlier runs again.
+/// Loading only at the press of a button so that nothing typed is overwritten; passwords are never in the profile.
 /// </summary>
 public sealed partial class WizardViewModel
 {
     private readonly ICustomerProfiles _profiles;
     private CustomerProfile? _profile;
-    /// <summary>Ausgabeordner und Kunde, zu denen <see cref="_profile"/> gehört.</summary>
+    /// <summary>Output folder and customer that <see cref="_profile"/> belongs to.</summary>
     private (string Output, string Customer)? _profileKey;
     private int _customerListGeneration;
     private int _profileRunsGeneration;
 
-    /// <summary>Kunden mit Profil im Ausgabeordner (Auswahl im Feld „Kunde“).</summary>
+    /// <summary>Customers with a profile in the output folder (selection in the "Customer" field).</summary>
     public ObservableCollection<string> KnownCustomers { get; } = [];
     public ObservableCollection<ProfileRunItem> ProfileRuns { get; } = [];
     public ObservableCollection<string> RunLocations { get; } = [];
@@ -29,14 +29,14 @@ public sealed partial class WizardViewModel
     public bool HasProfile => _profile is not null;
     public bool HasSavedCredentials => SavedCredentials.Count > 0;
 
-    /// <summary>Meldung zum Profil in Schritt 1 (geladen, nicht lesbar, Pfad korrigiert …).</summary>
+    /// <summary>Message about the profile in step 1 (loaded, not readable, path corrected …).</summary>
     [ObservableProperty] public partial string ProfileStatus { get; set; } = "";
-    /// <summary>Was beim Laufstart ins Profil ging (Ergebnis-Schritt).</summary>
+    /// <summary>What went into the profile at run start (Result step).</summary>
     [ObservableProperty] public partial string ProfileSaveNote { get; set; } = "";
-    /// <summary>Hinweis nach dem Übernehmen einer Vorlage im Zugangsdaten-Bereich.</summary>
+    /// <summary>Hint after applying a template in the credentials area.</summary>
     [ObservableProperty] public partial string CredentialTemplateNote { get; set; } = "";
 
-    // ---------- Kundenliste und Laden ----------
+    // ---------- Customer list and loading ----------
 
     [RelayCommand]
     private async Task RefreshCustomersAsync()
@@ -46,16 +46,16 @@ public sealed partial class WizardViewModel
         IReadOnlyList<string> names;
         try
         {
-            // Nicht bei jedem Tastendruck eine Freigabe ansprechen (Anmeldung, auch mit halb getipptem Namen); laden geht per Knopf.
+            // Do not contact a share on every keystroke (logon, even with a half-typed name); loading works via the button.
             names = output.Length == 0 || !LocalPaths.IsLocal(output) ? [] : await Task.Run(() => _profiles.Customers(output));
         }
         catch (Exception ex) when (IsFileProblem(ex))
         {
             names = [];
         }
-        // Inzwischen anderer Ausgabeordner: Die ältere Antwort darf die neuere nicht überschreiben.
+        // Different output folder in the meantime: the older answer must not overwrite the newer one.
         if (generation != _customerListGeneration || KnownCustomers.SequenceEqual(names)) return;
-        // Die editierbare Auswahl leert ihren Text, wenn das gewählte Element verschwindet: Kunde danach wiederherstellen.
+        // The editable selection clears its text when the selected item disappears: restore the customer afterwards.
         var customer = Customer;
         KnownCustomers.Clear();
         foreach (var name in names) KnownCustomers.Add(name);
@@ -69,7 +69,7 @@ public sealed partial class WizardViewModel
         var output = OutputDirectory.Trim();
         if (customer.Length == 0 || output.Length == 0)
         {
-            ProfileStatus = "Zuerst Kunde und Ausgabeordner angeben.";
+            ProfileStatus = Tr("Enter customer and output folder first.");
             return;
         }
         CustomerProfile? profile;
@@ -79,44 +79,47 @@ public sealed partial class WizardViewModel
         }
         catch (Exception ex) when (IsFileProblem(ex))
         {
-            ProfileStatus = "Kundenprofil nicht lesbar: " + ex.Message;
+            ProfileStatus = Tr($"Customer profile not readable: {ex.Message}");
             return;
         }
         if (!IsCurrent(output, customer)) return;
         if (profile is null)
         {
-            ProfileStatus = "Für diesen Kunden gibt es noch kein Profil. Es wird beim Start des ersten Laufs angelegt.";
+            ProfileStatus = Tr("There is no profile for this customer yet. It is created when the first run starts.");
             return;
         }
+        // The document should be comparable with the earlier runs of this customer.
+        SelectLanguage(profile.Language);
         ApplyProfile(profile);
         SetProfile(profile, output, customer);
-        ProfileStatus = (profile.Saved is { } saved ? $"Profil geladen (gespeichert am {saved.ToLocalTime():dd.MM.yyyy HH:mm}). " : "Profil geladen. ")
-                        + LoadedSummary(profile) + " Kennwörter und Schlüssel bitte im Schritt Geräte neu eingeben.";
-        // Was unter „Erweitert“ übernommen wurde, soll sichtbar sein (Plattformen bestimmen, wohin Zugangsdaten gehen).
+        ProfileStatus = Tr($"{(profile.Saved is { } saved ? Tr($"Profile loaded (saved on {saved.ToLocalTime().ToString(Texts.DateTimeFormat, Texts.Culture)}). ") : Tr("Profile loaded. ")) + LoadedSummary(profile)} "
+                           + $"Re-enter passwords and keys in the Devices step.");
+        // What was applied under "Advanced" should be visible (platforms determine where credentials go).
         if (profile.NetworkDevices.Count > 0) AdvancedExpanded = true;
         await ReloadProfileRunsAsync();
     }
 
-    /// <summary>„Erweitert“ in Schritt 1 aufgeklappt.</summary>
+    /// <summary>"Advanced" expanded in step 1.</summary>
     [ObservableProperty] public partial bool AdvancedExpanded { get; set; }
 
-    /// <summary>Was übernommen wurde, in Zahlen: Eine Zeile weit unten in einer langen Liste fiele sonst kaum auf.</summary>
+    /// <summary>What was applied, in numbers: a row far down in a long list would otherwise hardly be noticed.</summary>
     private static string LoadedSummary(CustomerProfile p)
     {
-        var parts = new List<string> { Count(p.Ranges.Count, "Zielbereich", "Zielbereiche"), Count(p.Exclusions.Count, "Ausnahme", "Ausnahmen") };
-        if (p.ManualTargets.Count > 0) parts.Add(Count(p.ManualTargets.Count, "System von Hand", "Systeme von Hand"));
-        if (p.NetworkDevices.Count > 0) parts.Add(Count(p.NetworkDevices.Count, "Eintrag unter „Erweitert“", "Einträge unter „Erweitert“"));
-        if (p.DnsServers.Count > 0) parts.Add(Count(p.DnsServers.Count, "DNS-Server", "DNS-Server"));
-        var text = "Übernommen: " + string.Join(", ", parts) + ".";
+        var parts = new List<string> { Count(p.Ranges.Count, Tr("target range"), Tr("Target ranges")), Count(p.Exclusions.Count, Tr("exclusion"), Tr("Exclusions")) };
+        if (p.ManualTargets.Count > 0) parts.Add(Count(p.ManualTargets.Count, Tr("manually added system"), Tr("Manually added systems")));
+        if (p.NetworkDevices.Count > 0) parts.Add(Count(p.NetworkDevices.Count, Tr("entry under \"Advanced\""), Tr("entries under \"Advanced\"")));
+        if (p.DnsServers.Count > 0) parts.Add(Count(p.DnsServers.Count, Tr("DNS server"), Tr("DNS server")));
+        var text = Tr($"Applied: {string.Join(", ", parts)}.");
         var suggested = new List<string>();
-        if (p.DevicePlatforms.Count > 0) suggested.Add(Count(p.DevicePlatforms.Count, "Plattform", "Plattformen"));
-        if (p.Deselected.Count > 0) suggested.Add(Count(p.Deselected.Count, "Abwahl", "Abwahlen"));
-        return suggested.Count == 0 ? text : text + $" Im Schritt Geräte vorgeschlagen und dort gekennzeichnet: {string.Join(", ", suggested)}.";
+        if (p.DevicePlatforms.Count > 0) suggested.Add(Count(p.DevicePlatforms.Count, Tr("Platform"), Tr("Platforms")));
+        if (p.Deselected.Count > 0) suggested.Add(Count(p.Deselected.Count, Tr("deselection"), Tr("deselections")));
+        return suggested.Count == 0 ? text : Tr($"{text} Suggested in the Devices step and marked there: "
+                                                + $"{string.Join(", ", suggested)}.");
     }
 
     private static string Count(int n, string one, string many) => $"{n} {(n == 1 ? one : many)}";
 
-    /// <summary>Projektangaben aus dem Profil; SNMP-Mitschnitt und sudo bleiben, wie sie sind (gelten nur je Lauf).</summary>
+    /// <summary>Project details from the profile; SNMP capture and sudo stay as they are (apply only per run).</summary>
     private void ApplyProfile(CustomerProfile p)
     {
         RangesText = string.Join(Environment.NewLine, p.Ranges);
@@ -140,7 +143,7 @@ public sealed partial class WizardViewModel
         _profileKey = (output, customer);
         SavedCredentials.Clear();
         foreach (var c in profile.Credentials) SavedCredentials.Add(new SavedCredentialItem(c));
-        // Ein offener Tresor bleibt offen: Seine Fassung der Vorlage (mit Geheimnis) gilt weiter.
+        // An open vault stays open: its version of the template (with secret) continues to apply.
         foreach (var e in _vaultEntries.Values) ShowAsTemplate(e.Credential, inVault: true);
         RunLocations.Clear();
         foreach (var l in profile.RunLocations) RunLocations.Add(l);
@@ -148,7 +151,7 @@ public sealed partial class WizardViewModel
         OnPropertyChanged(nameof(HasSavedCredentials));
     }
 
-    /// <summary>Kunde oder Ausgabeordner geändert: Das geladene Profil gehört nicht mehr dazu.</summary>
+    /// <summary>Customer or output folder changed: the loaded profile no longer belongs to it.</summary>
     private void ForgetProfileIfOther()
     {
         if (_profile is null || IsCurrent(_profileKey!.Value.Output, _profileKey.Value.Customer)) return;
@@ -158,7 +161,7 @@ public sealed partial class WizardViewModel
         ProfileRuns.Clear();
         RunLocations.Clear();
         CredentialTemplateNote = "";
-        ProfileStatus = "Kunde oder Ausgabeordner geändert: Profil bei Bedarf neu laden.";
+        ProfileStatus = Tr("Customer or output folder changed: reload the profile if needed.");
         OnPropertyChanged(nameof(HasProfile));
         OnPropertyChanged(nameof(HasSavedCredentials));
     }
@@ -167,13 +170,13 @@ public sealed partial class WizardViewModel
         string.Equals(output, OutputDirectory.Trim(), StringComparison.OrdinalIgnoreCase)
         && string.Equals(customer, Customer.Trim(), StringComparison.OrdinalIgnoreCase);
 
-    // ---------- Geräteliste: Vorschläge aus dem Profil ----------
+    // ---------- Device list: suggestions from the profile ----------
 
     /// <summary>
-    /// Für eine neue Zeile: Plattform und Abwahl aus dem letzten Lauf übernehmen, Geräte markieren, die das Profil nicht kennt.
-    /// Die Abwahl ist ein Vorschlag wie eine Entscheidung des Technikers: Die automatische Auswahl ändert sie nicht.
+    /// For a new row: take over platform and deselection from the last run, mark devices the profile does not know.
+    /// The deselection is a suggestion like a decision of the technician: automatic selection does not change it.
     /// </summary>
-    /// <param name="manual">Von Hand eingetragen: Diese ausdrückliche Wahl hebt eine Abwahl aus dem Profil nicht auf.</param>
+    /// <param name="manual">Entered by hand: this explicit choice does not lift a deselection from the profile.</param>
     private void ApplyProfileTo(TargetItem item, bool manual)
     {
         if (_profile is null) return;
@@ -183,26 +186,26 @@ public sealed partial class WizardViewModel
             && PlatformOption.Options.FirstOrDefault(o => string.Equals(o.Id, saved.Platform, StringComparison.OrdinalIgnoreCase)) is { } option)
         {
             item.Platform = option;
-            notes.Add("Plattform aus Profil");
+            notes.Add(Tr("Platform from profile"));
         }
         if (!manual && _profile.Deselected.Any(a => DeviceList.SameAddress(a, item.Address)))
         {
             item.Suggest(false);
-            notes.Add("abgewählt laut Profil");
+            notes.Add(Tr("deselected according to profile"));
         }
-        // Ohne bekannte Liste (erstes Profil) wäre sonst alles „neu“.
+        // Without a known list (first profile) everything would otherwise be "new".
         item.IsNew = _profile.KnownTargets.Count > 0 && !_profile.KnownTargets.Any(a => DeviceList.SameAddress(a, item.Address));
-        if (item.IsNew) notes.Insert(0, "neu");
-        // Vorschläge sichtbar machen: Sie wirken sonst still (Plattform bestimmt, wohin Zugangsdaten gehen).
+        if (item.IsNew) notes.Insert(0, Tr("new"));
+        // Make suggestions visible: otherwise they act silently (platform determines where credentials go).
         item.ProfileNote = string.Join(", ", notes);
     }
 
-    // ---------- Zugangsdaten: Vorlagen ----------
+    // ---------- Credentials: templates ----------
 
     /// <summary>
-    /// Füllt das Formular mit einer Vorlage aus dem Profil; das Kennwort gibt der Techniker ein und fügt wie gewohnt hinzu.
-    /// Eine Vorlage nur für bestimmte Geräte wird nicht still wieder an dieselben Adressen gebunden: Inzwischen kann dort
-    /// ein anderes Gerät stehen. „Nur markierte Geräte“ ist dann vorgewählt, markieren muss der Techniker selbst.
+    /// Fills the form with a template from the profile; the technician enters the password and adds it as usual.
+    /// A template only for certain devices is not silently bound to the same addresses again: a different device may be there
+    /// by now. "Marked devices only" is then preselected, the technician has to mark them.
     /// </summary>
     [RelayCommand]
     private void ApplySavedCredential(SavedCredentialItem? item)
@@ -230,32 +233,34 @@ public sealed partial class WizardViewModel
         if (TryApplyFromVault(item)) return;
         var secret = c.Kind switch
         {
-            CredentialKind.SnmpCommunity => "die Community",
-            CredentialKind.ApiKey => "den API-Schlüssel",
-            CredentialKind.ApiToken => "das Secret",
-            CredentialKind.SnmpV3 => "die Passphrasen",
-            CredentialKind.SshKey => c.Purpose == CredentialPurpose.Network ? "die Passphrase (falls nötig) und gegebenenfalls das enable-Kennwort" : "die Passphrase (falls nötig)",
-            _ when c.Purpose == CredentialPurpose.Network => "das Kennwort und gegebenenfalls das enable-Kennwort",
-            _ => "das Kennwort",
+            CredentialKind.SnmpCommunity => Tr("the community"),
+            CredentialKind.ApiKey => Tr("the API key"),
+            CredentialKind.ApiToken => Tr("the secret"),
+            CredentialKind.SnmpV3 => Tr("the passphrases"),
+            CredentialKind.SshKey => c.Purpose == CredentialPurpose.Network ? Tr("the passphrase (if needed) and, where applicable, the "
+                                                                         + "enable password") : Tr("the passphrase (if needed)"),
+            _ when c.Purpose == CredentialPurpose.Network => Tr("the password and, where applicable, the enable password"),
+            _ => Tr("the password"),
         };
         if (c.RestrictTo is { Count: > 0 } only)
         {
             NewOnlyMarked = true;
-            CredentialTemplateNote = $"Vorlage „{c.Name}“ übernommen. Sie galt nur für {string.Join(", ", only)}. Bitte prüfen, ob die Adressen noch zu "
-                                     + $"denselben Geräten gehören, diese in der Liste markieren, dann {secret} eingeben und hinzufügen.";
+            CredentialTemplateNote = Tr($"Template \"{c.Name}\" applied. It applied only to {string.Join(", ", only)}. Check whether "
+                                        + $"the addresses still belong to the same devices, mark those in the list, then enter {secret} "
+                                        + $"and add it.");
         }
         else
         {
             NewOnlyMarked = false;
-            CredentialTemplateNote = $"Vorlage „{c.Name}“ übernommen: {secret} eingeben und hinzufügen.";
+            CredentialTemplateNote = Tr($"Template \"{c.Name}\" applied: enter {secret} and add it.");
         }
     }
 
-    // ---------- Speichern beim Laufstart ----------
+    // ---------- Saving at run start ----------
 
     /// <summary>
-    /// Schreibt Projektangaben, Geräteauswahl, Zugangsprofile ohne Geheimnis und den neuen Lauf ins Profil. Ein Fehler hier hält
-    /// den Lauf nicht auf; er erscheint im Ergebnis.
+    /// Writes project details, device selection, credential profiles without secrets and the new run into the profile. An error
+    /// here does not stop the run; it appears in the result.
     /// </summary>
     private async Task SaveProfileAsync(IRunHandle run, IReadOnlyCollection<string> deselected)
     {
@@ -265,7 +270,8 @@ public sealed partial class WizardViewModel
         var now = new CustomerProfile
         {
             Customer = customer,
-            // Wie eingegeben: Ohne Bereich ergänzt die Prüfung den eigenen Rechner, das gehört nicht ins Profil.
+            Language = Texts.Current,
+            // As entered: without a range the check adds the own computer, which does not belong in the profile.
             Ranges = RunPlanning.SplitList(RangesText),
             Exclusions = RunPlanning.SplitList(ExclusionsText),
             ManualTargets = RunPlanning.SplitList(ManualTargetsText),
@@ -295,16 +301,16 @@ public sealed partial class WizardViewModel
             });
             if (after is not null && IsCurrent(output, customer)) SetProfile(after, output, customer);
             ProfileSaveNote = ProfileChanges.Describe(before, now);
-            // Ein eben angelegter Kunde soll gleich in der Auswahl stehen.
+            // A customer just created should appear in the selection right away.
             if (before is null) _ = RefreshCustomersAsync();
         }
         catch (Exception ex) when (IsFileProblem(ex))
         {
-            ProfileSaveNote = "Kundenprofil nicht gespeichert: " + ex.Message;
+            ProfileSaveNote = Tr($"Customer profile not saved: {ex.Message}");
         }
     }
 
-    // ---------- Frühere Läufe ----------
+    // ---------- Earlier runs ----------
 
     private async Task ReloadProfileRunsAsync()
     {
@@ -314,7 +320,7 @@ public sealed partial class WizardViewModel
             return;
         }
         var customerDir = RunStore.CustomerDirectory(key.Output, key.Customer);
-        // Nur die jüngste Anfrage zeigt ihr Ergebnis: Ein älteres Neuladen (z. B. aus „Neuer Lauf“) darf eine frischere Liste nicht überschreiben.
+        // Only the latest request shows its result: an older reload (e.g. from "New run") must not overwrite a fresher list.
         var generation = ++_profileRunsGeneration;
         List<ProfileRunItem> items;
         try
@@ -329,7 +335,7 @@ public sealed partial class WizardViewModel
         }
         catch (Exception ex) when (IsFileProblem(ex))
         {
-            if (generation == _profileRunsGeneration) ProfileStatus = "Läufe nicht lesbar: " + ex.Message;
+            if (generation == _profileRunsGeneration) ProfileStatus = Tr($"Runs not readable: {ex.Message}");
             return;
         }
         if (_profileKey != key || generation != _profileRunsGeneration) return;
@@ -337,7 +343,7 @@ public sealed partial class WizardViewModel
         foreach (var item in items) ProfileRuns.Add(item);
     }
 
-    /// <summary>Null bei einem Pfad, den Windows nicht kennt (von Hand bearbeitete Datei).</summary>
+    /// <summary>Null for a path Windows does not know (hand-edited file).</summary>
     private static string? FullPathOf(string customerDir, RunEntry entry)
     {
         try
@@ -350,7 +356,7 @@ public sealed partial class WizardViewModel
         }
     }
 
-    /// <summary>Weitere Laufordner aus dem Profil für die Auswahl „Mit früherem Lauf vergleichen“.</summary>
+    /// <summary>Further run folders from the profile for the "Compare with earlier run" selection.</summary>
     private List<string> ProfileRunDirectories()
     {
         if (_profile is not { } profile || _profileKey is not { } key) return [];
@@ -361,38 +367,40 @@ public sealed partial class WizardViewModel
     [RelayCommand]
     private async Task OpenProfileRunAsync(ProfileRunItem? item)
     {
-        // Nochmals prüfen: Seit dem Anzeigen kann der Ordner gewechselt haben.
+        // Check again: the folder may have changed since it was displayed.
         if (item is null || _profileKey is not { } key || !await Task.Run(() => RunLocator.Matches(item.FullPath, key.Customer, item.Entry))) return;
-        // Außerhalb des Kundenordners (Archiv, von Hand eingetragen): erst nach Rückfrage mit dem vollen Pfad.
+        // Outside the customer folder (archive, entered by hand): only after a confirmation with the full path.
         var customerDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(RunStore.CustomerDirectory(key.Output, key.Customer)));
         if (!item.FullPath.StartsWith(customerDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-            && !_shell.Confirm($"Diesen Laufordner außerhalb des Kundenordners im Explorer öffnen?\n\n{item.FullPath}"))
+            && !_shell.Confirm(Tr($"Open this run folder outside the customer folder in Explorer?\n\n{item.FullPath}")))
             return;
         _shell.Open(item.FullPath);
     }
 
-    /// <summary>Neuen Ort von Hand wählen; übernommen wird er nur, wenn dort genau dieser Lauf liegt.</summary>
+    /// <summary>Choose a new location by hand; it is only taken over if exactly this run is there.</summary>
     [RelayCommand]
     private async Task CorrectRunPathAsync(ProfileRunItem? item)
     {
         if (item is null || _profileKey is not { } key) return;
         var customerDir = RunStore.CustomerDirectory(key.Output, key.Customer);
-        var folder = _shell.PickFolder(Directory.Exists(customerDir) ? customerDir : key.Output, "Neuen Ort des Laufordners wählen");
+        var folder = _shell.PickFolder(Directory.Exists(customerDir) ? customerDir : key.Output, Tr("Select the new location of the run folder"));
         if (folder is null) return;
         if (!LocalPaths.IsLocal(folder))
         {
-            ProfileStatus = "Läufe auf Netzwerkfreigaben prüft ITDoku nicht (das wäre eine Anmeldung ohne Zielbereich-Prüfung). Nichts geändert.";
+            ProfileStatus = Tr("ITDoku does not check runs on network shares (that would be a logon without a target range check). "
+                               + "Nothing changed.");
             return;
         }
         if (!await Task.Run(() => RunLocator.Matches(folder, key.Customer, item.Entry)))
         {
-            ProfileStatus = $"In {folder} liegt nicht der Lauf vom {item.Label} (run.json fehlt oder gehört zu einem anderen Kunden oder Lauf). Nichts geändert.";
+            ProfileStatus = Tr($"{folder} does not contain the run of {item.Label} (run.json is missing or belongs to another "
+                               + $"customer or run). Nothing changed.");
             return;
         }
-        await UpdateProfileAsync(key, p => Relocate(p, customerDir, key.Customer, item.Entry, folder), $"Pfad des Laufs vom {item.Label} korrigiert.");
+        await UpdateProfileAsync(key, p => Relocate(p, customerDir, key.Customer, item.Entry, folder), Tr($"Path of the run of {item.Label} corrected."));
     }
 
-    /// <summary>Sucht alle nicht gefundenen Läufe im Kundenordner und in den Ablageorten (an der Lauf-ID).</summary>
+    /// <summary>Searches for all runs not found in the customer folder and in the storage locations (by run ID).</summary>
     [RelayCommand]
     private async Task SearchMissingRunsAsync()
     {
@@ -400,7 +408,7 @@ public sealed partial class WizardViewModel
         var missing = ProfileRuns.Where(r => r.Missing).Select(r => r.Entry).ToList();
         if (missing.Count == 0)
         {
-            ProfileStatus = "Alle Läufe sind an ihrem Ort.";
+            ProfileStatus = Tr("All runs are in their place.");
             return;
         }
         var customerDir = RunStore.CustomerDirectory(key.Output, key.Customer);
@@ -414,47 +422,49 @@ public sealed partial class WizardViewModel
         }
         catch (Exception ex) when (IsFileProblem(ex))
         {
-            ProfileStatus = "Suche nicht möglich: " + ex.Message;
+            ProfileStatus = Tr($"Search not possible: {ex.Message}");
             return;
         }
         if (found.Count == 0)
         {
-            ProfileStatus = $"{missing.Count} nicht gefunden. Einen Ablageort hinzufügen oder den Pfad von Hand korrigieren.";
+            ProfileStatus = Tr($"{missing.Count} not found. Add a storage location or correct the path manually.");
             return;
         }
         await UpdateProfileAsync(key, p =>
         {
             foreach (var (entry, dir) in found) Relocate(p, customerDir, key.Customer, entry, dir!);
-        }, $"{found.Count} von {missing.Count} wiedergefunden.");
+        }, Tr($"{found.Count} of {missing.Count} found again."));
     }
 
-    /// <summary>Nimmt nur den Eintrag aus der Liste; der Laufordner bleibt unberührt.</summary>
+    /// <summary>Removes only the entry from the list; the run folder remains untouched.</summary>
     [RelayCommand]
     private async Task RemoveProfileRunAsync(ProfileRunItem? item)
     {
         if (item is null || _profileKey is not { } key) return;
         var customerDir = RunStore.CustomerDirectory(key.Output, key.Customer);
-        // Nur ablehnen, was beim nächsten Speichern ohnehin wieder aufgenommen würde (dieselbe Regel wie in WithFolderRuns).
+        // Only refuse what would be taken up again at the next save anyway (same rule as in WithFolderRuns).
         if (item.Found && string.Equals(Path.GetDirectoryName(item.FullPath), Path.TrimEndingDirectorySeparator(Path.GetFullPath(customerDir)), StringComparison.OrdinalIgnoreCase)
             && await Task.Run(() => RunLocator.HasRawData(item.FullPath)))
         {
-            ProfileStatus = "Dieser Lauf liegt im Kundenordner und erscheint deshalb immer in der Liste.";
+            ProfileStatus = Tr("This run is in the customer folder and therefore always appears in the list.");
             return;
         }
-        if (!_shell.Confirm($"Den Lauf vom {item.Label} aus der Liste des Kundenprofils nehmen?\n\n{item.FullPath}\n\nDer Laufordner selbst wird nicht gelöscht oder verändert."))
+        if (!_shell.Confirm(Tr($"Remove the run of {item.Label} from the list of the customer profile?\n\n{item.FullPath}\n\nThe run "
+                               + $"folder itself is not deleted or changed.")))
             return;
-        await UpdateProfileAsync(key, p => p.Runs.RemoveAll(e => RunLocator.Same(e, item.Entry.RunId, item.Entry.Started)), $"Lauf vom {item.Label} aus der Liste genommen.");
+        await UpdateProfileAsync(key, p => p.Runs.RemoveAll(e => RunLocator.Same(e, item.Entry.RunId, item.Entry.Started)), Tr($"Run of {item.Label} removed from the list."));
     }
 
     [RelayCommand]
     private async Task AddRunLocationAsync()
     {
         if (_profileKey is not { } key) return;
-        var folder = _shell.PickFolder(key.Output, "Ablageort für frühere Läufe wählen");
+        var folder = _shell.PickFolder(key.Output, Tr("Select a storage location for earlier runs"));
         if (folder is null) return;
         if (!LocalPaths.IsLocal(folder))
         {
-            ProfileStatus = "Netzwerkfreigaben als Ablageort durchsucht ITDoku nicht (das wäre eine Anmeldung ohne Zielbereich-Prüfung). Den Ordner vorher lokal oder auf den Stick kopieren.";
+            ProfileStatus = Tr("ITDoku does not search network shares as storage locations (that would be a logon without a target "
+                               + "range check). Copy the folder to a local drive or to the USB stick first.");
             return;
         }
         string full;
@@ -464,13 +474,13 @@ public sealed partial class WizardViewModel
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
-            ProfileStatus = "Ungültiger Ordner: " + ex.Message;
+            ProfileStatus = Tr($"Invalid folder: {ex.Message}");
             return;
         }
         await UpdateProfileAsync(key, p =>
         {
             if (!p.RunLocations.Contains(full, StringComparer.OrdinalIgnoreCase)) p.RunLocations.Add(full);
-        }, $"Ablageort {full} hinzugefügt. „Fehlende suchen“ sucht auch dort.");
+        }, Tr($"Storage location {full} added. \"Find missing\" also searches there."));
     }
 
     [RelayCommand]
@@ -478,7 +488,7 @@ public sealed partial class WizardViewModel
     {
         if (location is null || _profileKey is not { } key) return;
         await UpdateProfileAsync(key, p => p.RunLocations.RemoveAll(l => string.Equals(l, location, StringComparison.OrdinalIgnoreCase)),
-            $"Ablageort {location} entfernt (die Ordner bleiben).");
+            Tr($"Storage location {location} removed (the folders remain)."));
     }
 
     private static void Relocate(CustomerProfile p, string customerDir, string customer, RunEntry entry, string folder)
@@ -504,7 +514,7 @@ public sealed partial class WizardViewModel
         }
         catch (Exception ex) when (IsFileProblem(ex))
         {
-            ProfileStatus = "Kundenprofil nicht gespeichert: " + ex.Message;
+            ProfileStatus = Tr($"Customer profile not saved: {ex.Message}");
             return;
         }
         await ReloadProfileRunsAsync();

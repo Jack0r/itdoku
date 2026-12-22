@@ -7,14 +7,14 @@ using ItDoku.ViewModels;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Tresor im Assistenten (Attrappe ohne Verschlüsselung; die echte prüft CustomerVaultTests): Standard „nicht speichern“, nur
-/// angehakte Profile in den Tresor, falsches Kennwort ändert nichts, ein Kundenwechsel nimmt Tresor und seine Profile weg.
+/// Vault in the wizard (fake without encryption; CustomerVaultTests checks the real one): default "do not save", only ticked
+/// profiles go into the vault, a wrong password changes nothing, a customer switch removes the vault and its profiles.
 /// </summary>
 public sealed partial class WizardViewModelTests
 {
     private const string VaultPassword = "ZZZ-QA-Hauptkennwort-1";
 
-    /// <summary>Tresore im Speicher; Geheimnisse als Klartext, nur für Tests.</summary>
+    /// <summary>Vaults in memory; secrets as plain text, for tests only.</summary>
     private sealed class FakeVaults : ICustomerVaults
     {
         public sealed record Stored(SavedCredential Credential, string? Secret, string? Privacy, string? Enable);
@@ -23,10 +23,11 @@ public sealed partial class WizardViewModelTests
         public List<VaultSession> Sessions { get; } = [];
         public bool FailSave { get; set; }
         public int Saves { get; private set; }
-        /// <summary>Gesetzt: Create, Open und ChangePassword warten darauf (wie eine laufende Schlüsselableitung); Entered meldet, dass es wartet.</summary>
+        /// <summary>Set: Create, Open and ChangePassword wait for it (like an ongoing key derivation); Entered signals that it
+        /// is waiting.</summary>
         public ManualResetEventSlim? Gate { get; set; }
         public ManualResetEventSlim Entered { get; } = new();
-        /// <summary>Alle ausgegebenen Einträge, um ihre Freigabe zu prüfen.</summary>
+        /// <summary>All entries handed out, to check their release.</summary>
         public List<VaultEntry> Handed { get; } = [];
 
         private static string Key(string output, string customer) => output.Trim() + "|" + customer.Trim();
@@ -117,8 +118,8 @@ public sealed partial class WizardViewModelTests
         Assert.False(vm.VaultOpen);
         vm.NewUserName = @"ZZZQA\admin";
         Assert.True(vm.AddCredential(Secret("ZZZ-GEHEIM-1")));
-        Assert.False(vm.Credentials.Single().SaveInVault); // Standard: nicht speichern
-        vm.Credentials.Single().SaveInVault = true;        // ohne offenen Tresor wirkungslos
+        Assert.False(vm.Credentials.Single().SaveInVault); // default: do not save
+        vm.Credentials.Single().SaveInVault = true;        // no effect without an open vault
 
         await vm.NextCommand.ExecuteAsync(null);
 
@@ -152,7 +153,7 @@ public sealed partial class WizardViewModelTests
         Assert.Equal("Mit Tresor", stored.Credential.Name);
         Assert.Equal("ZZZ-GEHEIM-1", stored.Secret);
         Assert.Contains("Tresor gespeichert", vm.VaultSaveNote);
-        Assert.DoesNotContain("ZZZ-GEHEIM", profiles.Json(FakeOutput, "ZZZ QA Kunde")!); // kunde.json bleibt ohne Geheimnis
+        Assert.DoesNotContain("ZZZ-GEHEIM", profiles.Json(FakeOutput, "ZZZ QA Kunde")!); // customer.json bleibt ohne Geheimnis
     }
 
     [Fact]
@@ -169,7 +170,7 @@ public sealed partial class WizardViewModelTests
         Assert.Equal(2, vaults.Entries(FakeOutput).Count);
 
         Assert.True(await vm.OpenVaultAsync(Secret(VaultPassword)));
-        var item = Assert.Single(vm.Credentials); // gerätegebundene nicht still wieder an dieselbe Adresse
+        var item = Assert.Single(vm.Credentials); // device-bound ones not silently bound to the same address again
         Assert.Equal("Domänen-Admin", item.Name);
         Assert.Equal("ZZZ-GEHEIM-A", item.Profile.RevealSecret());
         Assert.True(item.FromVault);
@@ -181,7 +182,7 @@ public sealed partial class WizardViewModelTests
         vm.ApplySavedCredentialCommand.Execute(bound);
         Assert.Single(vm.Credentials);
         Assert.Contains("markieren", vm.CredentialTemplateNote);
-        // Positivkontrolle: markiert kommt es mit dem Geheimnis aus dem Tresor dazu.
+        // Positive control: marked, it is added with the secret from the vault.
         vm.Targets.Single(t => t.Address == "10.0.0.5").IsMarked = true;
         vm.ApplySavedCredentialCommand.Execute(vm.SavedCredentials.Single(s => s.Name == "Nur Server 5"));
         var added = vm.Credentials.Single(c => c.Name == "Nur Server 5");
@@ -196,7 +197,7 @@ public sealed partial class WizardViewModelTests
             StoredWindows("A", "ZZZ-GEHEIM-A"), StoredWindows("B", "ZZZ-GEHEIM-B"), StoredWindows("Gebunden", "ZZZ-GEHEIM-C", "10.0.0.5")));
         Assert.True(await vm.OpenVaultAsync(Secret(VaultPassword)));
         vm.Credentials.Single(c => c.Name == "A").SaveInVault = false;
-        // Aus der Liste entfernt ist nicht aus dem Tresor entfernt.
+        // Removed from the list is not removed from the vault.
         vm.RemoveCredentialCommand.Execute(vm.Credentials.Single(c => c.Name == "B"));
 
         await vm.NextCommand.ExecuteAsync(null);
@@ -221,9 +222,9 @@ public sealed partial class WizardViewModelTests
         Assert.False(vm.VaultOpen);
         Assert.True(vaults.Sessions.Single().IsClosed);
         Assert.Throws<ObjectDisposedException>(() => fromVault.Secret!.Length);
-        var left = Assert.Single(vm.Credentials); // Gegenprobe: von Hand eingetragene bleiben …
+        var left = Assert.Single(vm.Credentials); // Counter-check: manually entered ones remain …
         Assert.Equal("Von Hand", left.Name);
-        Assert.False(left.SaveInVault);           // … aber nicht mehr für einen Tresor vorgemerkt
+        Assert.False(left.SaveInVault);           // … but no longer marked for a vault
         Assert.Contains("Tresor geschlossen", vm.VaultStatus);
     }
 
@@ -273,12 +274,12 @@ public sealed partial class WizardViewModelTests
         var open = vm.OpenVaultAsync(Secret(VaultPassword));
         Assert.True(vaults.Entered.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
         Assert.True(vm.VaultBusy);
-        Assert.False(vm.NextCommand.CanExecute(null)); // kein Laufstart ohne die Profile, die gleich kommen
+        Assert.False(vm.NextCommand.CanExecute(null)); // no run start without the profiles that are about to arrive
         Assert.False(vm.BackCommand.CanExecute(null));
         vm.Customer = "ZZZ QA Anderer Kunde";
         vaults.Gate.Set();
         Assert.False(await open);
-        Assert.True(vm.NextCommand.CanExecute(null)); // Gegenprobe: danach wieder frei
+        Assert.True(vm.NextCommand.CanExecute(null)); // Counter-check: free again afterwards
         Assert.False(vm.VaultOpen);
         Assert.Empty(vm.Credentials);
         Assert.True(vaults.Sessions.Single().IsClosed);
@@ -293,7 +294,7 @@ public sealed partial class WizardViewModelTests
         Assert.True(await vm.OpenVaultAsync(Secret(VaultPassword)));
         vm.ApplySavedCredentialCommand.Execute(vm.SavedCredentials.Single(s => s.Name == "Nur Server 5"));
         Assert.True(vm.NewOnlyMarked);
-        // Von Hand weiter: ohne Markierung kein Profil für alle.
+        // Continue by hand: without a mark no profile for all.
         Assert.False(vm.AddCredential(Secret("ZZZ-von-Hand")));
         Assert.Contains("Keine Geräte markiert", vm.Error);
     }
@@ -303,7 +304,7 @@ public sealed partial class WizardViewModelTests
     {
         var (vm, _, _, _, _) = await VaultSetup(v => v.Put(FakeOutput, "ZZZ QA Kunde", VaultPassword, StoredWindows("Nur Server 5", "ZZZ-GEHEIM-B", "10.0.0.5")));
         Assert.True(await vm.OpenVaultAsync(Secret(VaultPassword)));
-        Assert.NotEmpty(vm.SavedCredentials); // Gegenprobe: vorher als Vorlage da
+        Assert.NotEmpty(vm.SavedCredentials); // Counter-check: there as a template before
         vm.Customer = "ZZZ QA Anderer Kunde";
         Assert.Empty(vm.SavedCredentials);
         Assert.False(vm.HasSavedCredentials);
@@ -317,7 +318,7 @@ public sealed partial class WizardViewModelTests
         vm.Customer = "zzz qa kunde ";
         Assert.True(vm.VaultOpen);
         Assert.Single(vm.Credentials);
-        vm.OutputDirectory = FakeOutput + "-anders"; // Gegenprobe: anderer Ausgabeordner schließt
+        vm.OutputDirectory = FakeOutput + "-anders"; // Counter-check: a different output folder closes
         Assert.False(vm.VaultOpen);
         Assert.True(vaults.Sessions.Single().IsClosed);
     }
@@ -347,7 +348,7 @@ public sealed partial class WizardViewModelTests
         var (vm, _, _, vaults, _) = await VaultSetup(v => v.Put(FakeOutput, "ZZZ QA Kunde", VaultPassword, StoredWindows("A", "ZZZ-GEHEIM-A")));
         Assert.True(await vm.OpenVaultAsync(Secret(VaultPassword)));
         vm.CloseVaultCommand.Execute(null);
-        Assert.Single(vm.Credentials); // bleibt für diesen Lauf
+        Assert.Single(vm.Credentials); // stays for this run
         Assert.True(await vm.OpenVaultAsync(Secret(VaultPassword)));
         Assert.Single(vm.Credentials);
         Assert.Contains("Schon in der Liste: A", vm.VaultStatus);
@@ -374,7 +375,7 @@ public sealed partial class WizardViewModelTests
         vm.Credentials.Single().SaveInVault = true;
         await vm.NextCommand.ExecuteAsync(null);
         var stored = vaults.Entries(FakeOutput, "ZZZ QA Kunde B");
-        Assert.Equal(["B"], stored.Select(e => e.Credential.Name)); // Positivkontrolle: gespeichert wird
+        Assert.Equal(["B"], stored.Select(e => e.Credential.Name)); // Positive control: it is saved
         Assert.DoesNotContain(stored, e => e.Secret == "ZZZ-GEHEIM-A");
     }
 
@@ -395,7 +396,7 @@ public sealed partial class WizardViewModelTests
         await vm.LoadProfileCommand.ExecuteAsync(null);
         Assert.True(vm.SavedCredentials.Single().InVault);
         vm.CloseVaultCommand.Execute(null);
-        Assert.False(vm.SavedCredentials.Single().InVault); // Gegenprobe
+        Assert.False(vm.SavedCredentials.Single().InVault); // Counter-check
     }
 
     [Fact]
@@ -404,7 +405,7 @@ public sealed partial class WizardViewModelTests
         var (vm, _, _, vaults, _) = await VaultSetup(v => v.Put(FakeOutput, "ZZZ QA Kunde", VaultPassword, StoredWindows("A", "ZZZ-GEHEIM-A")));
         Assert.True(await vm.OpenVaultAsync(Secret(VaultPassword)));
         await vm.DeleteVaultCommand.ExecuteAsync(null);
-        var item = Assert.Single(vm.Credentials); // bleibt für diesen Lauf
+        var item = Assert.Single(vm.Credentials); // stays for this run
         Assert.False(item.SaveInVault);
         Assert.False(item.FromVault);
         Assert.True(await vm.CreateVaultAsync(Secret(VaultPassword), Secret(VaultPassword)));
@@ -415,7 +416,7 @@ public sealed partial class WizardViewModelTests
     [Fact]
     public async Task Deleted_vault_profile_is_saved_again_only_when_ticked_again()
     {
-        // Positivkontrolle zum Test darüber: Wer es ausdrücklich wieder anhakt, bekommt es in den neuen Tresor.
+        // Positive control to the test above: whoever explicitly ticks it again gets it into the new vault.
         var (vm, _, _, vaults, _) = await VaultSetup(v => v.Put(FakeOutput, "ZZZ QA Kunde", VaultPassword, StoredWindows("A", "ZZZ-GEHEIM-A")));
         Assert.True(await vm.OpenVaultAsync(Secret(VaultPassword)));
         await vm.DeleteVaultCommand.ExecuteAsync(null);
@@ -430,7 +431,7 @@ public sealed partial class WizardViewModelTests
     {
         var (vm, _, _, _, _) = await VaultSetup(v => v.Put(FakeOutput, "ZZZ QA Kunde", VaultPassword, StoredWindows("Nur Server 5", "ZZZ-GEHEIM-B", "10.0.0.5")));
         Assert.True(await vm.OpenVaultAsync(Secret(VaultPassword)));
-        Assert.NotEmpty(vm.SavedCredentials); // Gegenprobe: vorher da
+        Assert.NotEmpty(vm.SavedCredentials); // Counter-check: there before
         await vm.NextCommand.ExecuteAsync(null);
         vm.NewRunCommand.Execute(null);
         Assert.Empty(vm.SavedCredentials);
@@ -465,6 +466,6 @@ public sealed partial class WizardViewModelTests
         Assert.True(await change);
         Assert.Equal(status, vm.VaultStatus);
         Assert.False(vm.VaultOpen);
-        Assert.All(vaults.Sessions, s => Assert.True(s.IsClosed)); // auch die neue Sitzung verworfen
+        Assert.All(vaults.Sessions, s => Assert.True(s.IsClosed)); // the new session is discarded too
     }
 }

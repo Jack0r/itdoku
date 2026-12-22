@@ -3,25 +3,26 @@ using System.Text.RegularExpressions;
 namespace ItDoku.Report.Compare;
 
 /// <summary>
-/// Zeilenvergleich (Myers) für geschwärzte Gerätekonfigurationen und für die Reihenfolge von Firewall-Regeln.
+/// Line comparison (Myers) for redacted device configurations and for the order of firewall rules.
 /// </summary>
 public static partial class ConfigDiff
 {
-    /// <summary>Höchstens so viele geänderte Zeilen je Gerät im Bericht; der Rest wird nur gezählt.</summary>
+    /// <summary>At most this many changed lines per device in the report; the rest is only counted.</summary>
     public const int MaxLines = 300;
 
     /// <summary>
-    /// Ab so vielen Unterschieden wird nicht mehr nach der kürzesten Änderungsfolge gesucht. Speicher für das Zurückverfolgen etwa
-    /// MaxEdits² Ganzzahlen (2000: rund 16 MB je Gerät).
+    /// From this many differences on, the shortest edit sequence is no longer searched. Memory for backtracking is about
+    /// MaxEdits² integers (2000: around 16 MB per device).
     /// </summary>
     internal const int MaxEdits = 2000;
 
-    /// <summary>Höchstens so viele Schritte (Zeilenzahl × Unterschiede); bei sehr langen Texten greift der Rückfall früher.</summary>
+    /// <summary>At most this many steps (number of lines × differences); for very long texts the fallback applies
+    /// earlier.</summary>
     internal const long MaxWork = 50_000_000;
 
     /// <summary>
-    /// Zeilen, die sich bei jedem Lesen ändern, ohne dass jemand die Konfiguration geändert hat (Zeitstempel, Größenangaben).
-    /// Sie zählen nicht als Änderung.
+    /// Lines that change on every read without anyone having changed the configuration (timestamps, size details).
+    /// They do not count as a change.
     /// </summary>
     [GeneratedRegex(@"^\s*(!\s*Last configuration change at|!\s*NVRAM config last updated at|!\s*No configuration change since last restart|Current configuration\s*:|Building configuration|ntp clock-period\b)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
@@ -29,7 +30,7 @@ public static partial class ConfigDiff
 
     internal static bool IsVolatile(string line) => VolatileLine().IsMatch(line);
 
-    /// <summary>Geänderte Zeilen zweier Konfigurationen; null, wenn sie (bis auf flüchtige Zeilen) gleich sind.</summary>
+    /// <summary>Changed lines of two configurations; null if they are equal (apart from volatile lines).</summary>
     public static ConfigChange? Compare(string device, string oldText, string newText, CancellationToken ct = default)
     {
         var a = Lines(oldText);
@@ -37,7 +38,7 @@ public static partial class ConfigDiff
         var ordered = Script(a.Select(l => l.Text).ToList(), b.Select(l => l.Text).ToList(), ct: ct);
         var edits = ordered ?? Unordered(a.Select(l => l.Text).ToList(), b.Select(l => l.Text).ToList());
         if (edits.Count == 0) return null;
-        // Im Rückfall stehen erst alle Entfernungen, dann alle Einfügungen: beim Kürzen beide Seiten zeigen.
+        // In the fallback all removals come first, then all insertions: show both sides when truncating.
         var shown = ordered ?? Balanced(edits);
         var lines = shown.Take(MaxLines)
             .Select(e => e.Removed ? new DiffLine(true, a[e.Index].Number, a[e.Index].Text) : new DiffLine(false, b[e.Index].Number, b[e.Index].Text))
@@ -45,19 +46,19 @@ public static partial class ConfigDiff
         return new ConfigChange(device, lines, edits.Count, Unordered: ordered is null);
     }
 
-    /// <summary>Zeilen mit ihrer Nummer im Originaltext, ohne flüchtige Zeilen und ohne Leerzeichen am Zeilenende.</summary>
+    /// <summary>Lines with their number in the original text, without volatile lines and without trailing spaces.</summary>
     private static List<(int Number, string Text)> Lines(string text) =>
         text.Replace("\r\n", "\n").Split('\n')
             .Select((l, i) => (Number: i + 1, Text: l.TrimEnd()))
             .Where(l => !IsVolatile(l.Text))
             .ToList();
 
-    /// <summary>Eine Änderung: Removed mit Index in a, sonst Einfügung mit Index in b.</summary>
+    /// <summary>An edit: Removed with index into a, otherwise insertion with index into b.</summary>
     internal readonly record struct Edit(bool Removed, int Index);
 
     /// <summary>
-    /// Kürzeste Änderungsfolge nach Myers (O((N+M)·D)); in Lesereihenfolge, Entfernungen vor Einfügungen an derselben Stelle.
-    /// null, wenn es mehr als <paramref name="maxEdits"/> Unterschiede sind.
+    /// Shortest edit sequence after Myers (O((N+M)·D)); in reading order, removals before insertions at the same position.
+    /// null if there are more than <paramref name="maxEdits"/> differences.
     /// </summary>
     internal static List<Edit>? Script(IReadOnlyList<string> a, IReadOnlyList<string> b, int maxEdits = MaxEdits, CancellationToken ct = default)
     {
@@ -70,7 +71,7 @@ public static partial class ConfigDiff
         if (max == 0) return [];
         maxEdits = (int)Math.Min(maxEdits, MaxWork / max);
 
-        // v[k] = weitestes x auf Diagonale k; je Schritt d wird nur der Ausschnitt ±(d+1) für das Zurückverfolgen gespeichert.
+        // v[k] = furthest x on diagonal k; per step d only the slice ±(d+1) is stored for backtracking.
         var off = max + 1;
         var v = new int[2 * max + 3];
         var trace = new List<int[]>();
@@ -94,7 +95,7 @@ public static partial class ConfigDiff
 
     private static List<Edit> Backtrack(List<int[]> trace, int n, int m, int pre)
     {
-        // Rückwärts: je Schritt eine Änderung, danach (in Lesereihenfolge) ggf. gleiche Zeilen, die einen Block beenden.
+        // Backwards: one edit per step, then (in reading order) possibly equal lines that end a block.
         var backwards = new List<(Edit Edit, bool EqualAfter)>();
         int x = n, y = m;
         for (var d = trace.Count - 1; d > 0; d--)
@@ -113,7 +114,7 @@ public static partial class ConfigDiff
         }
         backwards.Reverse();
 
-        // Innerhalb eines Blocks ohne gleiche Zeilen dazwischen erst die alten, dann die neuen Zeilen (lesbarer als Myers' Mischung).
+        // Within a block without equal lines in between, first the old, then the new lines (more readable than Myers' mix).
         var result = new List<Edit>(backwards.Count);
         var block = new List<Edit>();
         foreach (var (edit, equalAfter) in backwards)
@@ -141,7 +142,8 @@ public static partial class ConfigDiff
         return [.. removed.Take(keepRemoved), .. added];
     }
 
-    /// <summary>Rückfall bei sehr vielen Unterschieden: Zeilen ohne Gegenstück, ohne Reihenfolge (als Mengen mit Anzahl).</summary>
+    /// <summary>Fallback for very many differences: lines without a counterpart, without order (as multisets with
+    /// counts).</summary>
     internal static List<Edit> Unordered(IReadOnlyList<string> a, IReadOnlyList<string> b)
     {
         var count = new Dictionary<string, int>(StringComparer.Ordinal);

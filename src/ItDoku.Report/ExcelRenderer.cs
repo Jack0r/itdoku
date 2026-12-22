@@ -9,25 +9,25 @@ using ItDoku.Core.Model;
 namespace ItDoku.Report;
 
 /// <summary>
-/// Schreibt ein <see cref="ExcelWorkbook"/> als xlsx-Datei: vorn das Blatt „Inhalt“ mit Sprüngen zu den Blättern, je Blatt eine
-/// fixierte, gefilterte Kopfzeile in den Farben der Firmenvorlage. Werte aus den Geräten werden nur als Text, Zahl oder Datum
-/// geschrieben, nie als Formel (ein Wert wie <c>=cmd|…</c> bleibt Text); Verweise gibt es nur innerhalb der Datei. Die
-/// Dateieigenschaften bleiben leer (kein Autor, kein Rechnername).
+/// Writes an <see cref="ExcelWorkbook"/> as an xlsx file: first the "Contents" sheet with jumps to the sheets, per sheet a
+/// frozen, filtered header row in the colors of the company template. Values from the devices are only written as text, number
+/// or date, never as a formula (a value such as <c>=cmd|…</c> stays text); links exist only within the file. The file
+/// properties stay empty (no author, no computer name).
 /// </summary>
 public static partial class ExcelRenderer
 {
-    // Formate in styles.xml (Reihenfolge = Index in CellFormats).
+    // Formats in styles.xml (order = index in CellFormats).
     private const uint TextStyle = 0, HeadStyle = 1, DateStyle = 2, DateTimeStyle = 3, LinkStyle = 4, TitleStyle = 5, QuotedStyle = 6, QuotedHeadStyle = 7, QuotedLinkStyle = 8;
     private const int MaxColumnWidth = 60;
 
-    /// <summary>Über <see cref="AtomicFile"/> (ein Link unter dem Zielnamen wird ersetzt).</summary>
+    /// <summary>Via <see cref="AtomicFile"/> (a link under the target name is replaced).</summary>
     public static void Render(ExcelWorkbook book, AccentColors colors, string path) => AtomicFile.Write(path, stream => Render(book, colors, stream));
 
     public static void Render(ExcelWorkbook book, AccentColors colors, Stream stream)
     {
         using var doc = SpreadsheetDocument.Create(stream, SpreadsheetDocumentType.Workbook);
         var workbookPart = doc.AddWorkbookPart();
-        // Ohne BookViews öffnen manche Programme die Datei ohne aktives Blatt.
+        // Without BookViews some programs open the file without an active sheet.
         workbookPart.Workbook = new Workbook(new BookViews(new WorkbookView()));
         var styles = workbookPart.AddNewPart<WorkbookStylesPart>();
         styles.Stylesheet = Styles(colors);
@@ -40,7 +40,8 @@ public static partial class ExcelRenderer
             var part = workbookPart.AddNewPart<WorksheetPart>();
             part.Worksheet = worksheet;
             sheets.Append(new Sheet { Id = workbookPart.GetIdOfPart(part), SheetId = id, Name = name });
-            // Excel führt den Filterbereich zusätzlich als versteckten Namen; ohne ihn meldet es die Datei teils als reparaturbedürftig.
+            // Excel additionally keeps the filter range as a hidden name; without it, it sometimes reports the file as needing
+            // repair.
             if (filterRange is not null)
                 definedNames.Append(new DefinedName($"{Quote(name)}!{filterRange}") { Name = "_xlnm._FilterDatabase", LocalSheetId = id - 1, Hidden = true });
             id++;
@@ -61,21 +62,22 @@ public static partial class ExcelRenderer
         var data = new SheetData();
         var r = 1u;
         data.Append(new Row(TextCell("A", r, book.Title, TitleStyle)) { RowIndex = r++ });
-        data.Append(new Row(TextCell("A", r, $"Kunde: {book.Customer}, Stand {Fmt.DateTimeText(book.Date)}")) { RowIndex = r++ });
-        data.Append(new Row(TextCell("A", r, book.Description ?? "Alle Tabellen der Dokumentation; gleiche Tabellen aller Geräte stehen auf einem Blatt (Spalte „Abschnitt“). "
-                                              + "Ausgeblendetes fehlt wie im Dokument.")) { RowIndex = r++ });
+        data.Append(new Row(TextCell("A", r, Tr($"Customer: {book.Customer}, as of {Fmt.DateTimeText(book.Date)}"))) { RowIndex = r++ });
+        data.Append(new Row(TextCell("A", r, book.Description ?? Tr("All tables of the documentation; identical tables of all "
+                                                                    + "devices are on one sheet (column \"Section\"). Hidden content "
+                                                                    + "is omitted, as in the document."))) { RowIndex = r++ });
         r++;
-        string[] head = ["Blatt", "Kapitel", "Tabelle", "Zeilen"];
+        string[] head = [Tr("Sheet"), Tr("Chapter"), Tr("Table"), Tr("Rows")];
         data.Append(new Row(head.Select((h, i) => TextCell(Column(i), r, h, HeadStyle))) { RowIndex = r });
         var headRow = r++;
         var links = new Hyperlinks();
         foreach (var s in book.Sheets)
         {
-            var rowsText = s.Truncated > 0 ? $"{s.Rows.Count} (weitere {s.Truncated} passten nicht auf das Blatt)" : s.Rows.Count.ToString(CultureInfo.InvariantCulture);
+            var rowsText = s.Truncated > 0 ? Tr($"{s.Rows.Count} (another {s.Truncated} did not fit on the sheet)") : s.Rows.Count.ToString(CultureInfo.InvariantCulture);
             data.Append(new Row(
                 TextCell("A", r, s.Name, LinkStyle), TextCell("B", r, s.Chapter), TextCell("C", r, s.Title),
                 s.Truncated > 0 ? TextCell("D", r, rowsText) : NumberCell("D", r, rowsText, TextStyle)) { RowIndex = r });
-            // Nur Sprünge innerhalb der Datei (Location), nie ein externes Ziel.
+            // Only jumps within the file (Location), never an external target.
             links.Append(new Hyperlink { Reference = $"A{r}", Location = $"{Quote(s.Name)}!A1", Display = s.Name });
             r++;
         }
@@ -108,13 +110,13 @@ public static partial class ExcelRenderer
         var range = $"$A$1:${last}${r - 1}";
         var ws = new Worksheet(Frozen(1));
         var widths = Widths(sheet).ToList();
-        // Ein leeres <cols/> verbietet das Schema.
+        // The schema forbids an empty <cols/>.
         if (widths.Count > 0) ws.Append(new Columns(widths.Select((w, i) => Col(i, w))));
         ws.Append(data, new AutoFilter { Reference = $"A1:{last}{r - 1}" });
         return (ws, range);
     }
 
-    /// <summary>Breite je Spalte nach dem längsten Wert (geschätzt in Zeichen), begrenzt.</summary>
+    /// <summary>Width per column according to the longest value (estimated in characters), limited.</summary>
     private static IEnumerable<double> Widths(ExcelSheet sheet) =>
         WidthsInChars(sheet).Select(w => (double)w);
 
@@ -131,9 +133,9 @@ public static partial class ExcelRenderer
     private static Column Col(int index, double width) =>
         new() { Min = (uint)index + 1, Max = (uint)index + 1, Width = width, CustomWidth = true };
 
-    // Text, den Excel beim Bearbeiten der Zelle als Formel läse, bekommt das Präfix-Apostroph-Format (QuotePrefix):
-    // Wer die Zelle öffnet und Enter drückt, erzeugt so keine Formel aus einem Gerätewert wie =cmd|….
-    // Auch Kopfzeilen (Schlüssel aus Gerätedaten) und Blattnamen (Gerätenamen) können so beginnen.
+    // Text that Excel would read as a formula when the cell is edited gets the prefix apostrophe format (QuotePrefix): whoever
+    // opens the cell and presses Enter thus does not create a formula from a device value such as =cmd|….
+    // Header rows (keys from device data) and sheet names (device names) can also start like that.
     private static Cell TextCell(string column, uint row, string text, uint style = TextStyle) =>
         TextCellCore(column, row, text, text.Length > 0 && text[0] is '=' or '+' or '-' or '@' or '\t' or '\r'
             ? style switch { TextStyle => QuotedStyle, HeadStyle => QuotedHeadStyle, LinkStyle => QuotedLinkStyle, _ => style }
@@ -154,8 +156,8 @@ public static partial class ExcelRenderer
     };
 
     /// <summary>
-    /// Zeichen, die XML nicht erlaubt (Steuerzeichen aus Gerätetexten), werden zu „�“; ein wörtliches <c>_xHHHH_</c> wird maskiert,
-    /// sonst läse Excel es als Zeichencode.
+    /// Characters that XML does not allow (control characters from device texts) become "�"; a literal <c>_xHHHH_</c> is
+    /// escaped, otherwise Excel would read it as a character code.
     /// </summary>
     internal static string Escape(string text)
     {
@@ -170,14 +172,15 @@ public static partial class ExcelRenderer
             }
             sb.Append(c is '\t' or '\n' or '\r' || (c >= 0x20 && !char.IsSurrogate(c) && c is not ('￾' or '￿')) ? c : '�');
         }
-        // Nur der Unterstrich wird zu _x005F_: so werden auch überlappende Codes wie _x0041_x0042_ jeder für sich maskiert.
+        // Only the underscore becomes _x005F_: this way overlapping codes such as _x0041_x0042_ are also each escaped on their
+        // own.
         return EscapedCode().Replace(sb.ToString(), "_x005F_");
     }
 
     [GeneratedRegex("_(?=x[0-9A-Fa-f]{4}_)")]
     private static partial Regex EscapedCode();
 
-    /// <summary>Spaltenbuchstaben (0 → A, 26 → AA).</summary>
+    /// <summary>Column letters (0 → A, 26 → AA).</summary>
     internal static string Column(int index)
     {
         var name = "";
@@ -189,8 +192,8 @@ public static partial class ExcelRenderer
 
     private static Stylesheet Styles(AccentColors colors) => new(
         new NumberingFormats(
-            new NumberingFormat { NumberFormatId = 164, FormatCode = "dd.mm.yyyy" },
-            new NumberingFormat { NumberFormatId = 165, FormatCode = "dd.mm.yyyy hh:mm" }) { Count = 2 },
+            new NumberingFormat { NumberFormatId = 164, FormatCode = Texts.DateFormat.ToLowerInvariant() },
+            new NumberingFormat { NumberFormatId = 165, FormatCode = Texts.DateTimeFormat.ToLowerInvariant() }) { Count = 2 },
         new Fonts(
             new Font(new FontSize { Val = 10 }, new FontName { Val = "Calibri" }),
             new Font(new Bold(), new FontSize { Val = 10 }, new Color { Rgb = "FF" + colors.Heading }, new FontName { Val = "Calibri" }),

@@ -6,7 +6,7 @@ using ItDoku.Report;
 
 namespace ItDoku.Tests;
 
-/// <summary>Redaktion je Kunde: Speicher, Logo, Anwendung aufs Dokument und Wiedererkennen ausgeblendeter Geräte.</summary>
+/// <summary>Document edits per customer: storage, logo, applying to the document and recognizing hidden devices.</summary>
 public sealed partial class RedactionTests : IDisposable
 {
     private const string Customer = "ZZZ QA Redaktion";
@@ -20,19 +20,19 @@ public sealed partial class RedactionTests : IDisposable
         if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
     }
 
-    // ---------- Testdaten ----------
+    // ---------- Test data ----------
 
-    /// <summary>PNG 3 × 2 Pixel (nur der Kopf zählt für Größe und Format).</summary>
+    /// <summary>PNG 3 × 2 pixels (only the header matters for size and format).</summary>
     private static byte[] Png()
     {
         var png = WordRenderer.PlaceholderPng();
-        // Breite 3, Höhe 2 in den IHDR schreiben.
+        // Write width 3, height 2 into the IHDR.
         png[19] = 3;
         png[23] = 2;
         return png;
     }
 
-    /// <summary>JPEG-Kopf mit SOF0 (Höhe 20, Breite 40); mehr braucht das Lesen der Größe nicht.</summary>
+    /// <summary>JPEG header with SOF0 (height 20, width 40); reading the size needs no more.</summary>
     private static readonly byte[] Jpeg =
     [
         0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, (byte)'J', (byte)'F', (byte)'I', (byte)'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0,
@@ -61,7 +61,7 @@ public sealed partial class RedactionTests : IDisposable
         return new RedactionInput(r);
     }
 
-    // ---------- Speicher ----------
+    // ---------- Storage ----------
 
     [Fact]
     public void Update_round_trips_and_drops_empty_entries()
@@ -76,11 +76,11 @@ public sealed partial class RedactionTests : IDisposable
         var read = CustomerRedactions.Load(_root, Customer)!;
         Assert.Equal("ZZZ QA Einleitung", read.Introduction);
         Assert.True(read.Chapter("windows")!.Hidden);
-        // Ein Kapitel ohne Angaben wird nicht gespeichert.
+        // A chapter without entries is not saved.
         Assert.Null(read.Chapter("linux"));
         Assert.Equal(Customer, read.Customer);
         Assert.NotNull(read.Saved);
-        // Gegenprobe: ohne Datei keine Redaktion.
+        // Counter-check: without a file no edits.
         Assert.Null(CustomerRedactions.Load(_root, "ZZZ QA Anderer"));
     }
 
@@ -103,7 +103,7 @@ public sealed partial class RedactionTests : IDisposable
         Assert.Throws<IOException>(() => CustomerRedactions.Update(_root, Customer, r => r.Introduction = "x"));
         Assert.Contains("99", File.ReadAllText(path));
 
-        // Positivkontrolle: eine gültige Datei derselben Version wird geändert.
+        // Positive control: a valid file of the same version is changed.
         File.WriteAllText(path, "{\"Version\":1,\"Customer\":\"ZZZ QA Redaktion\"}");
         CustomerRedactions.Update(_root, Customer, r => r.Introduction = "ZZZ QA neu");
         Assert.Equal("ZZZ QA neu", CustomerRedactions.Load(_root, Customer)!.Introduction);
@@ -131,18 +131,18 @@ public sealed partial class RedactionTests : IDisposable
         Assert.False(File.Exists(Path.Combine(dir, "logo.png")));
         Assert.True(File.Exists(Path.Combine(dir, "logo.jpg")));
 
-        // Kein Bild (auch mit passender Endung im Namen egal): abgelehnt.
+        // Not an image (even a matching extension in the name does not matter): rejected.
         Assert.Throws<InvalidDataException>(() => CustomerRedactions.ImportLogo(_root, Customer, "GIF89a"u8.ToArray()));
         var huge = new byte[CustomerRedactions.MaxLogoBytes + 1];
         Png().CopyTo(huge, 0);
         Assert.Throws<InvalidDataException>(() => CustomerRedactions.ImportLogo(_root, Customer, huge));
 
-        // Lesen nur mit passendem Inhalt: eine PNG-Datei unter dem JPEG-Namen gilt nicht.
+        // Read only with matching content: a PNG file under the JPEG name does not count.
         var r = new CustomerRedaction { Customer = Customer, Logo = "logo.jpg" };
         Assert.Equal(Jpeg, CustomerRedactions.ReadLogo(dir, r));
         File.WriteAllBytes(Path.Combine(dir, "logo.jpg"), Png());
         Assert.Null(CustomerRedactions.ReadLogo(dir, r));
-        // Ein Pfad statt eines der festen Namen wird nie gelesen.
+        // A path instead of one of the fixed names is never read.
         Assert.Null(CustomerRedactions.ReadLogo(dir, new CustomerRedaction { Logo = "..\\logo.png" }));
     }
 
@@ -164,7 +164,7 @@ public sealed partial class RedactionTests : IDisposable
         using (var word = WordprocessingDocument.Open(path, false))
             Assert.Contains(word.MainDocumentPart!.ImageParts, p => p.ContentType == "image/png");
 
-        // Gegenprobe: ohne Logo weder Bild in HTML noch in Word.
+        // Counter-check: without a logo no image in HTML or in Word.
         var plain = DocumentBuilder.Build(Customer, [], Date, redaction: Input(_ => { }));
         Assert.DoesNotContain("class=\"logo\"", HtmlRenderer.Render(plain), StringComparison.Ordinal);
         WordRenderer.Render(plain, path);
@@ -172,7 +172,7 @@ public sealed partial class RedactionTests : IDisposable
             Assert.Empty(word.MainDocumentPart!.ImageParts);
     }
 
-    // ---------- Anwendung aufs Dokument ----------
+    // ---------- Applying to the document ----------
 
     [Fact]
     public void Chapters_are_hidden_and_get_own_texts()
@@ -197,7 +197,7 @@ public sealed partial class RedactionTests : IDisposable
         Assert.Contains("ZZZ QA Bewertung Windows", html);
         Assert.Contains("ZZZ QA Techniker", html);
 
-        // Gegenprobe: ohne Redaktion ist das Protokoll da und nichts davon steht im Dokument.
+        // Counter-check: without edits the log is there and none of this is in the document.
         var plain = DocumentBuilder.Build(Customer, outputs, Date);
         Assert.Contains(plain.Sections, s => s.Id == DocumentBuilder.Chapters.Protocol);
         Assert.DoesNotContain("ZZZ QA", Html(plain).Replace(Customer, ""));
@@ -212,7 +212,7 @@ public sealed partial class RedactionTests : IDisposable
         var hide = Assert.Single(choices, c => c.Label == "zzzqa-srv01").Facts;
         Assert.Contains("ZZZQA-SN-1", hide.Serials);
 
-        // Nächster Lauf: srv01 hat eine neue Adresse und einen neuen Namen, nur die Seriennummer bleibt.
+        // Next run: srv01 has a new address and a new name, only the serial number remains.
         var moved = Win("192.0.2.50", "zzzqa-srv01-neu", "ZZZQA-SN-1");
         var input = Input(r => r.HiddenDevices.Add(hide));
         var doc = DocumentBuilder.Build(Customer, [moved, srv02], Date, [T("192.0.2.50"), T("192.0.2.11")], redaction: input);
@@ -220,11 +220,11 @@ public sealed partial class RedactionTests : IDisposable
         Assert.DoesNotContain("zzzqa-srv01-neu", html);
         Assert.DoesNotContain("192.0.2.50", html);
         Assert.Contains("1 Abfrage gehört zu Geräten, die in der Redaktion ausgeblendet sind", html);
-        // Positivkontrolle: das andere Gerät bleibt; ohne Redaktion stünde srv01 im Dokument.
+        // Positive control: the other device remains; without edits srv01 would be in the document.
         Assert.Contains("zzzqa-srv02", html);
         Assert.Contains("zzzqa-srv01-neu", Html(DocumentBuilder.Build(Customer, [moved, srv02], Date, [T("192.0.2.50"), T("192.0.2.11")])));
 
-        // Die Auswahl zeigt es als ausgeblendet, und es gilt nicht als „nicht in diesem Lauf“.
+        // The selection shows it as hidden, and it does not count as "not in this run".
         Assert.True(Assert.Single(DocumentRedaction.DeviceChoices(input.Redaction, [], [moved, srv02]), c => c.Label == "zzzqa-srv01-neu").Hidden);
         Assert.Empty(DocumentRedaction.Unmatched(input.Redaction, [], [moved, srv02]));
         Assert.Single(DocumentRedaction.Unmatched(input.Redaction, [], [srv02]));
@@ -233,16 +233,16 @@ public sealed partial class RedactionTests : IDisposable
     [Fact]
     public void An_address_alone_does_not_hide_a_different_device()
     {
-        // Gleiche Adresse, aber andere Seriennummer: ein anderes Gerät (wie im Laufvergleich), bleibt sichtbar.
+        // Same address but different serial number: a different device (as in the run comparison), stays visible.
         var input = Input(r => r.HiddenDevices.Add(new HiddenDevice { Label = "alt", Serials = ["ZZZQA-SN-ALT"], Addresses = ["192.0.2.10"] }));
         var html = Html(DocumentBuilder.Build(Customer, [Win("192.0.2.10", "zzzqa-srv09", "ZZZQA-SN-9")], Date, redaction: input));
         Assert.Contains("zzzqa-srv09", html);
-        // Gegenprobe: ohne Seriennummer im Eintrag genügt die Adresse.
+        // Counter-check: without a serial number in the entry the address is enough.
         var byAddress = Input(r => r.HiddenDevices.Add(new HiddenDevice { Label = "alt", Addresses = ["192.0.2.10"] }));
         Assert.DoesNotContain("zzzqa-srv09", Html(DocumentBuilder.Build(Customer, [Win("192.0.2.10", "zzzqa-srv09", "ZZZQA-SN-9")], Date, redaction: byAddress)));
     }
 
-    // ---------- Schreiben und Neuschreiben ----------
+    // ---------- Writing and rewriting ----------
 
     private string NewRun(params CollectorOutput[] outputs)
     {
@@ -263,11 +263,11 @@ public sealed partial class RedactionTests : IDisposable
         Assert.DoesNotContain("Abfrageprotokoll", File.ReadAllText(files.Html));
         Assert.True(File.Exists(CustomerRedactions.PathIn(run)));
 
-        // Später geändert: Ein Neuschreiben aus dem Laufordner (Laufvergleich) zeigt weiter den Stand dieses Dokuments.
+        // Changed later: rewriting from the run folder (run comparison) still shows the state of this document.
         CustomerRedactions.Update(_root, Customer, r => r.Chapters.Clear());
         ReportWriter.WriteAll(run, Customer, Date, writeDrawIo: false);
         Assert.DoesNotContain("Abfrageprotokoll", File.ReadAllText(files.Html));
-        // Gegenprobe: mit der aktuellen Redaktion neu erzeugt, ist das Protokoll wieder da.
+        // Counter-check: regenerated with the current edits, the log is back.
         ReportWriter.WriteWithCustomerRedaction(run, Customer, Date);
         Assert.Contains("Abfrageprotokoll", File.ReadAllText(files.Html));
     }
@@ -280,7 +280,7 @@ public sealed partial class RedactionTests : IDisposable
         var files = ReportWriter.WriteWithCustomerRedaction(run, Customer, Date);
         Assert.NotNull(files.RedactionNote);
         Assert.Contains("zzzqa-srv01", File.ReadAllText(files.Html));
-        // Gegenprobe: lesbar, ohne Hinweis.
+        // Counter-check: readable, without a note.
         File.Delete(CustomerRedactions.PathIn(RunStore.CustomerDirectory(_root, Customer)));
         Assert.Null(ReportWriter.WriteWithCustomerRedaction(run, Customer, Date).RedactionNote);
     }

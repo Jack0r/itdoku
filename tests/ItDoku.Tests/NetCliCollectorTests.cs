@@ -8,8 +8,8 @@ using static ItDoku.Tests.NetCliFixtures;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Ablauf des SSH-CLI-Collectors nach der Anmeldung gegen ein nachgespieltes Cisco-Gerät: enable nur an vertraute Geräte,
-/// höchstens wenige abgelehnte enable-Versuche je Profil, dasselbe Gerät nur einmal lesen.
+/// Flow of the SSH CLI collector after logon against a replayed Cisco device: enable only on trusted devices, at most a few
+/// rejected enable attempts per profile, read the same device only once.
 /// </summary>
 public sealed class NetCliCollectorTests
 {
@@ -25,7 +25,8 @@ public sealed class NetCliCollectorTests
         ["show cdp neighbors detail"] = CiscoCdp, ["show running-config"] = CiscoConfig,
     };
 
-    /// <summary>Ein Cisco-Gerät auf Stufe 1; mit dem richtigen enable-Kennwort Stufe 15, nur dort ist die Konfiguration lesbar.</summary>
+    /// <summary>A Cisco device at level 1; with the correct enable password level 15, only there is the configuration
+    /// readable.</summary>
     private sealed class Device
     {
         public List<DeviceShellTests.FakeDevice> Sessions { get; } = [];
@@ -92,7 +93,7 @@ public sealed class NetCliCollectorTests
     [Fact]
     public async Task Enable_goes_only_to_listed_devices_or_known_host_keys()
     {
-        // Nur per Banner erkannt, Host-Schlüssel neu: kein enable, Konfiguration fehlt, Hinweis nennt den Weg.
+        // Detected only by banner, host key new: no enable, configuration missing, the note names the way.
         var untrusted = new Device();
         var (ctx, output) = Context("192.0.2.10", new RunShared());
         await Read(ctx, untrusted, trusted: false);
@@ -102,7 +103,7 @@ public sealed class NetCliCollectorTests
         Assert.Null(output.Data["netcli"]!["config"]);
         Assert.Contains(output.Warnings, w => w.Contains("eintragen", StringComparison.Ordinal));
 
-        // Gegenprobe: eingetragen bzw. bekannt → enable genau einmal, Konfiguration geschwärzt vorhanden.
+        // Counter-check: entered or known → enable exactly once, configuration present and redacted.
         var trusted = new Device();
         var (ctx2, output2) = Context("192.0.2.10", new RunShared());
         await Read(ctx2, trusted, trusted: true);
@@ -125,9 +126,9 @@ public sealed class NetCliCollectorTests
             Assert.Equal(i < NetCliCollector.MaxEnableRejections ? "abgelehnt" : "nicht versucht", output.Data["netcli"]!["enable"]!.GetValue<string>());
         }
 
-        // Je Gerät höchstens ein Kennwort; das dritte bekommt gar keins mehr.
+        // At most one password per device; the third gets none at all.
         Assert.Equal([1, 1, 0], devices.Select(d => d.Received.Count(l => l == Secret)));
-        // Nach der Ablehnung geht es in einer neuen Sitzung ohne enable weiter.
+        // After the rejection it continues in a new session without enable.
         Assert.Equal(2, devices[0].Sessions.Count);
         Assert.Contains("show version", devices[0].Sessions[1].Received);
     }
@@ -141,14 +142,14 @@ public sealed class NetCliCollectorTests
         await Read(ctx1, first, trusted: true);
         Assert.NotNull(out1.Data["netcli"]);
 
-        // Gleiche Seriennummer und gleicher Host-Schlüssel: dasselbe Gerät, Konfiguration nicht noch einmal lesen.
+        // Same serial number and same host key: same device, do not read the configuration again.
         var second = new Device();
         var (ctx2, out2) = Context("192.0.2.11", shared);
         await Read(ctx2, second, trusted: true);
         Assert.Equal(CollectStatus.Covered, out2.Status);
         Assert.DoesNotContain("show running-config", second.Received);
 
-        // Gegenprobe: gleiche Seriennummer, anderer Host-Schlüssel (nachgeahmtes Gerät) → wird selbst gelesen und dokumentiert.
+        // Counter-check: same serial number, different host key (imitated device) → is read and documented itself.
         var lookalike = new Device();
         var (ctx3, out3) = Context("192.0.2.12", shared);
         await Read(ctx3, lookalike, trusted: true, hostKey: "ssh-ed25519 SHA256:zzzqa-other");
@@ -164,7 +165,7 @@ public sealed class NetCliCollectorTests
         await Read(ctx, device, trusted: true);
         Assert.Null(output.Data["netcli"]!["config"]);
         Assert.Contains(output.Warnings, w => w.Contains("Konfiguration nicht lesbar", StringComparison.Ordinal));
-        // Gegenprobe: Die übrigen Angaben stehen trotzdem drin.
+        // Counter-check: the other details are still in it.
         Assert.Equal("FOC2233ZZZQ", output.Data["netcli"]!["system"]!["serial"]!.GetValue<string>());
     }
 }

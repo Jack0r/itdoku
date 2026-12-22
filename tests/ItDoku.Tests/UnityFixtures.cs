@@ -5,11 +5,11 @@ using ItDoku.Tests.Support;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Nachgebautes Dell Unity (REST an 443): basicSystemInfo ohne Anmeldung, Anmelden per GET loginSessionInfo mit Basic, danach nur
-/// das Cookie „mod_sec_emc“ (Wert mit &amp; und %, wie in Dells Beispiel); Abmelden per POST mit festem Inhalt, Cookie und CSRF-Token.
-/// Ohne „X-EMC-REST-CLIENT: true“ antwortet es mit 302. Antworten nach dem Reference Guide 5.4, anonymisiert. Es beachtet „fields“
-/// bewusst nicht und schickt Lockvögel mit (SNMP-Community, CHAP-Kennwort, Kennwort-Hash, Texte in health, Kennwort in einer
-/// Beschreibung), damit die Tests zeigen, dass der Leser nur benannte Felder übernimmt.
+/// Simulated Dell Unity (REST on 443): basicSystemInfo without logon, logon via GET loginSessionInfo with Basic, afterwards
+/// only the cookie "mod_sec_emc" (value with &amp; and %, as in Dell's example); logout via POST with fixed content, cookie and
+/// CSRF token. Without "X-EMC-REST-CLIENT: true" it answers with 302. Responses follow the Reference Guide 5.4, anonymized. It
+/// deliberately ignores "fields" and sends decoys (SNMP community, CHAP password, password hash, texts in health, password in a
+/// description) so the tests show that the reader takes only named fields.
 /// </summary>
 internal sealed class UnityFake
 {
@@ -25,19 +25,20 @@ internal sealed class UnityFake
     public ConcurrentQueue<(string Method, string Path, string Query, string Raw)> Requests { get; } = new();
     public ConcurrentQueue<string> Responses { get; } = new();
 
-    /// <summary>Eigene Antwort je Typ (z. B. „lun“, auch „basicSystemInfo“, „loginSessionInfo“ und „logout“); null heißt die normale Antwort.</summary>
+    /// <summary>Custom response per type (e.g. "lun", also "basicSystemInfo", "loginSessionInfo" and "logout"); null means the
+    /// normal response.</summary>
     public Func<string, string?>? Override { get; set; }
 
-    /// <summary>Ab der wievielten Anfrage (1 = Erkennung) die Sitzung mit 401 abgelehnt wird; 0 = nie.</summary>
+    /// <summary>From which request on (1 = detection) the session is rejected with 401; 0 = never.</summary>
     public int RejectFrom { get; set; }
 
     /// <summary>
-    /// Beachtet „fields“ wie ein echtes Unity: nur angefragte Felder (erste Stufe eines Punkt-Pfads) kommen zurück. Zeigt, dass der
-    /// Leser kein Feld liest, das er nicht anfragt (sonst bleibt bei einem echten Gerät die Spalte leer).
+    /// Honours "fields" like a real Unity: only requested fields (first level of a dot path) are returned. Shows that the
+    /// reader reads no field it does not request (otherwise the column stays empty on a real device).
     /// </summary>
     public bool StrictFields { get; set; }
 
-    /// <summary>Cookie-Wert, den das System ab jetzt erwartet (für erneuerte Cookies).</summary>
+    /// <summary>Cookie value the system expects from now on (for renewed cookies).</summary>
     public string Expected { get; set; } = Cookie;
 
     public string Respond(string raw)
@@ -183,7 +184,7 @@ internal sealed class UnityFake
         };
     }
 
-    /// <summary>Unity-Liste: jeder Eintrag als „content“; mit <paramref name="next"/> ein Verweis auf eine weitere Seite.</summary>
+    /// <summary>Unity list: each entry as "content"; with <paramref name="next"/> a link to a further page.</summary>
     internal static string List(string records, bool next = false, params string[] headers)
     {
         using var doc = System.Text.Json.JsonDocument.Parse("[" + records.Trim() + "]");

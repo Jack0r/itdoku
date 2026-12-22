@@ -6,8 +6,8 @@ using ItDoku.ViewModels;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Firmenvorlage in der Oberfläche: Farbvorschau, Logo-Auswahl, Fenster „Firmenvorlage“ (global) und die Karte
-/// „Firmenangaben für diesen Kunden“ im Schritt Redaktion.
+/// Company template in the UI: color preview, logo selection, "Company template" window (global) and the "Company details for
+/// this customer" card in the Edit document step.
 /// </summary>
 public sealed partial class WizardViewModelTests
 {
@@ -28,7 +28,7 @@ public sealed partial class WizardViewModelTests
         return path;
     }
 
-    // ---------- Farbvorschau ----------
+    // ---------- Color preview ----------
 
     [Fact]
     public void Company_fields_show_the_color_as_entered_and_as_used()
@@ -41,7 +41,7 @@ public sealed partial class WizardViewModelTests
         Assert.Null(item.UsedColor);
         Assert.Equal("Ohne Farbe: die Standardfarben.", item.ColorNote);
 
-        // Dunkel genug: unverändert verwendet.
+        // Dark enough: used unchanged.
         item.AccentColor = "1f3864";
         Assert.Equal("#1F3864", item.ColorPreview);
         Assert.Equal("#1F3864", item.UsedColor);
@@ -50,7 +50,7 @@ public sealed partial class WizardViewModelTests
         Assert.Contains(nameof(CompanyFieldsItem.UsedColor), changed);
         Assert.Contains(nameof(CompanyFieldsItem.ColorNote), changed);
 
-        // Zu hell: Vorschau wie eingegeben, verwendet wird eine dunklere Stufe, und der Hinweis nennt sie.
+        // Too light: preview as entered, a darker shade is used, and the hint names it.
         item.AccentColor = "#FFFF00";
         Assert.Equal("#FFFF00", item.ColorPreview);
         Assert.NotNull(item.UsedColor);
@@ -59,7 +59,7 @@ public sealed partial class WizardViewModelTests
         Assert.StartsWith("Für die Lesbarkeit", item.ColorNote, StringComparison.Ordinal);
         Assert.Contains(item.UsedColor!, item.ColorNote, StringComparison.Ordinal);
 
-        // Ungültig: keine Vorschau, keine Farbe, Hinweis zum Format.
+        // Invalid: no preview, no color, hint on the format.
         item.AccentColor = "#12";
         Assert.Null(item.ColorPreview);
         Assert.Null(item.UsedColor);
@@ -83,12 +83,12 @@ public sealed partial class WizardViewModelTests
         Assert.Null(t.Phone);
         Assert.Equal("https://firma.example.invalid", t.Web);
         Assert.Null(t.Logo);
-        // Ohne Vorlage: alles leer.
+        // Without template: everything empty.
         item.LoadFields(null);
         Assert.True(item.ToTemplate().IsEmpty);
     }
 
-    // ---------- Logo wählen ----------
+    // ---------- Choose logo ----------
 
     [Fact]
     public void LogoFile_reads_only_local_png_or_jpeg_up_to_the_limit()
@@ -114,11 +114,11 @@ public sealed partial class WizardViewModelTests
             Assert.Null(bytes);
             Assert.Equal($"Das Logo ist größer als {CustomerRedactions.MaxLogoBytes / 1024 / 1024} MB.", message);
 
-            // Gegenproben: genau an der Grenze, PNG und JPEG.
+            // Counter-checks: exactly at the limit, PNG and JPEG.
             var max = new byte[CustomerRedactions.MaxLogoBytes];
             FirmPng.CopyTo(max, 0);
             (bytes, _) = LogoFile.Read(WriteFile(root, "grenze.png", max));
-            // Gelesen; die angehängten Bytes hinter dem Bildende fallen weg.
+            // Read; the bytes appended after the end of the image are dropped.
             Assert.Equal(FirmPng, bytes);
             (bytes, message) = LogoFile.Read(WriteFile(root, "firma.png", FirmPng));
             Assert.Equal(FirmPng, bytes);
@@ -132,7 +132,7 @@ public sealed partial class WizardViewModelTests
         }
     }
 
-    // ---------- Fenster „Firmenvorlage“ ----------
+    // ---------- "Company template" window ----------
 
     [Fact]
     public async Task Company_template_window_saves_fields_and_logo_and_reports_saved()
@@ -153,7 +153,7 @@ public sealed partial class WizardViewModelTests
             vm.Phone = "0000 111";
             vm.AccentColor = "e3007a";
             vm.Confidentiality = "ZZZ QA vertraulich";
-            // Abbruch im Dialog ändert nichts.
+            // Cancel in the dialog changes nothing.
             shell.PickedImage = null;
             vm.ChooseLogoCommand.Execute(null);
             Assert.Equal("Kein Firmenlogo.", vm.LogoStatus);
@@ -169,30 +169,30 @@ public sealed partial class WizardViewModelTests
             Assert.Equal("0000 111", t.Phone);
             Assert.Equal("#E3007A", t.AccentColor);
             Assert.Equal("ZZZ QA vertraulich", t.Confidentiality);
-            Assert.Equal("firmenlogo.png", t.Logo);
-            Assert.Equal(FirmPng, File.ReadAllBytes(Path.Combine(root, "firmenlogo.png")));
+            Assert.Equal("company-logo.png", t.Logo);
+            Assert.Equal(FirmPng, File.ReadAllBytes(Path.Combine(root, "company-logo.png")));
 
-            // Neu geöffnet: zeigt das Gespeicherte; Speichern ohne Logo-Änderung behält das Logo, ein geleertes Feld wird null.
+            // Reopened: shows what was saved; saving without a logo change keeps the logo, an emptied field becomes null.
             var again = new CompanyTemplateViewModel(root, shell);
             Assert.Equal("ZZZ QA Systemhaus", again.Name);
             Assert.Equal("#E3007A", again.AccentColor);
-            Assert.Equal("Firmenlogo gespeichert (firmenlogo.png).", again.LogoStatus);
+            Assert.Equal("Firmenlogo gespeichert (company-logo.png).", again.LogoStatus);
             again.Phone = "";
             await again.SaveCommand.ExecuteAsync(null);
             t = CompanyTemplates.LoadFrom(root)!;
             Assert.Null(t.Phone);
-            Assert.Equal("firmenlogo.png", t.Logo);
-            Assert.True(File.Exists(Path.Combine(root, "firmenlogo.png")));
+            Assert.Equal("company-logo.png", t.Logo);
+            Assert.True(File.Exists(Path.Combine(root, "company-logo.png")));
 
-            // JPEG ersetzt PNG: nur ein Format bleibt.
+            // JPEG replaces PNG: only one format remains.
             shell.PickedImage = WriteFile(root, "quelle.jpg", TestImages.Jpeg);
             again.ChooseLogoCommand.Execute(null);
             await again.SaveCommand.ExecuteAsync(null);
-            Assert.Equal("firmenlogo.jpg", CompanyTemplates.LoadFrom(root)!.Logo);
-            Assert.False(File.Exists(Path.Combine(root, "firmenlogo.png")));
-            Assert.True(File.Exists(Path.Combine(root, "firmenlogo.jpg")));
+            Assert.Equal("company-logo.jpg", CompanyTemplates.LoadFrom(root)!.Logo);
+            Assert.False(File.Exists(Path.Combine(root, "company-logo.png")));
+            Assert.True(File.Exists(Path.Combine(root, "company-logo.jpg")));
 
-            // Entfernen: Eintrag und Datei weg.
+            // Remove: entry and file gone.
             again.RemoveLogoCommand.Execute(null);
             Assert.Equal("Kein Firmenlogo (wird beim Speichern entfernt).", again.LogoStatus);
             await again.SaveCommand.ExecuteAsync(null);
@@ -231,12 +231,12 @@ public sealed partial class WizardViewModelTests
             Assert.False(File.Exists(CompanyTemplates.PathIn(root)));
             Assert.DoesNotContain(CompanyTemplates.LogoNames, n => File.Exists(Path.Combine(root, n)));
 
-            // Gegenprobe: korrigiert, wird gespeichert (samt vorgemerktem Logo).
+            // Counter-check: corrected, it is saved (including the pending logo).
             vm.Address = "Musterweg 1";
             await vm.SaveCommand.ExecuteAsync(null);
             Assert.Equal(1, saved);
             Assert.Equal("Musterweg 1", CompanyTemplates.LoadFrom(root)!.Address);
-            Assert.True(File.Exists(Path.Combine(root, "firmenlogo.png")));
+            Assert.True(File.Exists(Path.Combine(root, "company-logo.png")));
         }
         finally
         {
@@ -255,9 +255,9 @@ public sealed partial class WizardViewModelTests
             var shell = new FakeShell();
             var firma = CompanyTemplates.PathIn(root);
             File.WriteAllText(firma, kind == "newer"
-                ? $$"""{ "Version": {{CompanyTemplate.CurrentVersion + 1}}, "Name": "ZZZ QA künftig", "Logo": "firmenlogo.png" }"""
+                ? $$"""{ "Version": {{CompanyTemplate.CurrentVersion + 1}}, "Name": "ZZZ QA künftig", "Logo": "company-logo.png" }"""
                 : "{ kaputt");
-            var logo = WriteFile(root, "firmenlogo.png", FirmPng);
+            var logo = WriteFile(root, "company-logo.png", FirmPng);
             var bytes = File.ReadAllBytes(firma);
 
             var vm = new CompanyTemplateViewModel(root, shell);
@@ -269,7 +269,7 @@ public sealed partial class WizardViewModelTests
             var saved = 0;
             vm.Saved += (_, _) => saved++;
 
-            // Auch wenn Speichern trotzdem ausgelöst wird: Datei bytegleich, Logo weder ersetzt noch gelöscht.
+            // Even if saving is triggered anyway: file byte-identical, logo neither replaced nor deleted.
             vm.Name = "ZZZ QA neu";
             vm.RemoveLogoCommand.Execute(null);
             await vm.SaveCommand.ExecuteAsync(null);
@@ -278,11 +278,11 @@ public sealed partial class WizardViewModelTests
             await vm.SaveCommand.ExecuteAsync(null);
             Assert.Equal(bytes, File.ReadAllBytes(firma));
             Assert.Equal(FirmPng, File.ReadAllBytes(logo));
-            Assert.False(File.Exists(Path.Combine(root, "firmenlogo.jpg")));
+            Assert.False(File.Exists(Path.Combine(root, "company-logo.jpg")));
             Assert.Equal(0, saved);
             Assert.NotEqual("Gespeichert.", vm.Status);
 
-            // Positivkontrolle: dieselbe Datei in der aktuellen Version ist nicht gesperrt und wird gespeichert.
+            // Positive control: the same file in the current version is not locked and is saved.
             File.WriteAllText(firma, $$"""{ "Version": {{CompanyTemplate.CurrentVersion}}, "Name": "ZZZ QA alt" }""");
             var ok = new CompanyTemplateViewModel(root, shell);
             Assert.False(ok.Blocked);
@@ -309,7 +309,7 @@ public sealed partial class WizardViewModelTests
             CompanyTemplates.Update(root, t => t.Name = "ZZZ QA alt");
             var vm = new CompanyTemplateViewModel(root, shell);
             Assert.False(vm.Blocked);
-            // Inzwischen von einer neueren ITDoku-Version gespeichert.
+            // Meanwhile saved by a newer ITDoku version.
             var firma = CompanyTemplates.PathIn(root);
             File.WriteAllText(firma, $$"""{ "Version": {{CompanyTemplate.CurrentVersion + 1}}, "Name": "ZZZ QA künftig" }""");
             var bytes = File.ReadAllBytes(firma);
@@ -340,8 +340,8 @@ public sealed partial class WizardViewModelTests
             var vm = new CompanyTemplateViewModel(root, shell);
             var saved = 0;
             vm.Saved += (_, _) => saved++;
-            // Ein Ordner unter dem Namen des Logos: Übernehmen scheitert.
-            var blocker = Path.Combine(root, "firmenlogo.png");
+            // A folder with the logo's name: applying it fails.
+            var blocker = Path.Combine(root, "company-logo.png");
             Directory.CreateDirectory(blocker);
             shell.PickedImage = WriteFile(root, "quelle.png", FirmPng);
             vm.ChooseLogoCommand.Execute(null);
@@ -352,11 +352,11 @@ public sealed partial class WizardViewModelTests
             Assert.Null(CompanyTemplates.LoadFrom(root)!.Logo);
             Assert.Equal("ZZZ QA Firma", CompanyTemplates.LoadFrom(root)!.Name);
 
-            // Gegenprobe: ohne Hindernis wird das vorgemerkte Logo übernommen.
+            // Counter-check: without the obstacle the pending logo is applied.
             Directory.Delete(blocker);
             await vm.SaveCommand.ExecuteAsync(null);
             Assert.Equal(1, saved);
-            Assert.Equal("firmenlogo.png", CompanyTemplates.LoadFrom(root)!.Logo);
+            Assert.Equal("company-logo.png", CompanyTemplates.LoadFrom(root)!.Logo);
             Assert.Equal("ZZZ QA Firma", CompanyTemplates.LoadFrom(root)!.Name);
         }
         finally
@@ -365,7 +365,7 @@ public sealed partial class WizardViewModelTests
         }
     }
 
-    /// <summary>Zustand des Fensters in dem Moment, in dem sich Busy ändert.</summary>
+    /// <summary>State of the window at the moment Busy changes.</summary>
     private sealed record BusySnapshot(bool Busy, bool Editable, bool Save, bool Choose, bool Remove, string? Status);
 
     private static System.Collections.Concurrent.ConcurrentQueue<BusySnapshot> RecordBusy(CompanyTemplateViewModel vm)
@@ -411,20 +411,20 @@ public sealed partial class WizardViewModelTests
             vm.Name = "ZZZ QA Firma";
             await vm.SaveCommand.ExecuteAsync(null);
 
-            // Während des Speicherns: alles gesperrt, auch Logo wählen und entfernen (die laufen nicht selbst).
+            // While saving: everything locked, including choosing and removing the logo (they do not run by themselves).
             var snapshots = log.ToArray();
             Assert.Equal(2, snapshots.Length);
             Assert.Equal(new BusySnapshot(true, false, false, false, false, snapshots[0].Status), snapshots[0]);
             Assert.Contains("Speichere …", statusWhileBusy);
-            // Danach wieder frei, und erst dann meldet das Fenster „gespeichert“.
-            // (SaveCommand selbst läuft in diesem Moment noch; frei ist es nach dem await, siehe AssertFree.)
+            // Afterwards free again, and only then does the window report "saved".
+            // (SaveCommand itself is still running at this moment; it is free after the await, see AssertFree.)
             Assert.Equal(new BusySnapshot(false, true, snapshots[1].Save, true, true, "Gespeichert."), snapshots[1]);
             Assert.Equal(2, editableChanged);
             Assert.False(busyAtSaved);
             AssertFree(vm);
-            Assert.Equal("firmenlogo.png", CompanyTemplates.LoadFrom(root)!.Logo);
+            Assert.Equal("company-logo.png", CompanyTemplates.LoadFrom(root)!.Logo);
 
-            // Ungültige Eingabe: Es wird gar nicht erst gespeichert, Busy ändert sich nie.
+            // Invalid input: nothing is saved at all, Busy never changes.
             log.Clear();
             vm.AccentColor = "lila";
             await vm.SaveCommand.ExecuteAsync(null);
@@ -432,10 +432,10 @@ public sealed partial class WizardViewModelTests
             Assert.Empty(log);
             AssertFree(vm);
 
-            // Fehler beim Übernehmen des Logos: Auch dann ist das Fenster danach wieder bedienbar.
+            // Error while applying the logo: even then the window is usable again afterwards.
             vm.AccentColor = "";
-            File.Delete(Path.Combine(root, "firmenlogo.png"));
-            Directory.CreateDirectory(Path.Combine(root, "firmenlogo.png"));
+            File.Delete(Path.Combine(root, "company-logo.png"));
+            Directory.CreateDirectory(Path.Combine(root, "company-logo.png"));
             shell.PickedImage = WriteFile(root, "quelle2.png", OwnFirmPng);
             vm.ChooseLogoCommand.Execute(null);
             await vm.SaveCommand.ExecuteAsync(null);
@@ -449,7 +449,7 @@ public sealed partial class WizardViewModelTests
         }
     }
 
-    // ---------- Firmenvorlage aus dem Assistenten öffnen ----------
+    // ---------- Open company template from the wizard ----------
 
     [Theory]
     [InlineData("")]
@@ -463,7 +463,7 @@ public sealed partial class WizardViewModelTests
         Assert.Equal("Firmenvorlage: Zuerst einen lokalen Ausgabeordner wählen (nicht im Netzwerk).", vm.Error);
         Assert.Empty(shell.CompanyTemplates);
 
-        // Positivkontrolle: lokal bekommt das Fenster ein Modell für genau diesen Ordner, und der Fehler ist weg.
+        // Positive control: locally the window gets a model for exactly this folder, and the error is gone.
         var root = TempRoot("firma");
         try
         {
@@ -500,9 +500,9 @@ public sealed partial class WizardViewModelTests
         }
     }
 
-    // ---------- Karte „Firmenangaben für diesen Kunden“ ----------
+    // ---------- "Company details for this customer" card ----------
 
-    /// <summary>Globale Vorlage mit Firmenlogo im Ausgabeordner.</summary>
+    /// <summary>Global template with company logo in the output folder.</summary>
     private static void GlobalCompany(string root)
     {
         var logo = CompanyTemplates.ImportLogo(root, FirmPng);
@@ -528,7 +528,7 @@ public sealed partial class WizardViewModelTests
             vm.RunDirectory = run;
             await vm.OpenRedactionCommand.ExecuteAsync(null);
             var card = vm.RedactionCompany;
-            // Ohne Firmenvorlage.
+            // Without company template.
             Assert.Equal("Leer: auch in der Firmenvorlage nichts eingetragen.", card.NameHint);
             Assert.False(card.GlobalHasLogo);
             Assert.Equal("Kein eigenes Firmenlogo; auch die Firmenvorlage hat keins.", vm.CompanyLogoStatus);
@@ -545,7 +545,7 @@ public sealed partial class WizardViewModelTests
             Assert.True(card.GlobalHasLogo);
             Assert.Equal("Kein eigenes Firmenlogo: Es gilt das der Firmenvorlage.", vm.CompanyLogoStatus);
             Assert.Equal("Ohne Farbe: die der Firmenvorlage (#1F7A3D).", card.ColorNote);
-            // Gespeicherte Überschreibung des Kunden.
+            // Saved customer override.
             Assert.Equal("0000 222", card.Phone);
             Assert.Equal("", card.Name);
             Assert.True(card.NoConfidentiality);
@@ -573,7 +573,7 @@ public sealed partial class WizardViewModelTests
             Assert.Equal(WizardStep.Redaction, vm.Step);
             Assert.StartsWith("Firmenvorlage nicht lesbar:", vm.RedactionCompany.GlobalProblem, StringComparison.Ordinal);
             Assert.True(vm.RedactionCompany.GlobalUnknown);
-            // Die Hinweise behaupten nichts über die (unbekannten) Werte der Vorlage.
+            // The hints claim nothing about the (unknown) values of the template.
             Assert.Equal("Leer: Wert aus der Firmenvorlage (derzeit nicht lesbar).", vm.RedactionCompany.NameHint);
             Assert.Equal("Leer: Wert aus der Firmenvorlage (derzeit nicht lesbar).", vm.RedactionCompany.ConfidentialityHint);
             Assert.Equal("Kein eigenes Firmenlogo: Es gilt das der Firmenvorlage (derzeit nicht lesbar).", vm.CompanyLogoStatus);
@@ -584,7 +584,7 @@ public sealed partial class WizardViewModelTests
             Assert.Equal("ZZZ QA Firma Kunde", CustomerRedactions.Load(root, "ZZZ QA Kunde")!.Company!.Name);
             Assert.Equal("{ kaputt", File.ReadAllText(firma));
 
-            // Gegenprobe: wieder lesbar, sind die Hinweise konkret.
+            // Counter-check: readable again, the hints are specific.
             File.WriteAllText(firma, """{ "Version": 1, "Name": "ZZZ QA Firma global" }""");
             await vm.OpenRedactionCommand.ExecuteAsync(null);
             Assert.False(vm.RedactionCompany.GlobalUnknown);
@@ -616,24 +616,24 @@ public sealed partial class WizardViewModelTests
             vm.RedactionCompany.NoLogo = false;
             Assert.Equal("Kein eigenes Firmenlogo: Es gilt das der Firmenvorlage.", vm.CompanyLogoStatus);
 
-            // Mit eigenem Logo: Das Häkchen sagt, dass es gespeichert bleibt, aber nicht erscheint.
+            // With own logo: the checkbox says that it stays saved but does not appear.
             shell.PickedImage = WriteFile(root, "eigenes.png", OwnFirmPng);
             vm.ChooseCompanyLogoCommand.Execute(null);
             await vm.SaveRedactionCommand.ExecuteAsync(null);
-            Assert.Equal("Eigenes Firmenlogo gespeichert (firmenlogo.png).", vm.CompanyLogoStatus);
+            Assert.Equal("Eigenes Firmenlogo gespeichert (company-logo.png).", vm.CompanyLogoStatus);
             vm.RedactionCompany.NoLogo = true;
-            Assert.Equal("Kein Firmenlogo für diesen Kunden (Häkchen). Das eigene (firmenlogo.png) bleibt gespeichert.", vm.CompanyLogoStatus);
+            Assert.Equal("Kein Firmenlogo für diesen Kunden (Häkchen). Das eigene (company-logo.png) bleibt gespeichert.", vm.CompanyLogoStatus);
             await vm.SaveRedactionCommand.ExecuteAsync(null);
-            Assert.True(File.Exists(Path.Combine(CompanyCustomerDir(root), "firmenlogo.png")));
+            Assert.True(File.Exists(Path.Combine(CompanyCustomerDir(root), "company-logo.png")));
             var company = CustomerRedactions.Load(root, "ZZZ QA Kunde")!.Company!;
             Assert.True(company.NoLogo);
-            Assert.Equal("firmenlogo.png", company.Logo);
+            Assert.Equal("company-logo.png", company.Logo);
             Assert.DoesNotContain("class=\"logo company\"", MainHtml(run), StringComparison.Ordinal);
-            // Neu geöffnet: Häkchen und Status wie gespeichert.
+            // Reopened: checkbox and status as saved.
             await vm.OpenRedactionCommand.ExecuteAsync(null);
             Assert.True(vm.RedactionCompany.NoLogo);
             Assert.StartsWith("Kein Firmenlogo für diesen Kunden (Häkchen).", vm.CompanyLogoStatus, StringComparison.Ordinal);
-            // Gegenprobe: Häkchen weg, das eigene Logo steht wieder im Dokument.
+            // Counter-check: checkbox cleared, the own logo is back in the document.
             vm.RedactionCompany.NoLogo = false;
             await vm.SaveRedactionCommand.ExecuteAsync(null);
             Assert.Contains(Convert.ToBase64String(OwnFirmPng), MainHtml(run), StringComparison.Ordinal);
@@ -651,8 +651,8 @@ public sealed partial class WizardViewModelTests
         try
         {
             var run = RedactionRun(root, RedactionWin("192.0.2.10", "zzzqa-srv01", "ZZZQA-SN-1"));
-            // Liegt dort, ist aber nicht eingetragen (z. B. von Hand abgelegt).
-            var stray = Path.Combine(CompanyCustomerDir(root), "firmenlogo.png");
+            // Is there but not entered (e.g. placed by hand).
+            var stray = Path.Combine(CompanyCustomerDir(root), "company-logo.png");
             File.WriteAllBytes(stray, OwnFirmPng);
             vm.RunDirectory = run;
             await vm.OpenRedactionCommand.ExecuteAsync(null);
@@ -662,7 +662,7 @@ public sealed partial class WizardViewModelTests
             Assert.StartsWith("Gespeichert", vm.RedactionStatus, StringComparison.Ordinal);
             Assert.Equal(OwnFirmPng, File.ReadAllBytes(stray));
             Assert.Null(CustomerRedactions.Load(root, "ZZZ QA Kunde")!.Company!.Logo);
-            // „Entfernen“ ohne eingetragenes Logo: auch dann bleibt die Datei.
+            // "Remove" without an entered logo: even then the file stays.
             vm.RemoveCompanyLogoCommand.Execute(null);
             await vm.SaveRedactionCommand.ExecuteAsync(null);
             Assert.True(File.Exists(stray));
@@ -696,14 +696,15 @@ public sealed partial class WizardViewModelTests
             Assert.Equal("#E3007A", company.AccentColor);
             Assert.True(company.NoConfidentiality);
             Assert.True(company.NoLogo);
-            Assert.Null(company.Address); // leer: gilt global
+            Assert.Null(company.Address); // empty: global applies
             var html = MainHtml(run);
             Assert.Contains("ZZZ QA Firma Kunde", html, StringComparison.Ordinal);
             Assert.DoesNotContain("ZZZ QA global vertraulich", html, StringComparison.Ordinal);
             Assert.DoesNotContain("class=\"logo company\"", html, StringComparison.Ordinal);
             Assert.Contains("Musterweg 1", html, StringComparison.Ordinal);
 
-            // Gegenprobe: Häkchen weg, Vermerk und globales Firmenlogo wieder im Dokument; die Häkchen stehen nicht mehr in der Datei.
+            // Counter-check: checkbox cleared, the confidentiality note and global company logo back in the document; the
+            // checkboxes are no longer in the file.
             vm.RedactionCompany.NoConfidentiality = false;
             vm.RedactionCompany.NoLogo = false;
             await vm.SaveRedactionCommand.ExecuteAsync(null);
@@ -714,7 +715,7 @@ public sealed partial class WizardViewModelTests
             Assert.Contains("ZZZ QA global vertraulich", html, StringComparison.Ordinal);
             Assert.Contains("class=\"logo company\"", html, StringComparison.Ordinal);
 
-            // Alles geleert: keine Überschreibung mehr.
+            // Everything cleared: no override any more.
             vm.RedactionCompany.Name = "";
             vm.RedactionCompany.AccentColor = " ";
             await vm.SaveRedactionCommand.ExecuteAsync(null);
@@ -737,7 +738,7 @@ public sealed partial class WizardViewModelTests
             CustomerRedactions.Update(root, "ZZZ QA Kunde", r => r.Introduction = "ZZZ QA Einleitung");
             var file = CustomerRedactions.PathIn(CompanyCustomerDir(root));
             var bytes = File.ReadAllBytes(file);
-            // Word von Hand bearbeitet: Ohne die Prüfung vorab käme jetzt die Rückfrage.
+            // Word edited by hand: without the upfront check, the confirmation would now appear.
             var word = ReportWriter.MainFiles(run, "ZZZ QA Kunde", RedactionDate).Word;
             File.SetLastWriteTimeUtc(word, File.GetLastWriteTimeUtc(word).AddMinutes(10));
             vm.RunDirectory = run;
@@ -750,7 +751,7 @@ public sealed partial class WizardViewModelTests
             Assert.Empty(shell.Confirmations);
             Assert.Equal(bytes, File.ReadAllBytes(file));
 
-            // Zu langer Firmenname: ebenso vor der Rückfrage.
+            // Company name too long: likewise before the confirmation.
             vm.RedactionCompany.AccentColor = "";
             vm.RedactionCompany.Name = new string('n', RedactionLimits.MaxShortText + 1);
             await vm.SaveRedactionCommand.ExecuteAsync(null);
@@ -758,7 +759,7 @@ public sealed partial class WizardViewModelTests
             Assert.Empty(shell.Confirmations);
             Assert.Equal(bytes, File.ReadAllBytes(file));
 
-            // Gegenprobe: gültige Farbe, dann kommt die Rückfrage genau einmal, und mit „Ja“ wird gespeichert.
+            // Counter-check: valid color, then the confirmation appears exactly once, and with "Yes" it is saved.
             vm.RedactionCompany.Name = "";
             vm.RedactionCompany.AccentColor = "#00AA00";
             await vm.SaveRedactionCommand.ExecuteAsync(null);
@@ -778,13 +779,13 @@ public sealed partial class WizardViewModelTests
         try
         {
             GlobalCompany(root);
-            var globalLogo = Path.Combine(root, "firmenlogo.png");
+            var globalLogo = Path.Combine(root, "company-logo.png");
             var run = RedactionRun(root, RedactionWin("192.0.2.10", "zzzqa-srv01", "ZZZQA-SN-1"));
             vm.RunDirectory = run;
             await vm.OpenRedactionCommand.ExecuteAsync(null);
-            var own = Path.Combine(CompanyCustomerDir(root), "firmenlogo.png");
+            var own = Path.Combine(CompanyCustomerDir(root), "company-logo.png");
 
-            // Ungültige Datei: nichts vorgemerkt.
+            // Invalid file: nothing pending.
             shell.PickedImage = WriteFile(root, "kein-bild.png", "kein Bild"u8.ToArray());
             vm.ChooseCompanyLogoCommand.Execute(null);
             Assert.Equal("Das Logo muss ein PNG- oder JPEG-Bild sein.", vm.CompanyLogoStatus);
@@ -797,22 +798,22 @@ public sealed partial class WizardViewModelTests
             await vm.SaveRedactionCommand.ExecuteAsync(null);
             Assert.StartsWith("Gespeichert", vm.RedactionStatus, StringComparison.Ordinal);
             Assert.Equal(OwnFirmPng, File.ReadAllBytes(own));
-            // Nur das Logo, ohne weitere Angaben: Die Überschreibung bleibt erhalten.
-            Assert.Equal("firmenlogo.png", CustomerRedactions.Load(root, "ZZZ QA Kunde")!.Company!.Logo);
-            Assert.Equal("Eigenes Firmenlogo gespeichert (firmenlogo.png).", vm.CompanyLogoStatus);
+            // Only the logo, without other details: the override is kept.
+            Assert.Equal("company-logo.png", CustomerRedactions.Load(root, "ZZZ QA Kunde")!.Company!.Logo);
+            Assert.Equal("Eigenes Firmenlogo gespeichert (company-logo.png).", vm.CompanyLogoStatus);
             var html = MainHtml(run);
             Assert.Contains(Convert.ToBase64String(OwnFirmPng), html, StringComparison.Ordinal);
             Assert.DoesNotContain(Convert.ToBase64String(FirmPng), html, StringComparison.Ordinal);
-            // Das globale Firmenlogo im Ausgabeordner bleibt unberührt.
+            // The global company logo in the output folder stays untouched.
             Assert.Equal(FirmPng, File.ReadAllBytes(globalLogo));
 
-            // Ein weiteres Speichern ohne Änderung behält das eigene Logo.
+            // Another save without change keeps the own logo.
             vm.RedactionIntroduction = "ZZZ QA Einleitung";
             await vm.SaveRedactionCommand.ExecuteAsync(null);
             Assert.True(File.Exists(own));
-            Assert.Equal("firmenlogo.png", CustomerRedactions.Load(root, "ZZZ QA Kunde")!.Company!.Logo);
+            Assert.Equal("company-logo.png", CustomerRedactions.Load(root, "ZZZ QA Kunde")!.Company!.Logo);
 
-            // Entfernen: Datei im Kundenordner weg, wieder das globale Logo; das globale bleibt bytegleich.
+            // Remove: file in the customer folder gone, global logo again; the global one stays byte-identical.
             vm.RemoveCompanyLogoCommand.Execute(null);
             Assert.Equal("Kein eigenes Firmenlogo: Es gilt das der Firmenvorlage. Das bisherige wird beim Speichern entfernt.", vm.CompanyLogoStatus);
             await vm.SaveRedactionCommand.ExecuteAsync(null);
@@ -843,10 +844,10 @@ public sealed partial class WizardViewModelTests
             shell.PickedImage = WriteFile(root, "eigenes.png", OwnFirmPng);
             vm.ChooseCompanyLogoCommand.Execute(null);
             await vm.SaveRedactionCommand.ExecuteAsync(null);
-            var own = Path.Combine(CompanyCustomerDir(root), "firmenlogo.png");
+            var own = Path.Combine(CompanyCustomerDir(root), "company-logo.png");
             Assert.True(File.Exists(own));
 
-            // Inzwischen von einer neueren Version gespeichert: Entfernen wie Ersetzen lassen Datei und Logo unberührt.
+            // Meanwhile saved by a newer version: both remove and replace leave file and logo untouched.
             var file = CustomerRedactions.PathIn(CompanyCustomerDir(root));
             var newer = $$"""{ "Version": {{CustomerRedaction.CurrentVersion + 1}}, "Customer": "ZZZ QA Kunde" }""";
             File.WriteAllText(file, newer);
@@ -859,7 +860,7 @@ public sealed partial class WizardViewModelTests
             await vm.SaveRedactionCommand.ExecuteAsync(null);
             Assert.StartsWith("Nicht gespeichert:", vm.RedactionStatus, StringComparison.Ordinal);
             Assert.Equal(OwnFirmPng, File.ReadAllBytes(own));
-            Assert.False(File.Exists(Path.Combine(CompanyCustomerDir(root), "firmenlogo.jpg")));
+            Assert.False(File.Exists(Path.Combine(CompanyCustomerDir(root), "company-logo.jpg")));
             Assert.Equal(newer, File.ReadAllText(file));
         }
         finally
@@ -877,7 +878,7 @@ public sealed partial class WizardViewModelTests
             var run = RedactionRun(root, RedactionWin("192.0.2.10", "zzzqa-srv01", "ZZZQA-SN-1"));
             vm.RunDirectory = run;
             await vm.OpenRedactionCommand.ExecuteAsync(null);
-            var blocker = Path.Combine(CompanyCustomerDir(root), "firmenlogo.png");
+            var blocker = Path.Combine(CompanyCustomerDir(root), "company-logo.png");
             Directory.CreateDirectory(blocker);
             shell.PickedImage = WriteFile(root, "eigenes.png", OwnFirmPng);
             vm.ChooseCompanyLogoCommand.Execute(null);
@@ -890,10 +891,10 @@ public sealed partial class WizardViewModelTests
             Assert.Equal("ZZZ QA Firma Kunde", company.Name);
             Assert.Null(company.Logo);
 
-            // Gegenprobe: ohne Hindernis wird das vorgemerkte Logo nachgetragen.
+            // Counter-check: without the obstacle the pending logo is added.
             Directory.Delete(blocker);
             await vm.SaveRedactionCommand.ExecuteAsync(null);
-            Assert.Equal("firmenlogo.png", CustomerRedactions.Load(root, "ZZZ QA Kunde")!.Company!.Logo);
+            Assert.Equal("company-logo.png", CustomerRedactions.Load(root, "ZZZ QA Kunde")!.Company!.Logo);
             Assert.Equal(OwnFirmPng, File.ReadAllBytes(blocker));
         }
         finally

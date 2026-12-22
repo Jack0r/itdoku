@@ -11,9 +11,9 @@ using static ItDoku.Tests.CiscoCliFixtures;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Cisco Catalyst 9800 über die SSH-CLI: Plattform und Erkennung, Lesen gegen ein nachgespieltes Gerät ins gemeinsame
-/// WLAN-Modell (keine Schlüssel aus der Konfiguration), Verhalten ohne lesbare Konfiguration und eine Quelle je Controller im
-/// Dokument. Nicht lokal testbar: ein echter Controller (Spaltenbreiten und Werte je Version, Laufzeit von „show ap summary“).
+/// Cisco Catalyst 9800 via the SSH CLI: platform and detection, reading against a replayed device into the common
+/// Wi-Fi model (no keys from the configuration), behavior without a readable configuration and one source per controller in the
+/// document. Not testable locally: a real controller (column widths and values per version, run time of "show ap summary").
 /// </summary>
 public sealed class CiscoCliTests
 {
@@ -31,7 +31,7 @@ public sealed class CiscoCliTests
         ["show running-config"] = Config,
     };
 
-    /// <summary>Ein 9800 auf Stufe 1; mit dem enable-Kennwort Stufe 15, nur dort ist die Konfiguration lesbar.</summary>
+    /// <summary>A 9800 at level 1; with the enable password level 15, only there is the configuration readable.</summary>
     private sealed class Device(Dictionary<string, string> answers, NetPlatform? platform = null)
     {
         public List<DeviceShellTests.FakeDevice> Sessions { get; } = [];
@@ -95,18 +95,18 @@ public sealed class CiscoCliTests
 
     private static string J(JsonNode? node) => node is null ? "" : string.Join(",", node.AsArray().Select(x => x!.ToString()));
 
-    // ---------- Plattform und Erkennung ----------
+    // ---------- Platform and detection ----------
 
     [Fact]
     public void Platform_sends_only_fixed_show_commands()
     {
         Assert.Equal("Cisco Catalyst 9800 (SSH-CLI)", Platform.Name);
         Assert.All(Platform.Commands, c => Assert.True(c.StartsWith("show ", StringComparison.Ordinal) || c.StartsWith("terminal ", StringComparison.Ordinal), c));
-        // Keine Pipes, keine Argumente aus dem Gerät, kein Befehl, der Schlüssel zeigt (die Konfiguration wird geschwärzt).
+        // No pipes, no arguments from the device, no command that shows keys (the configuration is redacted).
         Assert.DoesNotContain(Platform.Commands, c => c.Contains('|', StringComparison.Ordinal) || c.Contains("detail", StringComparison.Ordinal) && !c.Contains("neighbors", StringComparison.Ordinal));
         Assert.Equal("show running-config", Platform.ConfigCommand);
         Assert.True(Platform.SupportsEnable);
-        // Nur 6 GHz (erst ab 17.7) und VLANs (9800-CL) dürfen ohne Hinweis fehlen.
+        // Only 6 GHz (only from 17.7) and VLANs (9800-CL) may be missing without a note.
         Assert.Equal(["show vlan brief", "show ap dot11 6ghz summary"], Platform.Reads.Where(r => r.Optional).Select(r => r.Command));
         Assert.Contains(NetPlatforms.Cisco9800Cli, NetPlatforms.Ids);
     }
@@ -115,10 +115,10 @@ public sealed class CiscoCliTests
     [InlineData("1.3.6.1.4.1.9.1.2530", "Cisco IOS Software [Cupertino], C9800 Software (C9800_IOSXE-K9), Version 17.9.5", NetPlatforms.Cisco9800Cli)]
     [InlineData(".1.3.6.1.4.1.9.1.2391", "", NetPlatforms.Cisco9800Cli)]
     [InlineData("1.3.6.1.4.1.9.1.2861", null, NetPlatforms.Cisco9800Cli)]
-    // Unbekannte Cisco-Kennung (z. B. neuere CW9800), aber eindeutige Software-Zeile
+    // Unknown Cisco identifier (e.g. newer CW9800), but an unambiguous software line
     [InlineData("1.3.6.1.4.1.9.1.9999", "Cisco IOS Software [Dublin], C9800 Software (C9800_IOSXE-K9), Version 17.12.4", NetPlatforms.Cisco9800Cli)]
     [InlineData("1.3.6.1.4.1.9.1.9998", "Cisco IOS Software [Dublin], C9800-CL Software (C9800-CL-K9_IOSXE), Version 17.12.4", NetPlatforms.Cisco9800Cli)]
-    // Gegenproben: Catalyst-Switch, EWC auf einem AP, fremder Hersteller mit passendem Text
+    // Counter-checks: Catalyst switch, EWC on an AP, other vendor with matching text
     [InlineData("1.3.6.1.4.1.9.1.2694", "Cisco IOS Software [Cupertino], Catalyst L3 Switch Software (CAT9K_IOSXE), Version 17.9.4a", NetPlatforms.CiscoIos)]
     [InlineData("1.3.6.1.4.1.9.1.2825", "Cisco IOS Software, Embedded Wireless Controller", NetPlatforms.CiscoIos)]
     [InlineData("1.3.6.1.4.1.8072.3.2.10", "C9800 Software", null)]
@@ -129,13 +129,13 @@ public sealed class CiscoCliTests
     {
         var listed = DeviceList.Apply([], [new NetworkDeviceEntry("192.0.2.9", "cisco-9800-cli")]).Single();
         Assert.Equal(NetPlatforms.Cisco9800Cli, NetPlatforms.Detect(listed, new Dictionary<string, string>())!.Value.Platform.Id);
-        // Am Banner allein bleibt es ein IOS-Gerät (Gegenprobe zur SNMP-Erkennung oben).
+        // By the banner alone it stays an IOS device (counter-check to the SNMP detection above).
         Assert.Equal(NetPlatforms.CiscoIos, NetPlatforms.FromBanner("SSH-2.0-Cisco-1.25"));
-        // Die RESTCONF-Plattform heißt anders und ist kein SSH-Gerät.
+        // The RESTCONF platform has a different name and is not an SSH device.
         Assert.Null(NetPlatforms.Find(WlanPlatforms.Cisco9800));
     }
 
-    // ---------- Lesen ----------
+    // ---------- Reading ----------
 
     [Fact]
     public async Task Reads_aps_radios_and_wlans_into_the_common_model()
@@ -143,7 +143,7 @@ public sealed class CiscoCliTests
         var device = new Device(Answers());
         var output = await Collect(device);
         Assert.Empty(output.Errors);
-        // 6 GHz und VLANs abgelehnt: ohne Hinweis; nur die Schwärzung von „ZZZQA-Psk“ (siehe unten) wird gemeldet.
+        // 6 GHz and VLANs rejected: without a note; only the redaction of "ZZZQA-Psk" (see below) is reported.
         Assert.StartsWith("Teile der WLAN-Konfiguration sind geschwärzt", Assert.Single(output.Warnings), StringComparison.Ordinal);
         var d = output.Data["wlan"]!;
         Assert.Equal(("cisco-9800-cli", "Cisco", "Catalyst 9800 (SSH-CLI)", "22"), (Str(d, "platform"), Str(d, "vendor"), Str(d, "family"), Str(d, "port")));
@@ -153,7 +153,7 @@ public sealed class CiscoCliTests
         var wlc = Named(d, "devices", "zzzqa-wlc01");
         Assert.Equal(("Controller", "C9800-40-K9", "ZZZQA9840SN"), (Str(wlc, "type"), Str(wlc, "model"), Str(wlc, "serial")));
 
-        // APs: langer Name, leerer und mehrteiliger Ort, Funkmodule nach Band und Slot.
+        // APs: long name, empty and multi-word location, radios by band and slot.
         var flur = Named(d, "devices", "zzzqa-ap-flur-og2-sehr-lang");
         Assert.Equal(("ZZZQA-Zentrale", "Access Point", "C9130AXI-E", "192.0.2.31", "02:00:00:00:00:31", "verbunden", "true"),
             (Str(flur, "site"), Str(flur, "type"), Str(flur, "model"), Str(flur, "ip"), Str(flur, "mac"), Str(flur, "state"), Str(flur, "connected")));
@@ -165,47 +165,47 @@ public sealed class CiscoCliTests
         Assert.Equal(("lädt Software", "true", "192.0.2.33", null), (Str(neu, "state"), Str(neu, "connected"), Str(neu, "ip"), Str(neu, "radios")));
         Assert.Equal("default-site-tag,ZZZQA-Lager,ZZZQA-Zentrale", string.Join(",", d["sites"]!.AsArray().Select(x => Str(x, "name"))));
 
-        // WLANs: Sicherheit aus der Konfiguration (YANG-Standard WPA2 + 802.1X), Zustand aus „show wlan summary“.
+        // WLANs: security from the configuration (YANG default WPA2 + 802.1X), state from "show wlan summary".
         var corp = Named(d, "ssids", "ZZZQA Büro");
         Assert.Equal(("WPA2 802.1X", "enterprise", "true", "10", "ZZZQA-PP-Buero"),
             (Str(corp, "security"), Str(corp, "securityClass"), Str(corp, "enabled"), Str(corp, "vlan"), Str(corp, "network")));
         var psk = Named(d, "ssids", "ZZZQA Lager");
-        // „psk“ im Profilnamen: Die Schwärzung kürzt Kopf- und Tag-Zeilen („wlan ZZZQA-Psk <geschwärzt>“). Die Sicherheit kommt
+        // „psk“ im Profilnamen: Die Schwärzung kürzt Kopf- und Tag-Zeilen („wlan ZZZQA-Psk <redacted>“). Die Sicherheit kommt
         // trotzdem aus dem Block, die SSID aus dem Gerät; die Policy-Profile sind unbekannt, also kein VLAN statt eines geratenen.
-        Assert.Equal(("WPA + WPA2 PSK", "personal", "true", null, "<geschwärzt>"),
+        Assert.Equal(("WPA + WPA2 PSK", "personal", "true", null, "<redacted>"),
             (Str(psk, "security"), Str(psk, "securityClass"), Str(psk, "legacyWpa"), Str(psk, "vlan"), Str(psk, "network")));
         var gast = Named(d, "ssids", "ZZZQA Gast");
         Assert.Equal(("offen mit Web-Anmeldung", "open", "true", "ZZZQA-GAST"), (Str(gast, "security"), Str(gast, "securityClass"), Str(gast, "hidden"), Str(gast, "vlan")));
-        // „shutdown“ in der Konfiguration und DOWN im Gerät
+        // "shutdown" in the configuration and DOWN in the device
         Assert.Equal(("WEP", "wep", "false"), (Str(Named(d, "ssids", "ZZZQA Alt"), "security"), Str(Named(d, "ssids", "ZZZQA Alt"), "securityClass"), Str(Named(d, "ssids", "ZZZQA Alt"), "enabled")));
         Assert.Equal(("WPA3 SAE", "personal"), (Str(Named(d, "ssids", "ZZZQA Neu"), "security"), Str(Named(d, "ssids", "ZZZQA Neu"), "securityClass")));
-        // Nur in „show wlan summary“: Text ohne Bewertung; nur in der Konfiguration: bewertet, Zustand offen.
+        // Only in "show wlan summary": text without rating; only in the configuration: rated, state open.
         var nur = Named(d, "ssids", "ZZZQA Nur");
         Assert.Equal(("[WPA2][PSK][AES]", null, "false"), (Str(nur, "security"), Str(nur, "securityClass"), Str(nur, "enabled")));
         var extra = Named(d, "ssids", "ZZZQA Extra");
         Assert.Equal(("WPA2 PSK", "personal", null), (Str(extra, "security"), Str(extra, "securityClass"), Str(extra, "enabled")));
         Assert.Equal(7, d["ssids"]!.AsArray().Count);
 
-        // Policy-Profile: ohne vlan der YANG-Standard 1, ohne „no shutdown“ aus.
+        // Policy profiles: without vlan the YANG default 1, without "no shutdown" off.
         Assert.Equal(("10", "true"), (Str(Named(d, "networks", "ZZZQA-PP-Buero"), "vlan"), Str(Named(d, "networks", "ZZZQA-PP-Buero"), "enabled")));
         Assert.Equal(("1", "false"), (Str(Named(d, "networks", "ZZZQA-PP-Aus"), "vlan"), Str(Named(d, "networks", "ZZZQA-PP-Aus"), "enabled")));
-        // RADIUS: Gruppe mit ihren Servern (Accounting-Port 0 zählt nicht), Server ohne Gruppe unter „RADIUS“.
+        // RADIUS: group with its servers (accounting port 0 does not count), servers without a group under "RADIUS".
         var ise = Named(d, "radius", "ZZZQA-ISE");
         Assert.Equal(("192.0.2.10:1812,192.0.2.11:1812", "192.0.2.10:1813"), (J(ise["servers"]), J(ise["accounting"])));
         Assert.Equal("[2001:db8::10]:1645", J(Named(d, "radius", "RADIUS")["servers"]));
-        // Konten: nur Name und Rolle.
+        // Accounts: only name and role.
         Assert.Equal(("Privilege 15", "Privilege 1 (Standard)"), (Str(Named(d, "admins", "zzzqa-admin"), "role"), Str(Named(d, "admins", "zzzqa-ro"), "role")));
         Assert.All(d["admins"]!.AsArray(), a => Assert.Equal(["name", "role"], a!.AsObject().Select(p => p.Key).Order()));
 
         var findings = J(d["findings"]);
         Assert.Contains("SSID „ZZZQA Gast“ ist offen", findings, StringComparison.Ordinal);
         Assert.Contains("SSID „ZZZQA Lager“ erlaubt WPA (Version 1)", findings, StringComparison.Ordinal);
-        Assert.DoesNotContain("ZZZQA Alt", findings, StringComparison.Ordinal); // abgeschaltet
+        Assert.DoesNotContain("ZZZQA Alt", findings, StringComparison.Ordinal); // disabled
 
-        // Kein Schlüssel im WLAN-Modell, in den Daten oder Hinweisen (Gegenprobe: die Konfiguration enthielt sie).
+        // No key in the Wi-Fi model, in the data or notes (counter-check: the configuration contained them).
         Assert.DoesNotContain(Canary, output.Data.ToJsonString(), StringComparison.Ordinal);
         Assert.Contains(Canary, Config, StringComparison.Ordinal);
-        // Der Switch-Teil bleibt: Netzwerkgerät mit geschwärzter Konfiguration.
+        // The switch part remains: network device with redacted configuration.
         Assert.Equal("cisco-9800-cli", Str(output.Data["netcli"], "platform"));
         Assert.NotNull(output.Data["netcli"]!["config"]);
         Assert.DoesNotContain("show interfaces status", device.Received);
@@ -224,7 +224,7 @@ public sealed class CiscoCliTests
         Assert.Empty(d["networks"]!.AsArray());
         Assert.Null(d["admins"]);
         Assert.Contains(output.Warnings, w => w.StartsWith("WLAN-Sicherheit nur als Text", StringComparison.Ordinal));
-        // Ohne Bewertung keine Hinweise zur Sicherheit, aber die APs sind da.
+        // Without a rating no security notes, but the APs are there.
         Assert.DoesNotContain("offen", J(d["findings"]), StringComparison.Ordinal);
         Assert.Equal(4, d["devices"]!.AsArray().Count);
     }
@@ -236,11 +236,11 @@ public sealed class CiscoCliTests
         answers["show ap summary"] = Rejected;
         var output = await Collect(new Device(answers));
         Assert.Contains("„show ap summary“ nicht ausgeführt (Rechte oder Befehl unbekannt).", output.Warnings);
-        Assert.Equal(2, output.Warnings.Count); // dazu nur der Schwärzungshinweis aus der Konfiguration
-        Assert.Single(output.Data["wlan"]!["devices"]!.AsArray()); // nur der Controller
+        Assert.Equal(2, output.Warnings.Count); // plus only the redaction note from the configuration
+        Assert.Single(output.Data["wlan"]!["devices"]!.AsArray()); // only the controller
     }
 
-    // ---------- Einzelteile ----------
+    // ---------- Individual parts ----------
 
     [Fact]
     public void Summary_lines_with_spaces_and_split_security_columns()
@@ -271,12 +271,12 @@ public sealed class CiscoCliTests
             !
              vlan 99
             """);
-        // „shutdown“ gehört zum Interface, „vlan 99“ nach „!“ zu keinem Block.
+        // "shutdown" belongs to the interface, "vlan 99" after "!" to no block.
         Assert.False(c.Wlans["ZZZQA-A"]["apf-vap-id-data"]!.AsObject().ContainsKey("wlan-status"));
         Assert.Equal(("1", false), c.Policies["ZZZQA-P"]);
-        Assert.False(c.Redacted); // Gegenprobe zu den gekürzten Zeilen unten
+        Assert.False(c.Redacted); // Counter-check to the truncated lines below
 
-        // Überlange Zeilen: nicht ausgewertet, und der Block endet (nichts wird dem vorigen Kopf zugeordnet).
+        // Overlong lines: not evaluated, and the block ends (nothing is attributed to the previous header).
         var longSsid = new string('x', 5000);
         var l = CiscoCliReader.Parse($"wlan ZZZQA-L 1 \"{longSsid}\"\n no security wpa akm dot1x\nwlan ZZZQA-K 2 ZZZQA-K\n shutdown\n description {longSsid}\n no shutdown\n");
         Assert.Equal(["ZZZQA-K"], l.Wlans.Keys);
@@ -287,7 +287,7 @@ public sealed class CiscoCliTests
     [Fact]
     public void Radios_are_ordered_by_band_before_slot()
     {
-        // XOR-Funkmodul: 5 GHz in Slot 0, 2,4 GHz in Slot 1; im Dokument trotzdem 2,4 GHz zuerst.
+        // XOR radio: 5 GHz in slot 0, 2.4 GHz in slot 1; still 2.4 GHz first in the document.
         var data = new WlanData();
         CiscoCliReader.ReadAps("""
             zzzqa-ap-x  2  C9120AXI-E  0200.0000.0041  0200.0000.1041  ZZZQA  DE  192.0.2.41  Registered
@@ -300,8 +300,9 @@ public sealed class CiscoCliTests
     [Fact]
     public void Device_state_wins_and_odd_config_parts_add_nothing()
     {
-        // Zustand: „show wlan summary“ gilt vor der Konfiguration (auch ohne shutdown-Zeile). Die SSID dagegen aus der Konfiguration
-        // (dort vollständig; die Übersicht kann sie abschneiden), aus der Übersicht nur, wenn die Schwärzung sie gekürzt hat.
+        // State: "show wlan summary" takes precedence over the configuration (even without a shutdown line). The SSID,
+        // however, from the configuration (complete there; the overview may cut it off), from the overview only if the
+        // redaction has truncated it.
         var config = """
             username zzzqa-solo privilege 15 secret 9 $9$ZZZCANARY92abc
             wlan ZZZQA-S1 1 "ZZZQA S1"
@@ -318,10 +319,10 @@ public sealed class CiscoCliTests
             """;
         var d = CiscoCliReader.Read(new Dictionary<string, string> { ["wlans"] = summary }, redacted, new JsonObject { ["hostname"] = "zzzqa-wlc" }, []);
         Assert.Equal(("true", "false"), (Str(Named(d, "ssids", "ZZZQA S1"), "enabled"), Str(Named(d, "ssids", "ZZZQA S2"), "enabled")));
-        // Nur in der Konfiguration und SSID geschwärzt: das Profil als Name statt einer leeren Zeile.
+        // Only in the configuration and SSID redacted: the profile as the name instead of an empty row.
         Assert.Equal("WPA2 802.1X", Str(Named(d, "ssids", "ZZZQA-C-Key (Profil, SSID geschwärzt)"), "security"));
         Assert.Equal(3, d["ssids"]!.AsArray().Count);
-        // Ein Konto allein steht da; ein RADIUS-Server ohne Adresse ergibt keine (leere) Zeile.
+        // An account on its own is listed; a RADIUS server without an address yields no (empty) row.
         Assert.Equal("Privilege 15", Str(Named(d, "admins", "zzzqa-solo"), "role"));
         Assert.Empty(d["radius"]?.AsArray() ?? []);
     }
@@ -334,7 +335,7 @@ public sealed class CiscoCliTests
         output.Data["wlan"]!["warnings"] = new JsonArray("ZZZQA WLAN-Hinweis");
         var text = WlanChapter(output);
         Assert.Contains("ZZZQA WLAN-Hinweis", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("ZZZQA Switch-Hinweis", text, StringComparison.Ordinal); // steht unter Netzwerkgeräte
+        Assert.DoesNotContain("ZZZQA Switch-Hinweis", text, StringComparison.Ordinal); // is under Network devices
     }
 
     [Fact]
@@ -343,9 +344,9 @@ public sealed class CiscoCliTests
         var output = await Collect(new Device(Answers()));
         Assert.StartsWith("Teile der WLAN-Konfiguration", J(output.Data["wlan"]!["warnings"]), StringComparison.Ordinal);
         Assert.Contains(output.Warnings, w => w.StartsWith("Teile der WLAN-Konfiguration", StringComparison.Ordinal));
-        // Gegenprobe zu den Formathinweisen: Das Beispielgerät ergibt keinen.
+        // Counter-check to the format notes: the sample device yields none.
         Assert.DoesNotContain(output.Warnings, w => w.Contains("nicht erkannt", StringComparison.Ordinal) || w.Contains(" meldet ", StringComparison.Ordinal));
-        // Gegenprobe: Dasselbe Gerät als cisco-ios ergibt kein WLAN-Modell.
+        // Counter-check: the same device as cisco-ios yields no Wi-Fi model.
         var iosPlatform = NetPlatforms.Find(NetPlatforms.CiscoIos)!;
         var iosAnswers = Answers();
         foreach (var command in iosPlatform.Commands) iosAnswers.TryAdd(command, Rejected);
@@ -364,8 +365,8 @@ public sealed class CiscoCliTests
         Assert.Equal(new CiscoCliReader.SummaryWlan("ZZZQA-W", "Wake Up Guest", false, "[open]"), list[0]);
         Assert.Equal(new CiscoCliReader.SummaryWlan("ZZZQA-X", "Up", true, "[WPA2][PSK][AES]"), list[1]);
 
-        // Gemeldete Zahl ≠ erkannte Zeilen bzw. Zeilen mit MAC ohne Treffer: Hinweis statt still leerer Liste; zu lange Zahlen
-        // und mehrere Kanäle führen nicht zum Abbruch bzw. zu keinem geratenen Kanal.
+        // Reported number ≠ recognized lines, or lines with a MAC without a match: a note instead of a silently empty list;
+        // overlong numbers and multiple channels do not lead to an abort or to a guessed channel.
         var warnings = new List<string>();
         var d = CiscoCliReader.Read(new Dictionary<string, string>
         {
@@ -384,7 +385,7 @@ public sealed class CiscoCliTests
     [Fact]
     public void Replaced_block_names_never_lend_their_values()
     {
-        // Lange Namen mit Ziffern zwischen Buchstaben ersetzt die Schwärzung ganz: „wireless profile policy <geschwärzt>“.
+        // Lange Namen mit Ziffern zwischen Buchstaben ersetzt die Schwärzung ganz: „wireless profile policy <redacted>“.
         var config = """
             wireless profile policy ZZZQApp2024buero4wlan01x
              vlan 99
@@ -408,10 +409,10 @@ public sealed class CiscoCliTests
              server name ZZZQA-R3
             """;
         var (redacted, _) = ConfigRedactor.Redact(config);
-        Assert.Contains("wireless profile policy " + ConfigRedactor.Mark, redacted, StringComparison.Ordinal); // Voraussetzung
+        Assert.Contains("wireless profile policy " + ConfigRedactor.Mark, redacted, StringComparison.Ordinal); // Precondition
         var c = CiscoCliReader.Parse(redacted);
         Assert.True(c.Redacted);
-        Assert.False(c.TagsIncomplete); // die Beschreibung mit „key“ stört die Zuordnung nicht
+        Assert.False(c.TagsIncomplete); // the description with "key" does not disturb the assignment
         Assert.Equal(["ZZZQA-P1", "ZZZQA-P2"], c.Policies.Keys);
         Assert.Equal(["ZZZQA-R3"], c.RadiusServers.Keys);
         Assert.Equal(["ZZZQA-R3"], c.RadiusGroups["ZZZQA-GA"]);
@@ -422,17 +423,17 @@ public sealed class CiscoCliTests
             3     ZZZQA-B        ZZZQA Drei    UP          [WPA2][802.1x][AES]
             """;
         var d = CiscoCliReader.Read(new Dictionary<string, string> { ["wlans"] = summary }, redacted, new JsonObject { ["hostname"] = "zzzqa-wlc" }, []);
-        // Kein VLAN 99 über den Platzhalter; VLAN-Name ersetzt: kein VLAN; die übrigen wie konfiguriert.
+        // No VLAN 99 via the placeholder; VLAN name replaced: no VLAN; the others as configured.
         Assert.Null(Str(Named(d, "ssids", "ZZZQA Eins"), "vlan"));
         Assert.Equal("10", Str(Named(d, "ssids", "ZZZQA Zwei"), "vlan"));
         Assert.Null(Str(Named(d, "ssids", "ZZZQA Drei"), "vlan"));
         Assert.Null(Str(Named(d, "networks", "ZZZQA-P2"), "vlan"));
         Assert.DoesNotContain("99", J(d["ssids"]), StringComparison.Ordinal);
-        // RADIUS: nur der lesbare Server in seiner Gruppe; die ersetzten Server fehlen ganz.
+        // RADIUS: only the readable server in its group; the replaced servers are missing entirely.
         Assert.Equal("192.0.2.63:1812", J(Assert.Single(d["radius"]!.AsArray())!["servers"]));
     }
 
-    // Namen mit Schlüsselwörtern bzw. lange Zeichenfolgen: Die echte Schwärzung kürzt bzw. ersetzt sie.
+    // Names with keywords or long character strings: the real redaction truncates or replaces them.
     private const string CutConfig = """
         username key privilege 15 secret 9 $9$ZZZCANARY90abc
         username zzzqa-ok privilege 15 secret 9 $9$ZZZCANARY91abc
@@ -459,19 +460,19 @@ public sealed class CiscoCliTests
     public void Lines_cut_by_the_redaction_are_not_guessed()
     {
         var (redacted, _) = ConfigRedactor.Redact(CutConfig);
-        Assert.Contains("wlan ZZZQA-Key " + ConfigRedactor.Mark, redacted, StringComparison.Ordinal); // Voraussetzung: wirklich gekürzt
+        Assert.Contains("wlan ZZZQA-Key " + ConfigRedactor.Mark, redacted, StringComparison.Ordinal); // Precondition: really truncated
         var c = CiscoCliReader.Parse(redacted);
         Assert.True(c.Redacted);
         Assert.False(c.TagsIncomplete);
-        // Kopf gekürzt: Block gilt trotzdem, SSID offen; SSID gekürzt: offen statt „ZZZQA Guest Key <geschwärzt>“.
+        // Kopf gekürzt: Block gilt trotzdem, SSID offen; SSID gekürzt: offen statt „ZZZQA Guest Key <redacted>“.
         Assert.Equal(["ZZZQA-B", "ZZZQA-Key"], c.Wlans.Keys.Order(StringComparer.Ordinal));
         Assert.Null(c.Wlans["ZZZQA-Key"]["apf-vap-id-data"]!["ssid"]);
         Assert.Equal(true, (bool?)c.Wlans["ZZZQA-Key"]["auth-key-mgmt-psk"]);
         Assert.Null(c.Wlans["ZZZQA-B"]["apf-vap-id-data"]!["ssid"]);
-        // Tag-Zeile gekürzt: Platzhalter statt Policy-Profil; ungekürzte Zeile normal.
+        // Tag line truncated: placeholder instead of policy profile; untruncated line normal.
         Assert.Equal([ConfigRedactor.Mark], c.WlanPolicies["ZZZQA-Key"]);
         Assert.Equal(["ZZZQA-P1"], c.WlanPolicies["ZZZQA-B"]);
-        // „username key <geschwärzt>“: Stufe unbekannt, nicht „Standard“; der normale Fall bleibt bekannt.
+        // „username key <redacted>“: Stufe unbekannt, nicht „Standard“; der normale Fall bleibt bekannt.
         Assert.Equal([("key", null, false), ("zzzqa-ok", 15, true)], c.Users);
 
         var warnings = new List<string>();
@@ -481,20 +482,20 @@ public sealed class CiscoCliTests
             """;
         var system = new System.Text.Json.Nodes.JsonObject { ["hostname"] = "zzzqa-wlc" };
         var d = CiscoCliReader.Read(new Dictionary<string, string> { ["wlans"] = summary }, redacted, system, warnings);
-        Assert.Equal(("WPA2 PSK", null, "<geschwärzt>"), (Str(Named(d, "ssids", "ZZZQA Eins"), "security"), Str(Named(d, "ssids", "ZZZQA Eins"), "vlan"),
+        Assert.Equal(("WPA2 PSK", null, "<redacted>"), (Str(Named(d, "ssids", "ZZZQA Eins"), "security"), Str(Named(d, "ssids", "ZZZQA Eins"), "vlan"),
             Str(Named(d, "ssids", "ZZZQA Eins"), "network")));
         Assert.Equal(("10", "ZZZQA-P1"), (Str(Named(d, "ssids", "ZZZQA Zwei"), "vlan"), Str(Named(d, "ssids", "ZZZQA Zwei"), "network")));
         Assert.Equal("unbekannt (Zeile geschwärzt)", Str(Named(d, "admins", "key"), "role"));
         Assert.Contains(warnings, w => w.StartsWith("Teile der WLAN-Konfiguration sind geschwärzt", StringComparison.Ordinal));
 
-        // Ein Profilname in einer Tag-Zeile ganz ersetzt: keine Zuordnung ist sicher, also gar kein VLAN mehr.
+        // A profile name in a tag line replaced entirely: no assignment is certain, so no VLAN at all.
         var (withTag, _) = ConfigRedactor.Redact(CutConfig + "\n" + CutTag);
         Assert.True(CiscoCliReader.Parse(withTag).TagsIncomplete);
         var d2 = CiscoCliReader.Read(new Dictionary<string, string> { ["wlans"] = summary }, withTag, system, []);
         Assert.Equal((null, null), (Str(Named(d2, "ssids", "ZZZQA Zwei"), "vlan"), Str(Named(d2, "ssids", "ZZZQA Zwei"), "network")));
     }
 
-    // ---------- Dokument: eine Quelle je Controller ----------
+    // ---------- Document: one source per controller ----------
 
     private static CollectorOutput Output(string collector, string target, string platform, string serial)
     {
@@ -518,21 +519,22 @@ public sealed class CiscoCliTests
     [Fact]
     public void The_wlan_chapter_shows_restconf_before_cli_for_the_same_controller()
     {
-        // Gleiche Adresse bzw. gleiche Seriennummer unter anderer Adresse: nur RESTCONF.
+        // Same address, or same serial number under a different address: RESTCONF only.
         var text = WlanChapter(Output("wlan", "192.0.2.9", "cisco-9800", "ZZZQASN1"), Output("netcli", "192.0.2.9", "cisco-9800-cli", "ZZZQASN1"),
             Output("netcli", "192.0.2.19", "cisco-9800-cli", "ZZZQASN1"));
         Assert.Contains("Ein WLAN-Controller wurde", text, StringComparison.Ordinal);
         Assert.Contains("zzzqa-cisco-9800-192.0.2.9", text, StringComparison.Ordinal);
         Assert.DoesNotContain("zzzqa-cisco-9800-cli", text, StringComparison.Ordinal);
-        // Gleiche Adresse allein genügt (z. B. Seriennummer über eine der Quellen nicht lesbar).
+        // The same address alone is enough (e.g. serial number not readable via one of the sources).
         var sameAddress = WlanChapter(Output("wlan", "192.0.2.9", "cisco-9800", "ZZZQASN1"), Output("netcli", "192.0.2.9", "cisco-9800-cli", "ZZZQASN9"));
         Assert.Contains("Ein WLAN-Controller wurde", sameAddress, StringComparison.Ordinal);
 
-        // RESTCONF derselben Adresse ohne Ergebnis (z. B. 401): Die CLI steht da.
+        // RESTCONF of the same address without a result (e.g. 401): the CLI is shown.
         var failed = new CollectorOutput { Collector = "wlan", Target = "192.0.2.9", Category = CollectorCategory.Network, CollectedAt = DateTimeOffset.Now };
         failed.Errors.Add("ZZZQA abgelehnt");
         Assert.Contains("zzzqa-cisco-9800-cli-192.0.2.9", WlanChapter(failed, Output("netcli", "192.0.2.9", "cisco-9800-cli", "ZZZQASN1")), StringComparison.Ordinal);
-        // RESTCONF ohne SSIDs, CLI mit: Die CLI gilt (sonst gingen die Hinweise zu den SSIDs verloren); mit SSIDs gilt RESTCONF.
+        // RESTCONF without SSIDs, CLI with: the CLI applies (otherwise the notes on the SSIDs would be lost); with SSIDs
+        // RESTCONF applies.
         var withSsid = Output("netcli", "192.0.2.9", "cisco-9800-cli", "ZZZQASN1");
         withSsid.Data["wlan"]!["ssids"]!.AsArray().Add(new JsonObject { ["name"] = "ZZZQA Offen" });
         var cliWins = WlanChapter(Output("wlan", "192.0.2.9", "cisco-9800", "ZZZQASN1"), withSsid);
@@ -541,11 +543,11 @@ public sealed class CiscoCliTests
         var apiSsid = Output("wlan", "192.0.2.9", "cisco-9800", "ZZZQASN1");
         apiSsid.Data["wlan"]!["ssids"]!.AsArray().Add(new JsonObject { ["name"] = "ZZZQA Api" });
         Assert.DoesNotContain("zzzqa-cisco-9800-cli", WlanChapter(apiSsid, Output("netcli", "192.0.2.9", "cisco-9800-cli", "ZZZQASN1")), StringComparison.Ordinal);
-        // Ein anderer Controller-Typ mit gleicher Seriennummer bzw. Adresse verdrängt den 9800 nie.
+        // A different controller type with the same serial number or address never displaces the 9800.
         Assert.Contains("2 WLAN-Controller wurden",
             WlanChapter(Output("wlan", "192.0.2.9", "unifi", "ZZZQASN1"), Output("netcli", "192.0.2.9", "cisco-9800-cli", "ZZZQASN1")), StringComparison.Ordinal);
 
-        // Gegenprobe: ein anderer Controller über die CLI steht zusätzlich da; ohne RESTCONF steht die CLI allein.
+        // Counter-check: a different controller via the CLI is shown additionally; without RESTCONF the CLI stands alone.
         var both = WlanChapter(Output("wlan", "192.0.2.9", "cisco-9800", "ZZZQASN1"), Output("netcli", "192.0.2.20", "cisco-9800-cli", "ZZZQASN2"));
         Assert.Contains("2 WLAN-Controller wurden", both, StringComparison.Ordinal);
         Assert.Contains("zzzqa-cisco-9800-cli-192.0.2.20", both, StringComparison.Ordinal);

@@ -5,9 +5,9 @@ using ItDoku.Transports.Snmp;
 namespace ItDoku.Collectors.Snmp;
 
 /// <summary>
-/// Datenträger aus HOST-RESOURCES-MIB (hrStorageTable) für Speichersysteme: Größe und Belegung je Volume, auch wenn
-/// das Herstellerprofil keine Volumes kennt. Nur feste und Netzwerk-Datenträger; Arbeitsspeicher, Auslagerung und
-/// virtuelle Bereiche nicht. Der übrige HOST-RESOURCES-Baum (Prozesse mit Parametern, Software) bleibt gesperrt.
+/// Volumes from HOST-RESOURCES-MIB (hrStorageTable) for storage systems: size and usage per volume, even if the vendor profile
+/// knows no volumes. Only fixed and network drives; not RAM, swap and virtual areas. The rest of the HOST-RESOURCES subtree
+/// (processes with parameters, software) remains blocked.
 /// </summary>
 internal static class HostStorageReader
 {
@@ -18,11 +18,11 @@ internal static class HostStorageReader
 
     internal static async Task ReadAsync(SafeSnmp snmp, JsonObject raw, List<string> warnings, CancellationToken ct)
     {
-        // Indizes über die Beschreibung (Spalte 3) in Einzelschritten: Der Überhang ist dann die erste Zeile von
-        // Spalte 4 derselben Tabelle. Die übrigen Spalten per GET an genau diesen Indizes.
+        // Indexes via the description (column 3) in single steps: the overshoot is then the first row of column 4 of the same
+        // table. The other columns via GET at exactly these indexes.
         var descr = $"{Entry}.3";
         var walk = await snmp.WalkAsync(descr, ct, MaxRows, singleSteps: true).ConfigureAwait(false);
-        if (walk.Truncated) warnings.Add($"Datenträger: mehr als {MaxRows} Einträge, gekürzt");
+        if (walk.Truncated) warnings.Add(Tr($"Disks: more than {MaxRows} entries, truncated"));
         var rows = walk.Values.Where(v => !v.IsMissing && v.Oid.StartsWith(descr + ".", StringComparison.Ordinal))
             .Select(v => (Index: v.Oid[(descr.Length + 1)..], Descr: v)).ToList();
 
@@ -41,13 +41,13 @@ internal static class HostStorageReader
         foreach (var (index, descr) in rows)
         {
             var type = values.GetValueOrDefault($"{Entry}.2.{index}")?.Value.TrimStart('.');
-            var kind = type == TypeFixedDisk ? "fest" : type == TypeNetworkDisk ? "Netzwerk" : null;
+            var kind = type == TypeFixedDisk ? Tr("fixed") : type == TypeNetworkDisk ? Tr("Network") : null;
             if (kind is null) continue;
             long? Num(int c) => values.GetValueOrDefault($"{Entry}.{c}.{index}") is { } v
                                 && long.TryParse(v.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : null;
             var unit = Num(4);
-            // hrStorageSize/Used zählen in Einheiten von hrStorageAllocationUnits (Bytes); 32 Bit: große Volumes laufen über.
-            // Gesättigter Zähler (2^31-1) heißt „zu groß für 32 Bit“: dann lieber keine Größe als eine falsche.
+            // hrStorageSize/Used count in units of hrStorageAllocationUnits (bytes); 32 bit: large volumes overflow.
+            // A saturated counter (2^31-1) means "too large for 32 bit": then rather no size than a wrong one.
             long? Bytes(long? units) => units is >= 0 and < int.MaxValue && unit is > 0 ? units * unit : null;
             list.Add(new JsonObject
             {

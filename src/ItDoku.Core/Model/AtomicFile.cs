@@ -4,33 +4,35 @@ using System.Text.RegularExpressions;
 namespace ItDoku.Core.Model;
 
 /// <summary>
-/// Schreibt eine Datei als Ganzes über eine Zwischendatei, damit ein Abbruch (Stick abgezogen) nie eine halbe Datei hinterlässt.
-/// Zugleich die Stelle für alles, was ITDoku in schon vorhandene Ordner schreibt (Dokumente, Berichte): Ersetzt wird der
-/// Verzeichniseintrag. Ein vorab angelegter symbolischer Link oder Hardlink unter dem Zielnamen wird dabei selbst ersetzt,
-/// nie die Datei, auf die er zeigt.
+/// Writes a file as a whole via a temporary file so that an interruption (USB stick pulled) never leaves half a file behind.
+/// At the same time the place for everything ITDoku writes into already existing folders (documents, reports): the directory
+/// entry is replaced. A symbolic link or hard link created in advance under the target name is itself replaced, never the file
+/// it points to.
 /// </summary>
 public static partial class AtomicFile
 {
     private static readonly UTF8Encoding Utf8 = new(false);
 
-    /// <param name="overwrite">false: Gibt es die Datei schon (auch eben erst von einem anderen Prozess angelegt), IOException statt Ersetzen.</param>
+    /// <param name="overwrite">false: if the file already exists (even if just created by another process), IOException instead
+    /// of replacing.</param>
     public static void Write(string path, ReadOnlySpan<byte> content, bool overwrite = true)
     {
-        // Eine Kopie bleibt bis zur Speicherbereinigung im Speicher: nur für Chiffretext und Unkritisches, nie Klartext-Geheimnisse.
+        // A copy stays in memory until garbage collection: only for ciphertext and non-critical data, never plaintext secrets.
         var bytes = content.ToArray();
         Write(path, stream => stream.Write(bytes), overwrite);
     }
 
-    /// <summary>Text als UTF-8 ohne BOM.</summary>
+    /// <summary>Text as UTF-8 without BOM.</summary>
     public static void WriteText(string path, string text) => Write(path, Utf8.GetBytes(text));
 
-    /// <param name="write">Schreibt den Inhalt; der Strom ist les- und schreibbar und suchfähig (Word-Pakete brauchen das).</param>
-    /// <param name="overwrite">false: Gibt es die Datei schon, IOException statt Ersetzen.</param>
-    /// <exception cref="IOException">Ziel geöffnet (Word), schreibgeschützt oder bei <paramref name="overwrite"/> false schon vorhanden.</exception>
+    /// <param name="write">Writes the content; the stream is readable, writable and seekable (Word packages need that).</param>
+    /// <param name="overwrite">false: if the file already exists, IOException instead of replacing.</param>
+    /// <exception cref="IOException">Target open (Word), write-protected or, with <paramref name="overwrite"/> false, already
+    /// existing.</exception>
     public static void Write(string path, Action<Stream> write, bool overwrite = true)
     {
-        // Eigener Name je Schreibvorgang (wie beim TLS- und SSH-Speicher): Zwei ITDoku auf demselben Stick treffen sich nicht,
-        // und ein vorab angelegter Link unter einem festen Namen läuft ins Leere.
+        // A separate name per write operation (as with the TLS and SSH stores): two ITDoku instances on the same stick do not
+        // collide, and a link created in advance under a fixed name leads nowhere.
         var temp = $"{path}.{Guid.NewGuid():N}.tmp";
         try
         {
@@ -45,9 +47,9 @@ public static partial class AtomicFile
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // Die Meldung von File.Move nennt die schon gelöschte Zwischendatei; Aufrufer zeigen ex.Message an.
-                throw new IOException(!overwrite && File.Exists(path) ? $"{path} gibt es schon; nicht ersetzt."
-                    : $"{path} ist geöffnet oder schreibgeschützt; nicht ersetzt.", ex);
+                // The message of File.Move names the already deleted temporary file; callers show ex.Message.
+                throw new IOException(!overwrite && File.Exists(path) ? Tr($"{path} already exists; not replaced.")
+                    : Tr($"{path} is open or write-protected; not replaced."), ex);
             }
         }
         finally
@@ -57,9 +59,9 @@ public static partial class AtomicFile
     }
 
     /// <summary>
-    /// Entfernt Zwischendateien, die ein harter Abbruch (Stick abgezogen, Prozess beendet) liegen ließ: nur Dateien mit dem Namen,
-    /// den <see cref="Write(string, Action{Stream}, bool)"/> vergibt, direkt im Ordner, keine Verknüpfungen, und erst nach
-    /// <see cref="StaleAfter"/>, damit ein gleichzeitig schreibendes zweites ITDoku seine Datei behält. Fehler bleiben folgenlos.
+    /// Removes temporary files that a hard interruption (stick pulled, process killed) left behind: only files with the name
+    /// that <see cref="Write(string, Action{Stream}, bool)"/> assigns, directly in the folder, no links, and only after <see
+    /// cref="StaleAfter"/>, so that a second ITDoku writing at the same time keeps its file. Errors have no consequences.
     /// </summary>
     public static void RemoveStaleTemps(string directory)
     {
@@ -76,31 +78,31 @@ public static partial class AtomicFile
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    // Gesperrt oder schreibgeschützt: beim nächsten Mal.
+                    // Locked or write-protected: next time.
                 }
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            // Aufräumen ist Nebensache.
+            // Cleaning up is a side matter.
         }
     }
 
-    /// <summary>Ab diesem Alter gilt eine Zwischendatei als liegengeblieben (ein Schreibvorgang dauert Sekunden).</summary>
+    /// <summary>From this age on a temporary file counts as left over (a write operation takes seconds).</summary>
     public static readonly TimeSpan StaleAfter = TimeSpan.FromHours(1);
 
     [GeneratedRegex(@"\.[0-9a-f]{32}\.tmp$")]
     private static partial Regex TempName();
 
     /// <summary>
-    /// Legt einen Unterordner an, in den danach geschrieben wird. Ist er eine Verknüpfung (Junction, symbolischer Link), würde
-    /// alles außerhalb landen: dann IOException statt Schreiben. Geprüft wird beim Aufruf; wer den Ordner danach austauscht,
-    /// braucht Schreibrechte im Laufordner (bewusst hingenommen).
+    /// Creates a subfolder that is then written into. If it is a link (junction, symbolic link), everything would end up
+    /// outside: then IOException instead of writing. Checked at the time of the call; whoever swaps the folder afterwards needs
+    /// write access to the run folder (deliberately accepted).
     /// </summary>
     public static void CreateDirectory(string path)
     {
         var info = Directory.CreateDirectory(path);
         if (info.Attributes.HasFlag(FileAttributes.ReparsePoint))
-            throw new IOException($"{path} ist eine Verknüpfung auf einen anderen Ort; dort wird nichts geschrieben.");
+            throw new IOException(Tr($"{path} is a link to another location; nothing is written there."));
     }
 }

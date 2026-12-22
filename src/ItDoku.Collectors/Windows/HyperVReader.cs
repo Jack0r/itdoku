@@ -7,19 +7,18 @@ using ItDoku.Transports.Windows;
 namespace ItDoku.Collectors.Windows;
 
 /// <summary>
-/// Hyper-V über CIM (root\virtualization\v2), nur Abfragen, keine Methoden.
-/// VMs werden über ihre „Realized“-Einstellungen erkannt, nicht über die Beschriftung
-/// von Msvm_ComputerSystem („Virtual Machine“ ist auf deutschen Systemen übersetzt).
+/// Hyper-V via CIM (root\virtualization\v2), queries only, no methods. VMs are identified by their "Realized" settings, not by
+/// the caption of Msvm_ComputerSystem ("Virtual Machine" is translated on German systems).
 /// </summary>
 internal static partial class HyperVReader
 {
     private const string Ns = @"root\virtualization\v2";
     private const string RealizedVm = "Microsoft:Hyper-V:System:Realized";
     private const string StandardCheckpoint = "Microsoft:Hyper-V:Snapshot:Realized";
-    // Von Sicherungsprogrammen angelegt; bleiben sie nach einer fehlgeschlagenen Sicherung liegen, wachsen sie unbemerkt.
+    // Created by backup programs; if they are left behind after a failed backup, they grow unnoticed.
     private const string RecoveryCheckpoint = "Microsoft:Hyper-V:Snapshot:Recovery";
 
-    /// <summary>Ist Hyper-V installiert? Ohne Namespace gibt es nichts zu lesen (kein Hinweis nötig).</summary>
+    /// <summary>Is Hyper-V installed? Without the namespace there is nothing to read (no hint needed).</summary>
     public static bool IsInstalled(ICimReader cim) => CimNamespaces.Exists(cim, Ns);
 
     public static JsonObject Read(ICimReader cim)
@@ -28,7 +27,7 @@ internal static partial class HyperVReader
         var systems = Unique(cim.Query(Ns, "SELECT Name, ElementName, EnabledState, HealthState FROM Msvm_ComputerSystem"), "Name");
         var processors = ByOwner(cim.Query(Ns, "SELECT InstanceID, VirtualQuantity FROM Msvm_ProcessorSettingData"));
         var memory = ByOwner(cim.Query(Ns, "SELECT InstanceID, VirtualQuantity, DynamicMemoryEnabled, Reservation, Limit FROM Msvm_MemorySettingData"));
-        // ResourceType 31 = eingebundene Datei: virtuelle Festplatten, aber auch ISO- und Diskettenabbilder (ResourceSubType).
+        // ResourceType 31 = attached file: virtual hard disks, but also ISO and floppy images (ResourceSubType).
         var media = cim.Query(Ns, "SELECT InstanceID, HostResource, ResourceSubType FROM Msvm_StorageAllocationSettingData WHERE ResourceType = 31");
         var disks = ByOwner(media.Where(m => !IsRemovableMedia(m)));
         var removable = ByOwner(media.Where(IsRemovableMedia));
@@ -97,7 +96,7 @@ internal static partial class HyperVReader
     private static string Text(IReadOnlyDictionary<string, object?> row, string key) =>
         Convert.ToString(row.GetValueOrDefault(key), CultureInfo.InvariantCulture) ?? "";
 
-    /// <summary>Nach einem Schlüssel eindeutig; doppelte Einträge (sollte es nicht geben) werfen nicht, der erste gilt.</summary>
+    /// <summary>Unique by a key; duplicate entries (there should be none) do not throw, the first one applies.</summary>
     private static Dictionary<string, IReadOnlyDictionary<string, object?>> Unique(IEnumerable<IReadOnlyDictionary<string, object?>> rows, string key) =>
         rows.GroupBy(r => Text(r, key), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
@@ -119,8 +118,8 @@ internal static partial class HyperVReader
     };
 
     /// <summary>
-    /// Geräte-Einstellungen gehören über ihre InstanceID „Microsoft:&lt;GUID&gt;\…“ zu einer VM (bzw. bei
-    /// Checkpoints zum Checkpoint). Gruppiert nach dieser GUID; Checkpoint-Geräte fallen so heraus.
+    /// Device settings belong to a VM (or, for checkpoints, to the checkpoint) via their InstanceID "Microsoft:&lt;GUID&gt;\…".
+    /// Grouped by this GUID; checkpoint devices thus drop out.
     /// </summary>
     private static Dictionary<string, List<IReadOnlyDictionary<string, object?>>> ByOwner(IEnumerable<IReadOnlyDictionary<string, object?>> rows) =>
         rows.GroupBy(r => Owner(Text(r, "InstanceID")), StringComparer.OrdinalIgnoreCase)
@@ -141,7 +140,7 @@ internal static partial class HyperVReader
     private static IEnumerable<IReadOnlyDictionary<string, object?>> All(Dictionary<string, List<IReadOnlyDictionary<string, object?>>> map, string id) =>
         map.TryGetValue(id, out var list) ? list : [];
 
-    /// <summary>HostResource eines Netzwerkports ist der CIM-Pfad des Switches (…Name="&lt;GUID&gt;").</summary>
+    /// <summary>HostResource of a network port is the CIM path of the switch (…Name="&lt;GUID&gt;").</summary>
     internal static string? SwitchName(string path, IReadOnlyDictionary<string, string> switches)
     {
         var m = SwitchPattern().Match(path);

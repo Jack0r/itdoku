@@ -5,9 +5,10 @@ using ItDoku.Tests.Support;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Nachgebauter Aruba-Controller mit AOS 8 (REST-API an 4343): Anmelden per Formular, Show-Befehle als JSON-Tabellen, Abmelden.
-/// Formate nach dem „AOS-8.x API Guide“ des Herstellers, Spaltennamen nach der CLI; anonymisiert. Die Antworten enthalten
-/// bewusst Geheimnisse (Kennwort-Hash, RADIUS-Schlüssel), damit die Tests zeigen, dass keins davon übernommen wird.
+/// Simulated Aruba controller with AOS 8 (REST API on 4343): form login, show commands as JSON tables, logout.
+/// Formats according to the vendor's "AOS-8.x API Guide", column names according to the CLI; anonymized. The responses
+/// deliberately
+/// contain secrets (password hash, RADIUS key) so that the tests show that none of them is taken over.
 /// </summary>
 internal sealed class ArubaOs8Fake
 {
@@ -21,19 +22,19 @@ internal sealed class ArubaOs8Fake
     public ConcurrentQueue<(string Method, string Path, string Query, string Raw)> Requests { get; } = new();
     public ConcurrentQueue<string> Responses { get; } = new();
 
-    /// <summary>Eigene Antwort je Befehl (z. B. „show vlan“); null heißt die normale Antwort.</summary>
+    /// <summary>Custom response per command (e.g. "show vlan"); null means the normal response.</summary>
     public Func<string, string?>? Override { get; set; }
 
-    /// <summary>Antwort auf die Anmeldung statt der normalen (z. B. ein anderer Dienst am Port).</summary>
+    /// <summary>Response to the login instead of the normal one (e.g. a different service on the port).</summary>
     public string? LoginOverride { get; set; }
 
-    /// <summary>Anzahl der nächsten Show-Befehle, die mit 401 antworten (Sitzung abgelaufen).</summary>
+    /// <summary>Number of upcoming show commands that answer with 401 (session expired).</summary>
     public int ExpireNext { get; set; }
 
-    /// <summary>Ältere Version: kein CSRF-Token in der Anmeldeantwort.</summary>
+    /// <summary>Older version: no CSRF token in the login response.</summary>
     public bool NoCsrf { get; set; }
 
-    /// <summary>Nur die erste Anmeldung liefert ein CSRF-Token (danach wie eine ältere Version).</summary>
+    /// <summary>Only the first login returns a CSRF token (after that like an older version).</summary>
     public bool CsrfOnlyFirst { get; set; }
 
     public int Logins { get; private set; }
@@ -127,7 +128,7 @@ internal sealed class ArubaOs8Fake
                   {"USER":"zzzqa-admin","PASSWD":"ZZZQA-mgmt-hash","ROLE":"root","STATUS":"ACTIVE"},
                   {"USER":"zzzqa-read","PASSWD":"********","ROLE":"read-only","STATUS":"ACTIVE"}]}
                 """),
-            // Steht nicht auf der Freigabeliste; die Antwort gäbe Kennwörter im Klartext heraus (laut Handbuch).
+            // Not on the allow list; the response would expose passwords in plain text (according to the manual).
             "show local-userdb" => Json(200, """{"User Summary":[{"Name":"zzzqa","Password":"ZZZQA-userdb-kennwort"}]}"""),
             _ => Json(200, """{"_global_result":{"status":"1","status_str":"Invalid command"}}"""),
         };
@@ -137,8 +138,9 @@ internal sealed class ArubaOs8Fake
 }
 
 /// <summary>
-/// Nachgebauter virtueller Controller von Aruba Instant (REST-API an 4343): Show-Befehle ohne Sitzung beantwortet er mit einem
-/// Fehler (Erkennung), Anmelden mit JSON, Ausgabe als Text. Formate nach dem „Instant AOS-8.12.0.x REST API Guide“; anonymisiert.
+/// Simulated Aruba Instant virtual controller (REST API on 4343): it answers show commands without a session with an
+/// error (detection), login with JSON, output as text. Formats according to the "Instant AOS-8.12.0.x REST API Guide";
+/// anonymized.
 /// </summary>
 internal sealed class ArubaInstantFake
 {
@@ -146,19 +148,19 @@ internal sealed class ArubaInstantFake
     public const string Password = "ZZZQA-Instant\"\\x";
     public const string Sid = "KT27ZZZQAyqGdrZzv7N0";
 
-    /// <summary>Sitzungskennung, die die Anmeldung meldet (Gegenprobe: eine in unerwarteter Form).</summary>
+    /// <summary>Session ID that the login reports (counter-check: one in an unexpected form).</summary>
     public string LoginSid { get; set; } = Sid;
 
     public ConcurrentQueue<(string Method, string Path, string Query, string Raw)> Requests { get; } = new();
     public ConcurrentQueue<string> Responses { get; } = new();
 
-    /// <summary>Antwort auf den Befehl ohne Sitzung (Erkennung) statt der normalen.</summary>
+    /// <summary>Response to the command without a session (detection) instead of the normal one.</summary>
     public string? ProbeOverride { get; set; }
 
-    /// <summary>Eigene Antwort je Befehl; null heißt die normale Antwort.</summary>
+    /// <summary>Custom response per command; null means the normal response.</summary>
     public Func<string, string?>? Override { get; set; }
 
-    /// <summary>Anzahl der nächsten Befehle, die „Invalid session id“ melden (Sitzung abgelaufen).</summary>
+    /// <summary>Number of upcoming commands that report "Invalid session id" (session expired).</summary>
     public int ExpireNext { get; set; }
 
     public int Logins { get; private set; }
@@ -208,7 +210,7 @@ internal sealed class ArubaInstantFake
         };
     }
 
-    // Wie im Beispiel des Herstellers: Werte nur durch Leerraum getrennt, nicht unter ihrer Spalte.
+    // As in the vendor's example: values separated only by whitespace, not under their column.
     public static string Aps => """
         2 Access Points
         ---------------
@@ -219,7 +221,7 @@ internal sealed class ArubaInstantFake
 
         """;
 
-    // Ausgerichtete Spalten; ein Wert mit Leerzeichen („ZZZQA Büro“, „VLAN 30“) wird an den Spaltenanfängen getrennt.
+    // Aligned columns; a value with spaces ("ZZZQA Büro", "VLAN 30") is split at the column starts.
     public static string Networks => Table("Networks",
         ["Profile Name", "ESSID", "Clients", "Type", "Band", "Authentication Method", "Key Management", "IP Assignment", "Status"],
         ["zzzqa-buero", "ZZZQA Büro", "3", "employee", "all", "802.1x", "wpa2-aes", "default", "Enabled"],
@@ -227,7 +229,7 @@ internal sealed class ArubaInstantFake
         ["zzzqa-alt", "ZZZQA-Alt", "0", "employee", "2.4", "None", "wpa-psk-tkip", "default", "Disabled"],
         ["zzzqa-psk", "ZZZQA-PSK", "1", "employee", "5.0", "None", "wpa3-sae-aes", "default", "Enabled"]);
 
-    /// <summary>Tabelle wie die CLI: Titel, Kopf, Striche, Spalten mit zwei Leerzeichen Abstand.</summary>
+    /// <summary>Table like the CLI: title, header, dashes, columns separated by two spaces.</summary>
     public static string Table(string title, string[] header, params string[][] rows)
     {
         var widths = header.Select((h, i) => Math.Max(h.Length, rows.Select(r => r[i].Length).DefaultIfEmpty(0).Max())).ToArray();

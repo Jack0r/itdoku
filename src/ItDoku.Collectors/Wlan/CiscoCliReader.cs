@@ -8,23 +8,24 @@ using static ItDoku.Collectors.Wlan.WlanData;
 namespace ItDoku.Collectors.Wlan;
 
 /// <summary>
-/// Cisco Catalyst 9800 über die SSH-CLI ins gemeinsame WLAN-Modell. Access Points, Funkmodule, Site-Tags und der Zustand der
-/// WLANs aus Show-Befehlen (die keine Schlüssel ausgeben); WLAN-Sicherheit, Policy-Profile mit VLAN, Policy-Tags, RADIUS-Server
-/// und Konten aus der bereits geschwärzten Konfiguration. Die Sicherheit wertet dieselbe Regel aus wie bei RESTCONF
-/// (<see cref="CiscoReader.Wlan"/>, Standardwerte aus dem YANG-Modell). Ohne lesbare Konfiguration steht bei der Sicherheit nur
-/// der Text aus „show wlan summary“, ohne Bewertung. Ausgabeformate nach Beispielen aus Cisco-Dokumenten; an einem echten
-/// Controller nicht geprüft.
+/// Cisco Catalyst 9800 via the SSH CLI into the common WLAN model. Access points, radios, site tags and the state of the WLANs
+/// from show commands (which output no keys); WLAN security, policy profiles with VLAN, policy tags, RADIUS servers and
+/// accounts from the already redacted configuration. Security is evaluated by the same rule as with RESTCONF (<see
+/// cref="CiscoReader.Wlan"/>, defaults from the YANG model). Without a readable configuration, security only shows the text
+/// from "show wlan summary", without assessment. Output formats per examples from Cisco documents; not verified on a real
+/// controller.
 /// </summary>
 internal static partial class CiscoCliReader
 {
     public const int Port = 22;
 
-    /// <summary>Zeilen über dieser Länge wertet kein Ausdruck aus (Laufzeit bei präparierten Ausgaben); echte Zeilen sind weit kürzer.</summary>
+    /// <summary>No regular expression evaluates lines above this length (runtime with crafted output); real lines are far
+    /// shorter.</summary>
     private const int MaxLineChars = 4096;
 
     /// <summary>
-    /// Liest das WLAN-Modell. Die Hinweise gehen an <paramref name="warnings"/> und stehen zusätzlich im Modell („warnings“), damit
-    /// das WLAN-Kapitel sie neben dem Controller zeigt.
+    /// Reads the WLAN model. The notes go to <paramref name="warnings"/> and are also stored in the model ("warnings") so that
+    /// the WLAN chapter shows them next to the controller.
     /// </summary>
     public static JsonObject Read(IReadOnlyDictionary<string, string> outputs, string? config, JsonObject system, ICollection<string> warnings)
     {
@@ -34,7 +35,7 @@ internal static partial class CiscoCliReader
         var data = new WlanData();
         var model = WlanJson.Text(system, "model");
         SetText(data.System, "controller", model is null ? "Catalyst 9800" : $"Catalyst 9800 ({model})");
-        SetText(data.System, "api", config is null ? "SSH-CLI (show-Befehle, Konfiguration nicht lesbar)" : "SSH-CLI (show-Befehle und geschwärzte Konfiguration)");
+        SetText(data.System, "api", config is null ? Tr("SSH CLI (show commands, configuration not readable)") : Tr("SSH CLI (show commands and redacted configuration)"));
         SetText(data.System, "version", WlanJson.Text(system, "version"));
         SetText(data.System, "hostname", WlanJson.Text(system, "hostname"));
         var controller = new JsonObject();
@@ -45,13 +46,13 @@ internal static partial class CiscoCliReader
         SetText(controller, "firmware", WlanJson.Text(system, "version"));
         Add(data.Devices, controller);
 
-        ReadAps(Out("aps"), Out("aptags"), [("2,4 GHz", Out("radio24")), ("5 GHz", Out("radio5")), ("6 GHz", Out("radio6"))], data, notes);
+        ReadAps(Out("aps"), Out("aptags"), [(Tr("2.4 GHz"), Out("radio24")), ("5 GHz", Out("radio5")), ("6 GHz", Out("radio6"))], data, notes);
 
         var parsed = config is null ? null : Parse(config);
         if (parsed is not null)
         {
             foreach (var (name, policy) in parsed.Policies) Add(data.Networks, CiscoReader.PolicyRow(name, policy.Vlan, policy.Enabled));
-            // Mitglieder, deren Name geschwärzt ist, fehlen in ihrer Gruppe (die übrigen stimmen); geraten wird nichts.
+            // Members whose name is redacted are missing from their group (the others are correct); nothing is guessed.
             var radius = new CiscoReader.RadiusGroups();
             foreach (var (server, (ip, auth, acct)) in parsed.RadiusServers)
                 foreach (var group in parsed.RadiusGroups.Where(g => g.Value.Contains(server)).Select(g => g.Key).DefaultIfEmpty(null))
@@ -63,21 +64,23 @@ internal static partial class CiscoCliReader
                 foreach (var (name, privilege, known) in parsed.Users)
                 {
                     var row = CiscoReader.AdminRow(name, privilege);
-                    if (!known) SetText(row, "role", "unbekannt (Zeile geschwärzt)");
+                    if (!known) SetText(row, "role", Tr("unknown (line redacted)"));
                     Add(admins, row);
                 }
                 data.Admins = admins;
             }
         }
-        // Ein Profil mit unbekanntem VLAN fehlt hier: Dann nennt SetNetwork für das WLAN kein VLAN.
+        // A profile with unknown VLAN is missing here: SetNetwork then names no VLAN for the WLAN.
         var policies = parsed?.Policies.Where(p => p.Value.Vlan is not null).ToDictionary(p => p.Key, p => p.Value.Vlan!, StringComparer.Ordinal) ?? [];
-        // Ist ein Profilname in einer Tag-Zeile selbst geschwärzt, ist keine Zuordnung sicher: dann gar keine statt einer falschen.
+        // If a profile name in a tag line is itself redacted, no assignment is certain: then none at all instead of a wrong
+        // one.
         var wlanPolicies = parsed is { TagsIncomplete: false } ? parsed.WlanPolicies : [];
 
-        // WLANs: Reihenfolge und Zustand aus „show wlan summary“, Sicherheit aus der Konfiguration.
+        // WLANs: order and state from "show wlan summary", security from the configuration.
         var summary = WlanSummary(Out("wlans"));
         if (Reported(Out("wlans"), "Number of WLANs") is { } wlanCount && wlanCount != summary.Count)
-            notes.Add($"„show wlan summary“ meldet {wlanCount} WLANs, erkannt wurden {summary.Count} (Ausgabeformat abweichend?).");
+            notes.Add(Tr($"\"show wlan summary\" reports {wlanCount} WLANs, {summary.Count} were recognized (different output "
+                         + $"format?)."));
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var s in summary)
         {
@@ -85,8 +88,8 @@ internal static partial class CiscoCliReader
             JsonObject row;
             if (parsed?.Wlans.GetValueOrDefault(s.Profile) is { } entry)
             {
-                entry["apf-vap-id-data"]!["wlan-status"] = s.Up; // Betriebszustand des Geräts vor „shutdown“ in der Konfiguration
-                entry["apf-vap-id-data"]!["ssid"] ??= s.Ssid; // nur wenn die Schwärzung sie in der Konfiguration gekürzt hat
+                entry["apf-vap-id-data"]!["wlan-status"] = s.Up; // operating state of the device takes precedence over "shutdown" in the configuration
+                entry["apf-vap-id-data"]!["ssid"] ??= s.Ssid; // only if redaction has truncated it in the configuration
                 row = CiscoReader.Wlan(JsonSerializer.SerializeToElement(entry));
             }
             else
@@ -102,34 +105,37 @@ internal static partial class CiscoCliReader
         foreach (var (profile, entry) in parsed?.Wlans ?? [])
             if (seen.Add(profile))
             {
-                if (entry["apf-vap-id-data"]!["ssid"] is null) entry["apf-vap-id-data"]!["ssid"] = $"{profile} (Profil, SSID geschwärzt)";
+                if (entry["apf-vap-id-data"]!["ssid"] is null) entry["apf-vap-id-data"]!["ssid"] = Tr($"{profile} (profile, SSID redacted)");
                 var row = CiscoReader.Wlan(JsonSerializer.SerializeToElement(entry));
                 CiscoReader.SetNetwork(row, profile, wlanPolicies, policies);
                 Add(data.Ssids, row);
             }
         if (parsed is { Redacted: true })
-            notes.Add("Teile der WLAN-Konfiguration sind geschwärzt (Namen mit Wörtern wie „psk“ oder „key“ bzw. lange Zeichenfolgen): "
-                + "SSIDs stammen dann aus „show wlan summary“, WLANs mit geschwärztem Profilnamen nur mit der Sicherheit als Text (ohne Bewertung), "
-                + "nicht sicher zuordenbare VLANs, RADIUS-Server und Berechtigungsstufen fehlen.");
+            notes.Add(Tr("Parts of the WLAN configuration are redacted (names containing words such as \"psk\" or \"key\", or long "
+                         + "character strings): SSIDs then come from \"show wlan summary\", WLANs with a redacted profile name only "
+                         + "have the security as text (not assessed), and VLANs, RADIUS servers and privilege levels that cannot be "
+                         + "assigned reliably are missing."));
         if (parsed is null && summary.Count > 0)
-            notes.Add("WLAN-Sicherheit nur als Text aus „show wlan summary“: Ohne lesbare Konfiguration keine Bewertung, keine VLANs und keine RADIUS-Server.");
+            notes.Add(Tr("WLAN security only as text from \"show wlan summary\": without a readable configuration there is no "
+                         + "assessment, no VLANs and no RADIUS servers."));
 
         foreach (var list in data.Truncated())
-            notes.Add($"{list}: mehr als {MaxRows} Einträge, nur die ersten übernommen (Hinweise gelten nur für diese)");
+            notes.Add(Tr($"{list}: more than {MaxRows} entries, only the first ones included (notes apply only to these)"));
         var json = data.ToJson(platform.Id, platform.Vendor, platform.Family, Port);
         foreach (var note in notes) warnings.Add(note);
         if (notes.Count > 0) json["warnings"] = new JsonArray([.. notes.Select(n => (JsonNode)JsonValue.Create(n))]);
         return json;
     }
 
-    // ---------- Show-Befehle ----------
+    // ---------- Show commands ----------
 
     private const string MacPattern = @"[0-9a-fA-F]{4}\.[0-9a-fA-F]{4}\.[0-9a-fA-F]{4}";
 
-    /// <summary>Access Points aus „show ap summary“, Site-Tag aus „show ap tag summary“, Funkmodule aus den dot11-Übersichten.</summary>
+    /// <summary>Access points from "show ap summary", site tag from "show ap tag summary", radios from the dot11
+    /// overviews.</summary>
     /// <remarks>
-    /// Die Formate sind nicht an einem echten Gerät geprüft: Enthält eine Ausgabe Zeilen mit MAC-Adressen, von denen keine bzw.
-    /// nicht alle erkannt werden, nennt ein Hinweis den Befehl, statt die Liste still leer zu lassen.
+    /// The formats have not been verified on a real device: if an output contains lines with MAC addresses of which none or not
+    /// all are recognized, a note names the command instead of silently leaving the list empty.
     /// </remarks>
     internal static void ReadAps(string aps, string tags, IReadOnlyList<(string Band, string Text)> radios, WlanData data, ICollection<string> notes)
     {
@@ -137,7 +143,8 @@ internal static partial class CiscoCliReader
         {
             var candidates = Lines(text).Count(l => MacLike().IsMatch(l));
             var matched = Lines(text).Count(l => row.IsMatch(l));
-            if (matched < candidates) notes.Add($"„{command}“: {candidates - matched} von {candidates} Zeilen nicht erkannt (Ausgabeformat abweichend?).");
+            if (matched < candidates) notes.Add(Tr($"\"{command}\": {candidates - matched} of {candidates} rows not recognized "
+                                                   + $"(different output format?)."));
         }
         Check("show ap summary", aps, ApLine());
         Check("show ap tag summary", tags, TagLine());
@@ -155,8 +162,8 @@ internal static partial class CiscoCliReader
             {
                 if (RadioLine().Match(line) is not { Success: true } m) continue;
                 var name = m.Groups["name"].Value;
-                // Kanal: letzte Angabe vor dem Modus, z. B. „(100)*“ (der Stern heißt: von RRM gesetzt). Mehrere Kanäle („(36,40)*“):
-                // Welcher der primäre ist, ist nicht belegt, also keiner.
+                // Channel: last value before the mode, e.g. "(100)*" (the asterisk means: set by RRM). Several channels
+                // ("(36,40)*"): which one is primary is not documented, so none.
                 var channel = Words(m.Groups["rest"].Value) is { Length: > 0 } w && !w[^1].Contains(',', StringComparison.Ordinal)
                     && LeadingNumber().Match(w[^1]) is { Success: true } c
                     ? long.Parse(c.Groups[1].Value, CultureInfo.InvariantCulture) : (long?)null;
@@ -180,7 +187,7 @@ internal static partial class CiscoCliReader
             SetText(row, "ip", m.Groups["ip"].Value);
             SetText(row, "mac", Mac(m.Groups["emac"].Value));
             var state = m.Groups["state"].Value;
-            SetText(row, "state", state.ToLowerInvariant() switch { "registered" => "verbunden", "downloading" => "lädt Software", _ => state });
+            SetText(row, "state", state.ToLowerInvariant() switch { "registered" => Tr("connected"), "downloading" => Tr("downloading software"), _ => state });
             SetBool(row, "connected", state.ToLowerInvariant() switch { "registered" or "downloading" => true, _ => null });
             if (radioTexts.TryGetValue(name, out var parts)) SetText(row, "radios", string.Join("; ", parts.OrderBy(x => x.Slot).Select(x => x.Text)));
             Add(data.Devices, row);
@@ -190,14 +197,15 @@ internal static partial class CiscoCliReader
         {
             var site = new JsonObject();
             SetText(site, "name", name);
-            SetText(site, "reference", "Site-Tag");
+            SetText(site, "reference", Tr("Site tag"));
             Add(data.Sites, site);
         }
     }
 
     private static int BandOrder(string band) => band switch { "2,4 GHz" => 0, "5 GHz" => 1, _ => 2 };
 
-    /// <summary>Modus wie beim RESTCONF-Leser benannt; „Local“ ist der Normalfall und steht nicht da, Unbekanntes wie gemeldet.</summary>
+    /// <summary>Mode named as with the RESTCONF reader; "Local" is the normal case and is not shown, unknown values as
+    /// reported.</summary>
     private static string? Mode(string mode) => mode.ToLowerInvariant() switch
     {
         "local" => null,
@@ -208,7 +216,7 @@ internal static partial class CiscoCliReader
 
     private static IEnumerable<string> Lines(string text) => NetCliParser.Lines(text).Where(l => l.Length <= MaxLineChars);
 
-    /// <summary>„Number of APs: 3“ u. Ä.: die vom Gerät gemeldete Zahl.</summary>
+    /// <summary>"Number of APs: 3" and the like: the number reported by the device.</summary>
     private static int? Reported(string text, string label)
     {
         foreach (var line in Lines(text))
@@ -220,7 +228,8 @@ internal static partial class CiscoCliReader
 
     internal sealed record SummaryWlan(string Profile, string Ssid, bool Up, string? Security);
 
-    /// <summary>„show wlan summary“: ID, Profilname (ohne Leerzeichen), SSID (darf welche haben), UP/DOWN, Sicherheit als Text.</summary>
+    /// <summary>"show wlan summary": ID, profile name (without spaces), SSID (may have some), UP/DOWN, security as
+    /// text.</summary>
     internal static List<SummaryWlan> WlanSummary(string text)
     {
         var list = new List<SummaryWlan>();
@@ -231,7 +240,7 @@ internal static partial class CiscoCliReader
         return list;
     }
 
-    /// <summary>„0042.68a0.fc4a“ → „00:42:68:a0:fc:4a“ (wie die anderen Leser).</summary>
+    /// <summary>"0042.68a0.fc4a" → "00:42:68:a0:fc:4a" (like the other readers).</summary>
     internal static string Mac(string dotted)
     {
         var hex = dotted.Replace(".", "", StringComparison.Ordinal).ToLowerInvariant();
@@ -240,16 +249,16 @@ internal static partial class CiscoCliReader
 
     private static string[] Words(string text) => text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
 
-    // „AP Name  Slots  AP Model  Ethernet MAC  Radio MAC  Location  Country  IP Address  State“; Location darf Leerzeichen haben
-    // und leer sein, lange Namen verschieben die Spalten: an den MAC-Adressen verankert, rechts von hinten gelesen.
+    // "AP Name  Slots  AP Model  Ethernet MAC  Radio MAC  Location  Country  IP Address  State"; Location may have spaces and
+    // be empty, long names shift the columns: anchored at the MAC addresses, the right side read from the end.
     [GeneratedRegex(@"^(?<name>\S+)\s+(?<slots>\d{1,3})\s+(?<model>\S+)\s+(?<emac>" + MacPattern + @")\s+(?<rmac>" + MacPattern + @")\s+(?:(?<loc>.*?)\s+)?(?<country>\S+)\s+(?<ip>[0-9a-fA-F:.]+)\s+(?<state>[A-Za-z][\w-]*)\s*$", RegexOptions.CultureInvariant)]
     private static partial Regex ApLine();
 
-    // „AP Name  AP Mac  Site Tag Name  Policy Tag Name  RF Tag Name  Misconfigured  Tag Source“
+    // "AP Name  AP Mac  Site Tag Name  Policy Tag Name  RF Tag Name  Misconfigured  Tag Source"
     [GeneratedRegex(@"^(?<name>\S+)\s+" + MacPattern + @"\s+(?<site>\S+)\s+(?<policy>\S+)\s+(?<rf>\S+)\s+(?:Yes|No)\s+\S+\s*$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex TagLine();
 
-    // „AP Name  Mac Address  Slot  Admin State  Oper State  Width  Txpwr  Channel  Mode“; Txpwr wie „*2/8 (21 dBm)“.
+    // "AP Name  Mac Address  Slot  Admin State  Oper State  Width  Txpwr  Channel  Mode"; Txpwr like "*2/8 (21 dBm)".
     [GeneratedRegex(@"^(?<name>\S+)\s+" + MacPattern + @"\s+(?<slot>\d{1,3})\s+(?<admin>Enabled|Disabled)\s+(?<oper>Up|Down)\s+(?<width>\d{1,4})\s+(?<rest>.*?)\s+(?<mode>[A-Za-z][\w-]*)\s*$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex RadioLine();
 
@@ -259,34 +268,34 @@ internal static partial class CiscoCliReader
     [GeneratedRegex(@"^\(?(\d{1,4})(?!\d)", RegexOptions.CultureInvariant)]
     private static partial Regex LeadingNumber();
 
-    // „ID  Profile Name  SSID  Status  Security“; die SSID darf „Up“ oder „Down“ enthalten: Der Zustand ist das letzte solche Wort.
+    // "ID  Profile Name  SSID  Status  Security"; the SSID may contain "Up" or "Down": the state is the last such word.
     [GeneratedRegex(@"^(?<id>\d{1,9})\s+(?<profile>\S+)\s+(?<ssid>.+)\s+(?<status>UP|DOWN)(?:\s+(?<sec>[^\s].*?))?\s*$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex WlanLine();
 
-    // ---------- Konfiguration (geschwärzt) ----------
+    // ---------- Configuration (redacted) ----------
 
     internal sealed class Config
     {
-        /// <summary>WLAN-Profil → Eintrag mit den YANG-Namen der Felder (für <see cref="CiscoReader.Wlan"/>).</summary>
+        /// <summary>WLAN profile → entry with the YANG names of the fields (for <see cref="CiscoReader.Wlan"/>).</summary>
         public Dictionary<string, JsonObject> Wlans { get; } = new(StringComparer.Ordinal);
-        /// <summary>Policy-Profil → VLAN (null: Zeile geschwärzt) und aktiv.</summary>
+        /// <summary>Policy profile → VLAN (null: line redacted) and enabled.</summary>
         public SortedDictionary<string, (string? Vlan, bool Enabled)> Policies { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, SortedSet<string>> WlanPolicies { get; } = new(StringComparer.Ordinal);
         public SortedDictionary<string, (string Ip, long? Auth, long? Acct)> RadiusServers { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, HashSet<string>> RadiusGroups { get; } = new(StringComparer.Ordinal);
-        /// <summary>Name, Stufe; Known = false, wenn die Schwärzung die Stufe abgeschnitten hat.</summary>
+        /// <summary>Name, level; Known = false if redaction has cut off the level.</summary>
         public List<(string Name, long? Privilege, bool Known)> Users { get; } = [];
-        /// <summary>Mindestens eine ausgewertete Zeile war geschwärzt (die Schwärzung kürzt hinter Wörtern wie „psk“, „key“).</summary>
+        /// <summary>At least one evaluated line was redacted (redaction truncates after words such as "psk", "key").</summary>
         public bool Redacted { get; set; }
-        /// <summary>Eine Tag-Zeile ohne erkennbares WLAN-Profil: keine Zuordnung WLAN → Policy-Profil ist vollständig.</summary>
+        /// <summary>A tag line without a recognizable WLAN profile: no WLAN → policy profile assignment is complete.</summary>
         public bool TagsIncomplete { get; set; }
     }
 
     /// <summary>
-    /// Blöcke der laufenden Konfiguration (Kopfzeile ohne Einrückung, Unterbefehle eingerückt). Nur diese Zeilen werden gelesen;
-    /// Schlüsselzeilen sind schon geschwärzt und werden nur als „vorhanden“ gewertet (statischer WEP-Schlüssel). Die Schwärzung
-    /// kürzt auch Zeilen, in denen ein Name ein solches Wort enthält („wlan Corp-PSK 2 …“ → „wlan Corp-PSK &lt;geschwärzt&gt;“):
-    /// Was dann fehlt, wird nicht geraten.
+    /// Blocks of the running configuration (header line without indentation, subcommands indented). Only these lines are read;
+    /// key lines are already redacted and are only evaluated as "present" (static WEP key). Redaction also truncates lines in
+    /// which a name contains such a word ("wlan Corp-PSK 2 …" → "wlan Corp-PSK &lt;redacted&gt;"): what is then missing is not
+    /// guessed.
     /// </summary>
     internal static Config Parse(string config)
     {
@@ -295,7 +304,7 @@ internal static partial class CiscoCliReader
         static bool Cut(string name) => name.Contains(ConfigRedactor.Mark, StringComparison.Ordinal);
         foreach (var raw in NetCliParser.Lines(config))
         {
-            // Eine überlange Zeile wird nicht ausgewertet und beendet den Block, damit nichts dem falschen Kopf zugeordnet wird.
+            // An overlong line is not evaluated and ends the block, so that nothing is assigned to the wrong header.
             if (raw.Length == 0 || raw[0] == '!' || raw.Length > MaxLineChars) { head = null; continue; }
             if (raw[0] != ' ')
             {
@@ -306,7 +315,7 @@ internal static partial class CiscoCliReader
                     var ssid = w.Groups["ssid"].Success ? w.Groups["ssid"].Value.Trim().Trim('"') : null;
                     if (Cut(profile))
                     {
-                        // Profil unbekannt: Der Block lässt sich keinem WLAN zuordnen.
+                        // Profile unknown: the block cannot be assigned to any WLAN.
                         result.Redacted = true;
                         head = null;
                         continue;
@@ -322,8 +331,8 @@ internal static partial class CiscoCliReader
                         ["apf-vap-id-data"] = new JsonObject { ["ssid"] = ssid },
                     };
                 }
-                // Ganz ersetzte Namen (lange Zeichenfolgen) wären als Schlüssel gleich: Solche Blöcke zählen nicht, sonst fände ein
-                // anderes geschwärztes Profil bzw. ein anderer Server deren VLAN bzw. Adresse.
+                // Completely replaced names (long strings) would be identical as keys: such blocks do not count, otherwise
+                // another redacted profile or another server would find their VLAN or address.
                 else if (new[] { PolicyHead(), RadiusHead(), GroupHead() }.Select(r => r.Match(head)).FirstOrDefault(m => m.Success) is { } block
                          && Cut(block.Groups[1].Value))
                 {
@@ -335,7 +344,7 @@ internal static partial class CiscoCliReader
                 else if (GroupHead().Match(head) is { Success: true } g) result.RadiusGroups.TryAdd(g.Groups[1].Value, new HashSet<string>(StringComparer.Ordinal));
                 else if (UserLine().Match(head) is { Success: true } u)
                 {
-                    // „username key <geschwärzt>“: Die Stufe stand hinter dem Namen und ist mit abgeschnitten.
+                    // "username key <redacted>": the level followed the name and was cut off with it.
                     var known = !UserCut().IsMatch(head);
                     if (!known) result.Redacted = true;
                     result.Users.Add((u.Groups[1].Value, u.Groups[2].Success ? long.Parse(u.Groups[2].Value, CultureInfo.InvariantCulture) : null, known));
@@ -364,7 +373,7 @@ internal static partial class CiscoCliReader
             }
             else if (TagHead().IsMatch(head) && line.StartsWith("wlan ", StringComparison.Ordinal) && Cut(line))
             {
-                // „wlan Corp-PSK <geschwärzt>“: Das Policy-Profil fehlt; der Platzhalter sorgt dafür, dass kein VLAN genannt wird.
+                // "wlan Corp-PSK <redacted>": the policy profile is missing; the placeholder ensures that no VLAN is named.
                 result.Redacted = true;
                 if (TagWlanCut().Match(line) is { Success: true } cut && !Cut(cut.Groups[1].Value))
                 {
@@ -390,12 +399,13 @@ internal static partial class CiscoCliReader
                 else result.RadiusGroups[gh.Groups[1].Value].Add(gs.Groups[1].Value);
             }
         }
-        // Server ohne Adresszeile (z. B. nur über einen Namen erreichbar) tragen nichts bei.
+        // Servers without an address line (e.g. reachable only via a name) contribute nothing.
         foreach (var name in result.RadiusServers.Where(s => s.Value.Ip.Length == 0).Select(s => s.Key).ToList()) result.RadiusServers.Remove(name);
         return result;
     }
 
-    /// <summary>Unterbefehl eines WLAN-Blocks in die YANG-Namen; nur was vom Standard abweicht, steht in der Konfiguration.</summary>
+    /// <summary>Subcommand of a WLAN block into the YANG names; only what differs from the default appears in the
+    /// configuration.</summary>
     private static void WlanSetting(JsonObject entry, string line)
     {
         switch (line)
@@ -421,14 +431,14 @@ internal static partial class CiscoCliReader
             case "shutdown": entry["apf-vap-id-data"]!["wlan-status"] = false; break;
             case "no shutdown": entry["apf-vap-id-data"]!["wlan-status"] = true; break;
             default:
-                // Die Schlüssel selbst sind geschwärzt; dass es einen statischen WEP-Schlüssel gibt, heißt: WEP an.
+                // The keys themselves are redacted; that a static WEP key exists means: WEP on.
                 if (line.StartsWith("security static-wep-key", StringComparison.Ordinal)) entry["wep-enabled"] = true;
                 else if (line.StartsWith("security web-auth", StringComparison.Ordinal)) entry["webauth-enabled"] = true;
                 break;
         }
     }
 
-    // „wlan PROFIL ID SSID“, nach der Schwärzung auch „wlan PROFIL <geschwärzt>“.
+    // "wlan PROFILE ID SSID", after redaction also "wlan PROFILE <redacted>".
     [GeneratedRegex(@"^wlan (?<profile>\S+) (?:(?<id>\d+) (?<ssid>.+)|" + ConfigRedactor.Mark + @".*)$", RegexOptions.CultureInvariant)]
     private static partial Regex WlanHead();
 
@@ -456,7 +466,7 @@ internal static partial class CiscoCliReader
     [GeneratedRegex(@"^server name (\S+)$", RegexOptions.CultureInvariant)]
     private static partial Regex GroupServer();
 
-    // „username zzzqa privilege 15 secret …“ (der Rest ist geschwärzt); nur Name und Stufe.
+    // "username zzzqa privilege 15 secret …" (the rest is redacted); name and level only.
     [GeneratedRegex(@"^username (\S+)(?: privilege (\d{1,9}))?", RegexOptions.CultureInvariant)]
     private static partial Regex UserLine();
 

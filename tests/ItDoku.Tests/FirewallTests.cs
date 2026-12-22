@@ -10,10 +10,10 @@ using ItDoku.Transports.Http;
 
 namespace ItDoku.Tests;
 
-/// <summary>Firewalls über die API: Geräteliste mit Port, Zuordnung der Profile, Profilprüfung und SNMP-Hinweis.</summary>
+/// <summary>Firewalls via API: device list with port, assignment of profiles, profile validation and SNMP hint.</summary>
 public sealed class FirewallTests
 {
-    // ---------- Geräteliste ----------
+    // ---------- Device list ----------
 
     [Fact]
     public void Device_list_takes_firewalls_with_optional_port()
@@ -26,15 +26,15 @@ public sealed class FirewallTests
         Assert.Equal((FirewallPlatforms.FortiGate, 443), Listed(forti));
         Assert.Equal((FirewallPlatforms.Sophos, 4444), Listed(targets.Single(t => t.Address == "192.0.2.2")));
         Assert.Equal((FirewallPlatforms.PanOs, 8443), Listed(targets.Single(t => t.Address == "192.0.2.3")));
-        // Gegenprobe: Ein Switch ist keine Firewall.
+        // Counter-check: a switch is not a firewall.
         Assert.Null(FirewallPlatforms.Listed(targets.Single(t => t.Address == "192.0.2.21")));
 
-        // Umtragen entfernt Plattform und Port der Firewall.
+        // Re-entering removes the firewall's platform and port.
         var moved = DeviceList.Apply(targets, [new NetworkDeviceEntry("192.0.2.3", NetPlatforms.ArubaCx)]).Single(t => t.Address == "192.0.2.3");
         Assert.Null(FirewallPlatforms.Listed(moved));
         Assert.Null(moved.Fingerprint(FirewallPlatforms.PortFingerprint));
         Assert.Equal(NetPlatforms.ArubaCx, moved.Fingerprint(NetPlatforms.ListedFingerprint));
-        // Und umgekehrt: Aus dem Switch wird eine Firewall, ohne dass er Switch bleibt.
+        // And vice versa: the switch becomes a firewall without remaining a switch.
         var back = DeviceList.Apply([moved], [new NetworkDeviceEntry("192.0.2.3", "fortigate:10443")]).Single();
         Assert.Equal((FirewallPlatforms.FortiGate, 10443), Listed(back));
         Assert.Null(back.Fingerprint(NetPlatforms.ListedFingerprint));
@@ -82,13 +82,13 @@ public sealed class FirewallTests
     {
         var redacted = FirewallData.Free(text);
         Assert.DoesNotContain(secret, redacted, StringComparison.Ordinal);
-        Assert.Contains("<geschwärzt>", redacted, StringComparison.Ordinal);
+        Assert.Contains("<redacted>", redacted, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Firewall_free_text_keeps_ordinary_comments()
     {
-        // Gegenprobe: ohne Schlüsselwort bleibt der Text, wie er ist.
+        // Counter-check: without a keyword the text stays as it is.
         Assert.Equal("Ticket 4711 Webserver DMZ", FirewallData.Free(" Ticket 4711 Webserver DMZ "));
         Assert.Null(FirewallData.Free("   "));
     }
@@ -100,15 +100,15 @@ public sealed class FirewallTests
         for (var i = 0; i < FirewallData.MaxRows + 3; i++) FirewallData.Add(data.Rules, new System.Text.Json.Nodes.JsonObject { ["position"] = i + 1 });
         FirewallData.Add(data.Nat, new System.Text.Json.Nodes.JsonObject { ["name"] = "zzzqa" });
         Assert.Equal(FirewallData.MaxRows, data.Rules.Count);
-        Assert.Equal(["Regeln"], data.Truncated()); // Gegenprobe: NAT mit einem Eintrag nicht
+        Assert.Equal(["Regeln"], data.Truncated()); // Counter-check: NAT with one entry does not
     }
 
-    // ---------- Plattformen mit Leser, Linux ----------
+    // ---------- Platforms with reader, Linux ----------
 
     [Fact]
     public void Every_listed_platform_has_a_reader_and_others_would_be_skipped()
     {
-        // Seit Sophos gelesen wird, hat jede eintragbare Plattform einen Leser: keine wird ausgelassen.
+        // Since Sophos is read, every platform that can be entered has a reader: none is left out.
         var shared = new RunShared();
         var collector = (ICollector)new FirewallCollector();
         foreach (var platform in FirewallPlatforms.All)
@@ -116,7 +116,7 @@ public sealed class FirewallTests
             Assert.True(FirewallCollector.Reads(platform), platform.Id);
             Assert.Null(collector.SkipReason(DeviceList.Apply([], [new NetworkDeviceEntry("192.0.2.1", platform.Id)]).Single(), shared));
         }
-        // Gegenprobe: Eine Plattform ohne Leser (z. B. eine künftige) würde ausgelassen, ohne Zugang zu versuchen.
+        // Counter-check: a platform without a reader (e.g. a future one) would be skipped without attempting access.
         Assert.False(FirewallCollector.Reads(FirewallPlatforms.All[0] with { Api = (FirewallApiKind)99 }));
     }
 
@@ -127,11 +127,11 @@ public sealed class FirewallTests
         shared.Publish(FirewallPlatforms.SnmpPublishedKey, "192.0.2.5|" + FirewallPlatforms.Sophos, "snmp");
         var linux = (ICollector)new LinuxCollector();
         Assert.Contains("Firewall", linux.SkipReason(new Target { Address = "192.0.2.5" }, shared), StringComparison.Ordinal);
-        // Gegenprobe: eine andere Adresse (auch mit gleichem Anfang) ist ein Linux-Server.
+        // Counter-check: another address (even with the same beginning) is a Linux server.
         Assert.Null(linux.SkipReason(new Target { Address = "192.0.2.50" }, shared));
     }
 
-    // ---------- Hinweise (reine Funktion) ----------
+    // ---------- Notes (pure function) ----------
 
     private static JsonObject Rule(string name, string action = "allow", bool enabled = true, string any = "any", bool log = true, long? hits = null)
     {
@@ -160,10 +160,10 @@ public sealed class FirewallTests
     [Fact]
     public void Findings_need_the_lists_and_counters_the_device_delivered()
     {
-        // Ohne Einstellungen und ohne Zähler: kein Hinweis auf NTP, Syslog oder Treffer.
+        // Without settings and without counters: no note about NTP, syslog or hits.
         var unknown = new JsonObject { ["rules"] = new JsonArray(Rule("x", any: "lan", hits: 0)), ["settings"] = new JsonObject(), ["hitCounts"] = false };
         Assert.Empty(Findings(unknown));
-        // Gegenprobe: leere Listen und Zähler vorhanden.
+        // Counter-check: empty lists and counters present.
         var known = new JsonObject
         {
             ["rules"] = new JsonArray(Rule("x", any: "lan", hits: 0)), ["hitCounts"] = true,
@@ -185,7 +185,7 @@ public sealed class FirewallTests
 
     private static (string, int)? Listed(Target t) => FirewallPlatforms.Listed(t) is { } l ? (l.Platform.Id, l.Port) : null;
 
-    // ---------- Profile ----------
+    // ---------- Profiles ----------
 
     private static CredentialProfile User(CredentialPurpose purpose) => new()
     {
@@ -209,14 +209,14 @@ public sealed class FirewallTests
 
         var jobs = CollectorCatalog.Plan(targets, [.. users, key, panKey]).Where(j => j.Collector.Name == "firewall").ToList();
 
-        // Ein Schlüssel geht nur an Firewalls seiner Plattform: kein Palo-Alto-Schlüssel an eine FortiGate und umgekehrt.
+        // A key only goes to firewalls of its platform: no Palo Alto key to a FortiGate and vice versa.
         Assert.Equal([key], jobs.Single(j => j.Target.Address == "192.0.2.1").Credentials);
         Assert.Equal([panKey], jobs.Single(j => j.Target.Address == "192.0.2.3").Credentials);
         Assert.Equal([sophosUser], jobs.Single(j => j.Target.Address == "192.0.2.2").Credentials);
-        // Weder der Schlüssel noch das Sophos-Konto gehen an einen anderen Collector.
+        // Neither the key nor the Sophos account goes to any other collector.
         Assert.Equal(["firewall"], CollectorCatalog.All.Where(c => CollectorCatalog.Fits(c, key)).Select(c => c.Name));
         Assert.Equal(["firewall"], CollectorCatalog.All.Where(c => CollectorCatalog.Fits(c, sophosUser)).Select(c => c.Name));
-        // „Alle Systeme“ und jeder andere Zweck gehen nie an eine Firewall (Positivkontrolle oben: das Firewall-Profil).
+        // "All systems" and every other purpose never go to a firewall (positive control above: the firewall profile).
         var firewall = new FirewallCollector();
         foreach (var other in users.Where(u => u.Purpose != CredentialPurpose.Firewall))
             Assert.False(CollectorCatalog.Fits(firewall, other), other.Name);
@@ -229,10 +229,10 @@ public sealed class FirewallTests
     public void Firewalls_are_read_only_when_listed()
     {
         var key = ApiKey();
-        // Per SNMP erkannt, aber nicht eingetragen: kein Auftrag, der Schlüssel geht nicht hinaus.
+        // Detected via SNMP but not entered: no job, the key is not sent out.
         var detected = new Target { Address = "192.0.2.9", Kind = TargetKind.NetworkDevice, Fingerprints = { ["snmp.sysObjectID"] = "1.3.6.1.4.1.12356.101.1.1" } };
         Assert.DoesNotContain(CollectorCatalog.Plan([detected], [key]), j => j.Collector.Name == "firewall");
-        // Gegenprobe: dasselbe Gerät eingetragen.
+        // Counter-check: the same device entered.
         var listed = DeviceList.Apply([detected], [new NetworkDeviceEntry("192.0.2.9", FirewallPlatforms.FortiGate)]);
         Assert.Contains(CollectorCatalog.Plan(listed, [key]), j => j.Collector.Name == "firewall");
     }
@@ -245,7 +245,7 @@ public sealed class FirewallTests
         var aruba = DeviceList.Apply([], [new NetworkDeviceEntry("192.0.2.21", NetPlatforms.ArubaCx)]).Single();
         Assert.Contains("Firewall", ((ICollector)new NetCliCollector()).SkipReason(firewall, shared), StringComparison.Ordinal);
         Assert.NotNull(((ICollector)new StorageCliCollector()).SkipReason(firewall, shared));
-        Assert.Null(((ICollector)new NetCliCollector()).SkipReason(aruba, shared)); // Gegenprobe
+        Assert.Null(((ICollector)new NetCliCollector()).SkipReason(aruba, shared)); // Counter-check
     }
 
     [Fact]
@@ -258,9 +258,9 @@ public sealed class FirewallTests
         Assert.NotNull(CollectorCatalog.ProfileProblem(ApiKey(secret: "zeile\nzwei")));
         Assert.NotNull(CollectorCatalog.ProfileProblem(ApiKey(secret: new string('a', 1025))));
         Assert.Null(CollectorCatalog.ProfileProblem(ApiKey(secret: new string('a', 1024))));
-        // Ohne Geheimnis (Befehlszeile vor der Abfrage) nur Art und Zweck.
+        // Without a secret (command line before the query) only kind and purpose.
         Assert.Null(CollectorCatalog.ProfileProblem(new CredentialProfile { Name = "k", Kind = CredentialKind.ApiKey, UserName = "panos", Purpose = CredentialPurpose.Firewall }));
-        // Ohne oder mit falscher Plattform: abgelehnt (Sophos nutzt Benutzer und Kennwort, keinen Schlüssel).
+        // Without or with a wrong platform: rejected (Sophos uses user and password, no key).
         foreach (var platform in new[] { null, "", "sophos", "opnsense", "fortigate:443" })
             Assert.Contains("fortigate, panos", CollectorCatalog.ProfileProblem(ApiKey(platform: platform)), StringComparison.Ordinal);
 
@@ -274,14 +274,14 @@ public sealed class FirewallTests
         {
             Name = "s", Kind = CredentialKind.SnmpCommunity, Secret = CredentialProfile.ToSecure("zzzqa"), Purpose = CredentialPurpose.Firewall,
         }));
-        // Gegenprobe: dasselbe Sonderzeichen-Kennwort ist für Windows erlaubt.
+        // Counter-check: the same special-character password is allowed for Windows.
         Assert.Null(CollectorCatalog.ProfileProblem(new CredentialProfile
         {
             Name = "w", Kind = CredentialKind.UserPassword, UserName = @"ZZZQA\doku", Secret = CredentialProfile.ToSecure("kennwort€"), Purpose = CredentialPurpose.Windows,
         }));
     }
 
-    // ---------- SNMP-Hinweis ----------
+    // ---------- SNMP hint ----------
 
     [Theory]
     [InlineData("1.3.6.1.4.1.12356.101.1.10004", null, FirewallPlatforms.FortiGate)]

@@ -7,8 +7,8 @@ using Lextm.SharpSnmpLib.Security;
 
 namespace ItDoku.Tests.Support;
 
-/// <summary>Eine beim Agenten eingegangene Anfrage. <see cref="PduType"/> ist null, wenn der Inhalt nicht lesbar war
-/// (verschlüsselt für einen unbekannten Benutzer, kaputtes Paket).</summary>
+/// <summary>A request received by the agent. <see cref="PduType"/> is null if the content was not readable (encrypted for an
+/// unknown user, broken packet).</summary>
 public sealed record SnmpAgentRequest(
     int Sequence,
     VersionCode Version,
@@ -21,11 +21,10 @@ public sealed record SnmpAgentRequest(
     int? EngineBoots = null);
 
 /// <summary>
-/// Minimaler SNMP-Agent (UDP auf 127.0.0.1, zufälliger Port) für Transport- und Collector-Tests.
-/// Hält einen numerisch sortierten OID-Baum und beantwortet GET, GETNEXT und GETBULK über v2c (Community) und
-/// v3 (USM mit Engine-Erkennung). Protokolliert jede eingegangene Anfrage, auch unbeantwortete, damit Tests
-/// „kein Paket“ oder „keine Anmeldung gesendet“ prüfen können. Schalter für stumme und fehlerhafte Agenten.
-/// Nur erfundene Werte verwenden.
+/// Minimal SNMP agent (UDP on 127.0.0.1, random port) for transport and collector tests. Holds a numerically sorted OID tree
+/// and answers GET, GETNEXT and GETBULK over v2c (community) and v3 (USM with engine discovery). Logs every received request,
+/// including unanswered ones, so tests can check "no packet" or "no logon sent". Switches for silent and faulty agents. Use
+/// invented values only.
 /// </summary>
 public sealed class SnmpTestAgent : IAsyncDisposable
 {
@@ -52,27 +51,29 @@ public sealed class SnmpTestAgent : IAsyncDisposable
     private int _notInTime;
     private int _decryptionErrors;
 
-    /// <summary>Reports usmStatsDecryptionErrors (Digest stimmt, Entschlüsseln scheitert: falsches Privacy-Verfahren oder -Passphrase).</summary>
+    /// <summary>Reports usmStatsDecryptionErrors (digest matches, decryption fails: wrong privacy algorithm or
+    /// passphrase).</summary>
     public int DecryptionErrorReports => Volatile.Read(ref _decryptionErrors);
 
-    /// <summary>GET wird mit diesem Fehlerstatus beantwortet (Variablen unverändert zurück, wie v1-artige Agenten).</summary>
+    /// <summary>GET is answered with this error status (variables returned unchanged, like v1-style agents).</summary>
     public ErrorCode? GetError { get; set; }
 
-    /// <summary>GETs und GETBULKs (ab dieser OID), die eine dieser OIDs enthalten, bekommen genErr (wie alte Agenten bei einem unbekannten Objekt).</summary>
+    /// <summary>GETs and GETBULKs (from this OID) containing one of these OIDs get genErr (like old agents on an unknown
+    /// object).</summary>
     public HashSet<string> ErrorOids { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>GETs, die eine dieser OIDs enthalten, bleiben ohne Antwort (Agent schweigt zu diesem Baum).</summary>
+    /// <summary>GETs containing one of these OIDs get no answer (agent stays silent on this tree).</summary>
     public HashSet<string> DropOids { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>GETBULK ab einer dieser OIDs bleibt ohne Antwort; <see cref="BulkDropped"/> meldet das erste Mal.</summary>
+    /// <summary>GETBULK from one of these OIDs gets no answer; <see cref="BulkDropped"/> signals the first time.</summary>
     public HashSet<string> DropBulkFrom { get; } = new(StringComparer.Ordinal);
 
     private readonly TaskCompletionSource _bulkDropped = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    /// <summary>Erfüllt, sobald eine GETBULK-Anfrage aus <see cref="DropBulkFrom"/> unbeantwortet blieb.</summary>
+    /// <summary>Completes as soon as a GETBULK request from <see cref="DropBulkFrom"/> remained unanswered.</summary>
     public Task BulkDropped => _bulkDropped.Task;
 
-    /// <summary>GETBULK mit mehr Wiederholungen als hier wird mit tooBig beantwortet.</summary>
+    /// <summary>GETBULK with more repetitions than this is answered with tooBig.</summary>
     public int? TooBigAbove { get; set; }
 
     public SnmpTestAgent(string community = "zzzqa-public")
@@ -86,31 +87,31 @@ public sealed class SnmpTestAgent : IAsyncDisposable
     public int Port { get; }
     public IPEndPoint EndPoint => new(IPAddress.Loopback, Port);
 
-    /// <summary>v2c-Community; Anfragen mit anderer Community bleiben wie bei echten Geräten unbeantwortet.</summary>
+    /// <summary>v2c community; requests with a different community remain unanswered, as with real devices.</summary>
     public string Community { get; set; }
 
     public OctetString EngineId { get; set; } = new([0x80, 0x00, 0x1f, 0x88, 0x80, 0x7a, 0x7a, 0x7a, 0x71, 0x61, 0x01]);
     public int EngineBoots { get; set; } = 3;
 
-    /// <summary>Antwortet gar nicht (Gerät ohne SNMP, Port gefiltert). Anfragen werden trotzdem protokolliert.</summary>
+    /// <summary>Does not answer at all (device without SNMP, port filtered). Requests are logged nevertheless.</summary>
     public bool Silent { get; set; }
 
-    /// <summary>Die ersten n Pakete (auch v3-Engine-Erkennungen) gehen „verloren“; danach antwortet der Agent.</summary>
+    /// <summary>The first n packets (including v3 engine discoveries) get "lost"; after that the agent answers.</summary>
     public int DropFirstPackets { get; set; }
 
-    /// <summary>Fehlerhafter Agent: GETNEXT/GETBULK liefern die angefragte OID selbst statt der folgenden.</summary>
+    /// <summary>Faulty agent: GETNEXT/GETBULK return the requested OID itself instead of the following one.</summary>
     public bool RepeatRequestedOid { get; set; }
 
     /// <summary>
-    /// Wie RFC 3414, 3.2 Schritt 7: Weichen engineBoots oder engineTime einer authentifizierten Anfrage ab (mehr als 150 s),
-    /// antwortet der Agent mit einem Report usmStatsNotInTimeWindows. Ein Neustart lässt sich mit <c>EngineBoots++</c> nachstellen.
+    /// Like RFC 3414, 3.2 step 7: if engineBoots or engineTime of an authenticated request differ (more than 150 s), the agent
+    /// answers with a report usmStatsNotInTimeWindows. A restart can be simulated with <c>EngineBoots++</c>.
     /// </summary>
     public const int TimeWindowSeconds = 150;
 
-    /// <summary>Jede authentifizierte Anfrage gilt als außerhalb des Zeitfensters (Gerät mit springender Uhr).</summary>
+    /// <summary>Every authenticated request counts as outside the time window (device with a jumping clock).</summary>
     public bool AlwaysOutOfTime { get; set; }
 
-    /// <summary>Bekommt ein GETBULK eine Fehlerantwort (z. B. tooBig), bleibt die Variablenliste leer.</summary>
+    /// <summary>If a GETBULK gets an error response (e.g. tooBig), the variable list stays empty.</summary>
     public ErrorCode? BulkError { get; set; }
 
     public int EngineTime => (int)(DateTime.UtcNow - _started).TotalSeconds + 1000;
@@ -120,13 +121,13 @@ public sealed class SnmpTestAgent : IAsyncDisposable
         get { lock (_lock) return _requests.ToArray(); }
     }
 
-    /// <summary>OIDs, deren Wert der Agent tatsächlich geschickt hat (auch GETBULK-Überhang hinter der angefragten Spalte).</summary>
+    /// <summary>OIDs whose value the agent actually sent (including GETBULK overhang beyond the requested column).</summary>
     public IReadOnlySet<string> Served
     {
         get { lock (_lock) return _served.ToHashSet(StringComparer.Ordinal); }
     }
 
-    // ---------- Baum befüllen ----------
+    // ---------- Filling the tree ----------
 
     public SnmpTestAgent Set(string oid, ISnmpData value)
     {
@@ -151,8 +152,8 @@ public sealed class SnmpTestAgent : IAsyncDisposable
     public SnmpTestAgent SetIp(string oid, string address) => Set(oid, new IP(address));
 
     /// <summary>
-    /// Lädt eine snmprec-Datei (Format von snmpsim, wie der Mitschnitt sie schreibt): „OID|Typ|Wert“, Typ mit „x“ für
-    /// hexadezimale Werte. Wirft bei allem, was das Format nicht vorsieht, damit ein Formatfehler im Test auffällt.
+    /// Loads an snmprec file (snmpsim format, as the capture writes it): "OID|type|value", type with "x" for hexadecimal
+    /// values. Throws on anything the format does not provide for, so that a format error shows up in the test.
     /// </summary>
     public SnmpTestAgent LoadSnmprec(string text)
     {
@@ -182,9 +183,9 @@ public sealed class SnmpTestAgent : IAsyncDisposable
         return this;
     }
 
-    // ---------- v3-Benutzer ----------
+    // ---------- v3 users ----------
 
-    /// <summary>Legt einen USM-Benutzer an (authPriv bzw. authNoPriv bei <see cref="SnmpPrivProtocol.None"/>).</summary>
+    /// <summary>Creates a USM user (authPriv, or authNoPriv with <see cref="SnmpPrivProtocol.None"/>).</summary>
     public SnmpTestAgent AddUser(string name, string authPhrase, string privPhrase,
         SnmpAuthProtocol auth = SnmpAuthProtocol.Sha256, SnmpPrivProtocol priv = SnmpPrivProtocol.Aes128)
     {
@@ -216,11 +217,11 @@ public sealed class SnmpTestAgent : IAsyncDisposable
         return this;
     }
 
-    /// <summary>Wie viele Reports der Agent je Grund verschickt hat.</summary>
+    /// <summary>How many reports the agent sent per reason.</summary>
     public (int UnknownEngine, int UnknownUser, int WrongDigest, int NotInTimeWindow) Reports =>
         (Volatile.Read(ref _unknownEngines), Volatile.Read(ref _unknownUsers), Volatile.Read(ref _wrongDigests), Volatile.Read(ref _notInTime));
 
-    /// <summary>Wartet, bis mindestens <paramref name="count"/> Anfragen protokolliert sind (statt fester Wartezeit).</summary>
+    /// <summary>Waits until at least <paramref name="count"/> requests are logged (instead of a fixed wait time).</summary>
     public Task WaitForRequestsAsync(int count, CancellationToken ct)
     {
         lock (_lock)
@@ -232,7 +233,7 @@ public sealed class SnmpTestAgent : IAsyncDisposable
         }
     }
 
-    // ---------- Empfang ----------
+    // ---------- Receiving ----------
 
     private async Task ReceiveLoop()
     {
@@ -245,7 +246,7 @@ public sealed class SnmpTestAgent : IAsyncDisposable
             }
             catch (OperationCanceledException) { return; }
             catch (ObjectDisposedException) { return; }
-            catch (SocketException) { continue; } // ICMP „Port unreachable“ einer alten Antwort
+            catch (SocketException) { continue; } // ICMP "Port unreachable" of an old response
 
             byte[]? reply = null;
             try
@@ -254,7 +255,7 @@ public sealed class SnmpTestAgent : IAsyncDisposable
             }
             catch (Exception)
             {
-                // Kaputte Pakete werden wie bei echten Geräten verworfen (protokolliert hat Handle schon).
+                // Broken packets are discarded as with real devices (Handle has already logged them).
             }
             if (reply is null) continue;
             try
@@ -333,7 +334,7 @@ public sealed class SnmpTestAgent : IAsyncDisposable
             }
             catch (Exception) when (!mute)
             {
-                // Wie echte Geräte (RFC 3414, 3.2 Schritt 8): Report statt Schweigen, wenn das Entschlüsseln scheitert.
+                // Like real devices (RFC 3414, 3.2 step 8): report instead of silence if decryption fails.
                 Interlocked.Increment(ref _decryptionErrors);
                 reply = Report(messageId, 0, parameters.UserName, DecryptionErrors, _decryptionErrors);
                 return reply;
@@ -400,9 +401,9 @@ public sealed class SnmpTestAgent : IAsyncDisposable
         foreach (var t in done) t.TrySetResult();
     }
 
-    // ---------- Antworten aus dem Baum ----------
+    // ---------- Responses from the tree ----------
 
-    /// <summary>Variablen der Antwort; null = nicht beantworten (z. B. SET, das ein Lesewerkzeug nie senden darf).</summary>
+    /// <summary>Variables of the response; null = do not answer (e.g. SET, which a read tool must never send).</summary>
     private (ErrorCode Status, int Index, IList<Variable>? Vars) Answer(ISnmpPdu pdu)
     {
         lock (_lock)
@@ -426,7 +427,7 @@ public sealed class SnmpTestAgent : IAsyncDisposable
                         _bulkDropped.TrySetResult();
                         return (ErrorCode.NoError, 0, null);
                     }
-                    // In GetBulkRequestPdu stehen nonRepeaters und maxRepetitions in ErrorStatus und ErrorIndex.
+                    // In GetBulkRequestPdu, nonRepeaters and maxRepetitions are in ErrorStatus and ErrorIndex.
                     var nonRepeaters = Math.Clamp(pdu.ErrorStatus.ToInt32(), 0, pdu.Variables.Count);
                     var maxRepetitions = Math.Max(0, pdu.ErrorIndex.ToInt32());
                     if (maxRepetitions > TooBigAbove) return (ErrorCode.TooBig, 0, []);
@@ -458,7 +459,7 @@ public sealed class SnmpTestAgent : IAsyncDisposable
             _served.Add(id.ToString());
             return new Variable(id, value);
         }
-        // Objekt bekannt (es gibt Instanzen mit derselben Spalte), nur diese Instanz fehlt → noSuchInstance.
+        // Object known (there are instances with the same column), only this instance is missing → noSuchInstance.
         var parent = key.AsSpan(0, Math.Max(0, key.Length - 1)).ToArray();
         var objectExists = key.Length > 1 && _tree.Keys.Any(k => k.Length > parent.Length && k.AsSpan(0, parent.Length).SequenceEqual(parent));
         return new Variable(id, objectExists ? new NoSuchInstance() : new NoSuchObject());
@@ -492,7 +493,7 @@ public sealed class SnmpTestAgent : IAsyncDisposable
         _cts.Dispose();
     }
 
-    /// <summary>Numerische Ordnung wie im SNMP-Standard (1.2 vor 1.10), nicht nach Text.</summary>
+    /// <summary>Numeric order as in the SNMP standard (1.2 before 1.10), not by text.</summary>
     public sealed class OidComparer : IComparer<uint[]>
     {
         public static readonly OidComparer Instance = new();

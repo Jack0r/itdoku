@@ -4,24 +4,24 @@ namespace ItDoku.Core.Model;
 
 public enum TargetKind { Unknown, Windows, Linux, Bmc, NetworkDevice, Hypervisor, Storage, Ups, Printer, Other }
 
-/// <summary>Ein gefundenes oder eingegebenes Zielsystem.</summary>
+/// <summary>A discovered or entered target system.</summary>
 public sealed class Target
 {
-    /// <summary>IP-Adresse oder Name, wie verbunden wird.</summary>
+    /// <summary>IP address or name, as used to connect.</summary>
     public required string Address { get; init; }
-    /// <summary>DNS-Name (FQDN), sofern bekannt. Für Kerberos maßgeblich.</summary>
+    /// <summary>DNS name (FQDN), if known. Decisive for Kerberos.</summary>
     public string? HostName { get; set; }
     public TargetKind Kind { get; set; } = TargetKind.Unknown;
     public SortedSet<int> OpenPorts { get; init; } = [];
-    /// <summary>Merkmale aus der Discovery, z. B. "redfish.vendor" = "Dell Inc.", "ssh.banner".</summary>
+    /// <summary>Attributes from discovery, e.g. "redfish.vendor" = "Dell Inc.", "ssh.banner".</summary>
     public SortedDictionary<string, string> Fingerprints { get; init; } = new(StringComparer.OrdinalIgnoreCase);
-    /// <summary>Vom Techniker abgewählt: wird nicht abgefragt.</summary>
+    /// <summary>Deselected by the technician: is not queried.</summary>
     public bool Excluded { get; set; }
 
     [JsonIgnore]
     public string DisplayName => HostName ?? Address;
 
-    /// <summary>Für Verbindungen per Kerberos der Name, sonst die Adresse.</summary>
+    /// <summary>The name for Kerberos connections, otherwise the address.</summary>
     [JsonIgnore]
     public string ConnectName => HostName ?? Address;
 

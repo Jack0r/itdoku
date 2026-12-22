@@ -15,9 +15,9 @@ using ItDoku.Transports.Http;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Palo Alto PAN-OS über die XML-API gegen einen Test-HTTPS-Server mit anonymisierten Antworten: Abbildung ins gemeinsame
-/// Modell, Hinweise, keine Geheimnisse in Rohdaten und Dokument, nur freigegebene Formulare. Nicht lokal testbar: eine echte
-/// Firewall (Rechte einer Leserolle, Antworten anderer PAN-OS-Versionen, mehrere vsys, Panorama, Advanced Routing).
+/// Palo Alto PAN-OS via the XML API against a test HTTPS server with anonymized responses: mapping into the common model,
+/// notes, no secrets in raw data and document, only allowed forms. Not testable locally: a real firewall (permissions of a read
+/// role, responses of other PAN-OS versions, multiple vsys, Panorama, Advanced Routing).
 /// </summary>
 public sealed class PanOsTests
 {
@@ -29,11 +29,11 @@ public sealed class PanOsTests
         Name = "ZZZ QA Firewall", Kind = CredentialKind.ApiKey, UserName = FirewallPlatforms.PanOs, Secret = CredentialProfile.ToSecure(Key), Purpose = CredentialPurpose.Firewall,
     };
 
-    /// <summary>Antwortet je Befehl bzw. xpath aus dem Formular; unbekannte Anfragen wie PAN-OS mit einem Fehler.</summary>
+    /// <summary>Answers per command or xpath from the form; unknown requests with an error, like PAN-OS.</summary>
     private sealed class Fake(Dictionary<string, string> responses)
     {
         public ConcurrentQueue<string> Requests { get; } = new();
-        /// <summary>Befehl bzw. xpath → ganze Antwort (z. B. ein Rechtefehler).</summary>
+        /// <summary>Command or xpath → whole response (e.g. a permission error).</summary>
         public Dictionary<string, string> Raw { get; } = new(StringComparer.Ordinal);
 
         public static Dictionary<string, string> Form(string request) =>
@@ -96,12 +96,12 @@ public sealed class PanOsTests
         Assert.Equal(("ZZZQA-PA1", "Palo Alto PA-440", PanOsFixtures.Serial, "PAN-OS 11.1.4-h7", "kein Cluster"),
             (Str(sys, "hostname"), Str(sys, "model"), Str(sys, "serial"), Str(sys, "version"), Str(sys, "ha")));
 
-        // Regeln vollständig und in Reihenfolge; ohne „log-end“ protokolliert PAN-OS das Sitzungsende.
+        // Rules complete and in order; without "log-end" PAN-OS logs the session end.
         Assert.Equal([1, 2, 3, 4, 5, 6, 7, 8], d["rules"]!.AsArray().Select(r => r!["position"]!.GetValue<int>()));
         var r1 = Rule(d, 1);
         Assert.Equal(("ZZZQA Alles", "allow", true, true), (Str(r1, "name"), Str(r1, "action"), r1["enabled"]!.GetValue<bool>(), r1["log"]!.GetValue<bool>()));
         Assert.Equal(("trust", "untrust", "any", "any", "any", "any"), (J(r1["from"]), J(r1["to"]), J(r1["source"]), J(r1["destination"]), J(r1["service"]), J(r1["application"])));
-        Assert.Null(r1["users"]); // „any“ ist keine Einschränkung auf Benutzer
+        Assert.Null(r1["users"]); // "any" is not a restriction to users
         Assert.Equal((1234L, "2025-11-29 07:06 UTC"), (r1["hits"]!.GetValue<long>(), Str(r1, "lastHit")));
         var r2 = Rule(d, 2);
         Assert.Equal(("application-default", "web-browsing,ssl", false), (J(r2["service"]), J(r2["application"]), r2["log"]!.GetValue<bool>()));
@@ -115,11 +115,11 @@ public sealed class PanOsTests
         Assert.Equal(("any", "nicht any"), (J(Rule(d, 5)["source"]), J(Rule(d, 5)["destination"])));
         Assert.Equal(@"zzzqa\vpn-gruppe", J(Rule(d, 6)["users"]));
         Assert.Equal("reject", Str(Rule(d, 7), "action"));
-        Assert.Null(Rule(d, 8)["action"]); // keine Aktion: keine Annahme
-        Assert.Null(Rule(d, 8)["hits"]); // kein Zähler geliefert
+        Assert.Null(Rule(d, 8)["action"]); // no action: no assumption
+        Assert.Null(Rule(d, 8)["hits"]); // no counter delivered
         Assert.True(d["hitCounts"]!.GetValue<bool>());
 
-        // Schnittstellen und Zonen.
+        // Interfaces and zones.
         Assert.Equal(("layer3", "203.0.113.2/29", "Profil ZZZQA-Ping", "ZZZQA WAN"),
             (Str(Named(d, "interfaces", "ethernet1/1"), "type"), Str(Named(d, "interfaces", "ethernet1/1"), "address"), J(Named(d, "interfaces", "ethernet1/1")["access"]),
              Str(Named(d, "interfaces", "ethernet1/1"), "description")));
@@ -129,7 +129,7 @@ public sealed class PanOsTests
         Assert.Equal("DHCP", Str(Named(d, "interfaces", "ethernet1/3"), "address"));
         Assert.Equal("Teil von ae1", Str(Named(d, "interfaces", "ethernet1/4"), "type"));
         Assert.Equal(("layer2", "tunnel"), (Str(Named(d, "interfaces", "ae1"), "type"), Str(Named(d, "interfaces", "tunnel.1"), "type")));
-        // Ohne das Verwaltungsprofil kein Urteil über Verwaltung von außen.
+        // Without the management profile no judgment about management from outside.
         Assert.DoesNotContain(d["interfaces"]!.AsArray(), i => i!["wanAccess"] is not null);
         Assert.Equal("ethernet1/2,ethernet1/2.10", J(Named(d, "zones", "trust")["interfaces"]));
 
@@ -145,7 +145,7 @@ public sealed class PanOsTests
             (Str(fixedNat, "type"), Str(fixedNat, "original"), Str(fixedNat, "translated")));
         Assert.Equal(("Quell-NAT", "Quelle 203.0.113.4, 203.0.113.5"), (Str(Named(d, "nat", "ZZZQA Pool"), "type"), Str(Named(d, "nat", "ZZZQA Pool"), "translated")));
 
-        // VPN: Gateway-Daten am Tunnel, ohne Schlüssel; Status liest ITDoku bei PAN-OS nicht.
+        // VPN: gateway data on the tunnel, without keys; ITDoku does not read status on PAN-OS.
         var filiale = Named(d, "vpn", "ZZZQA-Filiale");
         Assert.Equal(("203.0.113.50", "IKEv2", "PSK", "tunnel.1", "default", null),
             (Str(filiale, "remote"), Str(filiale, "ike"), Str(filiale, "auth"), Str(filiale, "interface"), Str(filiale, "proposal"), Str(filiale, "status")));
@@ -154,19 +154,19 @@ public sealed class PanOsTests
             Str(Named(d, "vpn", "ZZZQA-Einwahl"), "auth")));
         Assert.Equal("manuelle Schlüssel", Str(Named(d, "vpn", "ZZZQA-Manuell"), "auth"));
 
-        // Einstellungen.
+        // Settings.
         var settings = d["settings"]!;
         Assert.Equal("GlobalProtect: Portal ZZZQA-Portal (ethernet1/1), Gateway ZZZQA-GPGW (ethernet1/1)", Str(settings, "remoteAccess"));
         Assert.Equal(("192.0.2.53", "192.0.2.123", "192.0.2.41"), (J(settings["dns"]), J(settings["ntp"]), J(settings["syslog"])));
         Assert.True(settings["snmpV2c"]!.GetValue<bool>());
 
-        // Routen.
+        // Routes.
         var routes = d["routes"]!.AsArray();
         Assert.Equal(("0.0.0.0/0", "203.0.113.1", "ethernet1/1"), (Str(routes[0], "destination"), Str(routes[0], "gateway"), Str(routes[0], "interface")));
         Assert.Equal(("10.98.0.0/16", "verwerfen (discard)", 200L), (Str(routes[1], "destination"), Str(routes[1], "gateway"), routes[1]!["distance"]!.GetValue<long>()));
-        Assert.Null(Str(routes[0], "comment")); // nur ein virtueller Router: kein Name nötig
+        Assert.Null(Str(routes[0], "comment")); // only one virtual router: no name needed
 
-        // Objekte aus vsys1 und „shared“.
+        // Objects from vsys1 and "shared".
         string? Value(string list, string name) => Str(Named(d, list, name), "value");
         Assert.Equal(("192.0.2.0/24", "192.0.2.100-192.0.2.120", "zzzqa.example", "192.0.2.53", "ZZZQA-LAN, ZZZQA-Range", "dynamisch: 'zzzqa-tag'"),
             (Value("addresses", "ZZZQA-LAN"), Value("addresses", "ZZZQA-Range"), Value("addresses", "ZZZQA-FQDN"), Value("addresses", "ZZZQA-DNS"),
@@ -175,7 +175,7 @@ public sealed class PanOsTests
         Assert.Equal(("TCP 8443", "UDP 514", "UDP, gemeinsam", "ZZZQA-8443, ZZZQA-Syslog"),
             (Value("services", "ZZZQA-8443"), Value("services", "ZZZQA-Syslog"), Str(Named(d, "services", "ZZZQA-Syslog"), "type"), Value("services", "ZZZQA-Dienste")));
 
-        // Administratoren: Name und Rolle; 2FA und Einschränkung kennt PAN-OS je Admin nicht.
+        // Administrators: name and role; PAN-OS does not know 2FA and restriction per admin.
         Assert.Equal(["superuser", "superreader", "eigene Rolle ZZZQA-Rolle"], d["admins"]!.AsArray().Select(a => Str(a, "profile")!).ToArray());
         Assert.All(d["admins"]!.AsArray(), a => Assert.Null(a!["twoFactor"]));
     }
@@ -191,8 +191,8 @@ public sealed class PanOsTests
         Assert.Contains("1 erlaubende Regel protokolliert keinen Verkehr: ZZZQA Web.", findings);
         Assert.Contains(findings, f => f.StartsWith("1 aktive Regel hat keine Treffer", StringComparison.Ordinal) && f.EndsWith(": ZZZQA Web.", StringComparison.Ordinal));
         Assert.Contains("SNMPv1/v2c-Community konfiguriert (unverschlüsselt).", findings);
-        // Gegenproben: Regel 4 nur für eine URL-Kategorie, Regel 5 negiertes Ziel, Regel 6 nur für Benutzer, Regel 8 ohne Aktion:
-        // kein „jeder Verkehr“; Regel 4 protokolliert den Sitzungsbeginn; NTP und Syslog gesetzt.
+        // Counter-checks: rule 4 only for one URL category, rule 5 negated destination, rule 6 only for users, rule 8 without
+        // action: no "any traffic"; rule 4 logs the session start; NTP and syslog set.
         Assert.Single(findings, f => f.Contains("erlaubt jeden Verkehr", StringComparison.Ordinal));
         Assert.DoesNotContain("Kein NTP-Server konfiguriert.", findings);
         Assert.DoesNotContain(findings, f => f.Contains("Protokollserver", StringComparison.Ordinal));
@@ -203,7 +203,7 @@ public sealed class PanOsTests
     public async Task Panos_secrets_never_reach_raw_data_or_document()
     {
         var responses = PanOsFixtures.Responses();
-        // Gegenprobe zu den Testdaten: Jedes Geheimnis steht wirklich in den Antworten.
+        // Counter-check of the test data: every secret really is in the responses.
         foreach (var secret in PanOsFixtures.Secrets)
             Assert.Contains(responses.Values, v => v.Contains(secret, StringComparison.Ordinal));
         var (output, server) = await Collect(new Fake(responses));
@@ -216,7 +216,7 @@ public sealed class PanOsTests
             Assert.DoesNotContain(secret, raw, StringComparison.Ordinal);
             Assert.DoesNotContain(secret, text, StringComparison.Ordinal);
         }
-        // Positivkontrolle: Kommentare und Beschreibungen stehen drin, nur das Geheimnis nicht.
+        // Positive control: comments and descriptions are in there, only the secret is not.
         Assert.Contains("Ticket 4711", raw, StringComparison.Ordinal);
         Assert.Contains("ZZZQA Gäste", text, StringComparison.Ordinal);
         Assert.Contains("ZZZQA internes Netz", text, StringComparison.Ordinal);
@@ -230,7 +230,7 @@ public sealed class PanOsTests
         var (_, server) = await Collect(fake, audit);
         await using var _ = server;
         var requests = fake.Requests.ToArray();
-        // Drei Befehle und alle 19 Zweige, jeder genau einmal.
+        // Three commands and all 19 branches, each exactly once.
         var asked = requests.Select(r => Fake.Form(r)).Select(f => f.GetValueOrDefault("cmd") ?? f["xpath"]).ToArray();
         Assert.Equal(FirewallApiPolicy.PanCommands.Concat(FirewallApiPolicy.PanXpaths).Order(StringComparer.Ordinal), asked.Order(StringComparer.Ordinal));
         foreach (var r in requests)
@@ -249,15 +249,15 @@ public sealed class PanOsTests
     public async Task Missing_branches_and_rights_only_cost_their_section()
     {
         var responses = PanOsFixtures.Responses();
-        // Nicht konfiguriert: kein Fehler, sondern leer.
+        // Not configured: not an error, but empty.
         foreach (var xpath in new[] { FirewallApiPolicy.PanVsys + "/rulebase/nat/rules", "/config/shared/log-settings/syslog" })
             responses[xpath] = PanOsFixtures.NotPresent;
         responses[FirewallApiPolicy.PanVsys + "/global-protect"] = PanOsFixtures.NotPresentError;
         var fake = new Fake(responses);
-        // Rolle ohne Recht auf Admins und Trefferzähler; ein 403 nach angenommenem Schlüssel ist kein Anmeldefehler.
+        // Role without permission for admins and hit counters; a 403 after an accepted key is not a logon error.
         fake.Raw["/config/mgt-config/users"] = TestHttpServer.Response(200, "<response status=\"error\" code=\"16\"><msg><line>Unauthorized request</line></msg></response>");
         fake.Raw[FirewallApiPolicy.PanRuleHits] = TestHttpServer.Response(403, "<response status=\"error\" code=\"403\"><result><msg>Invalid Credential</msg></result></response>");
-        // Ohne IKE-Gateways stehen die Tunnel trotzdem da.
+        // Without IKE gateways the tunnels are still there.
         fake.Raw[FirewallApiPolicy.PanDevice + "/network/ike/gateway"] = TestHttpServer.Response(200, "<response status=\"error\" code=\"15\"><msg><line>Operation denied</line></msg></response>");
         var (output, server) = await Collect(fake);
         await using var _ = server;
@@ -276,7 +276,7 @@ public sealed class PanOsTests
         var findings = Strings(d["findings"]);
         Assert.Contains("Kein externer Protokollserver (Syslog, FortiAnalyzer, Panorama o. Ä.) konfiguriert.", findings);
         Assert.DoesNotContain(findings, f => f.Contains("Treffer", StringComparison.Ordinal));
-        // Positivkontrolle: die übrigen Abschnitte sind da.
+        // Positive control: the other sections are there.
         Assert.Equal(8, d["rules"]!.AsArray().Count);
         Assert.NotEmpty(d["vpn"]!.AsArray());
     }
@@ -299,7 +299,7 @@ public sealed class PanOsTests
         Assert.Contains(output.Warnings, w => w.Contains("Panorama", StringComparison.Ordinal));
         Assert.Contains(output.Warnings, w => w.Contains("Advanced Routing", StringComparison.Ordinal));
         Assert.Equal("Active-Passive (dieses Gerät: passive)", Str(d["system"], "ha"));
-        // Panorama ist ein externes Protokollziel: kein Hinweis „kein Protokollserver“.
+        // Panorama is an external log destination: no note "no log server".
         Assert.Equal("Panorama 192.0.2.60", J(d["settings"]!["syslog"]));
         Assert.DoesNotContain(Strings(d["findings"]), f => f.Contains("Protokollserver", StringComparison.Ordinal));
         Assert.Empty(d["routes"]!.AsArray());
@@ -342,7 +342,7 @@ public sealed class PanOsTests
     [Fact]
     public async Task A_wrong_key_ends_the_job_and_a_service_that_is_no_panos_after_one_request()
     {
-        // Abgelehnter Schlüssel bei der ersten Anfrage: Anmeldefehler, nur für dieses Gerät.
+        // Rejected key on the first request: logon error, only for this device.
         var rejected = new Fake(new Dictionary<string, string>(StringComparer.Ordinal));
         rejected.Raw[FirewallApiPolicy.PanSystemInfo] = TestHttpServer.Response(403, "<response status = 'error' code = '403'><result><msg>Invalid Credential</msg></result></response>");
         var auth = await Assert.ThrowsAsync<AuthenticationFailedException>(() => Collect(rejected));

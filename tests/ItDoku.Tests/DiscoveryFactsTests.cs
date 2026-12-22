@@ -14,15 +14,15 @@ using ItDoku.Transports.Probe;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Merkmale der Gerätesuche nur zur Anzeige: MAC und Hersteller (IEEE-Liste), Nachbartabelle, NetBIOS, Zertifikat,
-/// Webserver, Ping. Testadressen aus den Dokumentationsbereichen (MAC 00-00-5E-00-53-xx nach RFC 7042, IP 192.0.2.x).
+/// Discovery attributes for display only: MAC and vendor (IEEE list), neighbor table, NetBIOS, certificate,
+/// web server, ping. Test addresses from the documentation ranges (MAC 00-00-5E-00-53-xx per RFC 7042, IP 192.0.2.x).
 /// </summary>
 public sealed class DiscoveryFactsTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private const string DocMac = "00-00-5E-00-53-01";
 
-    // ---------- MAC und Hersteller ----------
+    // ---------- MAC and vendor ----------
 
     [Theory]
     [InlineData("00:00:5e:00:53:01")]
@@ -34,46 +34,46 @@ public sealed class DiscoveryFactsTests
     [Theory]
     [InlineData(null)]
     [InlineData("")]
-    [InlineData("00-00-5E-00-53")] // zu kurz
-    [InlineData("00-00-5E-00-53-01-02")] // zu lang
-    [InlineData("00-00-5E-00-53-0G")] // kein Hex
-    [InlineData("00/00/5E/00/53/01")] // fremdes Trennzeichen
+    [InlineData("00-00-5E-00-53")] // too short
+    [InlineData("00-00-5E-00-53-01-02")] // too long
+    [InlineData("00-00-5E-00-53-0G")] // not hex
+    [InlineData("00/00/5E/00/53/01")] // foreign separator
     public void Invalid_macs_are_rejected(string? input) => Assert.Null(MacVendors.Normalize(input));
 
     [Fact]
     public void Vendor_comes_from_the_embedded_ieee_list()
     {
-        // Positivkontrolle: 00-00-5E gehört der IANA (Dokumentationsbereich nach RFC 7042).
+        // Positive control: 00-00-5E belongs to IANA (documentation range per RFC 7042).
         Assert.Equal("ICANN, IANA Department", MacVendors.Vendor(DocMac));
         Assert.True(MacVendors.Count > 30000);
-        Assert.Matches(@"^Stand \d{4}-\d{2}-\d{2}$", MacVendors.ListDate);
+        Assert.Matches(@"^\d{4}-\d{2}-\d{2}$", MacVendors.ListDate);
     }
 
     [Fact]
     public void Longest_prefix_wins()
     {
-        // 8C-1F-64 ist ein Block der IEEE, darin vergibt sie 36-Bit-Präfixe an einzelne Hersteller.
-        // Ein Block der IEEE ohne passendes kleineres Präfix ist kein Hersteller: unbekannt statt „IEEE Registration Authority“.
-        Assert.Null(MacVendors.Vendor("8C-1F-64-FF-F0-01")); // im Block (noch) nicht vergeben
+        // 8C-1F-64 is an IEEE block in which it assigns 36-bit prefixes to individual vendors.
+        // An IEEE block without a matching smaller prefix is not a vendor: unknown instead of "IEEE Registration Authority".
+        Assert.Null(MacVendors.Vendor("8C-1F-64-FF-F0-01")); // not (yet) assigned within the block
         Assert.StartsWith("INSTITUTO DE GEST", MacVendors.Vendor("8C-1F-64-9A-60-01"));
-        // 28 Bit
+        // 28 bits
         Assert.Equal("Shinko Technos co.,ltd.", MacVendors.Vendor("00-55-DA-00-00-01"));
-        // Alte IAB-Blöcke (36 Bit unter 00-50-C2): Hersteller statt „unbekannt“.
+        // Old IAB blocks (36 bits under 00-50-C2): vendor instead of "unknown".
         Assert.Equal("T.L.S. Corp.", MacVendors.Vendor("00-50-C2-00-00-01"));
     }
 
     [Fact]
     public void Unknown_local_zero_and_group_addresses_have_no_vendor()
     {
-        Assert.Null(MacVendors.Vendor("FC-00-00-00-00-01")); // (noch) nicht vergeben
-        Assert.Equal(MacVendors.LocallyAdministered, MacVendors.Vendor("02-00-5E-00-53-01")); // lokal vergeben, nicht nachgeschlagen
+        Assert.Null(MacVendors.Vendor("FC-00-00-00-00-01")); // not (yet) assigned
+        Assert.Equal(MacVendors.LocallyAdministered, MacVendors.Vendor("02-00-5E-00-53-01")); // locally administered, not looked up
         Assert.Null(MacVendors.Vendor("00-00-00-00-00-00"));
         Assert.Null(MacVendors.Vendor("FF-FF-FF-FF-FF-FF"));
         Assert.Null(MacVendors.Vendor("01-00-5E-00-00-01")); // Multicast
         Assert.Null(MacVendors.Vendor(null));
     }
 
-    // ---------- Nachbartabelle ----------
+    // ---------- Neighbor table ----------
 
     private static readonly IPAddress Ip = IPAddress.Parse("192.0.2.10");
 
@@ -86,8 +86,8 @@ public sealed class DiscoveryFactsTests
         Assert.Equal(DocMac, SafeNeighbors.Pick([new(Ip, DocMac, state)], Ip));
 
     [Theory]
-    [InlineData(0, DocMac)] // unerreichbar
-    [InlineData(1, DocMac)] // unvollständig
+    [InlineData(0, DocMac)] // unreachable
+    [InlineData(1, DocMac)] // incomplete
     [InlineData(5, "00-00-00-00-00-00")]
     [InlineData(5, "FF-FF-FF-FF-FF-FF")]
     [InlineData(5, null)]
@@ -97,7 +97,7 @@ public sealed class DiscoveryFactsTests
     [Fact]
     public void Neighbor_of_another_address_is_never_used()
     {
-        // Ein Gerät hinter dem Router steht nicht in der Tabelle: nie die MAC des Routers nehmen.
+        // A device behind the router is not in the table: never take the router's MAC.
         var router = IPAddress.Parse("192.0.2.1");
         Assert.Null(SafeNeighbors.Pick([new(router, DocMac, 5)], Ip));
     }
@@ -107,7 +107,7 @@ public sealed class DiscoveryFactsTests
     {
         var transport = new TransportSettings(ScopePolicy.Parse(["10.0.0.0/8"]), new MemoryAuditSink());
         Assert.Throws<ScopeViolationException>(() => SafeNeighbors.MacFor(transport, Ip, new Dictionary<IPAddress, string>()));
-        // Positivkontrolle: im Zielbereich, eigene Adresse aus der Liste der eigenen Karten
+        // Positive control: in the target range, own address from the list of own adapters
         var inside = new TransportSettings(ScopePolicy.Parse(["127.0.0.1"]), new MemoryAuditSink());
         Assert.Equal((DocMac, "eigener Rechner"), SafeNeighbors.MacFor(inside, IPAddress.Loopback, new Dictionary<IPAddress, string> { [IPAddress.Loopback] = DocMac }));
     }
@@ -120,12 +120,12 @@ public sealed class DiscoveryFactsTests
         var packet = SafeNetBios.Request(0x1234);
         Assert.Equal(50, packet.Length);
         Assert.Equal(0x1234, BinaryPrimitives.ReadUInt16BigEndian(packet));
-        // „*“ (0x2A) mit Nullen aufgefüllt, erste Stufe kodiert: CK, dann 15-mal AA
+        // "*" (0x2A) padded with zeros, first-level encoded: CK, then 15 times AA
         Assert.Equal("CK" + string.Concat(Enumerable.Repeat("AA", 15)), Encoding.ASCII.GetString(packet, 13, 32));
         Assert.Equal(0x21, BinaryPrimitives.ReadUInt16BigEndian(packet.AsSpan(46)));
     }
 
-    /// <summary>Antwort wie von Windows: Namen (15 Zeichen, Suffix, Flags), danach die MAC.</summary>
+    /// <summary>Response as from Windows: names (15 characters, suffix, flags), then the MAC.</summary>
     private static byte[] Response(ushort id, (string Name, byte Suffix, bool Group)[] names, byte[]? mac, ushort flags = 0x8400, bool pointerName = false)
     {
         var rdata = new List<byte> { (byte)names.Length };
@@ -158,7 +158,7 @@ public sealed class DiscoveryFactsTests
     {
         var data = Response(7, [("ZZZQA-SRV01", 0x00, false), ("ZZZQA-SRV01", 0x20, false), ("ZZZQA", 0x00, true), ("ZZZQA", 0x1C, true)], DocMacBytes);
         Assert.Equal(new NetBiosInfo("ZZZQA-SRV01", "ZZZQA", DocMac), SafeNetBios.Parse(data, 7));
-        // Gegenprobe: dieselbe Antwort mit verkürztem Namen der Antwort (Verweis) wird genauso gelesen
+        // Counter-check: the same response with a shortened answer name (pointer) is read the same way
         Assert.Equal(new NetBiosInfo("ZZZQA-SRV01", "ZZZQA", DocMac), SafeNetBios.Parse(Response(7, [("ZZZQA-SRV01", 0, false), ("ZZZQA", 0, true)], DocMacBytes, pointerName: true), 7));
     }
 
@@ -180,13 +180,13 @@ public sealed class DiscoveryFactsTests
     public void NetBios_answers_that_do_not_fit_are_ignored()
     {
         var good = Response(7, [("ZZZQA-SRV01", 0x00, false)], DocMacBytes);
-        Assert.NotNull(SafeNetBios.Parse(good, 7)); // Positivkontrolle
-        Assert.Null(SafeNetBios.Parse(good, 8)); // andere Anfrage
-        Assert.Null(SafeNetBios.Parse(Response(7, [("ZZZQA-SRV01", 0x00, false)], DocMacBytes, flags: 0x0000), 7)); // keine Antwort
-        Assert.Null(SafeNetBios.Parse(Response(7, [("ZZZQA-SRV01", 0x00, false)], DocMacBytes, flags: 0x8403), 7)); // Fehlercode
-        Assert.Null(SafeNetBios.Parse(good.AsSpan(0, good.Length - 30), 7)); // abgeschnitten
+        Assert.NotNull(SafeNetBios.Parse(good, 7)); // Positive control
+        Assert.Null(SafeNetBios.Parse(good, 8)); // different request
+        Assert.Null(SafeNetBios.Parse(Response(7, [("ZZZQA-SRV01", 0x00, false)], DocMacBytes, flags: 0x0000), 7)); // not a response
+        Assert.Null(SafeNetBios.Parse(Response(7, [("ZZZQA-SRV01", 0x00, false)], DocMacBytes, flags: 0x8403), 7)); // error code
+        Assert.Null(SafeNetBios.Parse(good.AsSpan(0, good.Length - 30), 7)); // truncated
         var tooMany = (byte[])good.Clone();
-        tooMany[12 + 34 + 10] = 200; // mehr Namen angekündigt als enthalten
+        tooMany[12 + 34 + 10] = 200; // more names announced than contained
         Assert.Null(SafeNetBios.Parse(tooMany, 7));
     }
 
@@ -205,7 +205,7 @@ public sealed class DiscoveryFactsTests
         }
     }
 
-    // ---------- Zertifikat ----------
+    // ---------- Certificate ----------
 
     [Fact]
     public async Task Certificate_is_read_without_checking_or_storing_it()
@@ -216,16 +216,16 @@ public sealed class DiscoveryFactsTests
         var info = await SafeProbe.ReadCertificateAsync(transport, IPAddress.Loopback, server.Port, TimeSpan.FromSeconds(5), Ct);
         Assert.NotNull(info);
         Assert.Equal("127.0.0.1", info.Subject);
-        Assert.Equal("127.0.0.1", info.Issuer); // selbst ausgestellt
+        Assert.Equal("127.0.0.1", info.Issuer); // self-issued
         Assert.True(info.NotAfter > DateTime.Now);
         Assert.Equal(1, server.Connections);
-        Assert.Equal(0, Volatile.Read(ref requests)); // Handshake abgebrochen: keine Anfrage
+        Assert.Equal(0, Volatile.Read(ref requests)); // Handshake aborted: no request
     }
 
     [Fact]
     public async Task Certificate_read_of_a_plain_port_gives_nothing()
     {
-        // Gegenprobe: Ein Dienst ohne TLS liefert kein Zertifikat (und keinen Fehler).
+        // Counter-check: a service without TLS returns no certificate (and no error).
         await using var server = TestHttpServer.ForRequests(_ => TestHttpServer.Response(200, "ok"));
         var transport = new TransportSettings(ScopePolicy.Parse(["127.0.0.1"]), new MemoryAuditSink());
         Assert.Null(await SafeProbe.ReadCertificateAsync(transport, IPAddress.Loopback, server.Port, TimeSpan.FromSeconds(3), Ct));
@@ -239,7 +239,7 @@ public sealed class DiscoveryFactsTests
         await Assert.ThrowsAsync<ScopeViolationException>(() => SafeNetBios.QueryAsync(transport, IPAddress.Loopback, TimeSpan.FromSeconds(1), Ct));
     }
 
-    // ---------- Webserver, Merkmale, Einstufung ----------
+    // ---------- Web server, facts, classification ----------
 
     [Theory]
     [InlineData(true)]
@@ -263,7 +263,7 @@ public sealed class DiscoveryFactsTests
     [Fact]
     public async Task Web_probe_outside_the_scope_reads_nothing()
     {
-        // Gegenprobe: Der Zielbereich gilt auch hier (Prüfung beim Verbindungsaufbau).
+        // Counter-check: the target range applies here too (checked on connect).
         var requests = 0;
         await using var server = TestHttpServer.ForRequests(_ => { Interlocked.Increment(ref requests); return TestHttpServer.Response(200, "<title>x</title>", "Server: x"); });
         var discovery = new DiscoveryService(new TransportSettings(ScopePolicy.Parse(["10.0.0.0/8"]), new MemoryAuditSink()), new SyncProgress<RunEvent>(_ => { }));
@@ -306,12 +306,12 @@ public sealed class DiscoveryFactsTests
         Assert.Equal("ZZZQA-DC01", withFacts.Fingerprint(TargetFacts.NetBiosName));
         Assert.Equal("dc01.example.invalid", withFacts.Fingerprint(TargetFacts.TlsSubject));
         Assert.Equal("2027-05-01", withFacts.Fingerprint(TargetFacts.TlsNotAfter));
-        // Die Merkmale stammen vom Gerät: Sie dürfen nie bestimmen, wohin Zugangsdaten gehen.
+        // The facts come from the device: they must never determine where credentials are sent.
         Assert.Equal(DiscoveryService.Classify(plain), DiscoveryService.Classify(withFacts));
         Assert.Null(withFacts.HostName);
         Assert.Equal("192.0.2.10", withFacts.ConnectName);
-        Assert.Equal("ZZZQA-DC01 (NetBIOS)", TargetFacts.NameOf(withFacts)); // nur angezeigt, als ungeprüft gekennzeichnet
-        // Auch die Auswahl der Abfragen bleibt gleich (davon hängt ab, wohin Zugangsdaten gehen).
+        Assert.Equal("ZZZQA-DC01 (NetBIOS)", TargetFacts.NameOf(withFacts)); // only displayed, marked as unverified
+        // The selection of queries stays the same too (it determines where credentials are sent).
         var profile = new CredentialProfile
         {
             Name = "ZZZQA Domäne", Kind = CredentialKind.UserPassword, UserName = @"ZZZQA\pruefer", Secret = CredentialProfile.ToSecure("x"),
@@ -352,12 +352,12 @@ public sealed class DiscoveryFactsTests
         Assert.NotNull(reply);
         Assert.InRange(reply.RoundtripMs, 0, 2000);
         Assert.InRange(reply.Ttl ?? 0, 1, 255);
-        // Gegenprobe: außerhalb des Zielbereichs wird nicht gepingt
+        // Counter-check: nothing is pinged outside the target range
         var outside = new TransportSettings(ScopePolicy.Parse(["10.0.0.0/8"]), new MemoryAuditSink());
         await Assert.ThrowsAsync<ScopeViolationException>(() => SafeProbe.PingAsync(outside, IPAddress.Loopback, TimeSpan.FromSeconds(1), Ct));
     }
 
-    // ---------- Dokument ----------
+    // ---------- Document ----------
 
     private static Target Device(string address, string? mac, TargetKind kind = TargetKind.Windows, params int[] ports)
     {
@@ -378,9 +378,9 @@ public sealed class DiscoveryFactsTests
         var section = Assert.Single(doc.Sections, s => s.Title == DocumentBuilder.DevicesTitle);
         var table = section.Blocks.OfType<TableBlock>().First();
         Assert.Equal(["192.0.2.3", "", DocMac, "ICANN, IANA Department", "Windows", "135, 445"], table.Rows[0]);
-        Assert.Equal("192.0.2.20", table.Rows[1][0]); // numerisch sortiert, nicht als Text
+        Assert.Equal("192.0.2.20", table.Rows[1][0]); // sorted numerically, not as text
         Assert.Equal("", table.Rows[1][2]);
-        // Vor dem Abfrageprotokoll
+        // Before the query log
         Assert.Equal("Abfrageprotokoll", doc.Sections[^1].Title);
         Assert.Equal(DocumentBuilder.DevicesTitle, doc.Sections[^2].Title);
     }
@@ -409,8 +409,8 @@ public sealed class DiscoveryFactsTests
         Directory.CreateDirectory(dir);
         try
         {
-            Assert.Empty(RunStore.ReadTargets(dir)); // keine Datei
-            // Laufordner von vor Phase 3: ohne MAC und weitere Merkmale
+            Assert.Empty(RunStore.ReadTargets(dir)); // no file
+            // Run folder from before phase 3: without MAC and other facts
             File.WriteAllText(Path.Combine(dir, "targets.json"),
                 """[{ "Address": "192.0.2.5", "Kind": "Linux", "OpenPorts": [22], "Fingerprints": { "ssh.banner": "SSH-2.0-OpenSSH_9.6" } }]""");
             var old = Assert.Single(RunStore.ReadTargets(dir));
@@ -429,7 +429,7 @@ public sealed class DiscoveryFactsTests
     private static string[] Plan(Target t, CredentialProfile profile) =>
         [.. ItDoku.Collectors.Engine.CollectorCatalog.Plan([t], [profile]).Select(j => $"{j.Collector.Name}:{string.Join(",", j.Credentials.Select(c => c?.Name))}")];
 
-    // ---------- Robustheit und Verdrahtung ----------
+    // ---------- Robustness and wiring ----------
 
     [Fact]
     public void Clean_removes_lone_surrogates_and_line_separators_but_keeps_pairs()
@@ -437,8 +437,8 @@ public sealed class DiscoveryFactsTests
         Assert.Equal("a b c", TargetFacts.Clean("a\u2028b\u2029c"));
         Assert.Equal("a b", TargetFacts.Clean("a\uD800b"));
         Assert.Equal("x y", TargetFacts.Clean("x\uFFFFy"));
-        Assert.Equal("ok \U0001F600", TargetFacts.Clean("ok \U0001F600")); // Gegenprobe: gültiges Paar bleibt
-        var cut = TargetFacts.Clean("ab\U0001F600", 3)!; // Kürzen mitten im Paar
+        Assert.Equal("ok \U0001F600", TargetFacts.Clean("ok \U0001F600")); // Counter-check: a valid pair is kept
+        var cut = TargetFacts.Clean("ab\U0001F600", 3)!; // truncating in the middle of the pair
         Assert.False(cut.Any(char.IsSurrogate), cut);
     }
 
@@ -455,7 +455,7 @@ public sealed class DiscoveryFactsTests
             var file = Path.Combine(dir, "zzzqa.docx");
             WordRenderer.Render(DocumentBuilder.Build("ZZZ QA Kunde", [], DateTimeOffset.Now, [t]), file);
             Assert.True(new FileInfo(file).Length > 0);
-            using var docx = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(file, false); // lesbar = gültiges XML
+            using var docx = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(file, false); // readable = valid XML
             Assert.Contains("ZZZQA", docx.MainDocumentPart!.Document!.InnerText, StringComparison.Ordinal);
         }
         finally
@@ -473,7 +473,7 @@ public sealed class DiscoveryFactsTests
         try
         {
             var html = WebUtility.HtmlDecode(File.ReadAllText(ReportWriter.WriteAll(dir, "ZZZ QA Kunde", DateTimeOffset.Now).Html));
-            Assert.DoesNotContain(DocumentBuilder.DevicesTitle, html, StringComparison.Ordinal); // Gegenprobe: ohne targets.json kein Kapitel
+            Assert.DoesNotContain(DocumentBuilder.DevicesTitle, html, StringComparison.Ordinal); // Counter-check: no chapter without targets.json
             File.WriteAllText(Path.Combine(dir, "targets.json"), System.Text.Json.JsonSerializer.Serialize(new[] { Device("192.0.2.3", DocMac) }, RunStore.Json));
             html = WebUtility.HtmlDecode(File.ReadAllText(ReportWriter.WriteAll(dir, "ZZZ QA Kunde", DateTimeOffset.Now).Html));
             Assert.Contains(DocumentBuilder.DevicesTitle, html, StringComparison.Ordinal);
@@ -496,10 +496,10 @@ public sealed class DiscoveryFactsTests
         });
         var discovery = new DiscoveryService(new TransportSettings(ScopePolicy.Parse(["127.0.0.1"]), new MemoryAuditSink()), new SyncProgress<RunEvent>(_ => { }));
         Assert.Equal(("ZZZQA-httpd", null), await discovery.ProbeWebAsync("127.0.0.1", false, Ct, server.Port));
-        Assert.Single(requests); // keine Weiterleitung verfolgt
+        Assert.Single(requests); // no redirect followed
     }
 
-    /// <summary>Antwortet einmal auf eine NetBIOS-Anfrage an localhost (mit der ID der Anfrage).</summary>
+    /// <summary>Answers one NetBIOS request to localhost (with the request's ID).</summary>
     private static async Task<(int Port, Task Done)> NetBiosResponder(Func<ushort, byte[]?> answer)
     {
         var udp = new System.Net.Sockets.UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
@@ -544,7 +544,7 @@ public sealed class DiscoveryFactsTests
     [Fact]
     public async Task NetBios_in_scope_without_listener_gives_nothing()
     {
-        // Positivkontrolle zum Zielbereich-Test: im Bereich keine Ausnahme, nur keine Antwort.
+        // Positive control for the target range test: no exception within the range, just no response.
         Assert.Null(await SafeNetBios.QueryAsync(Local, IPAddress.Loopback, TimeSpan.FromMilliseconds(500), Ct, port: 9));
     }
 
@@ -569,12 +569,12 @@ public sealed class DiscoveryFactsTests
             Assert.Null(t.HostName);
             Assert.Contains("NetBIOS", Assert.Single(audit.Entries, e => e.Target == "127.0.0.1" && e.Transport == "Discovery").Operation, StringComparison.Ordinal);
 
-            // Gegenprobe: ohne Ping keine Pingzeit, ohne NetBIOS-Abfrage nennt das Audit sie nicht
+            // Counter-check: no ping time without ping; without a NetBIOS query the audit does not mention it
             var noPing = new DiscoveryOptions { TcpPorts = [open], UsePing = false, ReverseDns = false, NetBios = false };
             var t2 = await discovery.ProbeHostAsync(IPAddress.Loopback, noPing, null, new Dictionary<IPAddress, string>(), Ct);
             Assert.NotNull(t2);
             Assert.Null(t2.Fingerprint(TargetFacts.PingMs));
-            Assert.Null(t2.Fingerprint(TargetFacts.Mac)); // Loopback steht in keiner Nachbartabelle
+            Assert.Null(t2.Fingerprint(TargetFacts.Mac)); // Loopback is in no neighbor table
             Assert.DoesNotContain("NetBIOS", audit.Entries.Where(e => e.Transport == "Discovery").Last().Operation, StringComparison.Ordinal);
         }
         finally

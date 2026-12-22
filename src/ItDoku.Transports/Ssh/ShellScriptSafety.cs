@@ -4,11 +4,11 @@ using System.Text.RegularExpressions;
 namespace ItDoku.Transports.Ssh;
 
 /// <summary>
-/// Prüft mitgelieferte sh-Skripte (Linux-Collector) auf Nur-Lesen, wie <c>ScriptSafety</c> die PowerShell-Skripte: Jeder
-/// Befehl muss freigegeben sein, manche nur mit bestimmten Unterbefehlen (systemctl list-units, apt list, docker ps …);
-/// Umleitungen nur nach /dev/null, keine Hintergrundprozesse, kein eval/exec/source, keine Befehle aus Variablen außer
-/// dem festen „$SUDO“ (leer oder genau „sudo -n“). Bewusst streng und nur für die eigene, einfache Schreibweise gebaut:
-/// Was der Prüfer nicht versteht, gilt als Befund.
+/// Checks shipped sh scripts (Linux collector) for read-only behavior, as <c>ScriptSafety</c> does for the PowerShell scripts:
+/// every command must be allowed, some only with certain subcommands (systemctl list-units, apt list, docker ps …);
+/// redirections only to /dev/null, no background processes, no eval/exec/source, no commands from variables except the fixed
+/// "$SUDO" (empty or exactly "sudo -n"). Deliberately strict and built only for our own simple style: what the checker does not
+/// understand counts as a finding.
 /// </summary>
 public static class ShellScriptSafety
 {
@@ -22,8 +22,8 @@ public static class ShellScriptSafety
     private static readonly Regex Assignment = new(@"^[A-Za-z_][A-Za-z0-9_]*=", RegexOptions.CultureInvariant);
 
     /// <summary>
-    /// Zulässige Zuweisungen mit ihren einzigen Werten. Alles andere ist ein Befund (PATH auf ein beschreibbares Verzeichnis
-    /// machte die Freigabeliste wertlos, SUDO mit anderem Inhalt würde zu einem beliebigen Befehl).
+    /// Permitted assignments with their only values. Everything else is a finding (PATH pointing to a writable directory would
+    /// make the allow list worthless, SUDO with other content would become an arbitrary command).
     /// </summary>
     private static readonly Dictionary<string, string[]> FixedAssignments = new(StringComparer.Ordinal)
     {
@@ -34,15 +34,16 @@ public static class ShellScriptSafety
         ["DOCKER_CONFIG"] = ["/nonexistent/itdoku"],
     };
 
-    /// <summary>Schleifenvariablen: kurze Kleinbuchstaben-Namen, nie einer der festen Namen oben.</summary>
+    /// <summary>Loop variables: short lowercase names, never one of the fixed names above.</summary>
     private static readonly Regex LoopVariable = new("^[a-z]{1,8}$", RegexOptions.CultureInvariant);
 
-    /// <summary>Was cat lesen darf; /etc/shadow und Ähnliches nie (auch nicht mit sudo).</summary>
+    /// <summary>What cat may read; /etc/shadow and the like never (not with sudo either).</summary>
     private static bool CatPath(string path) =>
         path is "/etc/os-release" or "/proc/uptime" or "/proc/mdstat" or "/sys/module/apparmor/parameters/enabled"
         || path.StartsWith("/sys/class/dmi/id/", StringComparison.Ordinal) && !path.Contains("..", StringComparison.Ordinal);
 
-    /// <summary>Was nach „$SUDO“ stehen darf: genau die Befehle der sudoers-Empfehlung im Datenblatt (Argumente wie oben).</summary>
+    /// <summary>What may follow "$SUDO": exactly the commands of the sudoers recommendation in the data sheet (arguments as
+    /// above).</summary>
     private static readonly HashSet<string> SudoCommands = new(StringComparer.Ordinal)
     {
         "cat", "lvs", "dnf", "yum", "ufw", "firewall-cmd", "ls", "docker", "podman", "lldpctl",
@@ -53,34 +54,34 @@ public static class ShellScriptSafety
         "--type=service", "--state=running", "--state=failed", "--state=enabled", "--no-pager", "--no-legend", "--plain", "--all",
     };
 
-    /// <summary>Freigegebene Befehle; der Wert prüft die Argumente (null = alle Argumente erlaubt).</summary>
+    /// <summary>Allowed commands; the value checks the arguments (null = all arguments allowed).</summary>
     private static readonly Dictionary<string, Func<IReadOnlyList<string>, bool>?> Allowed = new(StringComparer.Ordinal)
     {
-        // Eigene Funktionen und Shell-Bausteine
+        // Own functions and shell building blocks
         ["sec"] = null, ["have"] = null, ["export"] = a => a.Count > 0 && a.All(FixedAssignments.ContainsKey), ["["] = null, ["test"] = null,
         ["command"] = a => a.Count > 0 && a[0] == "-v",
-        // Reine Lesewerkzeuge
+        // Pure read tools
         ["printf"] = null, ["cat"] = a => a.Count > 0 && a.All(CatPath), ["uname"] = null, ["readlink"] = null,
-        // Ohne Argument oder -f; jedes andere Argument (Name, --file) setzt den Hostnamen.
+        // Without argument or -f; any other argument (name, --file) sets the hostname.
         ["hostname"] = a => a.Count == 0 || a is ["-f"],
         ["grep"] = null, ["nproc"] = null, ["df"] = null, ["lsblk"] = null, ["head"] = null, ["wc"] = null, ["ls"] = null, ["id"] = null,
         ["getenforce"] = null, ["getent"] = null, ["systemd-detect-virt"] = null,
-        // ss -K beendet Verbindungen, -D schreibt eine Datei: nur die feste Abfrage.
+        // ss -K terminates connections, -D writes a file: only the fixed query.
         ["ss"] = a => a is ["-Htuln"],
         ["lldpctl"] = a => a is ["-f", "keyvalue"],
         ["lvs"] = a => a.SequenceEqual(["--noheadings", "--units", "b", "--nosuffix", "--separator", "|", "-o", "vg_name,lv_name,lv_size"]),
         ["dpkg-query"] = a => a.Count > 0 && a[0] == "-W",
         ["rpm"] = a => a.Count == 1 && a[0] == "-qa",
         ["apk"] = a => a.Count == 1 && a[0] == "info",
-        // Nur -F: und -v name=wert als Optionen (gawk -i inplace, -o, -p, -d schreiben Dateien); im Programm kein system,
-        // getline, Umleitung oder Pipe.
+        // Only -F: and -v name=value as options (gawk -i inplace, -o, -p, -d write files); no system, getline, redirection or
+        // pipe in the program.
         ["awk"] = a => AwkOptionsOk(a) && !a.Any(x => x.Contains("system", StringComparison.Ordinal) || x.Contains("getline", StringComparison.Ordinal)
                                                        || x.Contains('>') || x.Contains('|')),
         ["timedatectl"] = a => a.Count > 0 && a[0] == "show" && a.Skip(1).All(x => x is "-p" or "NTPSynchronized" or "NTP" or "Timezone"),
-        // Nur -o und -4: ip -b liest Befehle aus einer Datei bzw. stdin (dort steht das Skript).
+        // Only -o and -4: ip -b reads commands from a file or stdin (where the script is).
         ["ip"] = a => a.All(x => !x.StartsWith('-') || x is "-o" or "-4")
                       && Words(a).All(x => x is "link" or "addr" or "route" or "show") && Words(a).Contains("show"),
-        // Nur bekannte Optionen: -H/--host bzw. -M würden von dort weiter verbinden.
+        // Only known options: -H/--host or -M would connect onwards from there.
         ["systemctl"] = a => a.All(x => !x.StartsWith('-') || SystemctlOptions.Contains(x))
                              && Words(a).FirstOrDefault() is "list-units" or "list-unit-files" or "list-timers" or "is-active",
         ["apt"] = a => a is ["list", "--upgradable"],
@@ -91,7 +92,7 @@ public static class ShellScriptSafety
         ["podman"] = a => a.Count > 0 && a[0] == "ps",
     };
 
-    /// <summary>Paket-Updates nur aus dem vorhandenen Cache (-C), nie Metadaten laden.</summary>
+    /// <summary>Package updates only from the existing cache (-C), never load metadata.</summary>
     private static bool CacheOnlyCheckUpdate(IReadOnlyList<string> a) => a.Contains("-C") && Words(a).SequenceEqual(["check-update"]);
 
     private static IEnumerable<string> Words(IReadOnlyList<string> args) => args.Where(x => !x.StartsWith('-'));
@@ -112,7 +113,7 @@ public static class ShellScriptSafety
         return true;
     }
 
-    /// <returns>Befunde; leer, wenn das Skript nur freigegebene Lesebefehle enthält.</returns>
+    /// <returns>Findings; empty if the script contains only allowed read commands.</returns>
     public static IReadOnlyList<string> Analyze(string script)
     {
         var problems = new List<string>();
@@ -124,7 +125,7 @@ public static class ShellScriptSafety
     {
         if (depth > 4)
         {
-            problems.Add("Befehlsersetzung zu tief verschachtelt");
+            problems.Add(Tr("Command substitution nested too deeply"));
             return;
         }
         var (flat, substitutions) = Extract(text, problems);
@@ -132,7 +133,7 @@ public static class ShellScriptSafety
         foreach (var command in SplitCommands(flat, problems)) Check(command, problems);
     }
 
-    /// <summary>Entfernt Kommentare und löst „$( … )“ heraus (an ihrer Stelle bleibt ein Platzhalter).</summary>
+    /// <summary>Removes comments and extracts "$( … )" (a placeholder stays in its place).</summary>
     private static (string Flat, List<string> Substitutions) Extract(string text, List<string> problems)
     {
         var flat = new StringBuilder(text.Length);
@@ -157,7 +158,7 @@ public static class ShellScriptSafety
             else if (c == '"') dbl = !dbl;
             else if (c == '`')
             {
-                problems.Add("Backticks (Befehlsersetzung) nicht erlaubt");
+                problems.Add(Tr("Backticks (command substitution) not allowed"));
                 continue;
             }
             else if (c == '#' && !dbl && (i == 0 || char.IsWhiteSpace(text[i - 1])))
@@ -170,7 +171,7 @@ public static class ShellScriptSafety
                 var end = MatchingParen(text, i + 1);
                 if (end < 0)
                 {
-                    problems.Add("Befehlsersetzung ohne Ende");
+                    problems.Add(Tr("Command substitution without an end"));
                     return (flat.ToString(), subs);
                 }
                 subs.Add(text[(i + 2)..end]);
@@ -180,7 +181,7 @@ public static class ShellScriptSafety
             }
             flat.Append(c);
         }
-        if (single || dbl) problems.Add("Anführungszeichen nicht geschlossen");
+        if (single || dbl) problems.Add(Tr("Quotation mark not closed"));
         return (flat.ToString(), subs);
     }
 
@@ -208,7 +209,7 @@ public static class ShellScriptSafety
             else if (!dbl && c == ')' && --depth == 0) return i;
             else if (dbl && c == '$' && i + 1 < text.Length && text[i + 1] == '(')
             {
-                // Verschachtelte Ersetzung in Anführungszeichen: bis zu ihrem Ende überspringen.
+                // Nested substitution inside quotes: skip to its end.
                 var inner = MatchingParen(text, i + 1);
                 if (inner < 0) return -1;
                 i = inner;
@@ -217,7 +218,8 @@ public static class ShellScriptSafety
         return -1;
     }
 
-    /// <summary>Zerlegt in einfache Befehle (getrennt durch Zeilenende, ;, |, ||, &amp;&amp;, Klammern) und prüft Umleitungen.</summary>
+    /// <summary>Splits into simple commands (separated by line end, ;, |, ||, &amp;&amp;, parentheses) and checks
+    /// redirections.</summary>
     private static List<List<Word>> SplitCommands(string text, List<string> problems)
     {
         var commands = new List<List<Word>>();
@@ -299,7 +301,7 @@ public static class ShellScriptSafety
                         i++;
                         EndCommand();
                     }
-                    else problems.Add("Hintergrundprozess (&) nicht erlaubt");
+                    else problems.Add(Tr("Background process (&) not allowed"));
                     continue;
                 case '>' or '<':
                     i = Redirection(text, i, raw, ref inWord, problems);
@@ -318,19 +320,20 @@ public static class ShellScriptSafety
         return commands;
     }
 
-    /// <summary>Nur „&gt;/dev/null“, „2&gt;/dev/null“ und „2&gt;&amp;1“; liefert die letzte Stelle der Umleitung.</summary>
+    /// <summary>Only "&gt;/dev/null", "2&gt;/dev/null" and "2&gt;&amp;1"; returns the last position of the
+    /// redirection.</summary>
     private static int Redirection(string text, int i, StringBuilder pending, ref bool inWord, List<string> problems)
     {
-        // Eine Ziffer direkt davor ist die Kanalnummer (2>), kein Wort.
+        // A digit directly before it is the channel number (2>), not a word.
         var fd = inWord && pending.ToString().All(char.IsAsciiDigit) ? pending.ToString() : null;
         if (inWord && fd is null)
         {
-            problems.Add($"Umleitung direkt an einem Wort: {pending}");
+            problems.Add(Tr($"Redirection directly attached to a word: {pending}"));
             return i;
         }
         if (text[i] == '<')
         {
-            problems.Add("Eingabeumleitung (<) nicht erlaubt");
+            problems.Add(Tr("Input redirection (<) not allowed"));
             return i;
         }
         var op = ">";
@@ -345,7 +348,7 @@ public static class ShellScriptSafety
         while (end < text.Length && !char.IsWhiteSpace(text[end]) && text[end] is not (';' or '|' or '&' or ')')) end++;
         var target = text[start..end];
         var ok = op == ">" && target == "/dev/null" && fd is null or "1" or "2" || op == ">&" && target is "1" or "2" && fd is "1" or "2";
-        if (!ok) problems.Add($"Umleitung nicht erlaubt: {fd}{op}{target}");
+        if (!ok) problems.Add(Tr($"Redirection not allowed: {fd}{op}{target}"));
         return end - 1;
     }
 
@@ -353,12 +356,12 @@ public static class ShellScriptSafety
     {
         var i = 0;
         var sudo = false;
-        // for-Schleifen: Kopfzeile „for x in …“ enthält keinen Befehl (Ersetzungen darin sind schon geprüft); die Variable
-        // darf keine der festen sein (for SUDO in rm …).
+        // for loops: the header line "for x in …" contains no command (substitutions in it are already checked); the variable
+        // must not be one of the fixed ones (for SUDO in rm …).
         if (words[0].Raw == "for")
         {
             if (words.Count < 3 || !LoopVariable.IsMatch(words[1].Raw) || words[2].Raw != "in")
-                problems.Add($"Schleife nicht freigegeben: {string.Join(" ", words.Select(x => x.Raw))}");
+                problems.Add(Tr($"Loop not permitted: {string.Join(" ", words.Select(x => x.Raw))}"));
             return;
         }
         while (i < words.Count)
@@ -373,12 +376,13 @@ public static class ShellScriptSafety
             {
                 var name = w[..w.IndexOf('=', StringComparison.Ordinal)];
                 var assigned = words[i].Value[(name.Length + 1)..];
-                if (!FixedAssignments.TryGetValue(name, out var values)) problems.Add($"{name} darf nicht gesetzt werden");
-                else if (!values.Contains(assigned)) problems.Add($"{name} darf nur {string.Join(" oder ", values.Select(v => $"„{v}“"))} sein, nicht „{assigned}“");
+                if (!FixedAssignments.TryGetValue(name, out var values)) problems.Add(Tr($"{name} must not be set"));
+                else if (!values.Contains(assigned)) problems.Add(Tr($"{name} may only be {string.Join(Tr(" or "), values.Select(v => Tr($"\"{v}\"")))}, "
+                                                                     + $"not \"{assigned}\""));
                 i++;
                 continue;
             }
-            // Das feste Präfix für sudo (leer oder „sudo -n“, siehe Zuweisung).
+            // The fixed prefix for sudo (empty or "sudo -n", see assignment).
             if (w == "$SUDO")
             {
                 sudo = true;
@@ -391,16 +395,16 @@ public static class ShellScriptSafety
         var command = words[i];
         if (command.Raw.Contains('$', StringComparison.Ordinal) || command.Raw.Contains("__SUB__", StringComparison.Ordinal))
         {
-            problems.Add($"Befehl aus Variable oder Ersetzung: {command.Raw}");
+            problems.Add(Tr($"Command from a variable or substitution: {command.Raw}"));
             return;
         }
         if (!Allowed.TryGetValue(command.Value, out var rule))
         {
-            problems.Add($"Befehl nicht freigegeben: {command.Value}");
+            problems.Add(Tr($"Command not permitted: {command.Value}"));
             return;
         }
-        if (sudo && !SudoCommands.Contains(command.Value)) problems.Add($"Mit sudo nicht freigegeben: {command.Value}");
+        if (sudo && !SudoCommands.Contains(command.Value)) problems.Add(Tr($"Not permitted with sudo: {command.Value}"));
         var args = words.Skip(i + 1).Select(x => x.Value).Where(x => !Keywords.Contains(x)).ToList();
-        if (rule is not null && !rule(args)) problems.Add($"Argumente nicht freigegeben: {command.Value} {string.Join(" ", args)}");
+        if (rule is not null && !rule(args)) problems.Add(Tr($"Arguments not permitted: {command.Value} {string.Join(" ", args)}"));
     }
 }

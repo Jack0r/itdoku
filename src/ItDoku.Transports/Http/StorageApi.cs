@@ -6,29 +6,30 @@ using ItDoku.Core;
 
 namespace ItDoku.Transports.Http;
 
-/// <summary>Speicher-APIs, die ITDoku lesen darf.</summary>
+/// <summary>Storage APIs that ITDoku may read.</summary>
 public enum StorageApiKind { Ontap, PowerStore, Unity, HpeWsapi, Santricity, Synology }
 
 /// <summary>
-/// Freigabelisten der Speicher-APIs. Erlaubt ist nur, was hier wörtlich steht (Pfad samt Parametern, nur GET; bei Sitzungs-APIs
-/// dazu die Anmeldung als einziges GET mit Kennwort und das Abmelden als einziges POST: bei PowerStore ohne Inhalt, bei Unity nur
-/// mit <see cref="UnityLogoutContent"/>; bei HPE WSAPI das Anmelden per POST mit <see cref="HpeLoginContent"/> und das Abmelden per
-/// DELETE auf die eigene Sitzung; bei SANtricity die Erkennung nur ohne Kennwort; bei Synology DSM das Anmelden per POST mit
-/// <see cref="SynologyLoginContent"/> und die Aufrufe mit API, Methode und festen Parametern, die Version innerhalb der Spanne). Der Wächter in <see cref="SafeHttp"/> prüft jede Anfrage dagegen, auch wenn sie nicht über
-/// <see cref="SafeOntapApi"/>, <see cref="SafePowerStoreApi"/>, <see cref="SafeUnityApi"/>, <see cref="SafeHpeApi"/> oder
-/// <see cref="SafeSantricityApi"/> bzw. <see cref="SafeSynologyApi"/> gebaut wurde.
+/// Allow lists of the storage APIs. Allowed is only what is listed here literally (path including parameters, only GET; with
+/// session APIs additionally the logon as the only GET with password and logout as the only POST: with PowerStore without
+/// content, with Unity only with <see cref="UnityLogoutContent"/>; with HPE WSAPI the logon by POST with <see
+/// cref="HpeLoginContent"/> and logout by DELETE on the own session; with SANtricity detection only without password; with
+/// Synology DSM the logon by POST with <see cref="SynologyLoginContent"/> and the calls with API, method and fixed parameters,
+/// the version within the range). The guard in <see cref="SafeHttp"/> checks every request against it, even if it was not built
+/// via <see cref="SafeOntapApi"/>, <see cref="SafePowerStoreApi"/>, <see cref="SafeUnityApi"/>, <see cref="SafeHpeApi"/> or
+/// <see cref="SafeSantricityApi"/> or <see cref="SafeSynologyApi"/>.
 /// </summary>
 public static partial class StorageApiPolicy
 {
-    // ---------- NetApp ONTAP (REST ab 9.8; auch Lenovo ThinkSystem DM/DG und Fujitsu ETERNUS AX/HX) ----------
+    // ---------- NetApp ONTAP (REST from 9.8; also Lenovo ThinkSystem DM/DG and Fujitsu ETERNUS AX/HX) ----------
 
     /// <summary>
-    /// Höchstzahl je Liste. Mehr liefert ONTAP nur über „_links.next“ mit einer Fortsetzung, die das Gerät bildet; der folgen
-    /// wir nicht (sie stünde nicht auf der Liste), die Liste gilt dann als gekürzt.
+    /// Maximum number per list. ONTAP delivers more only via "_links.next" with a continuation formed by the device; we do not
+    /// follow it (it would not be on the list), the list then counts as truncated.
     /// </summary>
     public const int OntapMaxRecords = 5000;
 
-    /// <summary>Wie lange ONTAP eine Liste höchstens sammelt (Standard 15 s, danach käme nur ein Teil mit „next“).</summary>
+    /// <summary>How long ONTAP collects a list at most (default 15 s, after that only a part with "next" would come).</summary>
     public const int OntapReturnTimeout = 60;
 
     private const string Paging = "&max_records=5000&return_timeout=60";
@@ -78,18 +79,19 @@ public static partial class StorageApiPolicy
     public const string OntapLicenses = "/api/cluster/licensing/licenses?fields=name,scope,state,licenses.owner,licenses.active,licenses.expiry_time,"
         + "licenses.compliance.state" + Paging;
 
-    /// <summary>Konten: Name, Rolle, gesperrt, Anmeldewege. Die API liefert keine Kennwörter; der Leser übernimmt trotzdem nur diese Felder.</summary>
+    /// <summary>Accounts: name, role, locked, logon methods. The API returns no passwords; the reader nevertheless takes only
+    /// these fields.</summary>
     public const string OntapAccounts = "/api/security/accounts?fields=name,owner.name,role.name,locked,applications.application,"
         + "applications.authentication_methods,applications.second_authentication_method" + Paging;
 
-    /// <summary>Die letzten 50 Ereignisse der Stufen Notfall, Alarm und Fehler.</summary>
+    /// <summary>The last 50 events of the severities emergency, alert and error.</summary>
     public const string OntapEvents = "/api/support/ems/events?fields=time,node.name,message.severity,message.name,log_message"
         + "&message.severity=emergency%7Calert%7Cerror&order_by=time%20desc&max_records=50&return_timeout=60";
 
     /// <summary>
-    /// Die einzigen Anfragen an ONTAP, wörtlich samt Parametern (nur GET). Bewusst nicht: /api/private/cli (reicht CLI-Befehle
-    /// durch), Schlüsselverwaltung (/api/security/key-managers), SNMP-Benutzer, AutoSupport (Proxy-Adresse mit Kennwort),
-    /// Abfragen ohne „fields“ bzw. mit „fields=*“ und jede Fortsetzung über „_links.next“.
+    /// The only requests to ONTAP, literally including parameters (only GET). Deliberately not: /api/private/cli (passes CLI
+    /// commands through), key management (/api/security/key-managers), SNMP users, AutoSupport (proxy address with password),
+    /// queries without "fields" or with "fields=*" and any continuation via "_links.next".
     /// </summary>
     public static FrozenSet<string> OntapRequests { get; } = new[]
     {
@@ -98,66 +100,66 @@ public static partial class StorageApiPolicy
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
-    /// Methode passt grundsätzlich zur API (Feinprüfung in <see cref="Check"/>): ONTAP und SANtricity nur GET (Basic je Anfrage); APIs mit
-    /// Sitzung zusätzlich POST, aber nur für das wörtlich festgelegte Abmelden (HPE WSAPI und Synology DSM: Anmelden); HPE WSAPI dazu
-    /// DELETE, nur für die eigene Sitzung.
+    /// Method fits the API in principle (fine check in <see cref="Check"/>): ONTAP and SANtricity only GET (Basic per request);
+    /// APIs with a session additionally POST, but only for the literally defined logout (HPE WSAPI and Synology DSM: logon);
+    /// HPE WSAPI also DELETE, only for the own session.
     /// </summary>
     internal static bool MethodAllowed(StorageApiKind kind, HttpMethod method) =>
         method == HttpMethod.Get
         || (kind is (StorageApiKind.PowerStore or StorageApiKind.Unity or StorageApiKind.HpeWsapi or StorageApiKind.Synology) && method == HttpMethod.Post)
         || (kind == StorageApiKind.HpeWsapi && method == HttpMethod.Delete);
 
-    /// <summary>Grund für die Ablehnung einer Anfrage oder null, wenn sie auf der Freigabeliste steht.</summary>
+    /// <summary>Reason for rejecting a request, or null if it is on the allow list.</summary>
     internal static string? Check(StorageApiKind kind, HttpRequestMessage request) => kind switch
     {
         StorageApiKind.Ontap => CheckLiteral("ONTAP", OntapRequests, request),
         StorageApiKind.PowerStore => CheckSession("PowerStore", PowerStoreRequests, PowerStoreLogin, PowerStoreLogout, c => c is null, request),
-        // Unity: Abmelden nur mit dem festen Inhalt, erkannt an der Klasse (ein gleichlautender Text anderer Herkunft genügt nicht).
+        // Unity: logout only with the fixed content, recognized by the class (an identical text of other origin is not enough).
         StorageApiKind.Unity => CheckSession("Unity", UnityRequests, UnityLogin, UnityLogout, c => c is UnityLogoutContent, request),
         StorageApiKind.HpeWsapi => CheckHpe(request),
         StorageApiKind.Santricity => CheckSantricity(request),
         StorageApiKind.Synology => CheckSynology(request),
-        _ => "unbekannte Speicher-API",
+        _ => Tr("unknown storage API"),
     };
 
     /// <summary>
-    /// APIs mit Sitzung: GET nur von der Liste oder auf die Anmeldung; das Kennwort (Authorization) geht nur mit der Anmeldung
-    /// hinaus, danach trägt das Sitzungs-Cookie. POST nur auf das Abmelden, ohne Kennwort und nur mit dem Inhalt, den
-    /// <paramref name="logoutContent"/> zulässt (PowerStore: keiner, Unity: <see cref="UnityLogoutContent"/>).
+    /// APIs with a session: GET only from the list or to the logon; the password (Authorization) goes out only with the logon,
+    /// after that the session cookie carries it. POST only to logout, without password and only with the content that <paramref
+    /// name="logoutContent"/> permits (PowerStore: none, Unity: <see cref="UnityLogoutContent"/>).
     /// </summary>
     private static string? CheckSession(string name, FrozenSet<string> requests, string login, string logout, Func<HttpContent?, bool> logoutContent,
         HttpRequestMessage request)
     {
         var uri = request.RequestUri!;
-        if (uri.Fragment.Length > 0) return $"{name}: Adresse mit Fragment";
+        if (uri.Fragment.Length > 0) return Tr($"{name}: address with fragment");
         var withPassword = request.Headers.NonValidated.Contains("Authorization");
         if (request.Method == HttpMethod.Post)
         {
-            if (uri.PathAndQuery != logout) return $"{name}: POST {uri.AbsolutePath} ist nicht erlaubt (nur Abmelden)";
-            if (!logoutContent(request.Content)) return $"{name}: Abmelden mit unzulässigem Inhalt";
-            return withPassword ? $"{name}: Abmelden ohne Kennwort" : null;
+            if (uri.PathAndQuery != logout) return Tr($"{name}: POST {uri.AbsolutePath} is not allowed (logoff only)");
+            if (!logoutContent(request.Content)) return Tr($"{name}: logoff with content that is not permitted");
+            return withPassword ? Tr($"{name}: logoff without a password") : null;
         }
-        if (request.Method != HttpMethod.Get) return $"{name}: {request.Method} {uri.AbsolutePath} ist nicht erlaubt";
-        if (request.Content is not null) return $"{name}: GET ohne Inhalt";
+        if (request.Method != HttpMethod.Get) return Tr($"{name}: {request.Method} {uri.AbsolutePath} is not allowed");
+        if (request.Content is not null) return Tr($"{name}: GET without content");
         if (uri.PathAndQuery == login) return null;
-        if (withPassword) return $"{name}: Kennwort nur mit der Anmeldung";
-        return requests.Contains(uri.PathAndQuery) ? null : $"{name}: GET {uri.AbsolutePath} steht so nicht auf der Freigabeliste";
+        if (withPassword) return Tr($"{name}: password only with the logon");
+        return requests.Contains(uri.PathAndQuery) ? null : Tr($"{name}: GET {uri.AbsolutePath} is not on the allow list in this form");
     }
 
     private static string? CheckLiteral(string name, FrozenSet<string> requests, HttpRequestMessage request)
     {
         var uri = request.RequestUri!;
-        if (request.Method != HttpMethod.Get) return $"{name}: {request.Method} {uri.AbsolutePath} ist nicht erlaubt (nur GET)";
-        if (request.Content is not null) return $"{name}: GET ohne Inhalt";
-        // Roh und wörtlich (keine zweite Lesart nach dem Dekodieren); der Grund nennt nur den Pfad, keine Werte aus der Adresse.
+        if (request.Method != HttpMethod.Get) return Tr($"{name}: {request.Method} {uri.AbsolutePath} is not allowed (GET only)");
+        if (request.Content is not null) return Tr($"{name}: GET without content");
+        // Raw and literal (no second reading after decoding); the reason names only the path, no values from the address.
         return requests.Contains(uri.PathAndQuery) && uri.Fragment.Length == 0
             ? null
-            : $"{name}: GET {uri.AbsolutePath} steht so nicht auf der Freigabeliste";
+            : Tr($"{name}: GET {uri.AbsolutePath} is not on the allow list in this form");
     }
 
     /// <summary>
-    /// Fehlercode aus einer ONTAP-Fehlerantwort ({"error":{"code":"…"}}), nur Ziffern; null ohne solche Antwort. Die Referenz
-    /// nennt den Code als Zahl, echte Antworten (NetApp-KB) tragen ihn als Text: beides gilt.
+    /// Error code from an ONTAP error response ({"error":{"code":"…"}}), digits only; null without such a response. The
+    /// reference names the code as a number, real responses (NetApp KB) carry it as text: both count.
     /// </summary>
     internal static string? OntapErrorCode(string text)
     {
@@ -181,23 +183,25 @@ public static partial class StorageApiPolicy
     private static partial Regex ErrorCode();
 }
 
-/// <summary>Antwort auf eine Anfrage an eine Speicher-API.</summary>
-/// <param name="Body">JSON-Objekt der Antwort; null, wenn der Abschnitt nicht lesbar war (dann steht der Grund in <paramref name="Problem"/>).</param>
-/// <param name="Truncated">Die Antwort verweist auf weitere Einträge („_links.next“), denen ITDoku nicht folgt.</param>
-/// <param name="Problem">Fester Text, warum der Abschnitt fehlt (nie Text des Geräts).</param>
+/// <summary>Response to a request to a storage API.</summary>
+/// <param name="Body">JSON object of the response; null if the section was not readable (then the reason is in <paramref
+/// name="Problem"/>).</param>
+/// <param name="Truncated">The response points to further entries ("_links.next") that ITDoku does not follow.</param>
+/// <param name="Problem">Fixed text why the section is missing (never the device's text).</param>
 public sealed record StorageApiReply(JsonElement? Body, bool Truncated, string? Problem);
 
 /// <summary>
-/// Der einzige Weg zu NetApp ONTAP (REST an Port 443): nur GET auf die Anfragen der Freigabeliste
-/// (<see cref="StorageApiPolicy.OntapRequests"/>), Benutzer und Kennwort per Basic bei jeder Anfrage (keine Sitzung). Ohne
-/// Erkennung vor dem Kennwort: Es geht nur an eingetragene Systeme, mit dem beim ersten Kontakt gespeicherten Zertifikat (danach
-/// bricht ein anderes Zertifikat vor dem Senden ab; beim ersten Kontakt ist es ungeprüft). Eine Ablehnung sperrt das Profil für
-/// den Lauf wie bei der SSH-CLI: Speicher-Konten sind oft AD-Konten, und Basic sendet das Kennwort mit jeder Anfrage. Ein 401 nach
-/// einer angenommenen Anfrage beendet das Lesen sofort, damit ein inzwischen gesperrtes Konto keine weiteren Fehlversuche sammelt.
+/// The only way to NetApp ONTAP (REST on port 443): only GET on the requests of the allow list (<see
+/// cref="StorageApiPolicy.OntapRequests"/>), user and password via Basic on every request (no session). Without detection
+/// before the password: it goes only to entered systems, with the certificate stored at first contact (after that a different
+/// certificate aborts before sending; at first contact it is unchecked). A rejection disables the profile for this run as with
+/// the SSH CLI: storage accounts are often AD accounts, and Basic sends the password with every request. A 401 after an
+/// accepted request ends reading immediately, so that a meanwhile locked account does not accumulate further failed attempts.
 /// </summary>
 public sealed class SafeOntapApi : IDisposable
 {
-    /// <summary>Mindestens so lange wartet ITDoku auf eine Antwort: ONTAP sammelt Listen bis zu <see cref="StorageApiPolicy.OntapReturnTimeout"/> Sekunden.</summary>
+    /// <summary>ITDoku waits at least this long for a response: ONTAP collects lists for up to <see
+    /// cref="StorageApiPolicy.OntapReturnTimeout"/> seconds.</summary>
     internal static readonly TimeSpan MinTimeout = TimeSpan.FromSeconds(StorageApiPolicy.OntapReturnTimeout + 30);
 
     private readonly SafeHttp _http;
@@ -209,40 +213,42 @@ public sealed class SafeOntapApi : IDisposable
     public SafeOntapApi(TransportSettings settings, CredentialProfile credential, string host, int port)
     {
         AuthErrors.EnsureUsable(credential);
-        if (credential.Kind != CredentialKind.UserPassword) throw new ArgumentException("ONTAP braucht Benutzer und Kennwort", nameof(credential));
+        if (credential.Kind != CredentialKind.UserPassword) throw new ArgumentException(Tr("ONTAP requires user and password"), nameof(credential));
         if (StorageApiCredentials.Problem(credential) is { } problem) throw new ArgumentException(problem, nameof(credential));
         if (!settings.TlsCertificates.Enforced)
-            throw new ReadOnlyViolationException("Zugangsdaten nur mit geprüftem TLS-Zertifikat (nicht mit den Einstellungen der Gerätesuche)");
+            throw new ReadOnlyViolationException(Tr("Credentials only with a verified TLS certificate (not with the discovery "
+                                                    + "settings)"));
         _credential = credential;
         _base = new UriBuilder(Uri.UriSchemeHttps, host, port).Uri;
         if (settings.Timeout < MinTimeout) settings = settings.WithTimeout(MinTimeout);
-        // Keine Gerätekonten im Sinne der BMCs: Konten gehen oft über den Tunnel ans AD. Eine Ablehnung sperrt das Profil für den
-        // Lauf, und der Runner versucht an diesem System kein weiteres (StopAfterRejection).
+        // No device accounts in the sense of BMCs: accounts often go to AD via the tunnel. A rejection disables the profile
+        // for this run, and the runner tries no other one on this system (StopAfterRejection).
         _http = new SafeHttp(settings, HttpWritePolicy.ForStorage(StorageApiKind.Ontap), basicAuth: credential, target: host);
         _http.SetSessionHeader("Accept", "application/json");
     }
 
-    /// <summary>Ob ONTAP das Konto angenommen hat (Daten oder eine ONTAP-Fehlerantwort auf eine angemeldete Anfrage).</summary>
+    /// <summary>Whether ONTAP accepted the account (data or an ONTAP error response to an authenticated request).</summary>
     public bool Accepted => _accepted;
 
-    /// <summary>Ob das Lesen nach einem 401 auf eine spätere Anfrage abgebrochen ist (dann geht keine Anfrage mehr hinaus).</summary>
+    /// <summary>Whether reading was aborted after a 401 on a later request (then no further request goes out).</summary>
     public bool Stopped => _stopped;
 
     /// <summary>
-    /// GET einer Anfrage der Freigabeliste. Fehlende Rechte (403, Code 6), unbekannte Felder (400) und fehlende Endpunkte (404)
-    /// kosten nur den Abschnitt, wenn ONTAP mit einer eigenen Fehlerantwort antwortet. Antwortet etwas anderes (anderer
-    /// Webserver), bricht das ab.
+    /// GET of a request from the allow list. Missing permissions (403, code 6), unknown fields (400) and missing endpoints
+    /// (404) cost only the section, if ONTAP answers with its own error response. If something else answers (another web
+    /// server), this aborts.
     /// </summary>
     public async Task<StorageApiReply> GetAsync(string request, CancellationToken ct)
     {
-        if (!StorageApiPolicy.OntapRequests.Contains(request)) throw new ArgumentException("Anfrage steht nicht auf der Freigabeliste", nameof(request));
-        if (_stopped) throw new IOException("ONTAP: Lesen abgebrochen (das System hat das Konto nach einer angenommenen Anfrage abgelehnt)");
-        // Hat ein anderes System dasselbe Profil inzwischen abgelehnt (paralleler Lauf), ist das hier keine Ablehnung: Teilergebnis
-        // statt „Anmeldung abgelehnt“, und keine weitere Anfrage mit dem gesperrten Profil.
+        if (!StorageApiPolicy.OntapRequests.Contains(request)) throw new ArgumentException(Tr("Request is not on the allow list"), nameof(request));
+        if (_stopped) throw new IOException(Tr("ONTAP: reading canceled (the system rejected the account after an accepted request)"));
+        // If another system has meanwhile rejected the same profile (parallel run), this is not a rejection here: partial
+        // result instead of "logon rejected", and no further request with the disabled profile.
         if (_accepted && _credential.IsDisabled)
         {
             _stopped = true;
-            throw new IOException("ONTAP: Profil inzwischen an einem anderen System abgelehnt und gesperrt; weitere Anfragen nicht gesendet");
+            throw new IOException(Tr("ONTAP: profile meanwhile rejected on another system and disabled for this run; no further "
+                                     + "requests sent"));
         }
         AuthErrors.EnsureUsable(_credential);
         HttpResponseMessage sent;
@@ -251,33 +257,38 @@ public sealed class SafeOntapApi : IDisposable
             using var message = new HttpRequestMessage(HttpMethod.Get, new Uri(_base, request));
             sent = await _http.SendAsync(message, ct).ConfigureAwait(false);
         }
-        // Vor der ersten angenommenen Anfrage heißt 401 „Kennwort falsch oder kein Zugang über http“: weiterwerfen (Profil gesperrt).
-        // Danach ist es kein falsches Kennwort; weitere Anfragen würden aber das Kennwort erneut senden: abbrechen (das Profil
-        // bleibt gesperrt, das Konto ist vermutlich inzwischen gesperrt oder geändert).
+        // Before the first accepted request, 401 means "password wrong or no access via http": rethrow (profile disabled).
+        // After that it is not a wrong password; further requests would send the password again though: abort (the profile
+        // stays disabled, the account has presumably been locked or changed meanwhile).
         catch (AuthenticationFailedException) when (_accepted)
         {
             _stopped = true;
-            throw new IOException("ONTAP: HTTP 401 nach angenommener Anfrage (Konto inzwischen gesperrt oder geändert?); weitere Anfragen nicht gesendet");
+            throw new IOException(Tr("ONTAP: HTTP 401 after an accepted request (account locked or changed in the meantime?); no "
+                                     + "further requests sent"));
         }
         using var response = sent;
         var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            // Nur eine Fehlerantwort von ONTAP zeigt, dass das System das Konto geprüft hat; HTML eines anderen Dienstes nicht.
-            // In Meldungen nur der Zahlencode, nie der Text des Geräts (er kann Teile der Anfrage zurückspiegeln).
+            // Only an error response from ONTAP shows that the system checked the account; HTML from another service does not.
+            // In messages only the numeric code, never the device's text (it can echo parts of the request).
             if (StorageApiPolicy.OntapErrorCode(text) is not { } code)
-                throw new IOException($"ONTAP: {Short(request)}: HTTP {(int)response.StatusCode} ohne ONTAP-Fehlerantwort (antwortet nicht wie ONTAP)");
+                throw new IOException(Tr($"ONTAP: {Short(request)}: HTTP {(int)response.StatusCode} without an ONTAP error response "
+                                         + $"(does not respond like ONTAP)"));
             var denied = response.StatusCode == HttpStatusCode.Forbidden || (response.StatusCode == HttpStatusCode.BadRequest && code == "6");
-            // Vor der Annahme belegt nur „keine Rechte“, dass ONTAP das Konto geprüft und angenommen hat; ein 404 oder 400 auf die
-            // erste Anfrage (die Clusterdaten gibt es in jeder Version) passt nicht zu ONTAP, ein 5xx sagt über das Konto nichts.
+            // Before acceptance, only "no permissions" proves that ONTAP checked and accepted the account; a 404 or 400 on the
+            // first request (the cluster data exists in every version) does not fit ONTAP, a 5xx says nothing about the
+            // account.
             if (!_accepted && !denied)
-                throw new IOException($"ONTAP: {Short(request)}: HTTP {(int)response.StatusCode}, Code {code} auf die erste Anfrage");
+                throw new IOException(Tr($"ONTAP: {Short(request)}: HTTP {(int)response.StatusCode}, code {code} on the first request"));
             var reply = response.StatusCode switch
             {
-                HttpStatusCode.Forbidden => new StorageApiReply(null, false, $"keine Leserechte (HTTP 403, Code {code}; Rolle des Kontos prüfen)"),
-                HttpStatusCode.NotFound => new(null, false, $"in dieser ONTAP-Version nicht vorhanden (HTTP 404, Code {code})"),
-                HttpStatusCode.BadRequest when code == "6" => new(null, false, "keine Leserechte (Code 6; Rolle des Kontos prüfen)"),
-                HttpStatusCode.BadRequest => new(null, false, $"Anfrage von dieser ONTAP-Version nicht angenommen (HTTP 400, Code {code}; Feld unbekannt?)"),
+                HttpStatusCode.Forbidden => new StorageApiReply(null, false, Tr($"no read permissions (HTTP 403, code {code}; check the "
+                                                                         + $"account's role)")),
+                HttpStatusCode.NotFound => new(null, false, Tr($"not available in this ONTAP version (HTTP 404, code {code})")),
+                HttpStatusCode.BadRequest when code == "6" => new(null, false, Tr("no read permissions (code 6; check the account's role)")),
+                HttpStatusCode.BadRequest => new(null, false, Tr($"request not accepted by this ONTAP version (HTTP 400, code {code}; "
+                                                                 + $"unknown field?)")),
                 _ => throw new IOException($"ONTAP: {Short(request)}: HTTP {(int)response.StatusCode}, Code {code}"),
             };
             _accepted = true;
@@ -296,44 +307,47 @@ public sealed class SafeOntapApi : IDisposable
         catch (JsonException)
         {
         }
-        throw new IOException($"ONTAP: {Short(request)}: Antwort ist kein JSON-Objekt (antwortet nicht wie ONTAP)");
+        throw new IOException(Tr($"ONTAP: {Short(request)}: response is not a JSON object (does not respond like ONTAP)"));
     }
 
     private static bool HasNext(JsonElement body) =>
         body.TryGetProperty("_links", out var links) && links.ValueKind == JsonValueKind.Object
         && links.TryGetProperty("next", out var next) && next.ValueKind == JsonValueKind.Object;
 
-    /// <summary>Kurzname der Anfrage für Meldungen: Pfad ohne /api/ und ohne Parameter.</summary>
+    /// <summary>Short name of the request for messages: path without /api/ and without parameters.</summary>
     internal static string Short(string request) => request.Split('?', 2)[0]["/api/".Length..];
 
     public void Dispose() => _http.Dispose();
 }
 
 /// <summary>
-/// Regeln für Benutzer und Kennwort an Speicher-APIs (Basic): nur druckbare ASCII-Zeichen (wie die Systeme Umlaute im Basic-Kopf
-/// vergleichen, ist nicht belegt), Benutzer ohne „:“ (trennt Benutzer und Kennwort) und ohne Leerzeichen am Rand. Sonst wäre jede
-/// Anmeldung ein sicherer Fehlversuch, der bei einem AD-Konto auf die Sperre zählt. Ohne Kennwort (Befehlszeile vor der Abfrage)
-/// nur der Benutzer.
+/// Rules for user and password on storage APIs (Basic): only printable ASCII characters (how the systems compare umlauts in the
+/// Basic header is not documented), user without ":" (separates user and password) and without surrounding spaces. Otherwise
+/// every logon would be a certain failed attempt, which counts toward the lockout with an AD account. Without a password
+/// (command line before the prompt) only the user.
 /// </summary>
 public static class StorageApiCredentials
 {
     public static string? Problem(CredentialProfile profile)
     {
-        if (profile.Kind != CredentialKind.UserPassword) return "Speicher-APIs brauchen Benutzer und Kennwort.";
+        if (profile.Kind != CredentialKind.UserPassword) return Tr("Storage APIs require user and password.");
         var user = profile.UserName;
-        if (string.IsNullOrWhiteSpace(user)) return "Benutzer für das Speichersystem fehlt.";
-        if (user.Contains(':', StringComparison.Ordinal)) return "Benutzer für das Speichersystem darf keinen Doppelpunkt enthalten.";
-        if (user.Trim() != user) return "Benutzer für das Speichersystem darf nicht mit einem Leerzeichen beginnen oder enden.";
-        if (!PrintableAscii(user)) return "Benutzer für das Speichersystem nur aus ASCII-Zeichen (Buchstaben ohne Umlaute, Ziffern, Satzzeichen).";
+        if (string.IsNullOrWhiteSpace(user)) return Tr("User for the storage system is missing.");
+        if (user.Contains(':', StringComparison.Ordinal)) return Tr("User for the storage system must not contain a colon.");
+        if (user.Trim() != user) return Tr("User for the storage system must not begin or end with a space.");
+        if (!PrintableAscii(user)) return Tr("User for the storage system may only contain ASCII characters (letters without accents "
+                                             + "or umlauts, digits, punctuation).");
         if (profile.Secret is null) return null;
         var secret = profile.RevealSecret();
-        return secret.Length == 0 ? "Kennwort fehlt."
-            : secret.Length > SafeFirewallApi.MaxSecretLength ? $"Kennwort länger als {SafeFirewallApi.MaxSecretLength} Zeichen."
-            : !PrintableAscii(secret) ? "Kennwort für das Speichersystem nur aus ASCII-Zeichen (Buchstaben ohne Umlaute, Ziffern, Satzzeichen)."
+        return secret.Length == 0 ? Tr("Password is missing.")
+            : secret.Length > SafeFirewallApi.MaxSecretLength ? Tr($"Password longer than {SafeFirewallApi.MaxSecretLength} "
+                                                                   + $"characters.")
+            : !PrintableAscii(secret) ? Tr("Password for the storage system may only contain ASCII characters (letters without "
+                                           + "accents or umlauts, digits, punctuation).")
             : null;
     }
 
-    /// <summary>Basic-Kopf „Benutzer:Kennwort“ (nach <see cref="Problem"/> nur ASCII).</summary>
+    /// <summary>Basic header "user:password" (ASCII only after <see cref="Problem"/>).</summary>
     internal static System.Net.Http.Headers.AuthenticationHeaderValue Basic(CredentialProfile profile) =>
         new("Basic", Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"{profile.UserName}:{profile.RevealSecret()}")));
 

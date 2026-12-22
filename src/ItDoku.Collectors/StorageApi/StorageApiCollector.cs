@@ -6,46 +6,47 @@ using ItDoku.Transports.Http;
 namespace ItDoku.Collectors.StorageApi;
 
 /// <summary>
-/// Speichersysteme über ihre API (NetApp ONTAP, Dell PowerStore, Dell Unity, HPE 3PAR/Primera/Alletra, NetApp E-Series und Lenovo DE
-/// über SANtricity, Synology DSM), nur an Systeme aus der
-/// Projektliste und nur mit Profilen für „Nur Speichersysteme“ (dieselben Konten wie für die SSH-CLI). Gelesen wird nur über
-/// <see cref="SafeOntapApi"/>, <see cref="SafePowerStoreApi"/>, <see cref="SafeUnityApi"/>, <see cref="SafeHpeApi"/> bzw.
-/// <see cref="SafeSantricityApi"/> bzw. <see cref="SafeSynologyApi"/>; deren
-/// Freigabelisten erlauben nur GET auf wörtlich genannte Anfragen, dazu bei PowerStore und Unity das Anmelden (GET mit Kennwort) und
-/// das Abmelden (POST, bei Unity mit festem Inhalt), bei HPE WSAPI das Anmelden (POST mit festem Inhalt) und das Abmelden der
-/// eigenen Sitzung (DELETE), bei Synology DSM das Anmelden (POST mit festem Inhalt).
+/// Storage systems via their API (NetApp ONTAP, Dell PowerStore, Dell Unity, HPE 3PAR/Primera/Alletra, NetApp E-Series and
+/// Lenovo DE via SANtricity, Synology DSM), only to systems from the project list and only with profiles for "Storage systems
+/// only" (the same accounts as for the SSH CLI). Reading is done only via <see cref="SafeOntapApi"/>, <see
+/// cref="SafePowerStoreApi"/>, <see cref="SafeUnityApi"/>, <see cref="SafeHpeApi"/> or <see cref="SafeSantricityApi"/> or <see
+/// cref="SafeSynologyApi"/>; their allow lists permit only GET on literally named requests, plus, for PowerStore and Unity,
+/// logon (GET with password) and logoff (POST, with fixed content for Unity), for HPE WSAPI logon (POST with fixed content) and
+/// logoff of the own session (DELETE), for Synology DSM logon (POST with fixed content).
 /// </summary>
 public sealed class StorageApiCollector : ICollector
 {
-    /// <summary>Wer ein System schon gelesen hat (Dubletten über mehrere Adressen eines Clusters); eigener Name neben der SSH-CLI.</summary>
+    /// <summary>Who has already read a system (duplicates across several addresses of a cluster); own name alongside the SSH
+    /// CLI.</summary>
     internal const string ReadByKey = "storageapi.read-by";
 
     public string Name => "storageapi";
-    public string DisplayName => "Speichersystem (API)";
+    public string DisplayName => Tr("Storage system (API)");
     public CollectorCategory Category => CollectorCategory.Storage;
     public CredentialPurpose Purpose => CredentialPurpose.Storage;
     public IReadOnlySet<CredentialKind> CredentialKinds { get; } = new HashSet<CredentialKind> { CredentialKind.UserPassword };
 
-    /// <summary>Nur eingetragene Systeme: Das Kennwort geht nie an ein Gerät, das sich nur als Speichersystem ausgibt.</summary>
+    /// <summary>Listed systems only: the password never goes to a device that merely claims to be a storage system.</summary>
     public bool AppliesTo(Target target) => StorageApiPlatforms.Listed(target) is not null;
 
-    /// <summary>Nur Profile mit dem Zweck „Nur Speichersysteme“, kein „alle Systeme“.</summary>
+    /// <summary>Only profiles with the purpose "Storage systems only", not "all systems".</summary>
     public bool Accepts(CredentialProfile profile) => profile.Purpose == CredentialPurpose.Storage;
 
-    /// <summary>Ein Benutzer oder Kennwort, das Basic nicht sicher überträgt, geht gar nicht erst hinaus (sicherer Fehlversuch).</summary>
+    /// <summary>A user or password that Basic cannot transmit safely is not sent at all (safe failed attempt).</summary>
     public bool Accepts(CredentialProfile profile, Target target) => StorageApiCredentials.Problem(profile) is null;
 
-    /// <summary>Speicher-Konten hängen oft an LDAP/AD: nach einer Ablehnung an diesem System kein weiteres Profil.</summary>
+    /// <summary>Storage accounts are often tied to LDAP/AD: after a rejection, no further profile on this system.</summary>
     public bool StopAfterRejection => true;
 
-    /// <summary>So lange darf das Abmelden einer Sitzung höchstens dauern.</summary>
+    /// <summary>Logging off a session may take at most this long.</summary>
     internal static readonly TimeSpan LogoutTimeout = TimeSpan.FromSeconds(10);
 
     public async Task CollectAsync(CollectContext ctx, CancellationToken ct)
     {
-        var (platform, port) = StorageApiPlatforms.Listed(ctx.Target) ?? throw new InvalidOperationException("Speichersystem nicht eingetragen");
-        var credential = ctx.Credential ?? throw new InvalidOperationException("Speichersysteme brauchen ein Profil mit dem Zweck „Nur Speichersysteme“.");
-        ctx.Step($"HTTPS-Verbindung ({platform.Name}, Port {port})");
+        var (platform, port) = StorageApiPlatforms.Listed(ctx.Target) ?? throw new InvalidOperationException(Tr("Storage system not listed"));
+        var credential = ctx.Credential ?? throw new InvalidOperationException(Tr("Storage systems need a profile with the purpose \"Storage "
+                                                                         + "systems only\"."));
+        ctx.Step(Tr($"HTTPS connection ({platform.Name}, port {port})"));
         switch (platform.Api)
         {
             case StorageApiKind.Ontap:
@@ -61,7 +62,7 @@ public sealed class StorageApiCollector : ICollector
                     }
                     finally
                     {
-                        // Sitzung immer freigeben, auch nach Abbruch oder Zeitlimit (eigene kurze Frist, nicht das Token des Auftrags).
+                        // Always release the session, even after abort or timeout (own short deadline, not the job's token).
                         using var logout = new CancellationTokenSource(LogoutTimeout);
                         await api.LogoutAsync(logout.Token).ConfigureAwait(false);
                     }
@@ -76,7 +77,7 @@ public sealed class StorageApiCollector : ICollector
                     }
                     finally
                     {
-                        // Wie bei PowerStore: Sitzung immer freigeben, mit eigener kurzer Frist.
+                        // As with PowerStore: always release the session, with its own short deadline.
                         using var logout = new CancellationTokenSource(LogoutTimeout);
                         await api.LogoutAsync(logout.Token).ConfigureAwait(false);
                     }
@@ -91,21 +92,22 @@ public sealed class StorageApiCollector : ICollector
                     }
                     finally
                     {
-                        // Wie bei PowerStore: Sitzung immer freigeben (WSAPI hat nur wenige Sitzungsplätze), mit eigener kurzer Frist.
+                        // As with PowerStore: always release the session (WSAPI has only a few session slots), with its own
+                        // short deadline.
                         using var logout = new CancellationTokenSource(LogoutTimeout);
                         await api.LogoutAsync(logout.Token).ConfigureAwait(false);
                     }
                 }
                 break;
             case StorageApiKind.Santricity:
-                // Basic je Anfrage wie ONTAP: keine Sitzung, nichts abzumelden. Den Namen einmal auflösen: Erkennung und Kennwort
-                // laufen über zwei Verbindungen und müssen dieselbe Adresse treffen (Round-Robin über Controller und Proxy).
+                // Basic per request like ONTAP: no session, nothing to log off. Resolve the name once: detection and password
+                // go over two connections and must hit the same address (round robin over controllers and proxy).
                 var address = (await ItDoku.Transports.ScopedResolver.ResolveAllowedAsync(ctx.Target.Address, ctx.Transport.Scope, ct).ConfigureAwait(false)).ToString();
                 using (var api = new SafeSantricityApi(ctx.Transport, credential, address, port))
                     await SantricityReader.ReadAsync(ctx, api, platform, port, ct).ConfigureAwait(false);
                 break;
             case StorageApiKind.Synology:
-                // Wie bei SANtricity den Namen einmal auflösen: Erkennung, Anmeldung und Lesen treffen dieselbe Adresse.
+                // As with SANtricity, resolve the name once: detection, logon and reading hit the same address.
                 var dsm = (await ItDoku.Transports.ScopedResolver.ResolveAllowedAsync(ctx.Target.Address, ctx.Transport.Scope, ct).ConfigureAwait(false)).ToString();
                 using (var api = new SafeSynologyApi(ctx.Transport, credential, dsm, port))
                 {
@@ -115,14 +117,14 @@ public sealed class StorageApiCollector : ICollector
                     }
                     finally
                     {
-                        // Sitzung immer beenden, mit eigener kurzer Frist.
+                        // Always end the session, with its own short deadline.
                         using var logout = new CancellationTokenSource(LogoutTimeout);
                         await api.LogoutAsync(logout.Token).ConfigureAwait(false);
                     }
                 }
                 break;
             default:
-                throw new NotSupportedException($"{platform.Name} wird noch nicht gelesen");
+                throw new NotSupportedException(Tr($"{platform.Name} is not read yet"));
         }
     }
 }

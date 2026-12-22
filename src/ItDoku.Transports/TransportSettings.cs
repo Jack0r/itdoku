@@ -5,7 +5,7 @@ using ItDoku.Core.Scope;
 
 namespace ItDoku.Transports;
 
-/// <summary>Gemeinsamer Rahmen aller Transporte eines Laufs.</summary>
+/// <summary>Common frame of all transports of a run.</summary>
 public sealed class TransportSettings(ScopePolicy scope, IAuditSink audit)
 {
     public ScopePolicy Scope { get; } = scope;
@@ -13,18 +13,18 @@ public sealed class TransportSettings(ScopePolicy scope, IAuditSink audit)
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// SNMP-Mitschnitt mit Herstellerbaum für diesen Lauf ausdrücklich gewählt (siehe <see cref="Snmp.SafeSnmp.WalkVendorTreeAsync"/>).
-    /// Ohne diesen Schalter verweigert die Transport-Schicht jeden Walk außerhalb der freigegebenen Bäume.
+    /// SNMP capture with vendor tree explicitly chosen for this run (see <see cref="Snmp.SafeSnmp.WalkVendorTreeAsync"/>).
+    /// Without this switch the transport layer refuses every walk outside the allowed trees.
     /// </summary>
     public bool AllowSnmpVendorWalk { get; init; }
 
-    /// <summary>SSH-Host-Schlüssel (TOFU); ohne Pfad nur für diesen Lauf im Speicher.</summary>
+    /// <summary>SSH host keys (TOFU); without a path only in memory for this run.</summary>
     public Ssh.SshHostKeyStore SshHostKeys { get; init; } = new(null);
 
-    /// <summary>TLS-Zertifikate (TOFU); ohne Pfad nur für diesen Lauf im Speicher.</summary>
+    /// <summary>TLS certificates (TOFU); without a path only in memory for this run.</summary>
     public Http.TlsCertificateStore TlsCertificates { get; init; } = new(null);
 
-    /// <summary>Gleiche Einstellungen mit anderem Zeitlimit (eine Stelle, damit neue Eigenschaften nicht verloren gehen).</summary>
+    /// <summary>Same settings with a different time limit (one place so that new properties are not lost).</summary>
     public TransportSettings WithTimeout(TimeSpan timeout) => Copy(timeout, TlsCertificates);
 
     private TransportSettings Copy(TimeSpan timeout, Http.TlsCertificateStore certificates) =>
@@ -34,27 +34,26 @@ public sealed class TransportSettings(ScopePolicy scope, IAuditSink audit)
         };
 
     /// <summary>
-    /// Für die Gerätesuche: TLS-Zertifikate weder prüfen noch speichern (sie sendet keine Zugangsdaten; eine dort abgelehnte
-    /// Verbindung ließe das Gerät unerkannt, statt die Abweichung beim Auslesen zu melden). Die Wächter in SafeHttp und
-    /// SafeVim lassen damit nichts hinaus, was Zugangsdaten tragen kann; ein Architekturtest hält die Nutzung bei der Suche.
+    /// For device discovery: neither check nor store TLS certificates (it sends no credentials; a connection rejected there
+    /// would leave the device unrecognized instead of reporting the mismatch during the read). The guards in SafeHttp and
+    /// SafeVim therefore let nothing out that can carry credentials; an architecture test keeps the use limited to discovery.
     /// </summary>
     public TransportSettings ForDiscovery(TimeSpan timeout) => Copy(timeout, Http.TlsCertificateStore.Unchecked);
 }
 
 /// <summary>
-/// Namensauflösung mit Zielbereich-Prüfung. Alle Transporte verbinden sich nur mit der hier
-/// geprüften Adresse, nie erneut über den Namen; so kann auch eine zwischenzeitlich geänderte
-/// DNS-Antwort (DNS-Rebinding) nicht aus dem Zielbereich führen.
+/// Name resolution with target range check. All transports connect only to the address checked here, never again via the name;
+/// so even a DNS answer changed in the meantime (DNS rebinding) cannot lead outside the target range.
 /// </summary>
 public static class ScopedResolver
 {
     /// <summary>
-    /// Der eigene Rechner: wird ohne Netzwerk abgefragt und braucht keine Bereichsprüfung.
-    /// Eine Stelle für CIM, PS-Remoting und Collectors.
+    /// The own computer: queried without network and needs no range check.
+    /// One place for CIM, PS remoting and collectors.
     /// </summary>
     public static bool IsLocalName(string computer) =>
         computer == "."
-        || string.Equals(computer, "localhost", StringComparison.OrdinalIgnoreCase) // Hostnamen: Groß-/Kleinschreibung egal
+        || string.Equals(computer, "localhost", StringComparison.OrdinalIgnoreCase) // Host names: case does not matter
         || string.Equals(computer, Environment.MachineName, StringComparison.OrdinalIgnoreCase);
 
     public static async Task<IPAddress> ResolveAllowedAsync(string host, ScopePolicy scope, CancellationToken ct)
@@ -63,7 +62,7 @@ public static class ScopedResolver
             ? [literal]
             : await Dns.GetHostAddressesAsync(host, ct).ConfigureAwait(false);
         if (candidates.Length == 0)
-            throw new IOException($"{host}: keine Adresse gefunden");
+            throw new IOException(Tr($"{host}: no address found"));
 
         var reasons = new List<string>();
         foreach (var ip in candidates)
@@ -72,39 +71,40 @@ public static class ScopedResolver
             if (decision.Allowed) return IpRange.Normalize(ip);
             reasons.Add(decision.Reason);
         }
-        throw new ScopeViolationException($"Verbindung zu {host} verweigert: {string.Join("; ", reasons)}");
+        throw new ScopeViolationException(Tr($"Connection to {host} refused: {string.Join("; ", reasons)}"));
     }
 
     /// <summary>
-    /// Für Transporte, die per Name über den Windows-Stapel verbinden (WinRM, DCOM): Dort wählt
-    /// Windows die Adresse selbst (oft IPv6 zuerst). Deshalb muss <b>jede</b> aufgelöste Adresse
-    /// im Zielbereich liegen, sonst wird nicht verbunden.
+    /// For transports that connect by name via the Windows stack (WinRM, DCOM): there Windows chooses the address itself (often
+    /// IPv6 first). Therefore <b>every</b> resolved address must be within the target range, otherwise no connection is made.
     /// </summary>
     public static async Task EnsureAllAddressesAllowedAsync(string host, ScopePolicy scope, CancellationToken ct)
     {
-        // Der Windows-Stapel liest den Text selbst: wldap32 etwa versteht "a b" als Serverliste und "a:636" als Port.
-        // Geprüft würde dann nur der ganze Text als ein Name, verbunden aber zu einem anderen Server.
+        // The Windows stack reads the text itself: wldap32, for instance, understands "a b" as a server list and "a:636" as a
+        // port. Then only the whole text would be checked as one name, but the connection would go to a different server.
         if (!IsPlainHostName(host))
-            throw new ScopeViolationException($"Verbindung zu \"{host}\" verweigert: kein gültiger Rechnername und keine IP-Adresse");
+            throw new ScopeViolationException(Tr($"Connection to \"{host}\" refused: not a valid computer name and not an IP address"));
         IPAddress[] candidates = IPAddress.TryParse(host, out var literal)
             ? [literal]
             : await Dns.GetHostAddressesAsync(host, ct).ConfigureAwait(false);
         if (candidates.Length == 0)
-            throw new IOException($"{host}: keine Adresse gefunden");
+            throw new IOException(Tr($"{host}: no address found"));
         var denied = candidates.Select(ip => scope.Check(ip)).Where(d => !d.Allowed).Select(d => d.Reason).ToArray();
         if (denied.Length > 0)
-            throw new ScopeViolationException($"Verbindung zu {host} verweigert, weil nicht alle Adressen freigegeben sind: {string.Join("; ", denied)}");
+            throw new ScopeViolationException(Tr($"Connection to {host} refused because not all addresses are permitted: "
+                                                 + $"{string.Join("; ", denied)}"));
     }
 
     /// <summary>
-    /// IP-Adresse oder DNS-Name nach RFC 1123 (Buchstaben, Ziffern, Bindestrich, Punkte; Labels bis 63 Zeichen).
-    /// Unterstriche sind zusätzlich erlaubt: Ältere Windows-Namen enthalten sie, und sie trennen nichts.
-    /// Eine Stelle für Verbindungen und die Rückwärtsauflösung der Suche (PTR-Antworten kommen aus fremdem DNS).
+    /// IP address or DNS name according to RFC 1123 (letters, digits, hyphen, dots; labels up to 63 characters).
+    /// Underscores are additionally allowed: older Windows names contain them, and they separate nothing.
+    /// One place for connections and the reverse resolution of discovery (PTR answers come from foreign DNS).
     /// </summary>
     public static bool IsPlainHostName(string? host)
     {
         if (string.IsNullOrEmpty(host) || host.Length > 253) return false;
-        // IPAddress.TryParse nimmt auch "[::1]" oder "[::1]:636" an; Klammern und Leerraum lässt erst gar nicht zu.
+        // IPAddress.TryParse also accepts "[::1]" or "[::1]:636"; brackets and whitespace are not let through in the first
+        // place.
         if (host.AsSpan().IndexOfAny(" \t[]/\\") >= 0) return false;
         if (IPAddress.TryParse(host, out _)) return true;
         var labels = host.TrimEnd('.').Split('.');

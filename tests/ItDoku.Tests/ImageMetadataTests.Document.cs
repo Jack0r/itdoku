@@ -8,19 +8,19 @@ using ItDoku.Report;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Logos mit Metadaten im fertigen Dokument. HTML bettet Bilder als Base64 ein, Word komprimiert seine Teile: Eine Textsuche
-/// in den Dateien fände die Markierung nie. Deshalb werden die Bilder ausgepackt und dekodiert, und eine Gegenprobe zeigt, dass
-/// dieselbe Suche die Markierung findet, wenn das Logo ohne Bereinigung ins Dokument geht.
+/// Logos with metadata in the finished document. HTML embeds images as Base64, Word compresses its parts: a text search in the
+/// files would never find the marker. So the images are unpacked and decoded, and a counter-check shows that the same search
+/// finds the marker if the logo goes into the document without cleaning.
 /// </summary>
 public sealed partial class ImageMetadataTests
 {
     private static readonly Regex DataImage = new("src=\"data:image/(?:png|jpeg);base64,([A-Za-z0-9+/=]+)\"", RegexOptions.CultureInvariant);
 
-    /// <summary>Alle eingebetteten Bilder einer HTML-Datei, dekodiert.</summary>
+    /// <summary>All embedded images of an HTML file, decoded.</summary>
     private static List<byte[]> HtmlImages(string html) =>
         DataImage.Matches(File.ReadAllText(html)).Select(m => Convert.FromBase64String(m.Groups[1].Value)).ToList();
 
-    /// <summary>Alle Teile einer DOCX-Datei, entpackt.</summary>
+    /// <summary>All parts of a DOCX file, unzipped.</summary>
     private static List<byte[]> DocxParts(string docx)
     {
         using var zip = ZipFile.OpenRead(docx);
@@ -63,7 +63,7 @@ public sealed partial class ImageMetadataTests
     [Fact]
     public void Detection_finds_the_metadata_when_logos_go_into_the_document_unstripped()
     {
-        // Gegenprobe zur Prüfmethode: Ohne den Weg über ReadLogo stehen die Markierungen in den Bildern beider Formate.
+        // Counter-check of the test method: without going through ReadLogo the markers are in the images of both formats.
         var doc = DocumentBuilder.Build(Customer, [Win()], Date, [new Target { Address = "192.0.2.10" }]);
         doc.Logo = [.. JpegWithMetadata(), .. Trailing];
         doc.Style = new DocumentStyle(new CompanyTemplate { Name = "ZZZ QA Firma" }, [.. PngWithMetadata(), .. Trailing]);
@@ -76,33 +76,33 @@ public sealed partial class ImageMetadataTests
         Assert.Contains(HtmlImages(html), i => Contains(i, Secret + "-PNG-Autor"));
         Assert.Contains(DocxParts(docx), p => Contains(p, Secret + "-EXIF"));
         Assert.Contains(DocxParts(docx), p => Contains(p, Secret + "-PNG-Autor"));
-        // Und eine schlichte Textsuche in den Dateien fände sie nicht (deshalb das Auspacken).
+        // And a plain text search in the files would not find them (hence the unpacking).
         Assert.DoesNotContain(Secret, File.ReadAllText(html), StringComparison.Ordinal);
     }
 
     [Fact]
     public void Document_with_logos_carrying_exif_and_text_chunks_contains_none_of_it()
     {
-        // Früher übernommene Logos (vor der Bereinigung beim Übernehmen): unverändert auf der Platte, mit Metadaten.
+        // Previously adopted logos (from before cleaning on import): unchanged on disk, with metadata.
         var customerDir = RunStore.CustomerDirectory(_root, Customer);
         Directory.CreateDirectory(customerDir);
         byte[] rawJpeg = [.. JpegWithMetadata(), .. Trailing];
         byte[] rawPng = [.. PngWithMetadata(), .. Trailing];
         File.WriteAllBytes(Path.Combine(customerDir, "logo.jpg"), rawJpeg);
-        File.WriteAllBytes(Path.Combine(_root, "firmenlogo.png"), rawPng);
-        CompanyTemplates.Update(_root, t => { t.Name = "ZZZ QA Firma"; t.Logo = "firmenlogo.png"; });
+        File.WriteAllBytes(Path.Combine(_root, "company-logo.png"), rawPng);
+        CompanyTemplates.Update(_root, t => { t.Name = "ZZZ QA Firma"; t.Logo = "company-logo.png"; });
         CustomerRedactions.Update(_root, Customer, r => r.Logo = "logo.jpg");
         Assert.True(Contains(File.ReadAllBytes(Path.Combine(customerDir, "logo.jpg")), Secret + "-EXIF"));
-        Assert.True(Contains(File.ReadAllBytes(Path.Combine(_root, "firmenlogo.png")), Secret + "-PNG-Autor"));
+        Assert.True(Contains(File.ReadAllBytes(Path.Combine(_root, "company-logo.png")), Secret + "-PNG-Autor"));
 
         var run = NewRun();
         var files = ReportWriter.WriteWithCustomerRedaction(run, Customer, Date);
         AssertClean(files.Html, files.Word);
 
-        // Neuschreiben aus den Kopien im Laufordner (ReadCopyLogo, ReadLogo des Laufs): Auch eine alte Kopie mit Metadaten
-        // geht bereinigt ins Dokument.
+        // Rewriting from the copies in the run folder (ReadCopyLogo, ReadLogo of the run): an old copy with metadata also goes
+        // into the document cleaned.
         File.WriteAllBytes(Path.Combine(run, "logo.jpg"), rawJpeg);
-        File.WriteAllBytes(Path.Combine(run, "vorlage-logo.png"), rawPng);
+        File.WriteAllBytes(Path.Combine(run, "template-logo.png"), rawPng);
         Assert.True(Contains(File.ReadAllBytes(Path.Combine(run, "logo.jpg")), Secret + "-EXIF"));
         var rewrite = ReportWriter.WriteAll(run, Customer, Date);
         AssertClean(rewrite.Html, rewrite.Word);
@@ -110,7 +110,7 @@ public sealed partial class ImageMetadataTests
 
     private static void AssertClean(string html, string docx)
     {
-        // Beide Logos stehen wirklich im Dokument (sonst wäre „keine Markierung“ wertlos), und zwar bereinigt.
+        // Both logos really are in the document (otherwise "no marker" would be worthless), and cleaned.
         var raw = File.ReadAllText(html);
         Assert.Contains("class=\"logo company\"", raw, StringComparison.Ordinal);
         Assert.Contains("class=\"logo\"", raw, StringComparison.Ordinal);

@@ -7,8 +7,8 @@ using ItDoku.Transports.Ssh;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Gespeicherte Zertifikate und Host-Schlüssel anzeigen und vergessen (Oberfläche und CLI über <see cref="KnownPeers"/>):
-/// Vergessen trifft genau die gewählten Einträge, alles andere bleibt stehen (Gegenprobe je Test).
+/// Show and forget stored certificates and host keys (UI and CLI via <see cref="KnownPeers"/>): forgetting hits exactly the
+/// selected entries, everything else remains (counter-check in every test).
 /// </summary>
 public sealed class KnownPeersTests : IDisposable
 {
@@ -46,7 +46,7 @@ public sealed class KnownPeersTests : IDisposable
     {
         Assert.Equal(7, All().Count);
         Assert.Equal(4, All().Count(p => p.Kind == KnownPeer.Tls));
-        // Gegenprobe: anderer Kunde, nichts gespeichert.
+        // Counter-check: other customer, nothing stored.
         Assert.Empty(KnownPeers.List(_root, "ZZZ QA Anderer"));
     }
 

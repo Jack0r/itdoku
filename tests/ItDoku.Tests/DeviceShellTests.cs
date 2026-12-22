@@ -5,10 +5,10 @@ using ItDoku.Transports.Ssh;
 
 namespace ItDoku.Tests;
 
-/// <summary>Interaktive Geräte-Shell gegen ein nachgespieltes Gerät: Freigabeliste, Pager, enable, Konfigurationsmodus.</summary>
+/// <summary>Interactive device shell against a replayed device: allow list, pager, enable, configuration mode.</summary>
 public sealed class DeviceShellTests
 {
-    /// <summary>Nachgespieltes Gerät: Jede mit „\r“ abgeschlossene Zeile (oder ein einzelnes Leerzeichen) geht an <see cref="Respond"/>.</summary>
+    /// <summary>Replayed device: every line terminated with "\r" (or a single space) goes to <see cref="Respond"/>.</summary>
     internal sealed class FakeDevice : Stream
     {
         private readonly BlockingCollection<byte[]> _out = new();
@@ -163,7 +163,7 @@ public sealed class DeviceShellTests
         Assert.Empty(device.Received);
         Assert.Contains(audit.Entries, e => e.Outcome == "blockiert");
 
-        // Gegenprobe: ein freigegebener Befehl geht hinaus.
+        // Counter-check: an allowed command goes out.
         device.Respond = l => l == "show running-config" ? "show running-config\r\nhostname sw01\r\nsw01#" : null;
         Assert.Equal("hostname sw01\n", await shell.RunAsync("show running-config", Ct));
         Assert.Equal(["show running-config"], device.Received);
@@ -207,7 +207,7 @@ public sealed class DeviceShellTests
         var output = await shell.RunAsync("show version", Ct);
 
         Assert.Equal("[Info] Link up\n desc --More-- xyz\n", output);
-        Assert.Equal(["show version"], device.Received); // kein Leerzeichen für das „--More--“ mitten in der Zeile
+        Assert.Equal(["show version"], device.Received); // no space for the "--More--" in the middle of the line
     }
 
     [Fact]
@@ -260,17 +260,17 @@ public sealed class DeviceShellTests
     [Fact]
     public async Task Limits_for_pages_output_and_unterminated_lines()
     {
-        // Seiten: Ein Gerät, das endlos blättert, bricht nach der Grenze ab.
+        // Pages: a device that pages endlessly stops after the limit.
         var (pages, device, _) = await Started(maxPages: 3);
         using (pages)
         {
             device.Respond = _ => "x\r\n --More-- ";
             var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => pages.RunAsync("show version", Ct));
             Assert.Contains("zu viele Seiten", ex.Message, StringComparison.Ordinal);
-            Assert.Equal(4, device.Received.Count); // Befehl und drei Leerzeichen
+            Assert.Equal(4, device.Received.Count); // command and three spaces
         }
 
-        // Ausgabe größer als die Grenze.
+        // Output larger than the limit.
         var (output, device2, _) = await Started(maxOutput: 100);
         using (output)
         {
@@ -279,7 +279,7 @@ public sealed class DeviceShellTests
             Assert.Contains("größer als", ex.Message, StringComparison.Ordinal);
         }
 
-        // Text ohne Zeilenende füllt nicht den Speicher.
+        // Text without a line end does not fill up the memory.
         var (pending, device3, _) = await Started(maxPending: 1000);
         using (pending)
         {
@@ -288,7 +288,7 @@ public sealed class DeviceShellTests
             Assert.Contains("ohne Zeilenende", ex.Message, StringComparison.Ordinal);
         }
 
-        // Gegenprobe: knapp unter allen Grenzen geht es durch.
+        // Counter-check: just below all limits it goes through.
         var (fine, device4, _) = await Started(maxOutput: 1000, maxPages: 3, maxPending: 1000);
         using (fine)
         {
@@ -368,13 +368,13 @@ public sealed class DeviceShellTests
         Assert.False(await shell.EnableAsync(() => secret, Ct));
         Assert.Empty(device.Received);
         Assert.Contains(audit.Entries, e => e.Operation == "enable" && e.Outcome == "nicht gesendet");
-        Assert.True(DeviceShell.IsSendableSecret("Abc-123!~ x")); // Gegenprobe
+        Assert.True(DeviceShell.IsSendableSecret("Abc-123!~ x")); // Counter-check
     }
 
     [Fact]
     public async Task Enable_never_answers_a_user_name_prompt()
     {
-        // ProCurve fragt bei enable nach Benutzer und Kennwort: Das Kennwort gehört nicht in das Feld „Username“.
+        // ProCurve asks for user and password on enable: the password does not belong in the "Username" field.
         var (shell, device, _) = Create();
         using var _s = shell;
         device.Emit("HP-2920#".Replace('#', '>'));
@@ -424,7 +424,7 @@ public sealed class DeviceShellTests
     {
         Assert.Equal("abc\nde", DeviceShell.Clean("\x1B[1;24r\x1B[24;1Habc\r\n\x1B[?25lde\x1B[K"));
         Assert.Equal("ab", DeviceShell.Clean("abX\b"));
-        // Gegenprobe: normaler Text bleibt.
+        // Counter-check: normal text stays.
         Assert.Equal("interface Gi1/0/1\n description Uplink", DeviceShell.Clean("interface Gi1/0/1\r\n description Uplink"));
     }
 }

@@ -7,8 +7,8 @@ using ItDoku.Report.Compare;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Unerwartete Rohdaten (Liste statt Objekt, Text statt Zahl, Werte außerhalb des Bereichs): Die Lesehilfen liefern „fehlt“
-/// statt zu werfen, ein Kapitel mit solchen Daten kostet nur sich selbst, und Vorschläge eines Outputs nur dessen Vorschläge.
+/// Unexpected raw data (list instead of object, text instead of number, values out of range): the read helpers return "missing"
+/// instead of throwing, a chapter with such data costs only itself, and suggestions of one output cost only its suggestions.
 /// </summary>
 public sealed class RawDataRobustnessTests : IDisposable
 {
@@ -39,7 +39,7 @@ public sealed class RawDataRobustnessTests : IDisposable
         Assert.IsType<JsonObject>(Fmt.Field(Obj, "o"));
         Assert.Null(Fmt.Field(Obj, "fehlt"));
         Assert.Null(Fmt.Field(null, "s"));
-        // Gegenprobe zum Schutz: Der Indexer von JsonNode wirft hier.
+        // Counter-check for the guard: the JsonNode indexer throws here.
         JsonNode array = new JsonArray(1, 2);
         JsonNode value = JsonValue.Create("ZZZ QA");
         Assert.Throws<InvalidOperationException>(() => array["s"]);
@@ -83,7 +83,7 @@ public sealed class RawDataRobustnessTests : IDisposable
         Assert.Equal(2, Fmt.Rows(Obj, "a").Count());
         Assert.Equal("x, y", Fmt.Join(Obj, "a"));
         Assert.Equal("ZZZ QA", Fmt.Join(Obj, "s"));
-        // Falscher Typ am Feld selbst: kein Wurf, sondern „fehlt“.
+        // Wrong type on the field itself: no throw but "missing".
         Assert.Null(Fmt.Str(Obj, "o"));
         Assert.Null(Fmt.Num(Obj, "s"));
         Assert.Null(Fmt.Bool(Obj, "s"));
@@ -94,15 +94,15 @@ public sealed class RawDataRobustnessTests : IDisposable
     [Fact]
     public void Num_of_a_double_outside_the_decimal_range_is_null()
     {
-        // Wie im Speicher (aus dem Collector) …
+        // As in memory (from the collector) …
         Assert.Null(Fmt.Num(new JsonObject { ["v"] = 1e300 }, "v"));
         Assert.Null(Fmt.Num(new JsonObject { ["v"] = -1e300 }, "v"));
         Assert.Null(Fmt.Num(new JsonObject { ["v"] = double.NaN }, "v"));
         Assert.Null(Fmt.Num(new JsonObject { ["v"] = double.PositiveInfinity }, "v"));
-        // … und wie aus der Datei gelesen.
+        // … and as read from the file.
         Assert.Null(Fmt.Num(JsonNode.Parse("{\"v\":1e300}"), "v"));
         Assert.Null(Fmt.Num(JsonNode.Parse("{\"v\":1e400}"), "v"));
-        // Positivkontrolle: normale Werte, auch aus der Datei und als double.
+        // Positive control: normal values, also from the file and as double.
         Assert.Equal(12.5m, Fmt.Num(JsonNode.Parse("{\"v\":12.5}"), "v"));
         Assert.Equal(1e20m, Fmt.Num(new JsonObject { ["v"] = 1e20 }, "v"));
         Assert.Equal(1099511627776m, Fmt.Num(JsonNode.Parse("{\"v\":1099511627776}"), "v"));
@@ -128,13 +128,13 @@ public sealed class RawDataRobustnessTests : IDisposable
     [Fact]
     public void Date_texts_do_not_throw_at_the_edges_of_the_range()
     {
-        // Je nach Zeitzone wirft ToLocalTime an genau einem der beiden Ränder; beide müssen gehen.
+        // Depending on the time zone, ToLocalTime throws at exactly one of the two ends; both must work.
         Assert.Contains("9999", Fmt.DateText(DateTimeOffset.MaxValue), StringComparison.Ordinal);
         Assert.Contains("9999", Fmt.DateTimeText(DateTimeOffset.MaxValue), StringComparison.Ordinal);
         Assert.NotEqual("", Fmt.DateText(DateTimeOffset.MinValue));
         Assert.NotEqual("", Fmt.DateTimeText(DateTimeOffset.MinValue));
         Assert.Equal("", Fmt.DateText(null));
-        // Positivkontrolle in Ortszeit (wie das Dokument).
+        // Positive control in local time (like the document).
         var d = new DateTimeOffset(2026, 7, 14, 12, 0, 0, TimeSpan.Zero);
         Assert.Equal(d.ToLocalTime().ToString("dd.MM.yyyy", CultureInfo.InvariantCulture), Fmt.DateText(d));
         Assert.Equal(d.ToLocalTime().ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture), Fmt.DateTimeText(d));
@@ -147,7 +147,7 @@ public sealed class RawDataRobustnessTests : IDisposable
         Assert.Equal("", Fmt.Percent(decimal.MinValue, 0.0000001m));
         Assert.Equal("", Fmt.Percent(1, 0));
         Assert.Equal("", Fmt.Percent(null, 4));
-        // Positivkontrolle
+        // Positive control
         Assert.Equal("25 %", Fmt.Percent(1, 4));
         Assert.Equal("150 %", Fmt.Percent(3, 2));
     }
@@ -169,7 +169,7 @@ public sealed class RawDataRobustnessTests : IDisposable
         Assert.False(Fmt.IsDataProblem(new OutOfMemoryException()));
     }
 
-    // ---------- Kapitel ----------
+    // ---------- Chapters ----------
 
     private static CollectorOutput Windows(string target = "192.0.2.10", string name = "zzzqa-srv01") => new()
     {
@@ -297,19 +297,19 @@ public sealed class RawDataRobustnessTests : IDisposable
     [Fact]
     public void A_chapter_with_unexpected_raw_data_becomes_a_note_and_the_others_stay()
     {
-        // domain als Liste: AddDomain liest Felder mit dem Indexer (NotRead) und wirft InvalidOperationException.
+        // domain as a list: AddDomain reads fields with the indexer (NotRead) and throws InvalidOperationException.
         var doc = Build(Windows(), Ad(domain: new JsonArray(1, 2)));
         var ad = Assert.Single(doc.Sections, s => s.Id == DocumentBuilder.Chapters.ActiveDirectory);
         Assert.True(IsFallback(ad));
         Assert.Contains(Texts(ad), t => t.Contains("InvalidOperationException", StringComparison.Ordinal));
         Assert.Equal("Active Directory", ad.Title);
-        // Die anderen Kapitel bleiben vollständig.
+        // The other chapters remain complete.
         var windows = Assert.Single(doc.Sections, s => s.Id == DocumentBuilder.Chapters.Windows);
         Assert.False(IsFallback(windows));
         Assert.Contains("zzzqa-srv01", windows.Subsections.Select(s => s.Title).FirstOrDefault() ?? "", StringComparison.OrdinalIgnoreCase);
         Assert.Contains(doc.Sections, s => s.Id == DocumentBuilder.Chapters.Protocol && !IsFallback(s));
 
-        // Gegenprobe: gültige Domäne ergibt das normale Kapitel mit demselben Titel.
+        // Counter-check: a valid domain gives the normal chapter with the same title.
         var valid = Build(Windows(), Ad());
         var normal = Assert.Single(valid.Sections, s => s.Id == DocumentBuilder.Chapters.ActiveDirectory);
         Assert.False(IsFallback(normal));
@@ -328,9 +328,9 @@ public sealed class RawDataRobustnessTests : IDisposable
     [Fact]
     public void Fallback_titles_match_the_normal_chapter_titles()
     {
-        // Die Redaktion zeigt Kapitel mit Titel; ein Ersatzkapitel soll gleich heißen wie das normale.
+        // Editing shows chapters with titles; a replacement chapter should have the same name as the normal one.
         var normal = Build(Windows(), Ad(), Vcenter(), Snmp(5, 5, 2, 6), NetCli("hostname ZZZQA-SW1\n"), Veeam(VeeamData()));
-        var titles = typeof(DocumentBuilder).GetField("FallbackTitles", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+        var titles = typeof(DocumentBuilder).GetProperty("FallbackTitles", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
             .GetValue(null) as IReadOnlyDictionary<string, string>;
         Assert.NotNull(titles);
         var compared = 0;
@@ -355,7 +355,7 @@ public sealed class RawDataRobustnessTests : IDisposable
         Collector = o.Collector, Target = o.Target, HostName = o.HostName, Category = o.Category, CollectedAt = o.CollectedAt, Data = data,
     };
 
-    /// <summary>Alle Stellen bis Tiefe 3 (Feld, Unterfeld, erstes Listenelement und dessen Felder) als Pfad mit Setzer.</summary>
+    /// <summary>All places down to depth 3 (field, subfield, first list element and its fields) as path with setter.</summary>
     private static IEnumerable<(string Path, Action<JsonObject, JsonNode?> Set)> Slots(JsonObject data)
     {
         foreach (var (k1, v1) in data.ToList())
@@ -398,7 +398,7 @@ public sealed class RawDataRobustnessTests : IDisposable
     public void No_unexpected_raw_data_escapes_Build_or_SuggestFindings()
     {
         var bases = new[] { Windows(), Ad(), Vcenter(), Snmp(5, 5, 2, 6), NetCli("hostname ZZZQA-SW1\n"), Veeam(VeeamData()), Linux() };
-        // Mit Redaktion laufen zusätzlich das Wiedererkennen ausgeblendeter Geräte und die Vorschläge im Dokument.
+        // With document edits, recognizing hidden devices and the suggestions in the document run as well.
         var redaction = new RedactionInput(new CustomerRedaction
         {
             Customer = "ZZZ QA Kunde",
@@ -448,11 +448,11 @@ public sealed class RawDataRobustnessTests : IDisposable
         Assert.True(escaped.Count == 0, string.Join("\n", escaped.Distinct().Take(40)));
     }
 
-    // ---------- SNMP-Indizes außerhalb von int ----------
+    // ---------- SNMP indices outside int ----------
 
     public static TheoryData<string> SnmpOutOfRange => new() { "port-ifIndex", "lag", "address-ifIndex", "type" };
 
-    /// <summary>Ein Wert außerhalb von int je Stelle: ifIndex eines Ports, LAG-Verweis, ifIndex einer Adresse, Porttyp.</summary>
+    /// <summary>One value outside int per place: ifIndex of a port, LAG reference, ifIndex of an address, port type.</summary>
     private static CollectorOutput SnmpWith(string where)
     {
         JsonNode Big(string w) => where == w ? JsonValue.Create(4294967296L) : null!;
@@ -472,7 +472,7 @@ public sealed class RawDataRobustnessTests : IDisposable
     [Fact]
     public void Snmp_values_in_the_int_range_resolve_the_lag_name()
     {
-        // Gegenprobe: LAG-Verweis 5 zeigt den Namen des Ports mit ifIndex 5.
+        // Counter-check: LAG reference 5 shows the name of the port with ifIndex 5.
         var ok = Build(Windows(), Snmp(5, 5, 2, 6));
         Assert.DoesNotContain(ok.Sections, IsFallback);
         Assert.Contains("ZZZQA-Po1", Cells(Assert.Single(ok.Sections, s => s.Id == DocumentBuilder.Chapters.Snmp)));
@@ -481,38 +481,38 @@ public sealed class RawDataRobustnessTests : IDisposable
     private static IEnumerable<string> Cells(Section s) =>
         s.Blocks.OfType<TableBlock>().SelectMany(t => t.Rows.SelectMany(r => r)).Concat(s.Subsections.SelectMany(Cells));
 
-    // ---------- Vorschläge ----------
+    // ---------- Suggestions ----------
 
     [Fact]
     public void Unexpected_raw_data_costs_only_the_suggestions_of_that_output()
     {
         var first = Windows("192.0.2.10", "zzzqa-srv01");
         var second = Windows("192.0.2.20", "zzzqa-srv02");
-        // veeam als Liste: v["configBackup"] wirft (direkter Indexer).
+        // veeam as a list: v["configBackup"] throws (direct indexer).
         var broken = DocumentBuilder.SuggestFindings([first, Veeam(new JsonArray(1, 2)), second], new FindingThresholds());
         Assert.Contains(broken, f => f.Rule == "smb1" && f.Subject == "zzzqa-srv01");
         Assert.Contains(broken, f => f.Rule == "smb1" && f.Subject == "zzzqa-srv02");
         Assert.DoesNotContain(broken, f => f.Rule.StartsWith("veeam", StringComparison.Ordinal));
 
-        // Gegenprobe: dieselben Daten als Objekt liefern auch die Veeam-Vorschläge.
+        // Counter-check: the same data as an object also gives the Veeam suggestions.
         var valid = DocumentBuilder.SuggestFindings([first, Veeam(VeeamData()), second], new FindingThresholds());
-        Assert.Contains(valid, f => f.Rule == "veeam-job-fehler");
-        Assert.Contains(valid, f => f.Rule == "veeam-konfiguration");
+        Assert.Contains(valid, f => f.Rule == "veeam-job-error");
+        Assert.Contains(valid, f => f.Rule == "veeam-configuration");
         Assert.Equal(2, valid.Count(f => f.Rule == "smb1"));
     }
 
     [Fact]
     public void Suggestions_found_before_the_unexpected_field_stay()
     {
-        // Job-Vorschlag steht fest, bevor configBackup als Liste wirft.
+        // The job suggestion is fixed before configBackup as a list throws.
         var veeam = VeeamData();
         veeam["configBackup"] = new JsonArray(1);
         veeam["license"] = new JsonArray(1);
         var found = DocumentBuilder.SuggestFindings([Veeam(veeam)], new FindingThresholds());
-        Assert.Contains(found, f => f.Rule == "veeam-job-fehler");
+        Assert.Contains(found, f => f.Rule == "veeam-job-error");
     }
 
-    // ---------- Konfiguration der netcli ----------
+    // ---------- netcli configuration ----------
 
     public static TheoryData<string> NoTextConfigs => new() { "zahl", "liste", "objekt", "null" };
 
@@ -530,10 +530,10 @@ public sealed class RawDataRobustnessTests : IDisposable
     {
         var o = NetCli(NoText(kind));
         Assert.Null(DocumentBuilder.ConfigText(o));
-        // config selbst als Liste oder netcli als Text: auch kein Wurf.
+        // config itself as a list or netcli as text: no throw either.
         Assert.Null(DocumentBuilder.ConfigText(new CollectorOutput { Collector = "netcli", Target = "192.0.2.2", Data = new JsonObject { ["netcli"] = new JsonObject { ["config"] = new JsonArray(1) } } }));
         Assert.Null(DocumentBuilder.ConfigText(new CollectorOutput { Collector = "netcli", Target = "192.0.2.2", Data = new JsonObject { ["netcli"] = "x" } }));
-        // Positivkontrolle
+        // Positive control
         Assert.Equal("hostname ZZZQA-SW1\n", DocumentBuilder.ConfigText(NetCli("hostname ZZZQA-SW1\n")));
     }
 
@@ -576,7 +576,7 @@ public sealed class RawDataRobustnessTests : IDisposable
         var old = Side("2026-07-01_090000", At.AddDays(-13), NetCli(NoText(kind)));
         var @new = Side("2026-07-14_100000", At, NetCli(NoText(kind)));
         RunComparer.Compare(old, @new, ct: ct);
-        // Halb Text, halb nicht: auch kein Wurf.
+        // Half text, half not: no throw either.
         RunComparer.Compare(Side("2026-07-01_090000", At.AddDays(-13), NetCli("hostname ZZZQA-SW1\n")), @new, ct: ct);
         RunComparer.Compare(old, Side("2026-07-14_100000", At, NetCli("hostname ZZZQA-SW1\n")), ct: ct);
     }
@@ -591,7 +591,7 @@ public sealed class RawDataRobustnessTests : IDisposable
         Assert.True(changed.ChangeCount > same.ChangeCount, $"geändert {changed.ChangeCount}, gleich {same.ChangeCount}");
     }
 
-    // ---------- Obj: nur Objekte ----------
+    // ---------- Obj: objects only ----------
 
     [Fact]
     public void Obj_returns_only_objects()
@@ -617,7 +617,7 @@ public sealed class RawDataRobustnessTests : IDisposable
         o.Data["smbServer"] = new JsonArray(new JsonObject { ["EnableSMB1Protocol"] = true });
         Assert.Equal("nicht ermittelt", KeyValue(Build(o), "SMB1 (Server)"));
 
-        // Gegenproben: als Objekt „aktiv“ bzw. „aus“.
+        // Counter-checks: as an object "active" or "off".
         Assert.Equal("aktiv", KeyValue(Build(Windows()), "SMB1 (Server)"));
         var off = Windows();
         off.Data["smbServer"] = new JsonObject { ["EnableSMB1Protocol"] = false };
@@ -632,12 +632,12 @@ public sealed class RawDataRobustnessTests : IDisposable
         Assert.Equal("unbekannt", KeyValue(Build(o), "Virenschutz"));
         Assert.Null(DocumentBuilder.ActiveDefender(o.Data["antivirus"]));
 
-        // Gegenprobe: als Objekt aktiv.
+        // Counter-check: active as an object.
         Assert.Equal("Microsoft Defender (aktiv)", KeyValue(Build(Windows()), "Virenschutz"));
         Assert.NotNull(DocumentBuilder.ActiveDefender(Windows().Data["antivirus"]));
     }
 
-    // ---------- Ausgeblendete Geräte bei unerwarteten Rohdaten ----------
+    // ---------- Hidden devices with unexpected raw data ----------
 
     public static TheoryData<string> BrokenCollectors => new() { "linux-liste", "snmp-zahl", "windows-os-liste", "ad-dc-text" };
 
@@ -667,14 +667,14 @@ public sealed class RawDataRobustnessTests : IDisposable
 
         var doc = DocumentBuilder.Build("ZZZ QA Kunde", outputs, At, targets, redaction: new RedactionInput(redaction));
         var windows = Assert.Single(doc.Sections, s => s.Id == DocumentBuilder.Chapters.Windows);
-        Assert.DoesNotContain(AllSections(windows), s => s.Title.Contains("zzzqa-srv02", StringComparison.OrdinalIgnoreCase)); // ausgeblendet wirkt weiter
+        Assert.DoesNotContain(AllSections(windows), s => s.Title.Contains("zzzqa-srv02", StringComparison.OrdinalIgnoreCase)); // hidden still applies
         Assert.Contains(AllSections(windows), s => s.Title.Contains("zzzqa-srv01", StringComparison.OrdinalIgnoreCase));
         DocumentRedaction.HideDevices(redaction, targets, outputs);
 
         var run = RunWith(outputs);
         ReportWriter.WriteAll(run, "ZZZ QA Kunde", At, redaction: new RedactionInput(redaction));
 
-        // Vergleich: Die Kopie der Redaktion im neueren Lauf blendet auf beiden Seiten aus.
+        // Comparison: the copy of the edits in the newer run hides on both sides.
         var ct = TestContext.Current.CancellationToken;
         RunComparer.Compare(new RunData(new RunSide("alt", "ZZZ QA Kunde", At.AddDays(-7), ["192.0.2.0/24"], []), outputs, targets),
             new RunData(new RunSide("neu", "ZZZ QA Kunde", At, ["192.0.2.0/24"], []), outputs, targets), ct: ct);
@@ -682,7 +682,7 @@ public sealed class RawDataRobustnessTests : IDisposable
         CustomerRedactions.WriteCopy(run, redaction, null);
         CompareWriter.Write(older, run, ct);
 
-        // Gegenprobe ohne Redaktion: das ausgeblendete Gerät erscheint.
+        // Counter-check without edits: the hidden device appears.
         var plain = DocumentBuilder.Build("ZZZ QA Kunde", outputs, At, targets);
         Assert.Contains(AllSections(Assert.Single(plain.Sections, s => s.Id == DocumentBuilder.Chapters.Windows)),
             s => s.Title.Contains("zzzqa-srv02", StringComparison.OrdinalIgnoreCase));

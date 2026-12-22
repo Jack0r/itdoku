@@ -5,7 +5,7 @@ using ItDoku.ViewModels;
 
 namespace ItDoku.Tests;
 
-/// <summary>Schrittanzeige (StepView) und Textgrenzen beim Speichern der Redaktion.</summary>
+/// <summary>Step indicator (StepView) and text limits when saving the document edits.</summary>
 public sealed partial class WizardViewModelTests
 {
     private static readonly WizardStep[] AllSteps = Enum.GetValues<WizardStep>();
@@ -29,12 +29,12 @@ public sealed partial class WizardViewModelTests
             Assert.Equal("todo", view.StateOf(step));
         Assert.Equal("current", view.StateOf(WizardStep.Redaction));
 
-        // Gegenprobe: aus dem Ergebnis sind Projekt bis Ergebnis erledigt.
+        // Counter-check: from the result, Project through Result are done.
         var fromResult = new StepView(WizardStep.Redaction, RedactionStandalone: false);
         foreach (var step in AllSteps.Where(s => s != WizardStep.Redaction))
             Assert.Equal("done", fromResult.StateOf(step));
 
-        // Das Kennzeichen wirkt nur im Schritt Redaktion: nach dem Schließen (zurück im Projekt) wieder normal.
+        // The flag only takes effect in the Edit document step: after closing (back in Project) normal again.
         foreach (var current in AllSteps.Where(s => s != WizardStep.Redaction))
             foreach (var step in AllSteps)
                 Assert.Equal(new StepView(current, false).StateOf(step), new StepView(current, true).StateOf(step));
@@ -56,7 +56,7 @@ public sealed partial class WizardViewModelTests
         Assert.Contains(nameof(WizardViewModel.StepView), changed);
         Assert.True(vm.StepView.RedactionStandalone);
 
-        // Gegenprobe: ohne Änderung keine Meldung.
+        // Counter-check: without a change no notification.
         changed.Clear();
         vm.RedactionStandalone = true;
         Assert.DoesNotContain(nameof(WizardViewModel.StepView), changed);
@@ -86,7 +86,7 @@ public sealed partial class WizardViewModelTests
             Assert.Equal(WizardStep.Project, vm.Step);
             Assert.Equal("current", vm.StepView.StateOf(WizardStep.Project));
 
-            // Danach aus dem Ergebnis geöffnet: Schritte davor erledigt.
+            // Opened afterwards from the result: steps before it done.
             vm.RunDirectory = run;
             vm.Step = WizardStep.Result;
             await vm.OpenRedactionCommand.ExecuteAsync(null);
@@ -110,7 +110,8 @@ public sealed partial class WizardViewModelTests
         try
         {
             var run = RedactionRun(root, RedactionWin("192.0.2.10", "zzzqa-srv01", "ZZZQA-SN-1"));
-            // Word als bearbeitet markieren: Sonst käme die Rückfrage ohnehin nicht, und „keine Rückfrage“ bewiese nichts.
+            // Mark Word as edited: otherwise the confirmation would not appear anyway, and "no confirmation" would prove
+            // nothing.
             var word = ReportWriter.MainFiles(run, "ZZZ QA Kunde", RedactionDate).Word;
             File.SetLastWriteTimeUtc(word, File.GetLastWriteTimeUtc(word).AddMinutes(10));
             var edited = File.ReadAllBytes(word);
@@ -125,7 +126,7 @@ public sealed partial class WizardViewModelTests
             Assert.Null(CustomerRedactions.Load(root, "ZZZ QA Kunde"));
             Assert.Equal(edited, File.ReadAllBytes(word));
 
-            // Ebenso eine zu lange Bewertung eines Kapitels.
+            // Likewise a too long chapter assessment.
             vm.RedactionIntroduction = "ZZZ QA Einleitung";
             vm.RedactionChapters.Single(c => c.Id == DocumentBuilder.Chapters.Windows).Assessment = new string('z', RedactionLimits.MaxLongText + 1);
             await vm.SaveRedactionCommand.ExecuteAsync(null);
@@ -134,7 +135,7 @@ public sealed partial class WizardViewModelTests
             Assert.Empty(shell.Confirmations);
             Assert.Null(CustomerRedactions.Load(root, "ZZZ QA Kunde"));
 
-            // Positivkontrolle: genau an der Grenze wird nach der Rückfrage gespeichert.
+            // Positive control: exactly at the limit, saved after the confirmation.
             vm.RedactionChapters.Single(c => c.Id == DocumentBuilder.Chapters.Windows).Assessment = "ZZZ QA Bewertung";
             vm.RedactionIntroduction = new string('z', RedactionLimits.MaxLongText);
             await vm.SaveRedactionCommand.ExecuteAsync(null);
@@ -171,7 +172,7 @@ public sealed partial class WizardViewModelTests
             Assert.Empty(shell.Confirmations);
             Assert.Null(CustomerRedactions.Load(root, "ZZZ QA Kunde"));
 
-            // Positivkontrolle: genau an der Grenze wird nach der Rückfrage gespeichert.
+            // Positive control: exactly at the limit, saved after the confirmation.
             finding.Recommendation = new string('z', RedactionLimits.MaxFindingText);
             await vm.SaveRedactionCommand.ExecuteAsync(null);
             Assert.Single(shell.Confirmations);

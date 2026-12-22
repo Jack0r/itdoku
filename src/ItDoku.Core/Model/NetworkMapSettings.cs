@@ -1,22 +1,22 @@
 namespace ItDoku.Core.Model;
 
 /// <summary>
-/// Einstellungen der Netzwerkkarte je Projekt. Werden vom SNMP-Collector in die Rohdaten übernommen, damit das Dokument
-/// auch bei „report --run“ mit den Werten des Laufs rechnet.
+/// Network map settings per project. The SNMP collector copies them into the raw data so that the document also uses the values
+/// of the run with "report --run".
 /// </summary>
 public sealed class NetworkMapSettings
 {
     public const int DefaultUplinkMacs = 5;
 
     /// <summary>
-    /// Ab so vielen gelernten MAC-Adressen gilt ein Port ohne LLDP/CDP-Nachbarn als Uplink (meist ein nicht verwalteter
-    /// Switch dahinter): Bekannte Systeme werden dann lieber einem anderen Port zugeordnet. Mit dem Gerät selbst und
-    /// seinen bekannten VMs nicht mitgezählt.
+    /// From this many learned MAC addresses on, a port without LLDP/CDP neighbours counts as an uplink (usually an unmanaged
+    /// switch behind it): known systems are then preferably assigned to another port. The device itself and its known VMs are
+    /// not counted.
     /// </summary>
     public int UplinkMacs { get; set; } = DefaultUplinkMacs;
 
     public IEnumerable<string> Problems()
     {
-        if (UplinkMacs is < 2 or > 1000) yield return "Netzwerkkarte: Uplink ab 2 bis 1000 MAC-Adressen.";
+        if (UplinkMacs is < 2 or > 1000) yield return Tr("Network map: uplink threshold 2 to 1000 MAC addresses.");
     }
 }

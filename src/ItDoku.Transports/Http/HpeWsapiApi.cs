@@ -10,32 +10,34 @@ namespace ItDoku.Transports.Http;
 
 public static partial class StorageApiPolicy
 {
-    // ---------- HPE WSAPI v1 (3PAR StoreServ ab 3PAR OS 3.1, Primera, Alletra 9000, Alletra MP B10000) ----------
-    // Pfade nach den HPE-Entwicklerhandbüchern (WSAPI v1 für Primera/Alletra 9000 und B10000, 3PAR 1.2/1.3.1). WSAPI v1 kennt
-    // keine Feldauswahl und kein Paging: Jede Anfrage liefert ganze Objekte, der Leser übernimmt nur benannte Felder (bei Hosts
-    // kommen so die verschlüsselten CHAP-Geheimnisse nie ins Ergebnis). Filter („query=…“) bewusst nicht: Ihre Kodierung ist
-    // nicht dokumentiert, und ein unbekanntes Feld ergäbe still eine leere Liste.
+    // ---------- HPE WSAPI v1 (3PAR StoreServ from 3PAR OS 3.1, Primera, Alletra 9000, Alletra MP B10000) ----------
+    // Paths according to the HPE developer guides (WSAPI v1 for Primera/Alletra 9000 and B10000, 3PAR 1.2/1.3.1). WSAPI v1 has
+    // no field selection and no paging: every request returns whole objects, the reader takes over only named fields (for
+    // hosts the encrypted CHAP secrets thus never get into the result). Filters ("query=…") deliberately not: their encoding
+    // is not documented, and an unknown field would silently yield an empty list.
 
-    /// <summary>Versionsabfrage ohne Sitzung (Erkennung vor dem Kennwort; auf B10000 ab 10.3 mit 403 und Code 6 beantwortet).</summary>
+    /// <summary>Version query without session (detection before the password; on B10000 from 10.3 answered with 403 and code
+    /// 6).</summary>
     public const string HpeVersion = "/api";
 
-    /// <summary>Anmelden (POST mit <see cref="HpeLoginContent"/>) und Abmelden (DELETE auf diesen Pfad mit dem eigenen Schlüssel).</summary>
+    /// <summary>Log on (POST with <see cref="HpeLoginContent"/>) and log off (DELETE on this path with the own key).</summary>
     public const string HpeCredentials = "/api/v1/credentials";
 
     public const string HpeSystem = "/api/v1/system";
 
-    /// <summary>WSAPI-Version als Text („1.7.0“) und Sitzungsgrenzen.</summary>
+    /// <summary>WSAPI version as text ("1.7.0") and session limits.</summary>
     public const string HpeWsapiConfiguration = "/api/v1/wsapiconfiguration";
 
     public const string HpeCpgs = "/api/v1/cpgs";
 
-    /// <summary>Alle Volumes samt Snapshots und Systemvolumes (der Leser zeigt nur Basis-Volumes und zählt die Snapshots).</summary>
+    /// <summary>All volumes including snapshots and system volumes (the reader shows only base volumes and counts the
+    /// snapshots).</summary>
     public const string HpeVolumes = "/api/v1/volumes";
 
-    /// <summary>Hosts; die Antwort enthält auch die verschlüsselten CHAP-Geheimnisse, der Leser übernimmt sie nie.</summary>
+    /// <summary>Hosts; the response also contains the encrypted CHAP secrets, the reader never takes them over.</summary>
     public const string HpeHosts = "/api/v1/hosts";
 
-    /// <summary>Namen der Host-Personas (die Nummern unterscheiden sich je Version und von denen der CLI).</summary>
+    /// <summary>Names of the host personas (the numbers differ per version and from those of the CLI).</summary>
     public const string HpeHostPersonas = "/api/v1/hostpersonas";
 
     public const string HpeHostSets = "/api/v1/hostsets";
@@ -44,7 +46,7 @@ public static partial class StorageApiPolicy
 
     public const string HpePorts = "/api/v1/ports";
 
-    /// <summary>Laufwerke (bei 3PAR erst ab WSAPI 1.6.15, sonst 404: nur dieser Abschnitt fehlt).</summary>
+    /// <summary>Drives (on 3PAR only from WSAPI 1.6.15, otherwise 404: only this section is missing).</summary>
     public const string HpeDisks = "/api/v1/disks";
 
     public const string HpeRemoteCopy = "/api/v1/remotecopy";
@@ -55,16 +57,17 @@ public static partial class StorageApiPolicy
 
     public const string HpeRemoteCopyLinks = "/api/v1/remotecopylinks";
 
-    /// <summary>Konten mit Domäne und Rolle (WSAPI liefert keine Kennwörter).</summary>
+    /// <summary>Accounts with domain and role (WSAPI returns no passwords).</summary>
     public const string HpeUsers = "/api/v1/users";
 
-    /// <summary>Ereignisse der letzten 24 Stunden (ohne Filter; der Leser nimmt nur Fatal, Critical und Major).</summary>
+    /// <summary>Events of the last 24 hours (without filter; the reader takes only Fatal, Critical and Major).</summary>
     public const string HpeEvents = "/api/v1/eventlog/minutes:1440";
 
     /// <summary>
-    /// Die einzigen Leseanfragen an WSAPI, wörtlich. Bewusst nicht: /snmpusers (SNMPv3-Kennwort in der Sammlung), Schlüssel-Wert-Paare
-    /// der Volumes (/volumes/…/objectKeyValues, dort legen z. B. OpenStack-Treiber CHAP-Kennwörter im Klartext ab), /eventstream
-    /// (Dauerkanal mit eigener Sitzung), /spacereporter und Port-Aktionen (beides POST), jede Abfrage mit „query“.
+    /// The only read requests to WSAPI, verbatim. Deliberately not: /snmpusers (SNMPv3 password in the collection), key-value
+    /// pairs of the volumes (/volumes/…/objectKeyValues, where e.g. OpenStack drivers store CHAP passwords in plain text),
+    /// /eventstream (persistent channel with its own session), /spacereporter and port actions (both POST), any query with
+    /// "query".
     /// </summary>
     public static FrozenSet<string> HpeRequests { get; } = new[]
     {
@@ -73,8 +76,8 @@ public static partial class StorageApiPolicy
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
-    /// Sitzungsschlüssel, wie ITDoku ihn annimmt: nur Buchstaben, Ziffern, „-“ und „_“. Kein „/“, „.“, „%“ oder „?“: Der Schlüssel steht
-    /// beim Abmelden im Pfad, und ein Gerät soll so das Ziel des DELETE nicht verschieben können (Punkt-Segmente, Kodierung).
+    /// Session key as ITDoku accepts it: only letters, digits, "-" and "_". No "/", ".", "%" or "?": the key is in the path
+    /// when logging off, and a device should not be able to shift the target of the DELETE this way (dot segments, encoding).
     /// </summary>
     internal static bool IsHpeSessionKey(string? value) => value is not null && HpeKey().IsMatch(value);
 
@@ -82,8 +85,8 @@ public static partial class StorageApiPolicy
     private static partial Regex HpeKey();
 
     /// <summary>
-    /// Pfad für Audit und Meldungen: Beim Abmelden steht der Sitzungsschlüssel im Pfad, er wird ersetzt (der Schlüssel wirkt wie
-    /// ein Kennwort, solange die Sitzung lebt).
+    /// Path for audit and messages: on logout the session key is part of the path; it is replaced (the key works like a
+    /// password as long as the session lives).
     /// </summary>
     internal static string AuditPath(StorageApiKind? kind, Uri uri) =>
         kind == StorageApiKind.HpeWsapi && uri.AbsolutePath.StartsWith(HpeCredentials + "/", StringComparison.OrdinalIgnoreCase)
@@ -91,43 +94,44 @@ public static partial class StorageApiPolicy
             : uri.AbsolutePath;
 
     /// <summary>
-    /// HPE WSAPI: GET nur die Versionsabfrage und die Liste; POST nur das Anmelden mit <see cref="HpeLoginContent"/> (ohne Sitzung
-    /// und ohne Authorization); DELETE nur auf die eigene Sitzung, also genau auf den Schlüssel, den die Anfrage als Sitzungs-Header
-    /// trägt. Gründe nennen den Pfad nur über <see cref="AuditPath"/>.
+    /// HPE WSAPI: GET only the version query and the list; POST only the logon with <see cref="HpeLoginContent"/> (without
+    /// session and without Authorization); DELETE only on the own session, i.e. exactly on the key that the request carries as
+    /// session header. Reasons name the path only via <see cref="AuditPath"/>.
     /// </summary>
     private static string? CheckHpe(HttpRequestMessage request)
     {
         const string name = "HPE WSAPI";
         var uri = request.RequestUri!;
         var path = AuditPath(StorageApiKind.HpeWsapi, uri);
-        if (uri.Fragment.Length > 0) return $"{name}: Adresse mit Fragment";
-        // WSAPI kennt kein Basic: Das Kennwort geht nur im Inhalt der Anmeldung hinaus.
-        if (request.Headers.NonValidated.Contains("Authorization")) return $"{name}: kein Authorization-Header";
+        if (uri.Fragment.Length > 0) return Tr($"{name}: address with fragment");
+        // WSAPI knows no Basic: the password goes out only in the content of the logon.
+        if (request.Headers.NonValidated.Contains("Authorization")) return Tr($"{name}: no Authorization header");
         string? session = null;
         if (request.Headers.NonValidated.TryGetValues(SafeHttp.HpeSessionHeader, out var values))
         {
-            if (values.Count != 1) return $"{name}: Sitzungs-Header mehrfach";
+            if (values.Count != 1) return Tr($"{name}: session header given more than once");
             session = values.ToString();
         }
         if (request.Method == HttpMethod.Post)
         {
-            if (uri.PathAndQuery != HpeCredentials) return $"{name}: POST {path} ist nicht erlaubt (nur Anmelden)";
-            if (request.Content is not HpeLoginContent) return $"{name}: Anmeldung mit unzulässigem Inhalt";
-            return session is null ? null : $"{name}: Anmeldung ohne bestehende Sitzung";
+            if (uri.PathAndQuery != HpeCredentials) return Tr($"{name}: POST {path} is not allowed (logon only)");
+            if (request.Content is not HpeLoginContent) return Tr($"{name}: logon with content that is not permitted");
+            return session is null ? null : Tr($"{name}: logon without an existing session");
         }
         if (request.Method == HttpMethod.Delete)
         {
-            if (request.Content is not null) return $"{name}: Abmelden ohne Inhalt";
-            if (!IsHpeSessionKey(session)) return $"{name}: Abmelden nur mit gültigem Sitzungs-Header";
-            return uri.PathAndQuery == HpeCredentials + "/" + session ? null : $"{name}: DELETE {path} ist nicht erlaubt (nur die eigene Sitzung)";
+            if (request.Content is not null) return Tr($"{name}: logoff without content");
+            if (!IsHpeSessionKey(session)) return Tr($"{name}: logoff only with a valid session header");
+            return uri.PathAndQuery == HpeCredentials + "/" + session ? null : Tr($"{name}: DELETE {path} is not allowed (own session only)");
         }
-        if (request.Method != HttpMethod.Get) return $"{name}: {request.Method} {path} ist nicht erlaubt";
-        if (request.Content is not null) return $"{name}: GET ohne Inhalt";
+        if (request.Method != HttpMethod.Get) return Tr($"{name}: {request.Method} {path} is not allowed");
+        if (request.Content is not null) return Tr($"{name}: GET without content");
         if (uri.PathAndQuery == HpeVersion) return null;
-        return HpeRequests.Contains(uri.PathAndQuery) ? null : $"{name}: GET {path} steht so nicht auf der Freigabeliste";
+        return HpeRequests.Contains(uri.PathAndQuery) ? null : Tr($"{name}: GET {path} is not on the allow list in this form");
     }
 
-    /// <summary>Fehlercode aus einer WSAPI-Fehlerantwort ({"code":5,"desc":"…"}), nur als Zahl; null ohne solche Antwort.</summary>
+    /// <summary>Error code from a WSAPI error response ({"code":5,"desc":"…"}), only as a number; null without such a
+    /// response.</summary>
     internal static int? HpeErrorCode(string text)
     {
         try
@@ -145,13 +149,14 @@ public static partial class StorageApiPolicy
 }
 
 /// <summary>
-/// Inhalt der Anmeldung an WSAPI ({"user":…,"password":…}, serialisiert, damit Sonderzeichen maskiert sind). Der Wächter erkennt ihn
-/// an der Klasse: Nur dieser Inhalt darf mit einem POST hinaus, und nur an <see cref="StorageApiPolicy.HpeCredentials"/>.
+/// Content of the logon to WSAPI ({"user":…,"password":…}, serialized so that special characters are escaped). The guard
+/// recognizes it by the class: only this content may go out with a POST, and only to <see
+/// cref="StorageApiPolicy.HpeCredentials"/>.
 /// </summary>
 internal sealed class HpeLoginContent : ByteArrayContent
 {
-    // Zeichen wie „&“, „<“ oder „'“ im Kennwort wörtlich statt als \u0026: ob WSAPI die Escapes auflöst, ist nicht belegt.
-    // Anführungszeichen und Backslash escapt JSON trotzdem.
+    // Characters such as "&", "<" or "'" in the password literally instead of as \u0026: it is not documented whether WSAPI
+    // resolves the escapes. JSON still escapes quotes and backslashes.
     private static readonly JsonSerializerOptions Options = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     internal HpeLoginContent(CredentialProfile credential)
@@ -160,21 +165,21 @@ internal sealed class HpeLoginContent : ByteArrayContent
             ["user"] = credential.UserName!,
             ["password"] = credential.RevealSecret(),
         }, Options)) =>
-        // Wie die Clients von HPE: ohne charset.
+        // Like HPE's clients: without charset.
         Headers.ContentType = new MediaTypeHeaderValue("application/json");
 }
 
 /// <summary>
-/// HPE 3PAR, Primera und Alletra 9000/MP über WSAPI v1, nur lesend. Ablauf: <see cref="StorageApiPolicy.HpeVersion"/> ohne Kennwort
-/// (antwortet hier WSAPI?), dann Anmelden per POST genau einmal, danach nur der Sitzungsschlüssel im Header; am Ende DELETE auf die
-/// eigene Sitzung. Nur Anfragen der Freigabeliste (<see cref="StorageApiPolicy.HpeRequests"/>). WSAPI meldet ein falsches Kennwort mit
-/// 403 und Code 5: Das sperrt das Profil für den Lauf; Code 13 heißt „Zugriff verweigert“ (der Runner entscheidet über die Sperre).
-/// Eine abgelaufene Sitzung (403 mit Code 6, oder 401) beendet das Lesen ohne neue Anmeldung.
+/// HPE 3PAR, Primera and Alletra 9000/MP via WSAPI v1, read-only. Sequence: <see cref="StorageApiPolicy.HpeVersion"/> without
+/// password (does WSAPI answer here?), then logon by POST exactly once, after that only the session key in the header; at the
+/// end DELETE on the own session. Only requests from the allow list (<see cref="StorageApiPolicy.HpeRequests"/>). WSAPI reports
+/// a wrong password with 403 and code 5: this disables the profile for this run; code 13 means "access denied" (the runner
+/// decides about disabling). An expired session (403 with code 6, or 401) ends reading without a new logon.
 /// </summary>
 public sealed class SafeHpeApi : IDisposable
 {
-    /// <summary>Fester Hinweis für einen nicht lizenzierten Bereich (403 mit Code 70, z. B. Remote Copy ohne Lizenz).</summary>
-    public const string UnlicensedProblem = "nicht lizenziert (HTTP 403, Code 70)";
+    /// <summary>Fixed note for an unlicensed area (403 with code 70, e.g. Remote Copy without a license).</summary>
+    public static string UnlicensedProblem => Tr("not licensed (HTTP 403, code 70)");
 
     private readonly SafeHttp _http;
     private readonly CredentialProfile _credential;
@@ -188,31 +193,34 @@ public sealed class SafeHpeApi : IDisposable
     public SafeHpeApi(TransportSettings settings, CredentialProfile credential, string host, int port)
     {
         AuthErrors.EnsureUsable(credential);
-        if (credential.Kind != CredentialKind.UserPassword) throw new ArgumentException("WSAPI braucht Benutzer und Kennwort", nameof(credential));
+        if (credential.Kind != CredentialKind.UserPassword) throw new ArgumentException(Tr("WSAPI requires user and password"), nameof(credential));
         if (StorageApiCredentials.Problem(credential) is { } problem) throw new ArgumentException(problem, nameof(credential));
         if (!settings.TlsCertificates.Enforced)
-            throw new ReadOnlyViolationException("Zugangsdaten nur mit geprüftem TLS-Zertifikat (nicht mit den Einstellungen der Gerätesuche)");
+            throw new ReadOnlyViolationException(Tr("Credentials only with a verified TLS certificate (not with the discovery "
+                                                    + "settings)"));
         _credential = credential;
         _host = host;
         _base = new UriBuilder(Uri.UriSchemeHttps, host, port).Uri;
-        // Ohne basicAuth: Das Kennwort geht nur im Inhalt der Anmeldung hinaus; ein 401 beim Lesen sperrt so nichts. Deshalb auch
-        // nie loginCredential an GetAsync oder LogoutAsync geben: Ein Sitzungsende würde sonst das Profil sperren.
+        // Without basicAuth: the password goes out only in the content of the logon; so a 401 while reading disables nothing.
+        // For the same reason never pass loginCredential to GetAsync or LogoutAsync: the end of a session would otherwise
+        // disable the profile.
         _http = new SafeHttp(settings, HttpWritePolicy.ForStorage(StorageApiKind.HpeWsapi), target: host);
         _http.SetSessionHeader("Accept", "application/json");
     }
 
-    /// <summary>Ob WSAPI die Anmeldung angenommen hat (Sitzungsschlüssel erhalten).</summary>
+    /// <summary>Whether WSAPI accepted the logon (session key received).</summary>
     public bool Accepted => _key is not null;
 
-    /// <summary>Ob das Lesen nach dem Ende der Sitzung abgebrochen ist (dann geht keine Leseanfrage mehr hinaus).</summary>
+    /// <summary>Whether reading was aborted after the session ended (then no further read request goes out).</summary>
     public bool Stopped => _stopped;
 
-    /// <summary>WSAPI-Version aus der Erkennung („1.7“); null, wenn das System sie erst nach der Anmeldung nennt (B10000 ab 10.3).</summary>
+    /// <summary>WSAPI version from detection ("1.7"); null if the system only names it after the logon (B10000 from
+    /// 10.3).</summary>
     public string? Version { get; private set; }
 
     /// <summary>
-    /// Vor dem Kennwort: GET /api ohne Anmeldung. Nur wenn WSAPI antwortet (Version mit major und minor, oder 403 mit Code 6, wie
-    /// B10000 ab OS 10.3), geht danach das Kennwort hinaus.
+    /// Before the password: GET /api without logon. Only if WSAPI answers (version with major and minor, or 403 with code 6,
+    /// like B10000 from OS 10.3) does the password go out afterwards.
     /// </summary>
     public async Task IdentifyAsync(CancellationToken ct)
     {
@@ -223,10 +231,10 @@ public sealed class SafeHpeApi : IDisposable
         {
             sent = await _http.SendAsync(request, ct).ConfigureAwait(false);
         }
-        // Ohne Kennwort ist ein 401 kein Urteil über ein Konto, nur: Hier antwortet kein WSAPI v1 (es kennt kein 401).
+        // Without a password a 401 is no verdict on an account, only: no WSAPI v1 answers here (it knows no 401).
         catch (AuthenticationFailedException)
         {
-            throw new IOException("HPE WSAPI: Erkennung: HTTP 401 (antwortet nicht wie WSAPI); kein Kennwort gesendet");
+            throw new IOException(Tr("HPE WSAPI: identification: HTTP 401 (does not respond like WSAPI); no password sent"));
         }
         using var response = sent;
         var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
@@ -241,81 +249,85 @@ public sealed class SafeHpeApi : IDisposable
             _identified = true;
             return;
         }
-        throw new IOException($"HPE WSAPI: Erkennung: HTTP {(int)response.StatusCode} (antwortet nicht wie WSAPI); kein Kennwort gesendet");
+        throw new IOException(Tr($"HPE WSAPI: identification: HTTP {(int)response.StatusCode} (does not respond like WSAPI); no "
+                                 + $"password sent"));
     }
 
     /// <summary>
-    /// Anmelden: POST credentials mit Benutzer und Kennwort. 403 mit Code 5 (Benutzer oder Kennwort falsch) sperrt das Profil, ebenso
-    /// jedes andere 403 mit WSAPI-Code außer 6, 13 und 70 und ein 401; 403 mit Code 13 ist „Zugriff verweigert“; 503 mit Code 31 heißt „alle Sitzungen belegt“. Jede andere Antwort ohne
-    /// gültigen Schlüssel ist kein WSAPI.
+    /// Log on: POST credentials with user and password. 403 with code 5 (user or password wrong) disables the profile, as does
+    /// any other 403 with a WSAPI code except 6, 13 and 70, and a 401; 403 with code 13 is "access denied"; 503 with code 31
+    /// means "all sessions in use". Any other response without a valid key is not WSAPI.
     /// </summary>
     public async Task LoginAsync(CancellationToken ct)
     {
         if (_key is not null) return;
-        if (!_identified) throw new InvalidOperationException("Erst IdentifyAsync");
+        if (!_identified) throw new InvalidOperationException(Tr("Call IdentifyAsync first"));
         AuthErrors.EnsureUsable(_credential);
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(_base, StorageApiPolicy.HpeCredentials)) { Content = new HpeLoginContent(_credential) };
         using var response = await _http.SendAsync(request, ct, loginCredential: _credential).ConfigureAwait(false);
         var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         var code = StorageApiPolicy.HpeErrorCode(text);
-        // Nur mit WSAPI-Fehlerantwort ein Urteil über das Konto; ein 403 eines anderen Dienstes sperrt nichts. Laut Handbuch heißt
-        // ein falsches Kennwort Code 5; im Zweifel sperrt jedes 403 mit WSAPI-Code (an keinem echten System geprüft, eine
-        // abweichende Firmware soll bei einem AD-Konto keine weiteren Fehlversuche sammeln). Ausgenommen: 13 (Konto ohne Rechte),
-        // 6 (Sitzung) und 70 (Lizenz) sagen nichts über das Kennwort.
+        // A verdict on the account only with a WSAPI error response; a 403 from another service disables nothing. According to
+        // the manual a wrong password means code 5; in case of doubt every 403 with a WSAPI code disables (not verified on a
+        // real system; deviating firmware should not accumulate further failed attempts on an AD account). Exceptions: 13
+        // (account without permissions), 6 (session) and 70 (license) say nothing about the password.
         if (response.StatusCode == HttpStatusCode.Forbidden && code == 13) throw AuthErrors.Denied(_host, "HTTP");
         if (response.StatusCode == HttpStatusCode.Forbidden && code is { } rejected && rejected is not (6 or 70))
             throw AuthErrors.Fail(_credential, _host, "HTTP");
         if (response.StatusCode == HttpStatusCode.ServiceUnavailable && code == 31)
-            throw new IOException("HPE WSAPI: Anmeldung: alle Sitzungen des Systems belegt (HTTP 503, Code 31); später erneut versuchen");
+            throw new IOException(Tr("HPE WSAPI: logon: all sessions of the system are in use (HTTP 503, code 31); try again later"));
         if (response.StatusCode is not (HttpStatusCode.Created or HttpStatusCode.OK))
-            throw new IOException($"HPE WSAPI: Anmeldung: HTTP {(int)response.StatusCode}{(code is null ? "" : $", Code {code}")} (antwortet nicht wie WSAPI)");
+            throw new IOException(Tr($"HPE WSAPI: logon: HTTP {(int)response.StatusCode}{(code is null ? "" : $", Code {code}")} "
+                                     + $"(does not respond like WSAPI)"));
         if (SessionKey(text) is not { } key)
-            throw new IOException("HPE WSAPI: Anmeldung ohne gültigen Sitzungsschlüssel (antwortet nicht wie WSAPI); "
-                                  + "eine dabei angelegte Sitzung bleibt bis zu ihrem Ablauf offen");
+            throw new IOException(Tr("HPE WSAPI: logon without a valid session key (does not respond like WSAPI); a session created "
+                                     + "in the process stays open until it expires"));
         _http.SetStorageHeader(SafeHttp.HpeSessionHeader, key);
         _key = key;
     }
 
     /// <summary>
-    /// GET einer Anfrage der Freigabeliste. Fehlende Rechte (403, Code 13), fehlende Lizenz (Code 70), unbekannte Endpunkte (404) und
-    /// nicht angenommene Anfragen (400) kosten nur den Abschnitt, wenn WSAPI mit einer eigenen Fehlerantwort antwortet. Eine Sammlung
-    /// mit „total“ größer als die Zahl der „members“ gilt als gekürzt.
+    /// GET of a request from the allow list. Missing permissions (403, code 13), a missing license (code 70), unknown endpoints
+    /// (404) and requests not accepted (400) cost only the section, if WSAPI answers with its own error response. A collection
+    /// with "total" greater than the number of "members" counts as truncated.
     /// </summary>
     public async Task<StorageApiReply> GetAsync(string request, CancellationToken ct)
     {
-        if (!StorageApiPolicy.HpeRequests.Contains(request)) throw new ArgumentException("Anfrage steht nicht auf der Freigabeliste", nameof(request));
-        if (_key is null) throw new InvalidOperationException("Erst LoginAsync");
-        if (_stopped) throw new IOException("HPE WSAPI: Lesen abgebrochen (Sitzung abgelaufen oder beendet)");
+        if (!StorageApiPolicy.HpeRequests.Contains(request)) throw new ArgumentException(Tr("Request is not on the allow list"), nameof(request));
+        if (_key is null) throw new InvalidOperationException(Tr("Call LoginAsync first"));
+        if (_stopped) throw new IOException(Tr("HPE WSAPI: reading canceled (session expired or ended)"));
         HttpResponseMessage sent;
         try
         {
             using var message = new HttpRequestMessage(HttpMethod.Get, new Uri(_base, request));
             sent = await _http.SendAsync(message, ct).ConfigureAwait(false);
         }
-        // Mit Sitzung ist ein 401 kein falsches Kennwort (das ging nur mit der Anmeldung hinaus): nicht weiterlesen.
+        // With a session, a 401 is not a wrong password (that only went out with the logon): do not read on.
         catch (AuthenticationFailedException)
         {
             _stopped = true;
-            throw new IOException("HPE WSAPI: HTTP 401 nach der Anmeldung (Sitzung abgelaufen oder beendet); weitere Anfragen nicht gesendet");
+            throw new IOException(Tr("HPE WSAPI: HTTP 401 after logon (session expired or ended); no further requests sent"));
         }
         using var response = sent;
         var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            // In Meldungen nur der Code, nie der Text des Geräts.
+            // Only the code in messages, never the device's text.
             if (StorageApiPolicy.HpeErrorCode(text) is not { } code)
-                throw new IOException($"HPE WSAPI: {Short(request)}: HTTP {(int)response.StatusCode} ohne WSAPI-Fehlerantwort");
+                throw new IOException(Tr($"HPE WSAPI: {Short(request)}: HTTP {(int)response.StatusCode} without a WSAPI error response"));
             if (response.StatusCode == HttpStatusCode.Forbidden && code == 6)
             {
                 _stopped = true;
-                throw new IOException("HPE WSAPI: Sitzung abgelaufen oder beendet (HTTP 403, Code 6); weitere Anfragen nicht gesendet");
+                throw new IOException(Tr("HPE WSAPI: session expired or ended (HTTP 403, code 6); no further requests sent"));
             }
             return (response.StatusCode, code) switch
             {
                 (HttpStatusCode.Forbidden, 70) => new StorageApiReply(null, false, SafeHpeApi.UnlicensedProblem),
-                (HttpStatusCode.Forbidden, _) => new(null, false, $"keine Leserechte (HTTP 403, Code {code}; Rolle des Kontos prüfen)"),
-                (HttpStatusCode.NotFound, _) => new(null, false, $"in dieser WSAPI-Version nicht vorhanden (HTTP 404, Code {code})"),
-                (HttpStatusCode.BadRequest, _) => new(null, false, $"Anfrage von dieser WSAPI-Version nicht angenommen (HTTP 400, Code {code})"),
+                (HttpStatusCode.Forbidden, _) => new(null, false, Tr($"no read permissions (HTTP 403, code {code}; check the "
+                                                                     + $"account's role)")),
+                (HttpStatusCode.NotFound, _) => new(null, false, Tr($"not available in this WSAPI version (HTTP 404, code {code})")),
+                (HttpStatusCode.BadRequest, _) => new(null, false, Tr($"request not accepted by this WSAPI version (HTTP 400, code "
+                                                                      + $"{code})")),
                 _ => throw new IOException($"HPE WSAPI: {Short(request)}: HTTP {(int)response.StatusCode}, Code {code}"),
             };
         }
@@ -331,10 +343,10 @@ public sealed class SafeHpeApi : IDisposable
         catch (JsonException)
         {
         }
-        throw new IOException($"HPE WSAPI: {Short(request)}: Antwort ist kein JSON-Objekt (antwortet nicht wie WSAPI)");
+        throw new IOException(Tr($"HPE WSAPI: {Short(request)}: response is not a JSON object (does not respond like WSAPI)"));
     }
 
-    /// <summary>Abmelden (gibt den Sitzungsplatz frei); Fehler dabei sind kein Fehler des Laufs und sperren nichts.</summary>
+    /// <summary>Log out (frees the session slot); errors here are not an error of the run and disable nothing.</summary>
     public async Task LogoutAsync(CancellationToken ct)
     {
         if (_key is null || _loggedOut) return;
@@ -346,21 +358,22 @@ public sealed class SafeHpeApi : IDisposable
         }
         catch (Exception)
         {
-            // Bewusst alles: Das Abmelden läuft im finally und darf den eigentlichen Fehler nicht verdecken; der Versuch steht
-            // (ohne Schlüssel) im Audit-Log.
+            // Deliberately everything: logout runs in the finally block and must not hide the actual error; the attempt is in
+            // the audit log (without the key).
         }
     }
 
-    /// <summary>Kurzname der Anfrage für Meldungen: Pfad ohne /api/v1/.</summary>
+    /// <summary>Short name of the request for messages: path without /api/v1/.</summary>
     internal static string Short(string request) => request["/api/v1/".Length..];
 
-    /// <summary>Sammlung („members“) mit mehr Einträgen laut „total“, als geliefert wurden.</summary>
+    /// <summary>Collection ("members") with more entries according to "total" than were delivered.</summary>
     private static bool IsTruncated(JsonElement body) =>
         body.TryGetProperty("members", out var members) && members.ValueKind == JsonValueKind.Array
         && body.TryGetProperty("total", out var total) && total.ValueKind == JsonValueKind.Number && total.TryGetInt64(out var n)
         && n > members.GetArrayLength();
 
-    /// <summary>Antwort von GET /api: Objekt mit major und minor als Zahl; „build“ wertet ITDoku nicht aus (laut HPE nicht verlässlich).</summary>
+    /// <summary>Response of GET /api: object with major and minor as numbers; ITDoku does not evaluate "build" (not reliable
+    /// according to HPE).</summary>
     private static string? ApiVersion(string text)
     {
         try
@@ -379,7 +392,8 @@ public sealed class SafeHpeApi : IDisposable
         }
     }
 
-    /// <summary>Schlüssel aus {"key":"…"} (nur mit unbedenklichen Zeichen, siehe <see cref="StorageApiPolicy.IsHpeSessionKey"/>).</summary>
+    /// <summary>Key from {"key":"…"} (only with harmless characters, see <see
+    /// cref="StorageApiPolicy.IsHpeSessionKey"/>).</summary>
     private static string? SessionKey(string text)
     {
         try

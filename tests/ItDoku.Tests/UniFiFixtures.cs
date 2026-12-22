@@ -5,11 +5,10 @@ using ItDoku.Tests.Support;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Nachgebauter UniFi-Controller für die Tests: UniFi OS (Pfade unter /proxy/network, Anmeldung /api/auth/login) oder selbst
-/// betriebene Network Application (/status, /api/login), Integration-API mit Schlüssel und alte Sitzungs-API. Antworten nach der
-/// aus dem Controller gezogenen OpenAPI-Beschreibung (Integration) bzw. verbreiteten Clients (Sitzung), anonymisiert. Die
-/// Antworten enthalten bewusst Geheimnisse (Passphrasen, RADIUS-Secrets, Geräteschlüssel, E-Mail, Hash), damit die Tests
-/// zeigen, dass keins davon übernommen wird.
+/// Simulated UniFi controller for the tests: UniFi OS (paths under /proxy/network, logon /api/auth/login) or self-hosted
+/// Network Application (/status, /api/login), integration API with key and old session API. Responses follow the OpenAPI
+/// description extracted from the controller (integration) or common clients (session), anonymized. The responses deliberately
+/// contain secrets (passphrases, RADIUS secrets, device keys, email, hash) so the tests show that none of them is taken over.
 /// </summary>
 internal sealed partial class UniFiFake(bool unifiOs, string? version = "10.0.162")
 {
@@ -25,7 +24,7 @@ internal sealed partial class UniFiFake(bool unifiOs, string? version = "10.0.16
     private const string Cookie = "zzzqa.Sitzung-123";
     private const string Csrf = "zzzqa-csrf-456";
 
-    /// <summary>Alle Geheimnisse in den Antworten; keins darf in Daten, Hinweisen oder Audit auftauchen.</summary>
+    /// <summary>All secrets in the responses; none may appear in data, notes or audit.</summary>
     public static readonly string[] Secrets =
     [
         "ZZZQA-geheim-Integration", "ZZZQA-geheim-WLAN", "ZZZQA-geheim-alt", "ZZZQA-radius-geheim", "zzzqa-authkey", "ZZZQA-wan-geheim",
@@ -34,19 +33,20 @@ internal sealed partial class UniFiFake(bool unifiOs, string? version = "10.0.16
 
     public ConcurrentQueue<(string Method, string Path, string Raw)> Requests { get; } = new();
 
-    /// <summary>Pfade (ohne Vorsatz), die mit 404 antworten, z. B. Netze und SSIDs vor Network 10.</summary>
+    /// <summary>Paths (without prefix) that answer with 404, e.g. networks and SSIDs before Network 10.</summary>
     public HashSet<string> Missing { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>Antwort auf die Anmeldung statt der normalen (z. B. falsches Kennwort).</summary>
+    /// <summary>Response to the logon instead of the normal one (e.g. wrong password).</summary>
     public string? LoginResponse { get; set; }
 
-    /// <summary>Statusseiten antworten nicht wie UniFi (anderes Gerät auf dem Port).</summary>
+    /// <summary>Status pages do not answer like UniFi (a different device on the port).</summary>
     public bool NotUniFi { get; set; }
 
-    /// <summary>Gesamtzahl der Geräteliste falsch (zu groß), um endloses Blättern auszuschließen.</summary>
+    /// <summary>Total count of the device list wrong (too large), to rule out endless paging.</summary>
     public bool LyingTotal { get; set; }
 
-    /// <summary>Eigene Antwort je Pfad (ohne Vorsatz, z. B. „stat/admin“) und Abfrage; null heißt die normale Antwort.</summary>
+    /// <summary>Custom response per path (without prefix, e.g. "stat/admin") and query; null means the normal
+    /// response.</summary>
     public Func<string, string, string?>? Override { get; set; }
 
     private string Prefix => unifiOs ? "/proxy/network" : "";
@@ -100,7 +100,8 @@ internal sealed partial class UniFiFake(bool unifiOs, string? version = "10.0.16
                 $"sites/{Site}/networks/{NetGuest}" => TestHttpServer.Response(200, R("""{"id":"@NetGuest@","name":"ZZZQA Gast","ipv4Configuration":{"hostIpAddress":"198.51.100.1","prefixLength":24}}""")),
                 $"sites/{Site}/radius/profiles" => Page(R("""{"id":"@Radius@","name":"ZZZQA NPS","authServers":[{"ip":"192.0.2.10","port":1812,"secret":"ZZZQA-radius-geheim"}]}""")),
                 $"sites/{Site}/wifi/broadcasts" => Page(
-                    // Die Liste enthält laut Spezifikation keine Passphrase; hier trotzdem, um die Feldauswahl zu prüfen.
+                    // According to the specification the list contains no passphrase; included here anyway to test the field
+                    // selection.
                     """{"type":"STANDARD","id":"dddddddd-0000-4000-8000-000000000001","name":"ZZZQA Büro","enabled":true,"network":{"type":"NATIVE"},"securityConfiguration":{"type":"WPA2_PERSONAL","passphrase":"ZZZQA-geheim-Integration","presharedKeys":[{"passphrase":"ZZZQA-psk-geheim"}]},"broadcastingFrequenciesGHz":[2.4,5],"hideName":false,"clientIsolationEnabled":false}""",
                     R("""{"type":"STANDARD","id":"dddddddd-0000-4000-8000-000000000002","name":"ZZZQA Gast","enabled":true,"network":{"type":"SPECIFIC","networkId":"@NetGuest@"},"securityConfiguration":{"type":"OPEN"},"broadcastingFrequenciesGHz":["5"],"hotspotConfiguration":{"type":"CAPTIVE_PORTAL"},"clientIsolationEnabled":true}"""),
                     R("""{"type":"STANDARD","id":"dddddddd-0000-4000-8000-000000000003","name":"ZZZQA Radius","enabled":true,"network":{"type":"SPECIFIC","networkId":"@NetLan@"},"securityConfiguration":{"type":"WPA2_ENTERPRISE","radiusConfiguration":{"profileId":"@Radius@"}},"hideName":true}""")),
@@ -108,7 +109,7 @@ internal sealed partial class UniFiFake(bool unifiOs, string? version = "10.0.16
             };
         }
 
-        // ---------- Sitzung ----------
+        // ---------- Session ----------
         if (method == "POST" && path == (unifiOs ? "/api/auth/login" : "/api/login"))
         {
             if (LoginResponse is not null) return LoginResponse;
@@ -156,7 +157,7 @@ internal sealed partial class UniFiFake(bool unifiOs, string? version = "10.0.16
     }
 
 
-    /// <summary>Platzhalter @Name@ in den Antworten (statt Interpolation: JSON hat zu viele geschweifte Klammern).</summary>
+    /// <summary>Placeholders @Name@ in the responses (instead of interpolation: JSON has too many curly braces).</summary>
     private string R(string json) => json
         .Replace("@Ap@", Ap).Replace("@Gw@", Gw).Replace("@Site@", Site).Replace("@NetLan@", NetLan).Replace("@NetGuest@", NetGuest)
         .Replace("@Radius@", Radius).Replace("@version@", version);
@@ -172,7 +173,7 @@ internal sealed partial class UniFiFake(bool unifiOs, string? version = "10.0.16
             R("""{"id":"@Ap@","name":"ZZZQA AP Flur","model":"U7 Pro","macAddress":"02:00:00:00:00:01","ipAddress":"192.0.2.21","state":"ONLINE","features":["accessPoint"]}"""),
             R("""{"id":"@Gw@","name":"ZZZQA Gateway","model":"UCG Ultra","macAddress":"02:00:00:00:00:02","ipAddress":"192.0.2.1","state":"OFFLINE","features":{"switching":{},"gateway":{}}}"""),
         ];
-        // Mit falscher Gesamtzahl liefert jede Seite ein Gerät, danach leere Seiten.
+        // With a wrong total count, each page returns one device, then empty pages.
         var items = LyingTotal ? all.Skip(offset).Take(1).ToArray() : all;
         return TestHttpServer.Response(200, $"{{\"offset\":{offset},\"limit\":200,\"count\":{items.Length},\"totalCount\":{(LyingTotal ? 999 : all.Length)},\"data\":[{string.Join(",", items)}]}}");
     }

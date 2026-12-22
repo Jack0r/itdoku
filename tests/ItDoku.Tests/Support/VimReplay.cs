@@ -5,10 +5,10 @@ using System.Xml.Linq;
 namespace ItDoku.Tests.Support;
 
 /// <summary>
-/// Aufnahme und Wiedergabe von vSphere-SOAP-Antworten. Aufgenommen wird einmalig gegen den lokalen Simulator vcsim
-/// (govmomi, Apache 2.0); der Simulator selbst liegt nicht im Repository. Schlüssel je Antwort: Methode, bei
-/// RetrievePropertiesEx der erste angefragte Typ, bei Folgeseiten das Token. So bleiben die Aufnahmen gültig,
-/// wenn sich die Liste der Eigenschaften ändert (neue Eigenschaften fehlen dann nur).
+/// Recording and playback of vSphere SOAP responses. Recorded once against the local simulator vcsim (govmomi, Apache 2.0); the
+/// simulator itself is not in the repository. Key per response: method, for RetrievePropertiesEx the first requested type, for
+/// follow-up pages the token. This way the recordings stay valid when the list of properties changes (new properties are then
+/// merely missing).
 /// </summary>
 public sealed class VimReplay
 {
@@ -21,19 +21,19 @@ public sealed class VimReplay
 
     public VimReplay(string mode) => _dir = Path.Combine(FixtureRoot, mode);
 
-    /// <summary>Ersetzt die Antwort für einen Schlüssel (z. B. „Login“) durch Status und SOAP-Rumpf.</summary>
+    /// <summary>Replaces the response for a key (e.g. "Login") with status and SOAP body.</summary>
     public Dictionary<string, (int Status, string Body)> Overrides { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>Schlüssel aller beantworteten Anfragen in Reihenfolge.</summary>
+    /// <summary>Keys of all answered requests in order.</summary>
     public ConcurrentQueue<string> Calls { get; } = new();
 
-    /// <summary>Rümpfe aller Anfragen (z. B. um zu prüfen, dass kein Kennwort außerhalb von Login steht).</summary>
+    /// <summary>Bodies of all requests (e.g. to check that no password appears outside Login).</summary>
     public ConcurrentQueue<string> Bodies { get; } = new();
 
-    /// <summary>Je Anfrage (in Reihenfolge) Schlüssel und mitgeschicktes Cookie (leer, wenn keins).</summary>
+    /// <summary>Per request (in order) key and the cookie sent (empty if none).</summary>
     public ConcurrentQueue<(string Key, string Cookie)> Cookies { get; } = new();
 
-    /// <summary>Wird vor jeder Antwort mit dem Schlüssel aufgerufen (z. B. um mitten im Lesen abzubrechen).</summary>
+    /// <summary>Called before every response with the key (e.g. to cancel in the middle of reading).</summary>
     public Action<string>? OnCall { get; set; }
 
     public Func<string, string> Respond => request =>
@@ -79,17 +79,17 @@ public sealed class VimReplay
         return sb.ToString();
     }
 
-    /// <summary>SOAP-Fehler wie vSphere ihn sendet (z. B. InvalidLogin, NoPermission, NotAuthenticated).</summary>
+    /// <summary>SOAP fault as vSphere sends it (e.g. InvalidLogin, NoPermission, NotAuthenticated).</summary>
     public static string Fault(string type, string text = "Fehler") =>
         $"""<?xml version="1.0" encoding="UTF-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><soapenv:Body><soapenv:Fault><faultcode>ServerFaultCode</faultcode><faultstring>{System.Security.SecurityElement.Escape(text)}</faultstring><detail><{type}Fault xmlns="urn:vim25" xsi:type="{type}"></{type}Fault></detail></soapenv:Fault></soapenv:Body></soapenv:Envelope>""";
 
     /// <summary>
-    /// Aufnahme: leitet jede Anfrage an vcsim weiter und speichert Status, Sitzungs-Cookie und Rumpf. Das Kennwort der
-    /// Login-Anfrage steht nur in der Anfrage, nie in einer gespeicherten Antwort.
+    /// Recording: forwards every request to vcsim and stores status, session cookie and body. The password of the Login request
+    /// is only in the request, never in a stored response.
     /// </summary>
     public static Func<string, string> Recorder(Uri sdk, string mode)
     {
-        // Nur gegen den lokalen Simulator: Eine Aufnahme gegen ein echtes vCenter schriebe Kundendaten ins Repository.
+        // Only against the local simulator: a recording against a real vCenter would write customer data into the repository.
         if (!sdk.IsLoopback) throw new InvalidOperationException("Aufnahme nur gegen vcsim auf diesem Rechner (127.0.0.1)");
         var dir = Path.Combine(SourceFixtureRoot(), mode);
         Directory.CreateDirectory(dir);
@@ -106,9 +106,9 @@ public sealed class VimReplay
             var text = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
             var setCookie = response.Headers.TryGetValues("Set-Cookie", out var v) ? v.First().Split(';')[0] : "";
             if (setCookie.Length > 0) cookie = setCookie;
-            // Sitzungswert anonymisieren: Er ist zwar vom Simulator, soll aber nicht wie ein echtes Geheimnis aussehen.
+            // Anonymize the session value: it is from the simulator, but should not look like a real secret.
             var stored = setCookie.Length > 0 ? "vmware_soap_session=\"zzzqa-sitzung\"" : "";
-            // Ebenso Sitzungsschlüssel und Zeiten der Anmeldung.
+            // Likewise session key and times of the logon.
             var storedText = System.Text.RegularExpressions.Regex.Replace(text, "<(key|loginTime|lastActiveTime)>[^<]*</", m =>
                 $"<{m.Groups[1].Value}>{(m.Groups[1].Value == "key" ? "zzzqa-sitzung" : "2026-01-01T00:00:00Z")}</");
             if (Key(body) != "Login") storedText = text;
@@ -117,7 +117,7 @@ public sealed class VimReplay
         };
     }
 
-    /// <summary>Quellordner der Fixtures (für die Aufnahme; die Tests lesen die Kopie im Ausgabeordner).</summary>
+    /// <summary>Source folder of the fixtures (for recording; the tests read the copy in the output folder).</summary>
     private static string SourceFixtureRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

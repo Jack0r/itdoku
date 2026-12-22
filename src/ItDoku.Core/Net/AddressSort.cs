@@ -1,8 +1,8 @@
 namespace ItDoku.Core.Net;
 
 /// <summary>
-/// Reihenfolge von Adressen in Liste, Suche und Dokument: IPv4 numerisch, dann IPv6, dann Namen (ohne Rücksicht auf
-/// Groß-/Kleinschreibung). Eine Stelle für alle, damit Oberfläche und Dokument gleich sortieren.
+/// Order of addresses in list, discovery and document: IPv4 numerically, then IPv6, then names (ignoring case). One place for
+/// all, so that UI and document sort the same way.
 /// </summary>
 public static class AddressSort
 {
@@ -21,14 +21,14 @@ public static class AddressSort
         return string.Compare(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Derselbe Vergleich als Text (für die sortierte, gruppierte Ansicht der Oberfläche).</summary>
+    /// <summary>The same comparison as text (for the UI's sorted, grouped view).</summary>
     public static string SortKey(string address)
     {
         var (rank, bytes) = Key(address);
         return $"{rank}{Convert.ToHexString(bytes)}|{address.Trim().ToLowerInvariant()}";
     }
 
-    // IPv4 hat 4 Byte; AddressFamily (System.Net.Sockets) bleibt bewusst außen vor (Architekturtest der ViewModels).
+    // IPv4 has 4 bytes; AddressFamily (System.Net.Sockets) is deliberately left out (architecture test of the ViewModels).
     private static (int Rank, byte[] Bytes) Key(string address) =>
         System.Net.IPAddress.TryParse(address.Trim(), out var ip)
             ? (ip.GetAddressBytes().Length == 4 ? 0 : 1, ip.GetAddressBytes())

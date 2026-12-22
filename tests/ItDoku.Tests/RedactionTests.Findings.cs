@@ -4,10 +4,10 @@ using ItDoku.Report;
 
 namespace ItDoku.Tests;
 
-/// <summary>Befunde in der Redaktion: Speicher, Kapitel „Befunde und Empfehlungen“, ausgeblendete Geräte, Wiedererkennen.</summary>
+/// <summary>Findings in the edits: storage, chapter "Findings and recommendations", hidden devices, recognition.</summary>
 public sealed partial class RedactionTests
 {
-    /// <summary>Windows-Server mit eingeschaltetem SMB1 (ein Befund „Hoch“ je Gerät).</summary>
+    /// <summary>Windows server with SMB1 enabled (one "High" finding per device).</summary>
     private static CollectorOutput WinSmb1(string target, string name, string serial, DateTimeOffset? at = null)
     {
         var o = Win(target, name, serial);
@@ -24,23 +24,23 @@ public sealed partial class RedactionTests
         CustomerRedactions.Update(_root, Customer, r =>
         {
             r.Findings.Add(new FindingChoice { Key = "smb1|zzzqa-srv01|server", Decision = FindingDecision.Rejected });
-            r.Findings.Add(new FindingChoice { Key = " ", Decision = FindingDecision.Accepted }); // ohne Schlüssel: fällt weg
+            r.Findings.Add(new FindingChoice { Key = " ", Decision = FindingDecision.Accepted }); // without key: dropped
             r.ManualFindings.Add(new ManualFinding { Priority = FindingPriority.Low, Text = "ZZZ QA eigener Befund", Subject = "ZZZ QA Bereich" });
-            r.ManualFindings.Add(new ManualFinding { Text = "  " }); // ohne Text: fällt weg
+            r.ManualFindings.Add(new ManualFinding { Text = "  " }); // without text: dropped
             r.Thresholds.SnapshotDays = 14;
-            r.Thresholds.FreePercent = 100; // außerhalb 1–99: gilt als Standard
+            r.Thresholds.FreePercent = 100; // outside 1–99: default applies
         });
         var saved = CustomerRedactions.Load(_root, Customer)!;
         var choice = Assert.Single(saved.Findings);
         Assert.Equal(FindingDecision.Rejected, choice.Decision);
-        // Groß-/Kleinschreibung zählt beim Wiederfinden nicht.
+        // Case does not matter when finding it again.
         Assert.Same(choice, saved.Finding("SMB1|ZZZQA-SRV01|SERVER"));
         Assert.Null(saved.Finding("smb1|zzzqa-srv02|server"));
         Assert.Equal("ZZZ QA eigener Befund", Assert.Single(saved.ManualFindings).Text);
         Assert.Equal(14, saved.Thresholds.SnapshotDays);
         Assert.Null(saved.Thresholds.FreePercent);
         Assert.Empty(saved.Thresholds.Validate());
-        // Gegenprobe: ungültige Werte meldet Validate, bevor sie gespeichert werden.
+        // Counter-check: Validate reports invalid values before they are saved.
         Assert.Single(new FindingThresholds { FreePercent = 100 }.Validate());
         Assert.Single(new FindingThresholds { UpsBatteryYears = 0 }.Validate());
     }
@@ -55,7 +55,7 @@ public sealed partial class RedactionTests
         var srv02 = Smb1Of(suggestions, "zzzqa-srv02");
         Assert.Equal(FindingPriority.High, srv01.Priority);
 
-        // Ohne Entscheidung: kein Kapitel (Vorschläge kommen nur nach Übernahme ins Dokument).
+        // Without a decision: no chapter (suggestions get into the document only after being accepted).
         var plain = DocumentBuilder.Build(Customer, outputs, Date, redaction: Input(_ => { }));
         Assert.DoesNotContain(plain.Sections, s => s.Id == DocumentBuilder.Chapters.Findings);
 
@@ -75,13 +75,13 @@ public sealed partial class RedactionTests
         var html = Html(doc);
         var chapter = html[html.IndexOf("Befunde und Empfehlungen", StringComparison.Ordinal)..];
         Assert.Contains("ZZZ QA eigene Empfehlung", chapter, StringComparison.Ordinal);
-        Assert.DoesNotContain(srv01.Recommendation, chapter, StringComparison.Ordinal); // eigene Empfehlung ersetzt die der Regel
+        Assert.DoesNotContain(srv01.Recommendation, chapter, StringComparison.Ordinal); // own recommendation replaces the rule's
         Assert.Contains("ZZZ QA Bereich: ZZZ QA eigener Befund", chapter, StringComparison.Ordinal);
-        // Eigener Befund „Hoch“ vor dem übernommenen mit eigener Priorität „Niedrig“.
+        // Own "High" finding before the accepted one with own priority "Low".
         Assert.True(chapter.IndexOf("ZZZ QA eigener Befund", StringComparison.Ordinal) < chapter.IndexOf(srv01.Text, StringComparison.Ordinal));
         Assert.Contains("Niedrig", chapter, StringComparison.Ordinal);
-        Assert.DoesNotContain(srv02.Text, chapter, StringComparison.Ordinal); // verworfen
-        Assert.DoesNotContain(Smb1Of(suggestions, "zzzqa-srv03").Text, chapter, StringComparison.Ordinal); // offen
+        Assert.DoesNotContain(srv02.Text, chapter, StringComparison.Ordinal); // dismissed
+        Assert.DoesNotContain(Smb1Of(suggestions, "zzzqa-srv03").Text, chapter, StringComparison.Ordinal); // open
     }
 
     [Fact]
@@ -93,10 +93,10 @@ public sealed partial class RedactionTests
         var shown = DocumentRedaction.SuggestFindings(redaction, targets, outputs);
         Smb1Of(shown, "zzzqa-srv01");
         Assert.DoesNotContain(shown, s => s.Text.Contains("zzzqa-srv02", StringComparison.OrdinalIgnoreCase));
-        // Gegenprobe: ohne Ausblenden liefert srv02 seinen Vorschlag.
+        // Counter-check: without hiding, srv02 yields its suggestion.
         Smb1Of(DocumentRedaction.SuggestFindings(new CustomerRedaction { Customer = Customer }, targets, outputs), "zzzqa-srv02");
 
-        // Ein späterer Lauf (andere Zeit, andere Adresse) ergibt denselben Schlüssel: Ein verworfener Vorschlag bleibt verworfen.
+        // A later run (different time, different address) gives the same key: a dismissed suggestion stays dismissed.
         var later = DocumentBuilder.SuggestFindings([WinSmb1("192.0.2.20", "zzzqa-srv01", "ZZZQA-SN-1", Date.AddDays(40))], new FindingThresholds());
         Assert.Equal(Smb1Of(shown, "zzzqa-srv01").Key, Smb1Of(later, "zzzqa-srv01").Key);
     }
@@ -116,7 +116,7 @@ public sealed partial class RedactionTests
         }));
         Assert.DoesNotContain(hidden.Sections, s => s.Id == DocumentBuilder.Chapters.Findings);
         Assert.DoesNotContain(smb1.Text, Html(hidden), StringComparison.Ordinal);
-        // Gegenprobe: mit sichtbarem Kapitel steht der Befund drin.
+        // Counter-check: with the chapter visible the finding is in it.
         var shown = DocumentBuilder.Build(Customer, outputs, Date, redaction: Input(Accept));
         Assert.Contains(smb1.Text, Html(shown), StringComparison.Ordinal);
     }
@@ -147,8 +147,8 @@ public sealed partial class RedactionTests
             """);
         var r = CustomerRedactions.Load(_root, Customer)!;
         Assert.Equal(["smb1|a|server", "smb1|c|server"], r.Findings.Select(f => f.Key));
-        Assert.Equal(FindingDecision.Rejected, r.Finding("smb1|a|server")!.Decision); // der erste zählt
-        Assert.Null(r.Finding("smb1|c|server")!.Priority); // unbekannt: die der Regel
+        Assert.Equal(FindingDecision.Rejected, r.Finding("smb1|a|server")!.Decision); // the first one counts
+        Assert.Null(r.Finding("smb1|c|server")!.Priority); // unknown: the rule's
         Assert.Equal(FindingPriority.Medium, Assert.Single(r.ManualFindings).Priority);
     }
 }

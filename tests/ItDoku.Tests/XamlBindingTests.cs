@@ -7,13 +7,13 @@ using ItDoku.ViewModels;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Prüft die Bindungspfade der Oberfläche (Views, Hauptfenster) gegen die ViewModel-Typen. WPF meldet einen falschen Pfad
-/// nur still im Ausgabefenster; die Oberfläche zeigt dann einfach nichts an. Der Datenkontext wird beim Durchlaufen der XAML
-/// verfolgt: das ViewModel, in Listen der Elementtyp der Quelle, in Gruppenköpfen die Gruppe.
+/// Checks the binding paths of the UI (views, main window) against the ViewModel types. WPF reports a wrong path only silently
+/// in the output window; the UI then simply shows nothing. The data context is tracked while walking the XAML: the ViewModel,
+/// in lists the element type of the source, in group headers the group.
 /// </summary>
 public sealed partial class XamlBindingTests
 {
-    /// <summary>Gruppenkopf einer gruppierten Liste (CollectionViewGroup); der Typ liegt in WPF, das die Tests nicht laden.</summary>
+    /// <summary>Group header of a grouped list (CollectionViewGroup); the type is in WPF, which the tests do not load.</summary>
     private sealed class GroupContext
     {
         public object? Name { get; set; }
@@ -43,7 +43,7 @@ public sealed partial class XamlBindingTests
                     _viewSources[key] = path;
                     _viewSourceItemType = ElementType(_root.GetProperty(path)?.PropertyType);
                 }
-            // Zweimal: Ein Element kann sich auf eine Liste beziehen, die erst später im Dokument steht (ElementName).
+            // Twice: an element can refer to a list that appears only later in the document (ElementName).
             Walk(doc.Root!, _root);
             _report = true;
             Walk(doc.Root!, _root);
@@ -72,14 +72,14 @@ public sealed partial class XamlBindingTests
             if (element.Name.LocalName == "Binding" && element.Attribute("Path")?.Value is { } elementPath)
                 CheckBinding(new BindingInfo(elementPath, null, false), context, element);
 
-            // Schrittnamen für StepVisible/StepState: Ein Name, den es nicht gibt, bliebe zur Laufzeit still unsichtbar.
+            // Step names for StepVisible/StepState: a name that does not exist would stay silently invisible at runtime.
             foreach (var attribute in element.Attributes())
                 foreach (Match m in Regex.Matches(attribute.Value, @"Converter=\{StaticResource Step(Visible|State)\}, ConverterParameter=(?<step>\w+)"))
                 {
                     if (_report) Checked++;
                     if (!Enum.TryParse<WizardStep>(m.Groups["step"].Value, out _)) Report(element, $"Schritt {m.Groups["step"].Value} gibt es nicht");
                 }
-            // Sortierung und Gruppierung der Listenansicht: Felder der Zeile.
+            // Sorting and grouping of the list view: fields of the row.
             if (element.Name.LocalName is "SortDescription" or "PropertyGroupDescription" && element.Attribute("PropertyName")?.Value is { } sortPath
                 && _viewSourceItemType is { } rowType)
                 Check(rowType, sortPath, element);
@@ -123,7 +123,7 @@ public sealed partial class XamlBindingTests
             var prefix = member[..colon];
             var ns = element.GetNamespaceOfPrefix(prefix)?.NamespaceName ?? "";
             var match = Regex.Match(ns, "^clr-namespace:(?<ns>[^;]+);assembly=(?<asm>.+)$");
-            // Nur Typen aus Bibliotheken, die die Tests laden (ViewModels); die App selbst ist hier nicht geladen.
+            // Only types from libraries the tests load (ViewModels); the app itself is not loaded here.
             var type = match.Success ? Type.GetType($"{match.Groups["ns"].Value}.{member[(colon + 1)..dot]}, {match.Groups["asm"].Value}") : null;
             return (type, member[(dot + 1)..]);
         }
@@ -134,7 +134,7 @@ public sealed partial class XamlBindingTests
             if (binding.ElementName is not null) return;
             if (binding.RelativeSource)
             {
-                // Befehle aus einer Zeile heraus: DataContext.X der umgebenden Liste ist das ViewModel.
+                // Commands from within a row: DataContext.X of the surrounding list is the ViewModel.
                 if (binding.Path.StartsWith("DataContext.", StringComparison.Ordinal))
                     Check(_root, binding.Path["DataContext.".Length..], element);
                 return;
@@ -181,7 +181,8 @@ public sealed partial class XamlBindingTests
 
     private sealed record BindingInfo(string? Path, string? ElementName, bool RelativeSource, string? StaticResource = null);
 
-    /// <summary>Liest {Binding Pfad, Path=…, ElementName=…, RelativeSource=…, Source={StaticResource …}}; verschachtelte Klammern bleiben ganz.</summary>
+    /// <summary>Reads {Binding Path, Path=…, ElementName=…, RelativeSource=…, Source={StaticResource …}}; nested braces stay
+    /// whole.</summary>
     private static BindingInfo? ParseBinding(string? value)
     {
         if (value is null) return null;
@@ -204,7 +205,7 @@ public sealed partial class XamlBindingTests
                 case "ElementName": elementName = val; break;
                 case "RelativeSource": relative = true; break;
                 case "Source" when val.StartsWith("{StaticResource ", StringComparison.Ordinal): staticResource = val["{StaticResource ".Length..^1].Trim(); break;
-                case "Source": relative = true; break; // andere Quelle: nicht gegen den Datenkontext prüfen
+                case "Source": relative = true; break; // other source: do not check against the data context
             }
         }
         return new BindingInfo(string.IsNullOrWhiteSpace(path) ? null : path.Trim(), elementName, relative, staticResource);
@@ -257,7 +258,7 @@ public sealed partial class XamlBindingTests
             total += checker.Checked;
         }
         Assert.Empty(problems);
-        // Der Test prüft wirklich etwas (sonst bestünde er auch, wenn der Kontext nie erkannt würde).
+        // The test really checks something (otherwise it would pass even if the context were never recognized).
         Assert.True(total > 150, $"nur {total} Bindungen geprüft");
     }
 
@@ -268,7 +269,7 @@ public sealed partial class XamlBindingTests
         var checker = CheckXaml(File.ReadAllText(file), Path.GetFileName(file), typeof(CompanyTemplateViewModel));
         Assert.Empty(checker.Problems);
         Assert.True(checker.Checked > 15, $"nur {checker.Checked} Bindungen geprüft");
-        // Gegenprobe: Gegen das ViewModel des Assistenten geprüft, fehlen die Felder des Fensters.
+        // Counter-check: checked against the wizard's ViewModel, the window's fields are missing.
         Assert.NotEmpty(CheckXaml(File.ReadAllText(file), Path.GetFileName(file)).Problems);
     }
 
@@ -284,7 +285,7 @@ public sealed partial class XamlBindingTests
     private const string Tail = "</StackPanel></UserControl>";
 
     [Theory]
-    // Gegenprobe: falscher Pfad im ViewModel, in einer Zeile (über die gruppierte Ansicht), in der Auswahl einer Liste und in einer Gruppe.
+    // Counter-check: wrong path in the ViewModel, in a row (via the grouped view), in a list's selection and in a group.
     [InlineData("""<TextBlock Text="{Binding ReadableCnt}" />""", "ReadableCnt")]
     [InlineData("""<DataGrid ItemsSource="{Binding Source={StaticResource View}}"><DataGrid.Columns><DataGridTextColumn Binding="{Binding Adress, Mode=OneWay}" /></DataGrid.Columns></DataGrid>""", "Adress")]
     [InlineData("""<ComboBox ItemsSource="{x:Static vm:PlatformOption.Options}" DisplayMemberPath="Lable" />""", "Lable")]
@@ -300,7 +301,7 @@ public sealed partial class XamlBindingTests
     }
 
     [Theory]
-    // Positivkontrolle: dieselben Stellen mit richtigem Pfad.
+    // Positive control: the same places with the correct path.
     [InlineData("""<TextBlock Text="{Binding ReadableCount}" />""")]
     [InlineData("""<DataGrid ItemsSource="{Binding Source={StaticResource View}}"><DataGrid.Columns><DataGridTextColumn Binding="{Binding Address, Mode=OneWay}" /></DataGrid.Columns></DataGrid>""")]
     [InlineData("""<ComboBox ItemsSource="{x:Static vm:PlatformOption.Options}" DisplayMemberPath="Label" />""")]

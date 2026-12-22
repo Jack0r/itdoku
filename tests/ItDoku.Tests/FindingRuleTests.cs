@@ -6,9 +6,9 @@ using ItDoku.Report;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Befundregeln (<see cref="DocumentBuilder.SuggestFindings"/>): je Regel ein Treffer und eine Gegenprobe genau an der Grenze,
-/// die der Code zieht (Tage abgerundet; Alter ab N Tagen, Ablauf bis N Tage, freier Platz unter N %).
-/// Alle Zeiten relativ zum festen Abfragezeitpunkt, nie zu „jetzt“.
+/// Finding rules (<see cref="DocumentBuilder.SuggestFindings"/>): per rule one hit and one counter-check exactly at the
+/// boundary the code draws (days rounded down; age from N days, expiry up to N days, free space below N%).
+/// All times relative to the fixed query time, never to "now".
 /// </summary>
 public sealed class FindingRuleTests
 {
@@ -19,7 +19,7 @@ public sealed class FindingRuleTests
     private const string VeeamHost = "ZZZ QA VBR01.example.invalid";
     private const string DcHost = "ZZZ QA DC01.example.invalid";
 
-    // ---------- Hilfen ----------
+    // ---------- Helpers ----------
 
     private static string Iso(DateTimeOffset d) => d.ToString("o", CultureInfo.InvariantCulture);
 
@@ -31,7 +31,7 @@ public sealed class FindingRuleTests
 
     private static IReadOnlyList<FindingSuggestion> RunWith(FindingThresholds t, params CollectorOutput[] outputs) => DocumentBuilder.SuggestFindings(outputs, t);
 
-    /// <summary>Windows-Ausgabe; ohne „os“ übergeht die Regel das ganze Gerät.</summary>
+    /// <summary>Windows output; without "os" the rule skips the whole device.</summary>
     private static CollectorOutput Windows(DateTimeOffset at, params (string Key, JsonNode? Value)[] parts)
     {
         var data = new JsonObject
@@ -54,7 +54,8 @@ public sealed class FindingRuleTests
     private static CollectorOutput Veeam(JsonObject veeam, DateTimeOffset? at = null) =>
         Out("veeam", new JsonObject { ["veeam"] = veeam }, at, host: VeeamHost, target: "10.0.0.30");
 
-    /// <summary>vSphere-Quelle; „hosts“ steht dabei, weil nur Quellen mit Inventar als gelesen gelten (VsphereSources).</summary>
+    /// <summary>vSphere source; "hosts" is included because only sources with inventory count as read
+    /// (VsphereSources).</summary>
     private static CollectorOutput Vsphere(string collector, JsonObject vsphere, DateTimeOffset? at = null,
         string host = "ZZZ QA VC01.example.invalid", string target = "10.0.0.40")
     {
@@ -79,9 +80,9 @@ public sealed class FindingRuleTests
 
     private static CollectorOutput Redfish(JsonObject redfish) => Out("redfish", new JsonObject { ["redfish"] = redfish }, target: "192.0.2.70");
 
-    // ---------- Snapshots und Checkpoints ----------
+    // ---------- Snapshots and checkpoints ----------
 
-    /// <summary>Ein Snapshot je Quelle; alle Quellen laufen über dieselbe Altersregel.</summary>
+    /// <summary>One snapshot per source; all sources go through the same age rule.</summary>
     private static CollectorOutput SnapshotOutput(string source, DateTimeOffset created, DateTimeOffset? at = null)
     {
         var snap = new JsonObject { ["name"] = "ZZZ QA vor Update", ["created"] = Iso(created) };
@@ -117,7 +118,7 @@ public sealed class FindingRuleTests
         Assert.EndsWith("|zzz qa vor update", hit.Key, StringComparison.Ordinal);
         if (source == "rvtools") Assert.Contains("RVTools-Export", hit.Text, StringComparison.Ordinal);
 
-        // Eine Minute jünger: abgerundet 29 Tage.
+        // One minute younger: rounded down to 29 days.
         Assert.Empty(Run(SnapshotOutput(source, At.AddDays(-FindingThresholds.DefaultSnapshotDays).AddMinutes(1))));
     }
 
@@ -134,7 +135,7 @@ public sealed class FindingRuleTests
         var tenDays = SnapshotOutput("vcenter", At.AddDays(-10));
         Assert.Empty(Run(tenDays));
         Assert.Single(RunWith(new FindingThresholds { SnapshotDays = 10 }, SnapshotOutput("vcenter", At.AddDays(-10))));
-        // Höhere Schwelle: der Standard-Treffer entfällt.
+        // Higher threshold: the default hit disappears.
         Assert.Empty(RunWith(new FindingThresholds { SnapshotDays = 40 }, SnapshotOutput("vcenter", At.AddDays(-30))));
     }
 
@@ -148,11 +149,11 @@ public sealed class FindingRuleTests
     [Fact]
     public void Snapshot_RVTools_neben_Live_derselben_Umgebung_kein_Befund()
     {
-        // Export (gleicher Server-Name) mit einem alten Snapshot, den es live nicht mehr gibt.
+        // Export (same server name) with an old snapshot that no longer exists live.
         var export = SnapshotOutput("rvtools", At.AddDays(-60), At.AddDays(-5));
         var live = Vsphere("vcenter", new JsonObject { ["vms"] = new JsonArray(new JsonObject { ["name"] = "ZZZ QA VM01" }) });
         Assert.Empty(Run(live, export));
-        // Gegenprobe: Export allein liefert den Befund.
+        // Counter-check: the export alone yields the finding.
         Assert.Single(Run(SnapshotOutput("rvtools", At.AddDays(-60), At.AddDays(-5))));
     }
 
@@ -162,7 +163,7 @@ public sealed class FindingRuleTests
         var older = SnapshotOutput("rvtools", At.AddDays(-60), At.AddDays(-20));
         var newer = Vsphere("rvtools", new JsonObject { ["vms"] = new JsonArray(new JsonObject { ["name"] = "ZZZ QA VM01" }) }, At);
         Assert.Empty(Run(older, newer));
-        // Gegenprobe: Export einer anderen Umgebung bleibt.
+        // Counter-check: the export of another environment remains.
         var other = Vsphere("rvtools", new JsonObject { ["vms"] = new JsonArray() }, At, host: "ZZZ QA VC02.example.invalid", target: "10.0.0.45");
         Assert.Single(Run(SnapshotOutput("rvtools", At.AddDays(-60), At.AddDays(-20)), other));
     }
@@ -170,7 +171,7 @@ public sealed class FindingRuleTests
     [Fact]
     public void Snapshot_ohne_Inventar_kein_Befund()
     {
-        // Nur Dienstbeschreibung, keine „hosts“: gilt nicht als gelesen.
+        // Only service description, no "hosts": does not count as read.
         var output = SnapshotOutput("vcenter", At.AddDays(-60));
         output.Data["vsphere"]!.AsObject().Remove("hosts");
         Assert.Empty(Run(output));
@@ -189,19 +190,19 @@ public sealed class FindingRuleTests
         var found = Run(Vm("ZZZ QA a|b", "c"), Vm("ZZZ QA a", "b|c"));
         Assert.Equal(2, found.Count);
         Assert.Equal(2, found.Select(f => f.Key).Distinct().Count());
-        // Gegenprobe: dieselbe VM mit demselben Snapshot zweimal ergibt einen Befund.
+        // Counter-check: the same VM with the same snapshot twice yields one finding.
         Assert.Single(Run(Vm("ZZZ QA a|b", "c"), Vm("ZZZ QA a|b", "c")));
     }
 
-    // ---------- USV ----------
+    // ---------- UPS ----------
 
     [Fact]
     public void Usv_Batterietausch_gemeldet_hoch()
     {
         var hit = Assert.Single(Run(Snmp(new JsonObject { ["version"] = "v3", ["ups"] = new JsonObject { ["replaceBattery"] = true } })));
-        Assert.Equal("usv-batterie", hit.Rule);
+        Assert.Equal("ups-battery", hit.Rule);
         Assert.Equal(FindingPriority.High, hit.Priority);
-        Assert.Equal("usv-batterie|zzz qa usv01|tausch", hit.Key);
+        Assert.Equal("ups-battery|zzz qa usv01|tausch", hit.Key);
 
         Assert.Empty(Run(Snmp(new JsonObject { ["version"] = "v3", ["ups"] = new JsonObject { ["replaceBattery"] = false } })));
     }
@@ -216,9 +217,9 @@ public sealed class FindingRuleTests
     [Fact]
     public void Usv_Batteriealter_Standard_vier_Jahre()
     {
-        // 4 × 365,25 = 1461 Tage.
+        // 4 × 365.25 = 1461 days.
         var hit = Assert.Single(Run(UpsAge(1461)));
-        Assert.Equal("usv-batterie|zzz qa usv01|alter", hit.Key);
+        Assert.Equal("ups-battery|zzz qa usv01|age", hit.Key);
         Assert.Equal(FindingPriority.Medium, hit.Priority);
         Assert.Empty(Run(UpsAge(1460)));
     }
@@ -226,7 +227,7 @@ public sealed class FindingRuleTests
     [Fact]
     public void Usv_Batteriealter_Schwelle_des_Laufs_gilt()
     {
-        // 3 × 365,25 = 1095,75: ab 1096 Tagen.
+        // 3 × 365.25 = 1095.75: from 1096 days.
         Assert.Single(Run(UpsAge(1096, runYears: 3)));
         Assert.Empty(Run(UpsAge(1095, runYears: 3)));
     }
@@ -236,13 +237,13 @@ public sealed class FindingRuleTests
     {
         var t = new FindingThresholds { UpsBatteryYears = 6 };
         Assert.Empty(RunWith(t, UpsAge(1461, runYears: 3)));
-        // 6 × 365,25 = 2191,5: ab 2192 Tagen.
+        // 6 × 365.25 = 2191.5: from 2192 days.
         Assert.Single(RunWith(t, UpsAge(2192, runYears: 3)));
         Assert.Empty(RunWith(t, UpsAge(2191, runYears: 3)));
         Assert.Single(RunWith(new FindingThresholds { UpsBatteryYears = 2 }, UpsAge(731)));
     }
 
-    // ---------- Zertifikate ----------
+    // ---------- Certificates ----------
 
     private static CollectorOutput Cert(DateTimeOffset notAfter, string? error = null, string? thumbprint = null, params string[] dnsNames)
     {
@@ -254,10 +255,10 @@ public sealed class FindingRuleTests
     }
 
     [Theory]
-    [InlineData(0, -1, "zertifikat-abgelaufen", FindingPriority.High)]   // eine Minute abgelaufen
-    [InlineData(0, 0, "zertifikat", FindingPriority.Medium)]             // läuft genau jetzt ab
-    [InlineData(31, -1, "zertifikat", FindingPriority.Medium)]           // abgerundet 30 Tage
-    [InlineData(31, 0, null, null)]                                      // 31 Tage: kein Befund
+    [InlineData(0, -1, "certificate-expired", FindingPriority.High)]   // expired one minute ago
+    [InlineData(0, 0, "certificate", FindingPriority.Medium)]             // expires right now
+    [InlineData(31, -1, "certificate", FindingPriority.Medium)]           // rounded down to 30 days
+    [InlineData(31, 0, null, null)]                                      // 31 days: no finding
     public void Zertifikat_Grenzen(int days, int minutes, string? rule, FindingPriority? expected)
     {
         var found = Run(Cert(At.AddDays(days).AddMinutes(minutes)));
@@ -289,7 +290,7 @@ public sealed class FindingRuleTests
         var soon = Assert.Single(Run(Cert(At.AddDays(5)))).Key;
         var expired = Assert.Single(Run(Cert(At.AddDays(-5)))).Key;
         Assert.NotEqual(soon, expired);
-        // Gegenprobe: zwei Stände „läuft bald ab“ mit anderem Datum teilen den Schlüssel.
+        // Counter-check: two "expiring soon" states with different dates share the key.
         Assert.Equal(soon, Assert.Single(Run(Cert(At.AddDays(20)))).Key);
         Assert.Equal(expired, Assert.Single(Run(Cert(At.AddDays(-50)))).Key);
     }
@@ -297,11 +298,11 @@ public sealed class FindingRuleTests
     [Fact]
     public void Zertifikat_Schluessel_aus_Kennung()
     {
-        // Mit Fingerabdruck: nur dieser zählt.
+        // With fingerprint: only that counts.
         var a = Assert.Single(Run(Cert(At.AddDays(5), thumbprint: "AB12CD"))).Key;
-        Assert.Equal("zertifikat|zzz qa srv01.example.invalid|ab12cd", a);
+        Assert.Equal("certificate|zzz qa srv01.example.invalid|ab12cd", a);
         Assert.NotEqual(a, Assert.Single(Run(Cert(At.AddDays(5), thumbprint: "EF34AB"))).Key);
-        // Ohne Fingerabdruck: Reihenfolge der DNS-Namen zählt nicht, die Namen selbst schon.
+        // Without fingerprint: the order of the DNS names does not count, the names themselves do.
         var b = Assert.Single(Run(Cert(At.AddDays(5), null, null, "b.example.invalid", "a.example.invalid"))).Key;
         Assert.Equal(b, Assert.Single(Run(Cert(At.AddDays(9), null, null, "a.example.invalid", "b.example.invalid"))).Key);
         Assert.NotEqual(b, Assert.Single(Run(Cert(At.AddDays(5), null, null, "a.example.invalid"))).Key);
@@ -322,7 +323,7 @@ public sealed class FindingRuleTests
         Assert.Empty(RunWith(new FindingThresholds { CertificateDays = 10 }, Cert(At.AddDays(20))));
     }
 
-    // ---------- Lizenzen und Support ----------
+    // ---------- Licenses and support ----------
 
     private static CollectorOutput VeeamLicense(DateTimeOffset expires, DateTimeOffset? support = null) =>
         Veeam(new JsonObject
@@ -348,7 +349,7 @@ public sealed class FindingRuleTests
 
     [Theory]
     [InlineData("veeam", 0, -1, FindingPriority.High)]
-    [InlineData("veeam", 61, -1, FindingPriority.Medium)]  // abgerundet 60 Tage
+    [InlineData("veeam", 61, -1, FindingPriority.Medium)]  // rounded down to 60 days
     [InlineData("veeam", 61, 0, null)]
     [InlineData("veeam-support", 0, -1, FindingPriority.High)]
     [InlineData("veeam-support", 61, -1, FindingPriority.Medium)]
@@ -376,7 +377,7 @@ public sealed class FindingRuleTests
             return;
         }
         var hit = Assert.Single(found);
-        Assert.Equal(expected == FindingPriority.High ? "lizenz-abgelaufen" : "lizenz", hit.Rule);
+        Assert.Equal(expected == FindingPriority.High ? "license-expired" : "license", hit.Rule);
         Assert.Equal(expected, hit.Priority);
         Assert.EndsWith(source switch
         {
@@ -399,7 +400,7 @@ public sealed class FindingRuleTests
     {
         Assert.Equal(Assert.Single(Run(VeeamLicense(At.AddDays(10)))).Key, Assert.Single(Run(VeeamLicense(At.AddDays(50)))).Key);
         Assert.Equal(Assert.Single(Run(VsphereLicense(At.AddDays(10)))).Key, Assert.Single(Run(VsphereLicense(At.AddDays(50)))).Key);
-        // Gegenprobe: abgelaufen ist ein anderer Schlüssel.
+        // Counter-check: expired is a different key.
         Assert.NotEqual(Assert.Single(Run(VsphereLicense(At.AddDays(10)))).Key, Assert.Single(Run(VsphereLicense(At.AddDays(-10)))).Key);
     }
 
@@ -412,7 +413,7 @@ public sealed class FindingRuleTests
         };
         var two = Run(Vsphere("vcenter", new JsonObject { ["licenses"] = new JsonArray(License("AAAAA"), License("BBBBB")) }));
         Assert.Equal(2, two.Count);
-        // Gegenprobe: dieselbe Lizenz zweimal gemeldet ergibt einen Befund.
+        // Counter-check: the same license reported twice yields one finding.
         Assert.Single(Run(Vsphere("vcenter", new JsonObject { ["licenses"] = new JsonArray(License("AAAAA"), License("AAAAA")) })));
     }
 
@@ -434,7 +435,7 @@ public sealed class FindingRuleTests
         var hit = Assert.Single(Run(ProxmoxSubscription(status)));
         Assert.Equal(FindingPriority.High, hit.Priority);
         Assert.Equal("ZZZ QA PVE01", hit.Subject);
-        Assert.Equal("lizenz-abgelaufen|zzz qa pve01|subscription", hit.Key);
+        Assert.Equal("license-expired|zzz qa pve01|subscription", hit.Key);
     }
 
     [Fact]
@@ -453,9 +454,9 @@ public sealed class FindingRuleTests
         Assert.Single(RunWith(new FindingThresholds { LicenseDays = 120 }, VsphereLicense(At.AddDays(100))));
     }
 
-    // ---------- Freier Platz ----------
+    // ---------- Free space ----------
 
-    /// <summary>Ein Speicherort mit 1000 Byte Größe je Quelle.</summary>
+    /// <summary>One storage location of 1000 bytes size per source.</summary>
     private static CollectorOutput FreeOutput(string source, decimal free, decimal size = 1000) => source switch
     {
         "windows" => Windows(("volumes", new JsonArray(new JsonObject { ["DeviceID"] = "C:", ["FreeSpace"] = free, ["Size"] = size }))),
@@ -483,7 +484,7 @@ public sealed class FindingRuleTests
         _ => throw new ArgumentOutOfRangeException(nameof(source)),
     };
 
-    // Schlüssel aus der technischen Kennung; „\“ im Pfad wird als „\\“ maskiert.
+    // Key from the technical identifier; "\" in the path is escaped as "\\".
     [Theory]
     [InlineData("windows", "frei|zzz qa srv01.example.invalid|c:", DocumentBuilder.Chapters.Windows)]
     [InlineData("linux", "frei|zzz qa lnx01.example.invalid|/var", DocumentBuilder.Chapters.Linux)]
@@ -523,7 +524,7 @@ public sealed class FindingRuleTests
         var found = Run(Esxi("ZZZ QA ESX01.example.invalid", "10.0.0.41"), Esxi("ZZZ QA ESX02.example.invalid", "10.0.0.42"));
         Assert.Equal(2, found.Count);
         Assert.Equal(new[] { "ZZZ QA ESX01.example.invalid", "ZZZ QA ESX02.example.invalid" }, found.Select(f => f.Subject).Order(StringComparer.Ordinal).ToArray());
-        // Gegenprobe: derselbe Host doppelt ergibt einen Befund.
+        // Counter-check: the same host twice yields one finding.
         Assert.Single(Run(Esxi("ZZZ QA ESX01.example.invalid", "10.0.0.41"), Esxi("ZZZ QA ESX01.example.invalid", "10.0.0.41")));
     }
 
@@ -624,7 +625,7 @@ public sealed class FindingRuleTests
         var cpu = Assert.Single(Run(Redfish(RedfishData(cpuHealth: "Critical")))).Key;
         var cpuAndPsu = Assert.Single(Run(Redfish(RedfishData(cpuHealth: "Critical", psuHealth: "Warning")))).Key;
         Assert.NotEqual(cpu, cpuAndPsu);
-        // Gegenprobe: dieselbe Störung im nächsten Lauf, derselbe Schlüssel.
+        // Counter-check: same fault in the next run, same key.
         Assert.Equal(cpu, Assert.Single(Run(Redfish(RedfishData(cpuHealth: "Critical")))).Key);
     }
 
@@ -638,7 +639,7 @@ public sealed class FindingRuleTests
     public void Hardware_Redfish_nur_eigenes_Gehaeuse()
     {
         Assert.Single(Run(Redfish(RedfishData(psuHealth: "Warning"))));
-        // Netzteil eines fremden Gehäuses zählt nicht für dieses System.
+        // A power supply of a foreign chassis does not count for this system.
         Assert.Empty(Run(Redfish(RedfishData(psuHealth: "Warning", chassisId: "2"))));
     }
 
@@ -656,7 +657,7 @@ public sealed class FindingRuleTests
         Assert.Empty(Run(Linux(Raid(false))));
     }
 
-    // ---------- Veeam-Jobs und Konfigurationssicherung ----------
+    // ---------- Veeam jobs and configuration backup ----------
 
     private static CollectorOutput VeeamJob(string result, bool enabled = true) => Veeam(new JsonObject
     {
@@ -667,7 +668,7 @@ public sealed class FindingRuleTests
     [InlineData("Failed", true, FindingPriority.High)]
     [InlineData("Warning", true, FindingPriority.Low)]
     [InlineData("Success", true, null)]
-    [InlineData("Failed", false, null)]   // abgeschalteter Job
+    [InlineData("Failed", false, null)]   // disabled job
     public void Veeam_Job(string result, bool enabled, FindingPriority? expected)
     {
         var found = Run(VeeamJob(result, enabled));
@@ -677,7 +678,7 @@ public sealed class FindingRuleTests
             return;
         }
         var hit = Assert.Single(found);
-        var rule = expected == FindingPriority.High ? "veeam-job-fehler" : "veeam-job-warnung";
+        var rule = expected == FindingPriority.High ? "veeam-job-error" : "veeam-job-warning";
         Assert.Equal(rule, hit.Rule);
         Assert.Equal(expected, hit.Priority);
         Assert.Equal(rule + "|zzz qa vbr01.example.invalid|zzz qa fileserver", hit.Key);
@@ -690,7 +691,7 @@ public sealed class FindingRuleTests
         var warning = Assert.Single(Run(VeeamJob("Warning"))).Key;
         var failed = Assert.Single(Run(VeeamJob("Failed"))).Key;
         Assert.NotEqual(warning, failed);
-        // Gegenprobe: wieder Warnung, derselbe Schlüssel wie vorher.
+        // Counter-check: warning again, same key as before.
         Assert.Equal(warning, Assert.Single(Run(VeeamJob("Warning"))).Key);
     }
 
@@ -703,7 +704,7 @@ public sealed class FindingRuleTests
     public void Veeam_Konfigurationssicherung_ab_sieben_Tagen()
     {
         var hit = Assert.Single(Run(ConfigBackup(At.AddDays(-7))));
-        Assert.Equal("veeam-konfiguration", hit.Rule);
+        Assert.Equal("veeam-configuration", hit.Rule);
         Assert.Equal(FindingPriority.Medium, hit.Priority);
         Assert.Empty(Run(ConfigBackup(At.AddDays(-7).AddMinutes(1))));
     }
@@ -736,10 +737,10 @@ public sealed class FindingRuleTests
     public void Ad_Replikation_fehlerhaft_hoch()
     {
         var hit = Assert.Single(Run(Replication(8524)));
-        Assert.Equal("ad-replikation", hit.Rule);
+        Assert.Equal("ad-replication", hit.Rule);
         Assert.Equal(FindingPriority.High, hit.Priority);
-        // Quelle und Namenskontext stehen in einem Schlüsselteil: der Trenner dazwischen ist maskiert.
-        Assert.Equal(@"ad-replikation|zzz qa dc01.example.invalid|zzz qa dc02\|dc=example,dc=invalid", hit.Key);
+        // Source and naming context are in one key part: the separator between them is escaped.
+        Assert.Equal(@"ad-replication|zzz qa dc01.example.invalid|zzz qa dc02\|dc=example,dc=invalid", hit.Key);
         Assert.Contains("8524", hit.Text, StringComparison.Ordinal);
         Assert.Equal(DocumentBuilder.Chapters.ActiveDirectory, hit.Chapter);
 
@@ -768,7 +769,7 @@ public sealed class FindingRuleTests
         Assert.Empty(RunWith(new FindingThresholds { KrbtgtDays = 365 }, Krbtgt(At.AddDays(-200))));
     }
 
-    // ---------- Unsichere Protokolle ----------
+    // ---------- Insecure protocols ----------
 
     [Fact]
     public void Smb1_eingeschaltet_hoch()
@@ -839,7 +840,7 @@ public sealed class FindingRuleTests
         Assert.Equal(DocumentBuilder.Chapters.Ups, Assert.Single(Run(UpsAge(2000, cls: "ups"))).Chapter);
     }
 
-    // ---------- Updates und Virenschutz ----------
+    // ---------- Updates and antivirus ----------
 
     private static CollectorOutput Hotfixes(DateTimeOffset newest) => Windows(("hotfixes", new JsonArray(
         new JsonObject { ["HotFixID"] = "KB0000001", ["InstalledOn"] = Iso(newest.AddDays(-300)) },
@@ -851,7 +852,7 @@ public sealed class FindingRuleTests
         var hit = Assert.Single(Run(Hotfixes(At.AddDays(-60))));
         Assert.Equal("updates|zzz qa srv01.example.invalid|windows", hit.Key);
         Assert.Equal(FindingPriority.Medium, hit.Priority);
-        // Das neueste zählt, nicht das älteste.
+        // The newest counts, not the oldest.
         Assert.Empty(Run(Hotfixes(At.AddDays(-60).AddMinutes(1))));
     }
 
@@ -869,7 +870,7 @@ public sealed class FindingRuleTests
         Assert.Empty(RunWith(new FindingThresholds { HotfixDays = 90 }, Hotfixes(At.AddDays(-80))));
     }
 
-    /// <summary>Defender-Daten; <paramref name="otherProduct"/> steht als weiterer Eintrag im Sicherheitscenter.</summary>
+    /// <summary>Defender data; <paramref name="otherProduct"/> is a further entry in the security center.</summary>
     private static CollectorOutput Defender(DateTimeOffset signatures, bool enabled = true, string? otherProduct = null)
     {
         var av = new JsonObject
@@ -918,13 +919,13 @@ public sealed class FindingRuleTests
     public void Linux_Sicherheitsupdates_mittel()
     {
         var hit = Assert.Single(Run(LinuxUpdates(true, false, true)));
-        Assert.Equal("linux-updates|zzz qa lnx01.example.invalid|sicherheit", hit.Key);
+        Assert.Equal("linux-updates|zzz qa lnx01.example.invalid|security", hit.Key);
         Assert.Equal(FindingPriority.Medium, hit.Priority);
         Assert.Contains("2 Sicherheitsupdates", hit.Text, StringComparison.Ordinal);
         Assert.Empty(Run(LinuxUpdates(false, false)));
     }
 
-    // ---------- Status, Sortierung, Schlüssel ----------
+    // ---------- Status, sorting, keys ----------
 
     [Theory]
     [InlineData(CollectStatus.Failed, false)]
@@ -944,10 +945,10 @@ public sealed class FindingRuleTests
     {
         var found = Run(VeeamJob("Warning"), Krbtgt(At.AddDays(-400)), Windows(("smbServer", new JsonObject { ["EnableSMB1Protocol"] = true })));
         Assert.Equal(new[] { FindingPriority.High, FindingPriority.Medium, FindingPriority.Low }, found.Select(f => f.Priority).ToArray());
-        Assert.Equal(new[] { "smb1", "krbtgt", "veeam-job-warnung" }, found.Select(f => f.Rule).ToArray());
+        Assert.Equal(new[] { "smb1", "krbtgt", "veeam-job-warning" }, found.Select(f => f.Rule).ToArray());
     }
 
-    /// <summary>Gemischter Lauf mit Befunden vieler Regeln; alle Zeiten relativ zu <paramref name="at"/>.</summary>
+    /// <summary>Mixed run with findings from many rules; all times relative to <paramref name="at"/>.</summary>
     private static CollectorOutput[] MixedRun(DateTimeOffset at) =>
     [
         SnapshotOutput("vcenter", at.AddDays(-45), at),
@@ -975,7 +976,7 @@ public sealed class FindingRuleTests
         Assert.All(first, k => Assert.Equal(k.ToLowerInvariant(), k));
         Assert.Equal(first, Run(MixedRun(At)).Select(f => f.Key).ToList());
 
-        // Späterer Lauf mit denselben Verhältnissen: dieselben Schlüssel, obwohl Texte (Tage, Daten) sich ändern dürfen.
+        // Later run with the same conditions: same keys, although texts (days, dates) may change.
         var later = Run(MixedRun(At.AddDays(10))).Select(f => f.Key).Order(StringComparer.Ordinal).ToList();
         Assert.Equal(first.Order(StringComparer.Ordinal).ToList(), later);
     }

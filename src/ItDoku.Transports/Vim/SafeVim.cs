@@ -7,21 +7,21 @@ using ItDoku.Transports.Http;
 
 namespace ItDoku.Transports.Vim;
 
-/// <summary>Verweis auf ein vSphere-Objekt (Managed Object Reference), z. B. HostSystem/host-12.</summary>
+/// <summary>Reference to a vSphere object (Managed Object Reference), e.g. HostSystem/host-12.</summary>
 public sealed record VimRef(string Type, string Value);
 
-/// <summary>Ein gelesenes Objekt: Eigenschaften nach Pfad; fehlende Pfade (z. B. ohne Recht) nur als Name.</summary>
+/// <summary>A read object: properties by path; missing paths (e.g. without permission) only as name.</summary>
 public sealed record VimObject(VimRef Ref, IReadOnlyDictionary<string, XElement> Properties, IReadOnlyList<string> Missing);
 
 /// <summary>
-/// vSphere-Webdienst (SOAP, /sdk) für vCenter und ESXi, eine Instanz je Ziel und Zugangsprofil.
-/// Jede SOAP-Anfrage ist ein POST an denselben Pfad; deshalb baut diese Klasse alle Anfragen selbst aus einer festen
-/// Liste nur lesender Methoden, und eine zweite Prüfung im Handler liest vor dem Senden den Methodennamen aus dem Rumpf.
-/// Keine Ansichten (CreateContainerView) und keine Filter (CreateFilter), weil das Objekte auf dem Server anlegt:
-/// Gelesen wird mit einer Traversierung ab dem Root-Ordner. Eigenschaften, in denen Kennwörter stehen können
-/// (extraConfig mit guestinfo.*, vApp-Eigenschaften), werden nie angefragt.
-/// Verbindungsaufbau wie <see cref="SafeHttp"/>: Zielbereich-Prüfung, kein Proxy, keine Weiterleitungen, TLS ohne
-/// Nachladen; selbstsignierte Zertifikate werden akzeptiert und mit Fingerabdruck protokolliert.
+/// vSphere web service (SOAP, /sdk) for vCenter and ESXi, one instance per target and credential profile.
+/// Every SOAP request is a POST to the same path; therefore this class builds all requests itself from a fixed list of
+/// read-only methods, and a second check in the handler reads the method name from the body before sending.
+/// No views (CreateContainerView) and no filters (CreateFilter), because that creates objects on the server: reading is done
+/// with a traversal starting at the root folder. Properties that can contain passwords (extraConfig with guestinfo.*, vApp
+/// properties) are never requested.
+/// Connection setup as in <see cref="SafeHttp"/>: target range check, no proxy, no redirects, TLS without downloading;
+/// self-signed certificates are accepted and logged with fingerprint.
 /// </summary>
 public sealed class SafeVim : IDisposable
 {
@@ -29,7 +29,7 @@ public sealed class SafeVim : IDisposable
     private static readonly XNamespace Soap = "http://schemas.xmlsoap.org/soap/envelope/";
     private static readonly XNamespace Xsi = "http://www.w3.org/2001/XMLSchema-instance";
 
-    /// <summary>Die einzigen Methoden, die je gesendet werden.</summary>
+    /// <summary>The only methods that are ever sent.</summary>
     internal static readonly HashSet<string> AllowedMethods = new(StringComparer.Ordinal)
     {
         "RetrieveServiceContent", "Login", "Logout",
@@ -37,19 +37,21 @@ public sealed class SafeVim : IDisposable
     };
 
     /// <summary>
-    /// Nie anfragen: extraConfig (guestinfo.* trägt oft Kennwörter von Bereitstellungswerkzeugen), vApp-Eigenschaften
-    /// (OVF-Kennwörter), die erweiterten Einstellungen von vCenter (OptionManager.setting: SMTP, SNMP-Community) und
-    /// Hosts (config.option, advancedOption) und die ganzen Objekte darüber, die das enthalten.
+    /// Never request: extraConfig (guestinfo.* often carries passwords of provisioning tools), vApp properties (OVF passwords),
+    /// the advanced settings of vCenter (OptionManager.setting: SMTP, SNMP community) and hosts (config.option, advancedOption)
+    /// and the whole objects above them that contain these.
     /// </summary>
     internal static readonly string[] BlockedPaths =
         ["config.extraConfig", "config.vAppConfig", "vAppConfig", "setting", "config.option", "configManager.advancedOption"];
 
-    /// <summary>Objekte je Seite; danach folgt ContinueRetrievePropertiesEx. Nur die Aufnahme der Testdaten setzt sie kleiner.</summary>
+    /// <summary>Objects per page; then ContinueRetrievePropertiesEx follows. Only the recording of the test data sets it
+    /// smaller.</summary>
     internal static int PageSize { get; set; } = 100;
-    /// <summary>Schutz vor Endlosschleifen und übergroßen Umgebungen (RVTools-Größenordnung: einige Tausend VMs).</summary>
+    /// <summary>Protection against endless loops and oversized environments (RVTools order of magnitude: a few thousand
+    /// VMs).</summary>
     public const int MaxObjects = 20000;
     public const int MaxPages = 400;
-    /// <summary>Obergrenze der Antworten einer Abfrage zusammen (ein fremder Dienst könnte die Seitengröße ignorieren).</summary>
+    /// <summary>Limit for all responses of one query together (a foreign service could ignore the page size).</summary>
     public const long MaxBytesPerQuery = 512L * 1024 * 1024;
 
     private const string SdkPath = "/sdk";
@@ -68,14 +70,15 @@ public sealed class SafeVim : IDisposable
     private readonly TlsCertificateStore _certificates;
 
     /// <param name="deviceAccounts">
-    /// Ziel mit eigenen Konten (ESXi direkt): Eine abgelehnte Anmeldung sperrt das Profil nicht für den Lauf, sondern
-    /// gilt nur für dieses Ziel (<see cref="AuthErrors.RejectedHere"/>), wie bei BMCs.
+    /// Target with its own accounts (ESXi directly): a rejected logon does not disable the profile for the run but applies only
+    /// to this target (<see cref="AuthErrors.RejectedHere"/>), as with BMCs.
     /// </param>
     public SafeVim(TransportSettings settings, string host, CredentialProfile? credential = null, bool deviceAccounts = false, int port = 443)
     {
         AuthErrors.EnsureUsable(credential);
         if (credential is not null && !settings.TlsCertificates.Enforced)
-            throw new ReadOnlyViolationException("Zugangsdaten nur mit geprüftem TLS-Zertifikat (nicht mit den Einstellungen der Gerätesuche)");
+            throw new ReadOnlyViolationException(Tr("Credentials only with a verified TLS certificate (not with the discovery "
+                                                    + "settings)"));
         _credential = credential;
         _deviceAccounts = deviceAccounts;
         _target = host;
@@ -96,14 +99,15 @@ public sealed class SafeVim : IDisposable
     public VimRef? RootFolder { get; private set; }
     public VimRef? LicenseManager { get; private set; }
 
-    /// <summary>Eine Grenze (Objekte oder Seiten) wurde erreicht: Das Ergebnis ist unvollständig.</summary>
+    /// <summary>A limit (objects or pages) was reached: the result is incomplete.</summary>
     public bool Truncated { get; private set; }
 
-    /// <summary>Dienstbeschreibung ohne Anmeldung (Produkt, Version, vCenter oder ESXi). Auch für die Erkennung.</summary>
+    /// <summary>Service description without logon (product, version, vCenter or ESXi). Also for detection.</summary>
     public async Task<XElement> ConnectAsync(CancellationToken ct)
     {
         var content = await CallAsync("RetrieveServiceContent", [Ref("_this", new VimRef("ServiceInstance", "ServiceInstance"))], ct).ConfigureAwait(false);
-        About = content.Element(Vim + "about") ?? throw new IOException($"{_target}: Antwort ohne Dienstbeschreibung (kein vSphere?)");
+        About = content.Element(Vim + "about") ?? throw new IOException(Tr($"{_target}: response without a service description (not "
+                                                                         + $"vSphere?)"));
         RootFolder = ReadRef(content.Element(Vim + "rootFolder"));
         _propertyCollector = ReadRef(content.Element(Vim + "propertyCollector"));
         _sessionManager = ReadRef(content.Element(Vim + "sessionManager"));
@@ -114,20 +118,21 @@ public sealed class SafeVim : IDisposable
     }
 
     /// <summary>
-    /// Anmeldung mit Benutzer und Kennwort. Das Kennwort steht nur im Rumpf dieser einen Anfrage (über HTTPS an das
-    /// Ziel). Abgelehnt: <see cref="AuthenticationFailedException"/> (bei Geräte-Konten nur für dieses Ziel).
+    /// Logon with user and password. The password appears only in the body of this one request (via HTTPS to the target).
+    /// Rejected: <see cref="AuthenticationFailedException"/> (with device accounts only for this target).
     /// </summary>
-    /// <param name="credentialVerified">Profil hat sich in diesem Lauf schon angemeldet: Ablehnung sperrt dann nicht selbst.</param>
+    /// <param name="credentialVerified">Profile has already logged on in this run: a rejection then does not disable by
+    /// itself.</param>
     public async Task LoginAsync(bool credentialVerified, CancellationToken ct)
     {
-        var credential = _credential ?? throw new InvalidOperationException("Anmeldung ohne Profil");
-        if (_sessionManager is null) throw new InvalidOperationException("Erst ConnectAsync");
+        var credential = _credential ?? throw new InvalidOperationException(Tr("Logon without a profile"));
+        if (_sessionManager is null) throw new InvalidOperationException(Tr("Call ConnectAsync first"));
         AuthErrors.EnsureUsable(credential);
         var password = credential.RevealSecret();
-        // Ein in XML verbotenes Zeichen im Kennwort ließe das Senden scheitern, und die Meldung nennte das Zeichen
-        // (sie landet im Bericht): vorher neutral ablehnen.
+        // A character forbidden in XML in the password would make sending fail, and the message would name the character (it
+        // ends up in the report): reject neutrally beforehand.
         if (password.Any(c => !XmlConvert.IsXmlChar(c) && !char.IsSurrogate(c)))
-            throw new IOException($"{_target}: Das Kennwort des Profils enthält ein Zeichen, das nicht gesendet werden kann");
+            throw new IOException(Tr($"{_target}: the profile's password contains a character that cannot be sent"));
         try
         {
             await CallAsync("Login",
@@ -144,16 +149,16 @@ public sealed class SafeVim : IDisposable
         }
         catch (VimFaultException f) when (f.Fault is "NoPermission" or "NoPermissionFault")
         {
-            // ESXi: Das Konto hat an diesem Host keine Rolle; an anderen Hosts kann es eine haben.
+            // ESXi: the account has no role on this host; it can have one on other hosts.
             if (_deviceAccounts) throw AuthErrors.RejectedHere(_target, "vSphere");
             throw AuthErrors.Denied(_target, "vSphere");
         }
-        // Ab hier gibt es eine Sitzung auf dem Server: Abmelden auch, wenn das Cookie fehlt (dann ohne Wirkung).
+        // From here on there is a session on the server: log off even if the cookie is missing (then without effect).
         _loggedIn = true;
-        if (_cookie is null) throw new IOException($"{_target}: Anmeldung ohne Sitzungs-Cookie");
+        if (_cookie is null) throw new IOException(Tr($"{_target}: logon without a session cookie"));
     }
 
-    /// <summary>Abmelden, damit keine Sitzung zurückbleibt (vCenter begrenzt Sitzungen). Fehler hier sind egal.</summary>
+    /// <summary>Log off so that no session is left behind (vCenter limits sessions). Errors here do not matter.</summary>
     public async Task LogoutAsync(CancellationToken ct)
     {
         if (!_loggedIn || _sessionManager is null) return;
@@ -164,18 +169,18 @@ public sealed class SafeVim : IDisposable
         }
         catch (Exception ex) when (ex is not (OutOfMemoryException or StackOverflowException))
         {
-            // Die Sitzung läuft auf dem Server ohnehin ab; ein Fehler hier darf den eigentlichen Fehler nicht verdecken.
+            // The session expires on the server anyway; an error here must not hide the actual error.
         }
         _cookie = null;
     }
 
     /// <summary>
-    /// Liest die angegebenen Eigenschaften aller Objekte der genannten Typen, die vom Root-Ordner aus erreichbar sind
-    /// (Rechenzentren, Ordner, Cluster, Hosts, VMs, Datastores, Netzwerke). Seitenweise, mit Obergrenzen.
+    /// Reads the given properties of all objects of the named types reachable from the root folder (data centers, folders,
+    /// clusters, hosts, VMs, datastores, networks). Page by page, with limits.
     /// </summary>
     public async Task<IReadOnlyList<VimObject>> RetrieveInventoryAsync(IReadOnlyDictionary<string, string[]> pathsByType, CancellationToken ct)
     {
-        var root = RootFolder ?? throw new InvalidOperationException("Erst ConnectAsync");
+        var root = RootFolder ?? throw new InvalidOperationException(Tr("Call ConnectAsync first"));
         var objectSet = new XElement(Vim + "objectSet",
             Ref("obj", root),
             new XElement(Vim + "skip", "false"),
@@ -183,7 +188,7 @@ public sealed class SafeVim : IDisposable
         return await RetrieveAsync(pathsByType, objectSet, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Eigenschaften eines einzelnen Objekts (z. B. LicenseManager); null, wenn es nicht geliefert wird.</summary>
+    /// <summary>Properties of a single object (e.g. LicenseManager); null if it is not delivered.</summary>
     public async Task<VimObject?> RetrieveObjectAsync(VimRef obj, string[] paths, CancellationToken ct)
     {
         var objectSet = new XElement(Vim + "objectSet", Ref("obj", obj), new XElement(Vim + "skip", "false"));
@@ -193,9 +198,9 @@ public sealed class SafeVim : IDisposable
 
     private async Task<IReadOnlyList<VimObject>> RetrieveAsync(IReadOnlyDictionary<string, string[]> pathsByType, XElement objectSet, CancellationToken ct)
     {
-        var collector = _propertyCollector ?? throw new InvalidOperationException("Erst ConnectAsync");
+        var collector = _propertyCollector ?? throw new InvalidOperationException(Tr("Call ConnectAsync first"));
         foreach (var path in pathsByType.Values.SelectMany(p => p))
-            if (IsBlocked(path)) throw new ReadOnlyViolationException($"Eigenschaft '{path}' wird nicht gelesen (kann Kennwörter enthalten)");
+            if (IsBlocked(path)) throw new ReadOnlyViolationException(Tr($"Property '{path}' is not read (may contain passwords)"));
 
         var spec = new XElement(Vim + "specSet",
             pathsByType.Select(kv => new XElement(Vim + "propSet",
@@ -226,7 +231,7 @@ public sealed class SafeVim : IDisposable
                 catch (Exception ex) when (ex is IOException or HttpRequestException or XmlException
                                                || ex is OperationCanceledException && !ct.IsCancellationRequested)
                 {
-                    // Das Gelesene bleibt; die offene Abfrage endet spätestens mit dem Abmelden.
+                    // What was read is kept; the open query ends at the latest with the logoff.
                 }
                 return result;
             }
@@ -236,8 +241,8 @@ public sealed class SafeVim : IDisposable
     }
 
     /// <summary>
-    /// Gesperrt sind der Pfad selbst, alles darunter (auch mit Schlüssel wie <c>config.extraConfig["guestinfo.x"]</c>)
-    /// und jeder übergeordnete Pfad (<c>config</c> enthielte ihn mit). Groß/klein egal, damit keine Schreibweise durchrutscht.
+    /// Blocked are the path itself, everything below it (also with a key such as <c>config.extraConfig["guestinfo.x"]</c>) and
+    /// every parent path (<c>config</c> would contain it). Case-insensitive so that no spelling slips through.
     /// </summary>
     internal static bool IsBlocked(string path) =>
         BlockedPaths.Any(b => path.Equals(b, StringComparison.OrdinalIgnoreCase)
@@ -245,7 +250,7 @@ public sealed class SafeVim : IDisposable
                               || path.StartsWith(b + "[", StringComparison.OrdinalIgnoreCase)
                               || b.StartsWith(path + ".", StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Standard-Traversierung (wie RVTools/govc): Ordner, Rechenzentren, Cluster und Hosts, vApps.</summary>
+    /// <summary>Standard traversal (as in RVTools/govc): folders, data centers, clusters and hosts, vApps.</summary>
     private static IEnumerable<XElement> InventoryTraversal()
     {
         XElement Traversal(string name, string type, string path, params string[] next) =>
@@ -284,7 +289,7 @@ public sealed class SafeVim : IDisposable
 
     private async Task<XElement> CallAsync(string method, IEnumerable<XElement> args, CancellationToken ct)
     {
-        if (!AllowedMethods.Contains(method)) throw new ReadOnlyViolationException($"SOAP-Methode '{method}' ist nicht freigegeben");
+        if (!AllowedMethods.Contains(method)) throw new ReadOnlyViolationException(Tr($"SOAP method '{method}' is not permitted"));
         var envelope = new XDocument(new XElement(Soap + "Envelope",
             new XAttribute(XNamespace.Xmlns + "soapenv", Soap), new XAttribute(XNamespace.Xmlns + "vim25", Vim), new XAttribute(XNamespace.Xmlns + "xsi", Xsi),
             new XElement(Soap + "Body", new XElement(Vim + method, args))));
@@ -306,28 +311,29 @@ public sealed class SafeVim : IDisposable
         }
         catch (HttpRequestException ex) when (SafeHttp.FirstScopeViolation(ex) is { } scope)
         {
-            // Wie bei SafeHttp: Der Runner soll den Verstoß gegen den Zielbereich als solchen erkennen.
+            // As in SafeHttp: the runner should recognize the target range violation as such.
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(scope).Throw();
             throw;
         }
         using var response = sent;
-        // Die Antwort ist schon gepuffert (SendAsync liest sie ganz): ContentLength ist auch ohne Kopfzeile die echte Länge.
+        // The response is already buffered (SendAsync reads it completely): ContentLength is the real length even without the
+        // header.
         _lastResponseBytes = response.Content.Headers.ContentLength ?? 0;
-        // Das Sitzungs-Cookie aus jeder Antwort übernehmen, die eins setzt (vcsim setzt es beim Login, ein echtes
-        // vCenter womöglich schon bei RetrieveServiceContent). Es geht nur an dieselbe /sdk-Adresse zurück.
+        // Take the session cookie from every response that sets one (vcsim sets it at login, a real vCenter possibly already
+        // at RetrieveServiceContent). It only goes back to the same /sdk address.
         if (response.IsSuccessStatusCode && SessionCookie(response) is { } cookie) _cookie = cookie;
         var body = await ReadBodyAsync(response, ct).ConfigureAwait(false);
         if (body?.Element(Soap + "Fault") is { } fault) throw VimFaultException.From(_target, method, fault);
         if (!response.IsSuccessStatusCode || body is null)
-            throw new IOException($"{_target}: {method} lieferte HTTP {(int)response.StatusCode}");
-        var reply = body.Element(Vim + method + "Response") ?? throw new IOException($"{_target}: unerwartete Antwort auf {method}");
+            throw new IOException(Tr($"{_target}: {method} returned HTTP {(int)response.StatusCode}"));
+        var reply = body.Element(Vim + method + "Response") ?? throw new IOException(Tr($"{_target}: unexpected response to {method}"));
         return reply.Element(Vim + "returnval") ?? reply;
     }
 
     private static string? SessionCookie(HttpResponseMessage response)
     {
         if (!response.Headers.TryGetValues("Set-Cookie", out var values)) return null;
-        // Nur der Sitzungswert selbst (vmware_soap_session="…"), ohne Pfad- und Ablaufangaben.
+        // Only the session value itself (vmware_soap_session="…"), without path and expiry details.
         return values.Select(v => v.Split(';')[0].Trim()).FirstOrDefault(v => v.StartsWith("vmware_soap_session=", StringComparison.Ordinal));
     }
 
@@ -336,7 +342,7 @@ public sealed class SafeVim : IDisposable
         await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         var settings = new XmlReaderSettings
         {
-            // Keine DTD und keine externen Verweise (XXE, Entity-Bomben); die Größe begrenzt schon der HttpClient.
+            // No DTD and no external references (XXE, entity bombs); the size is already limited by the HttpClient.
             DtdProcessing = DtdProcessing.Prohibit,
             XmlResolver = null,
             IgnoreComments = true,
@@ -357,7 +363,8 @@ public sealed class SafeVim : IDisposable
     public void Dispose() => _client.Dispose();
 }
 
-/// <summary>SOAP-Fehler des vSphere-Dienstes; <see cref="Fault"/> ist der Fehlertyp (z. B. InvalidLogin, NoPermission).</summary>
+/// <summary>SOAP fault of the vSphere service; <see cref="Fault"/> is the fault type (e.g. InvalidLogin,
+/// NoPermission).</summary>
 public sealed class VimFaultException(string message, string fault) : IOException(message)
 {
     public string Fault { get; } = fault;
@@ -369,28 +376,29 @@ public sealed class VimFaultException(string message, string fault) : IOExceptio
                    ?? detail?.Name.LocalName ?? "";
         var text = fault.Element("faultstring")?.Value ?? "";
         text = TextLimit.Shorten(text, 300);
-        return new VimFaultException($"{target}: {method} abgelehnt ({(type.Length > 0 ? type + ": " : "")}{text})", type);
+        return new VimFaultException(Tr($"{target}: {method} rejected ({(type.Length > 0 ? type + ": " : "")}{text})"), type);
     }
 }
 
 /// <summary>
-/// Zweite, unabhängige Sperre vor dem Netz: nur POST an /sdk über HTTPS, nur freigegebene Methoden (aus dem Rumpf
-/// gelesen), keine gesperrten Eigenschaften, kein „alle Eigenschaften“. Audit-Eintrag je Aufruf mit Methodenname.
+/// Second, independent block in front of the network: only POST to /sdk over HTTPS, only allowed methods (read from the body),
+/// no blocked properties, no "all properties". Audit entry per call with method name.
 /// </summary>
-/// <param name="certificatesChecked">false nur für die Gerätesuche: dann allein RetrieveServiceContent (ohne Anmeldung, ohne Cookie).</param>
+/// <param name="certificatesChecked">false only for device discovery: then only RetrieveServiceContent (without logon, without
+/// cookie).</param>
 internal sealed class VimGuardHandler(IAuditSink audit, bool certificatesChecked = true) : DelegatingHandler
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
-        var uri = request.RequestUri ?? throw new InvalidOperationException("Anfrage ohne Ziel");
+        var uri = request.RequestUri ?? throw new InvalidOperationException(Tr("Request without a target"));
         var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         var (method, reason) = Check(request.Method, uri, body);
         if (reason is null && !certificatesChecked && (method != "RetrieveServiceContent" || request.Headers.Contains("Cookie")))
-            reason = "vSphere: ohne geprüftes TLS-Zertifikat (Gerätesuche) nur RetrieveServiceContent";
+            reason = Tr("vSphere: without a verified TLS certificate (device discovery) only RetrieveServiceContent");
         var operation = $"SOAP {method ?? "?"}";
         if (reason is not null)
         {
-            audit.Record(uri.Host, "SOAP", operation, "blockiert", reason);
+            audit.Record(uri.Host, "SOAP", operation, Tr("blocked"), reason);
             throw new ReadOnlyViolationException(reason);
         }
         request.Version = HttpVersion.Version11;
@@ -403,22 +411,22 @@ internal sealed class VimGuardHandler(IAuditSink audit, bool certificatesChecked
         }
         catch (Exception ex)
         {
-            audit.Record(uri.Host, "SOAP", operation, "Fehler", ex.Innermost().GetType().Name);
+            audit.Record(uri.Host, "SOAP", operation, Tr("Error"), ex.Innermost().GetType().Name);
             throw;
         }
     }
 
     internal static (string? Method, string? Reason) Check(HttpMethod method, Uri uri, string body)
     {
-        if (method != HttpMethod.Post) return (null, "vSphere: nur POST an den Webdienst");
-        if (uri.Scheme != Uri.UriSchemeHttps) return (null, "vSphere: nur über HTTPS (die Anmeldung enthält das Kennwort)");
-        if (!string.Equals(uri.AbsolutePath, "/sdk", StringComparison.Ordinal) || uri.Query.Length > 0) return (null, "vSphere: nur der Pfad /sdk");
+        if (method != HttpMethod.Post) return (null, Tr("vSphere: only POST to the web service"));
+        if (uri.Scheme != Uri.UriSchemeHttps) return (null, Tr("vSphere: only over HTTPS (the logon contains the password)"));
+        if (!string.Equals(uri.AbsolutePath, "/sdk", StringComparison.Ordinal) || uri.Query.Length > 0) return (null, Tr("vSphere: only the path /sdk"));
         XElement? call;
         try
         {
             using var reader = XmlReader.Create(new StringReader(body), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
             var doc = XDocument.Load(reader);
-            // Streng: Umschlag mit genau einem Body und sonst nichts (kein Header, kein zweiter Body), darin genau ein Aufruf.
+            // Strict: envelope with exactly one Body and nothing else (no Header, no second Body), containing exactly one call.
             XNamespace soap = "http://schemas.xmlsoap.org/soap/envelope/";
             var parts = doc.Root?.Name == soap + "Envelope" ? doc.Root.Elements().ToList() : [];
             var calls = parts.Count == 1 && parts[0].Name == soap + "Body" ? parts[0].Elements().ToList() : [];
@@ -428,13 +436,13 @@ internal sealed class VimGuardHandler(IAuditSink audit, bool certificatesChecked
         {
             call = null;
         }
-        if (call is null) return (null, "vSphere: Anfrage nicht lesbar oder mit mehreren Aufrufen");
+        if (call is null) return (null, Tr("vSphere: request not readable or containing several calls"));
         var name = call.Name.LocalName;
-        if (call.Name.Namespace != SafeVim.Vim || !SafeVim.AllowedMethods.Contains(name)) return (name, $"vSphere: Methode '{name}' ist nicht freigegeben");
-        // Nach dem lokalen Namen, gleich in welchem Namensraum: Ein Server, der Namensräume locker liest, sähe sie sonst.
-        if (call.Descendants().Any(a => a.Name.LocalName == "all" && a.Value.Trim() != "false")) return (name, "vSphere: „alle Eigenschaften“ ist nicht erlaubt");
+        if (call.Name.Namespace != SafeVim.Vim || !SafeVim.AllowedMethods.Contains(name)) return (name, Tr($"vSphere: method '{name}' is not permitted"));
+        // By local name, in whatever namespace: a server that reads namespaces loosely would otherwise see them.
+        if (call.Descendants().Any(a => a.Name.LocalName == "all" && a.Value.Trim() != "false")) return (name, Tr("vSphere: \"all properties\" is not allowed"));
         if (call.Descendants().FirstOrDefault(p => p.Name.LocalName == "pathSet" && SafeVim.IsBlocked(p.Value.Trim())) is { } blocked)
-            return (name, $"vSphere: Eigenschaft '{blocked.Value}' wird nicht gelesen");
+            return (name, Tr($"vSphere: property '{blocked.Value}' is not read"));
         return (name, null);
     }
 }

@@ -7,12 +7,12 @@ using System.Windows.Media.Animation;
 
 namespace ItDoku.App;
 
-/// <summary>Ein Schritt der Schrittanzeige; das Aussehen steht in Themes/Leitstand.xaml.</summary>
+/// <summary>One step of the step indicator; its appearance is in Themes/ControlRoom.xaml.</summary>
 public sealed class StepIndicator : Control
 {
     public static readonly DependencyProperty NumberProperty = DependencyProperty.Register(nameof(Number), typeof(string), typeof(StepIndicator));
     public static readonly DependencyProperty TitleProperty = DependencyProperty.Register(nameof(Title), typeof(string), typeof(StepIndicator));
-    /// <summary>"current", "done" oder "todo" (StepStateConverter).</summary>
+    /// <summary>"current", "done" or "todo" (StepStateConverter).</summary>
     public static readonly DependencyProperty StateProperty = DependencyProperty.Register(nameof(State), typeof(string), typeof(StepIndicator));
 
     public string Number { get => (string)GetValue(NumberProperty); set => SetValue(NumberProperty, value); }
@@ -21,8 +21,8 @@ public sealed class StepIndicator : Control
 }
 
 /// <summary>
-/// Leichte Animationen (Schrittwechsel, neue Zeilen, Aktivitätspunkt). Aus, wenn Windows Animationen abgeschaltet hat,
-/// in einer Remotedesktop-Sitzung (Jump-Host: jedes Bild geht übers Netz) und ohne Grafikbeschleunigung.
+/// Light animations (step change, new rows, activity dot). Off when Windows has animations turned off, in a Remote Desktop
+/// session (jump host: every frame goes over the network) and without graphics acceleration.
 /// </summary>
 public static class Motion
 {
@@ -37,7 +37,7 @@ public static class Motion
         return ease;
     }
 
-    /// <summary>Beim Sichtbarwerden kurz einblenden und leicht nach oben gleiten (Schrittwechsel).</summary>
+    /// <summary>Briefly fade in and slide up slightly when becoming visible (step change).</summary>
     public static readonly DependencyProperty EnterOnShowProperty = DependencyProperty.RegisterAttached(
         "EnterOnShow", typeof(bool), typeof(Motion), new PropertyMetadata(false, OnEnterOnShowChanged));
 
@@ -54,7 +54,7 @@ public static class Motion
     private static void OnBecameVisible(object sender, DependencyPropertyChangedEventArgs e)
     {
         if (e.NewValue is not true || sender is not UIElement element || !Enabled) return;
-        // Die Schritt-Elemente haben sonst keine RenderTransform; eine andere würde hier ersetzt.
+        // The step elements otherwise have no RenderTransform; a different one would be replaced here.
         var shift = element.RenderTransform as TranslateTransform;
         if (shift is null || shift.IsFrozen)
         {
@@ -65,7 +65,7 @@ public static class Motion
         shift.BeginAnimation(TranslateTransform.YProperty, Animation(10, 0, 260));
     }
 
-    /// <summary>Neue Zeile (Liste, Tabelle) kurz einblenden.</summary>
+    /// <summary>Briefly fade in a new row (list, table).</summary>
     public static readonly DependencyProperty FadeInOnLoadProperty = DependencyProperty.RegisterAttached(
         "FadeInOnLoad", typeof(bool), typeof(Motion), new PropertyMetadata(false, OnFadeInOnLoadChanged));
 
@@ -84,7 +84,7 @@ public static class Motion
         if (sender is UIElement element && Enabled) element.BeginAnimation(UIElement.OpacityProperty, Animation(0, 1, 260));
     }
 
-    /// <summary>Pulsieren, solange sichtbar (Aktivitätspunkt bei Suche und Lauf). Ohne Animationen ruhig sichtbar.</summary>
+    /// <summary>Pulse while visible (activity dot during discovery and run). Without animations, steadily visible.</summary>
     public static readonly DependencyProperty PulseProperty = DependencyProperty.RegisterAttached(
         "Pulse", typeof(bool), typeof(Motion), new PropertyMetadata(false, OnPulseChanged));
 
@@ -108,7 +108,7 @@ public static class Motion
         }
         else
         {
-            // Unsichtbar: Animation anhalten, damit sie nicht im Hintergrund weiter Bilder anfordert.
+            // Invisible: stop the animation so that it does not keep requesting frames in the background.
             element.BeginAnimation(UIElement.OpacityProperty, null);
         }
     }
@@ -117,7 +117,7 @@ public static class Motion
         new(from, to, TimeSpan.FromMilliseconds(milliseconds)) { EasingFunction = Ease, FillBehavior = FillBehavior.Stop };
 }
 
-/// <summary>Dunkle Titelleiste passend zum Leitstand-Design (Windows 10 ab 20H1, Windows 11; sonst ohne Wirkung).</summary>
+/// <summary>Dark title bar matching the Control Room design (Windows 10 from 20H1, Windows 11; otherwise no effect).</summary>
 internal static class DarkTitleBar
 {
     private const int DwmwaUseImmersiveDarkMode = 20;
@@ -130,7 +130,7 @@ internal static class DarkTitleBar
         var handle = new WindowInteropHelper(window).Handle;
         if (handle == IntPtr.Zero) return;
         var on = 1;
-        // Rückgabewert bewusst ignoriert: Ältere Windows-Versionen kennen das Attribut nicht, die Leiste bleibt dann hell.
+        // Return value deliberately ignored: older Windows versions do not know the attribute, the bar then stays light.
         _ = DwmSetWindowAttribute(handle, DwmwaUseImmersiveDarkMode, ref on, sizeof(int));
     }
 }

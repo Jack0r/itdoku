@@ -3,17 +3,16 @@ using P = ItDoku.Transports.Http.FirewallApiPolicy;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Anonymisierte Antworten einer PAN-OS-Firewall (Form nach der XML-API-Referenz von PAN-OS 10/11, nicht von einem echten
-/// Gerät mitgeschnitten), je Befehl bzw. xpath. Geheimnisse (phash, PSK, Communities, SNMPv3-, NTP-, Proxy- und
-/// GlobalProtect-Schlüssel, manuelle ESP-Schlüssel, Kennwort im Kommentar) sind absichtlich enthalten: Die Tests prüfen, dass
-/// keines davon in Rohdaten oder Dokument gelangt.
+/// Anonymized responses of a PAN-OS firewall (form follows the XML API reference of PAN-OS 10/11, not captured from a real
+/// device), per command or xpath. Secrets (phash, PSK, communities, SNMPv3, NTP, proxy and GlobalProtect keys, manual ESP keys,
+/// password in a comment) are included on purpose: the tests check that none of them gets into raw data or document.
 /// </summary>
 internal static class PanOsFixtures
 {
     public const string Serial = "ZZZQA0000PA01";
     public const string CommentSecret = "zzzqaKommentarGeheim";
 
-    /// <summary>Alle Geheimnisse der Antworten (jedes kommt in den Antworten genau so vor).</summary>
+    /// <summary>All secrets of the responses (each occurs in the responses exactly like this).</summary>
     public static readonly string[] Secrets =
     [
         "zzzqaPhashGeheim", "zzzqaPskGeheim", "zzzqaCommunityGeheim", "zzzqaAuthGeheim", "zzzqaPrivGeheim", "zzzqaNtpGeheim",
@@ -22,10 +21,10 @@ internal static class PanOsFixtures
 
     public static string Ok(string result) => $"<response status=\"success\"><result>{result}</result></response>";
 
-    /// <summary>„Object not present“: So antwortet PAN-OS auf einen Zweig, der nicht konfiguriert ist.</summary>
+    /// <summary>"Object not present": this is how PAN-OS answers for a branch that is not configured.</summary>
     public const string NotPresent = "<response status=\"success\" code=\"7\"><result/></response>";
 
-    /// <summary>Dieselbe Auskunft als Fehler; je nach Version und Aktion antwortet PAN-OS so.</summary>
+    /// <summary>The same information as an error; depending on version and action PAN-OS answers like this.</summary>
     public const string NotPresentError = "<response status=\"error\" code=\"7\"><msg><line>No such node</line></msg></response>";
 
     public static Dictionary<string, string> Responses() => new(StringComparer.Ordinal)

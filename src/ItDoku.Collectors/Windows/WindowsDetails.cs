@@ -7,30 +7,30 @@ using ItDoku.Transports.Windows;
 namespace ItDoku.Collectors.Windows;
 
 /// <summary>
-/// Weitere Windows-Abschnitte (Etappe 1a), alle über CIM und Registry-Lesezugriffe.
-/// Reine Auswertung auf <see cref="ICimReader"/>, damit sie mit Beispieldaten testbar ist.
+/// Further Windows sections (stage 1a), all via CIM and registry read access.
+/// Pure evaluation on <see cref="ICimReader"/> so that it can be tested with sample data.
 /// </summary>
 internal static class WindowsDetails
 {
     private const string Cimv2 = @"root\cimv2";
 
-    /// <summary>Zeitraum für Fehler und kritische Ereignisse (PLAN.md, Abschnitt 7).</summary>
+    /// <summary>Time window for errors and critical events (PLAN.md, section 7).</summary>
     internal static readonly TimeSpan EventWindow = TimeSpan.FromDays(7);
 
     /// <summary>
-    /// Höchstzahl der Ereignisgruppen (Quelle + ID) im Bericht; die Gesamtzahl steht immer dabei.
-    /// Begrenzt Rohdaten und Dokument bei Systemen, die tausendfach denselben Fehler schreiben.
+    /// Maximum number of event groups (source + ID) in the report; the total count is always given.
+    /// Limits raw data and document for systems that write the same error thousands of times.
     /// </summary>
     internal const int MaxEventGroups = 50;
 
-    /// <summary>Schutz vor übervollen Speichern (z. B. tausende abgelaufene Autoenrollment-Zertifikate).</summary>
+    /// <summary>Protection against overfull stores (e.g. thousands of expired autoenrollment certificates).</summary>
     internal const int MaxCertificatesPerStore = 500;
 
-    // ---------- Geplante Aufgaben ----------
+    // ---------- Scheduled tasks ----------
 
     /// <summary>
-    /// Eigene geplante Aufgaben. Aufrufparameter und Beschreibungen werden unverändert übernommen
-    /// (Entscheidung: keine Maskierung); sie können Kennwörter enthalten, darauf weisen Dokument und Datenblatt hin.
+    /// Custom scheduled tasks. Call parameters and descriptions are taken over unchanged (decision: no masking); they may
+    /// contain passwords, which the document and data sheet point out.
     /// </summary>
     public static JsonArray ReadScheduledTasks(ICimReader cim)
     {
@@ -40,7 +40,7 @@ internal static class WindowsDetails
         foreach (var row in rows.OrderBy(r => $"{r.GetValueOrDefault("TaskPath")}{r.GetValueOrDefault("TaskName")}", StringComparer.OrdinalIgnoreCase))
         {
             var path = row.GetValueOrDefault("TaskPath") as string ?? "";
-            // Aufgaben von Windows selbst (\Microsoft\…) sind auf jedem System gleich und verdecken die eigenen.
+            // Tasks of Windows itself (\Microsoft\…) are the same on every system and hide the custom ones.
             if (path.StartsWith(@"\Microsoft\", StringComparison.OrdinalIgnoreCase)) continue;
             var principal = row.GetValueOrDefault("Principal") as IReadOnlyDictionary<string, object?>;
             var actions = (row.GetValueOrDefault("Actions") as object?[] ?? [])
@@ -50,7 +50,7 @@ internal static class WindowsDetails
                     ["execute"] = a.GetValueOrDefault("Execute") as string,
                     ["arguments"] = a.GetValueOrDefault("Arguments") as string,
                     ["workingDirectory"] = a.GetValueOrDefault("WorkingDirectory") as string,
-                    // COM-Handler-Aktionen haben kein Programm, nur eine Klassen-ID.
+                    // COM handler actions have no program, only a class ID.
                     ["classId"] = a.GetValueOrDefault("ClassId") as string,
                 }).ToArray();
             result.Add(new JsonObject
@@ -60,7 +60,7 @@ internal static class WindowsDetails
                 ["state"] = JsonConvert.ToNode(row.GetValueOrDefault("State")),
                 ["author"] = row.GetValueOrDefault("Author") as string,
                 ["description"] = row.GetValueOrDefault("Description") as string,
-                // Aufgaben können statt eines Kontos einer Gruppe zugeordnet sein (z. B. „Benutzer“).
+                // Tasks can be assigned to a group instead of an account (e.g. "Users").
                 ["user"] = principal?.GetValueOrDefault("UserId") as string ?? principal?.GetValueOrDefault("GroupId") as string,
                 ["logonType"] = JsonConvert.ToNode(principal?.GetValueOrDefault("LogonType")),
                 ["runLevel"] = JsonConvert.ToNode(principal?.GetValueOrDefault("RunLevel")),
@@ -70,15 +70,15 @@ internal static class WindowsDetails
         return result;
     }
 
-    // ---------- Zertifikate ----------
+    // ---------- Certificates ----------
 
-    /// <summary>Zertifikatsspeicher des Computers, die für Dienste zählen (TLS, RDP, IIS).</summary>
+    /// <summary>Computer certificate stores that matter for services (TLS, RDP, IIS).</summary>
     internal static readonly string[] CertificateStores = ["MY", "WebHosting", "Remote Desktop"];
 
     /// <summary>
-    /// Zertifikate aus der Registry (SystemCertificates). Es gibt dafür keine WMI-Klasse; die Registry
-    /// enthält je Zertifikat einen „Blob“ mit dem DER-Zertifikat, der hier lokal ausgewertet wird.
-    /// Private Schlüssel liegen nicht in der Registry und werden nicht gelesen.
+    /// Certificates from the registry (SystemCertificates). There is no WMI class for this; the registry holds a "blob" per
+    /// certificate with the DER certificate, which is evaluated locally here.
+    /// Private keys are not in the registry and are not read.
     /// </summary>
     public static JsonArray ReadCertificates(ICimReader cim)
     {
@@ -97,12 +97,12 @@ internal static class WindowsDetails
                 }
                 catch (Exception ex) when (!CollectContext.IsFatal(ex))
                 {
-                    // Ein kaputter Eintrag soll die übrigen Zertifikate nicht verdecken.
+                    // A broken entry should not hide the other certificates.
                     entry = null;
                 }
                 if (entry is null)
                 {
-                    result.Add(new JsonObject { ["store"] = store, ["thumbprint"] = thumb, ["error"] = "nicht auswertbar" });
+                    result.Add(new JsonObject { ["store"] = store, ["thumbprint"] = thumb, ["error"] = Tr("cannot be evaluated") });
                     continue;
                 }
                 entry["store"] = store;
@@ -112,13 +112,14 @@ internal static class WindowsDetails
                 result.Add(new JsonObject
                 {
                     ["store"] = store,
-                    ["error"] = $"{thumbs.Count - MaxCertificatesPerStore} weitere Zertifikate nicht ausgewertet (Obergrenze {MaxCertificatesPerStore} je Speicher)",
+                    ["error"] = Tr($"{thumbs.Count - MaxCertificatesPerStore} more certificates not evaluated (limit "
+                                   + $"{MaxCertificatesPerStore} per store)"),
                 });
         }
         return result;
     }
 
-    /// <summary>Wertet ein DER-Zertifikat aus; null, wenn es nicht lesbar ist.</summary>
+    /// <summary>Evaluates a DER certificate; null if it is not readable.</summary>
     internal static JsonObject? DescribeCertificate(byte[] blob)
     {
         var der = CertificateFromBlob(blob);
@@ -142,14 +143,15 @@ internal static class WindowsDetails
         }
         catch (Exception ex) when (!CollectContext.IsFatal(ex))
         {
-            // Fremde Daten: Parser-Fehler jeder Art (Kryptografie, Formatfehler in Erweiterungen) gelten als „nicht auswertbar“.
+            // Foreign data: parser errors of any kind (cryptography, format errors in extensions) count as "cannot be
+            // evaluated".
             return null;
         }
     }
 
     /// <summary>
-    /// Registry-Blob: Folge von Eigenschaften [ID (4 Byte)] [reserviert (4)] [Länge (4)] [Daten].
-    /// Eigenschaft 0x20 (CERT_CERT_PROP_ID) ist das DER-kodierte Zertifikat.
+    /// Registry blob: sequence of properties [ID (4 bytes)] [reserved (4)] [length (4)] [data].
+    /// Property 0x20 (CERT_CERT_PROP_ID) is the DER-encoded certificate.
     /// </summary>
     internal static byte[]? CertificateFromBlob(byte[] blob)
     {
@@ -167,7 +169,7 @@ internal static class WindowsDetails
         return null;
     }
 
-    // ---------- Ereignisse ----------
+    // ---------- Events ----------
 
     private sealed class EventGroup(string log, string source, long id)
     {
@@ -181,21 +183,21 @@ internal static class WindowsDetails
     }
 
     /// <summary>
-    /// Fehler und kritische Ereignisse aus System und Anwendung, gruppiert nach Protokoll, Quelle und ID.
-    /// Zwei Schritte: erst alle Treffer ohne Meldungstext zählen (schlank, auch bei tausenden Ereignissen),
-    /// dann je aufgeführter Gruppe die jüngste Meldung über ihre Datensatznummer holen. Die Meldung wird
-    /// ungekürzt übernommen (Entscheidung); sie kann Namen, Pfade und Kennwörter enthalten.
+    /// Errors and critical events from System and Application, grouped by log, source and ID.
+    /// Two steps: first count all matches without message text (lean, even with thousands of events), then fetch the latest
+    /// message per listed group via its record number. The message is taken over untruncated (decision); it may contain names,
+    /// paths and passwords.
     /// </summary>
     public static JsonObject ReadEvents(ICimReader cim, DateTimeOffset now)
     {
         var since = (now - EventWindow).UtcDateTime;
-        // WMI-Datumsformat mit Minutenversatz zu UTC.
+        // WMI date format with minute offset to UTC.
         var wmiSince = since.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture) + ".000000+000";
         var groups = new Dictionary<string, EventGroup>(StringComparer.OrdinalIgnoreCase);
         var total = 0;
         foreach (var log in new[] { "System", "Application" })
         {
-            // EventType 1 = Fehler; kritische Ereignisse (Level 1) liefert WMI ebenfalls als Typ 1.
+            // EventType 1 = error; WMI also returns critical events (level 1) as type 1.
             var rows = cim.Query(Cimv2,
                 $"SELECT EventCode, SourceName, TimeGenerated, RecordNumber FROM Win32_NTLogEvent WHERE Logfile = '{log}' AND EventType = 1 AND TimeGenerated >= '{wmiSince}'");
             foreach (var row in rows)
@@ -209,7 +211,7 @@ internal static class WindowsDetails
                 if (!groups.TryGetValue(key, out var g)) groups[key] = g = new EventGroup(log, source, id);
                 g.Count++;
                 if (time is not null && (g.First is null || time < g.First)) g.First = time;
-                // Die jüngste Meldung zeigen; solange kein Zeitstempel bekannt ist, die erste mit Datensatznummer.
+                // Show the latest message; while no timestamp is known, the first one with a record number.
                 var newer = time is not null && (g.Last is null || time > g.Last);
                 if (newer) g.Last = time;
                 if (record is not null && (newer || g.LastRecord is null)) g.LastRecord = record;
@@ -217,8 +219,8 @@ internal static class WindowsDetails
         }
 
         var top = groups.Values.OrderByDescending(g => g.Count).ThenByDescending(g => g.Last).Take(MaxEventGroups).ToList();
-        // Meldungstexte einzeln über den Schlüssel (Protokoll + Datensatznummer). Nach dem ersten Fehler keine
-        // weiteren Versuche: bei einer abgerissenen Verbindung wären es sonst bis zu 50 Zeitüberschreitungen.
+        // Message texts one by one via the key (log + record number). No further attempts after the first error: with a
+        // dropped connection there would otherwise be up to 50 timeouts.
         var messages = new Dictionary<EventGroup, string?>();
         string? messageError = null;
         foreach (var g in top)
@@ -227,7 +229,7 @@ internal static class WindowsDetails
             try
             {
                 var rows = cim.Query(Cimv2, $"SELECT Message FROM Win32_NTLogEvent WHERE Logfile = '{g.Log}' AND RecordNumber = {n.ToString(CultureInfo.InvariantCulture)}");
-                // Keine Zeile: inzwischen überschrieben. Die Zählung bleibt richtig, nur der Text fehlt.
+                // No row: overwritten in the meantime. The count stays correct, only the text is missing.
                 messages[g] = rows.Count > 0 ? rows[0].GetValueOrDefault("Message") as string : null;
             }
             catch (Exception ex) when (!CollectContext.IsFatal(ex))
@@ -259,20 +261,20 @@ internal static class WindowsDetails
 
     private const string BitLockerNs = @"root\CIMV2\Security\MicrosoftVolumeEncryption";
 
-    /// <summary>BitLocker-Laufwerke; null, wenn BitLocker auf dem System nicht vorhanden ist (z. B. Server ohne Feature).</summary>
+    /// <summary>BitLocker drives; null if BitLocker is not present on the system (e.g. server without the feature).</summary>
     public static JsonArray? ReadBitLocker(ICimReader cim)
     {
         if (!CimNamespaces.Exists(cim, BitLockerNs)) return null;
-        // SELECT *: ConversionStatus und EncryptionMethod gibt es als Eigenschaft erst ab neueren Windows-Versionen.
+        // SELECT *: ConversionStatus and EncryptionMethod only exist as properties from newer Windows versions on.
         var rows = cim.Query(BitLockerNs, "SELECT * FROM Win32_EncryptableVolume");
         return JsonConvert.ToArray(rows, ["DriveLetter", "DeviceID", "VolumeType", "ProtectionStatus", "ConversionStatus", "EncryptionMethod", "IsVolumeInitializedForProtection"]);
     }
 
-    // ---------- Sicherheitseinstellungen ----------
+    // ---------- Security settings ----------
 
     private const string SmbNs = @"root\Microsoft\Windows\SMB";
 
-    /// <summary>SMB-Server-Einstellungen; null, wenn es den Namespace nicht gibt (ältere Windows-Versionen).</summary>
+    /// <summary>SMB server settings; null if the namespace does not exist (older Windows versions).</summary>
     public static JsonObject? ReadSmbServer(ICimReader cim)
     {
         if (!CimNamespaces.Exists(cim, SmbNs)) return null;
@@ -283,10 +285,10 @@ internal static class WindowsDetails
 
     private const string SchannelProtocolsKey = @"SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL\Protocols";
 
-    /// <summary>Nur ausdrücklich gesetzte TLS/SSL-Werte; fehlt der Schlüssel, gilt der Standard des Betriebssystems.</summary>
+    /// <summary>Only explicitly set TLS/SSL values; if the key is missing, the operating system default applies.</summary>
     public static JsonObject ReadSchannel(ICimReader cim)
     {
-        // Aufgezählt statt fest vorgegeben, damit auch PCT 1.0, DTLS oder „Multi-Protocol Unified Hello“ auffallen.
+        // Enumerated instead of fixed, so that PCT 1.0, DTLS or "Multi-Protocol Unified Hello" are noticed too.
         var tls = new JsonObject();
         foreach (var protocol in (CimRegistry.SubKeys(cim, SchannelProtocolsKey) ?? []).Order(StringComparer.OrdinalIgnoreCase))
         {
@@ -313,7 +315,7 @@ internal static class WindowsDetails
             ["networkLevelAuthentication"] = CimRegistry.Dword(cim, rdpTcp, "UserAuthentication"),
             ["securityLayer"] = CimRegistry.Dword(cim, rdpTcp, "SecurityLayer"),
             ["port"] = CimRegistry.Dword(cim, rdpTcp, "PortNumber"),
-            // Gruppenrichtlinie hat Vorrang vor der lokalen Einstellung.
+            // Group policy takes precedence over the local setting.
             ["policyDenyConnections"] = CimRegistry.Dword(cim, tsPolicy, "fDenyTSConnections"),
             ["policyNetworkLevelAuthentication"] = CimRegistry.Dword(cim, tsPolicy, "UserAuthentication"),
         };
@@ -331,21 +333,23 @@ internal static class WindowsDetails
         };
     }
 
-    // ---------- Serverrollen im Detail ----------
+    // ---------- Server roles in detail ----------
 
-    /// <summary>Rollen, die es gibt, die aber erst per PowerShell-Remoting gelesen werden können (spätere Etappe).</summary>
-    internal static readonly IReadOnlyDictionary<string, string> RolesWithoutCim = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    /// <summary>Roles that exist but can only be read via PowerShell remoting (later stage).</summary>
+    internal static IReadOnlyDictionary<string, string> RolesWithoutCim => RolesWithoutCimByLanguage.Value;
+
+    private static readonly PerLanguage<IReadOnlyDictionary<string, string>> RolesWithoutCimByLanguage = new(() => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
-        ["DHCPServer"] = "DHCP-Server",
-        ["W3SVC"] = "IIS (Webserver)",
-    };
+        ["DHCPServer"] = Tr("DHCP server"),
+        ["W3SVC"] = Tr("IIS (web server)"),
+    });
 
     public static JsonArray NotCollectedRoles(IReadOnlySet<string> serviceNames) =>
         new(RolesWithoutCim.Where(r => serviceNames.Contains(r.Key)).Select(r => (JsonNode?)r.Value).ToArray());
 
     public static bool HasDns(IReadOnlySet<string> serviceNames) => serviceNames.Contains("DNS");
 
-    /// <summary>SQL Server: Standardinstanz MSSQLSERVER oder benannte Instanzen MSSQL$NAME.</summary>
+    /// <summary>SQL Server: default instance MSSQLSERVER or named instances MSSQL$NAME.</summary>
     public static bool HasSql(IReadOnlySet<string> serviceNames) =>
         serviceNames.Any(s => s.Equals("MSSQLSERVER", StringComparison.OrdinalIgnoreCase) || s.StartsWith("MSSQL$", StringComparison.OrdinalIgnoreCase));
 
@@ -367,7 +371,7 @@ internal static class WindowsDetails
         const string names = sql + @"\Instance Names\SQL";
         return new JsonArray((CimRegistry.ValueNames(cim, names) ?? []).Select(name =>
         {
-            // Je Instanz abgesichert: eine nicht lesbare Instanz soll die anderen nicht verdecken.
+            // Guarded per instance: an unreadable instance should not hide the others.
             try
             {
                 var id = CimRegistry.String(cim, names, name);
@@ -395,7 +399,7 @@ internal static class WindowsDetails
         return new JsonObject
         {
             ["name"] = active,
-            // 0 Unternehmen (Stamm), 1 Unternehmen (untergeordnet), 3 eigenständig (Stamm), 4 eigenständig (untergeordnet)
+            // 0 enterprise (root), 1 enterprise (subordinate), 3 standalone (root), 4 standalone (subordinate)
             ["type"] = active is null ? null : CimRegistry.Dword(cim, $@"{config}\{active}", "CAType"),
             ["commonName"] = active is null ? null : CimRegistry.String(cim, $@"{config}\{active}", "CommonName"),
         };

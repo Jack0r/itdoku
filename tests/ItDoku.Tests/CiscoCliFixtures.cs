@@ -1,9 +1,9 @@
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Ausgaben eines Cisco Catalyst 9800 (IOS-XE 17.x) über die SSH-CLI, nach den Beispielen aus Cisco-Dokumenten (Blog „Wireless
-/// Catalyst 9800 WLC KPIs“, Web-Auth- und WPA3-Leitfaden, TechNote 213911); anonymisiert. Die Konfiguration enthält Lockvögel
-/// (ZZZCANARY…) in jeder Zeile mit einem Schlüssel, damit die Tests zeigen, dass keiner ins WLAN-Modell gelangt.
+/// Outputs of a Cisco Catalyst 9800 (IOS-XE 17.x) via the SSH CLI, following the examples from Cisco documents (blog "Wireless
+/// Catalyst 9800 WLC KPIs", web auth and WPA3 guide, TechNote 213911); anonymized. The configuration contains decoys
+/// (ZZZCANARY…) in every line with a key, so that the tests show that none gets into the Wi-Fi model.
 /// </summary>
 internal static class CiscoCliFixtures
 {
@@ -34,7 +34,7 @@ internal static class CiscoCliFixtures
         Vlan10                 192.0.2.9       YES NVRAM  up                    up
         """;
 
-    // Mit Zeitstempel-Kopf (exec prompt timestamp), Leerzeichen im Ort, einem langen Namen und einem leeren Ort.
+    // With timestamp header (exec prompt timestamp), spaces in the location, a long name and an empty location.
     public const string ApSummary = """
 
         Load for five secs: 0%/0%; one minute: 0%; five minutes: 0%
@@ -68,7 +68,7 @@ internal static class CiscoCliFixtures
         zzzqa-ap-lager    0200.0000.1002  0       Disabled       Down          20       *1/8 (20 dBm)    (1)*      Flex
         """;
 
-    // Slot 2 vor Slot 1: Die Reihenfolge im Dokument kommt aus der Slotnummer, nicht aus der Ausgabe.
+    // Slot 2 before slot 1: the order in the document comes from the slot number, not from the output.
     public const string Radio5 = """
 
         AP Name  MAC Address     Slot    Admin State    Oper State    Width    Txpwr           Channel    Mode

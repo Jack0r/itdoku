@@ -5,8 +5,8 @@ using static ItDoku.Report.Fmt;
 namespace ItDoku.Report;
 
 /// <summary>
-/// Kapitel Firewalls (API): Übersicht und je Firewall ein Abschnitt mit Hinweisen, Schnittstellen, der vollständigen
-/// Regelliste in Reihenfolge, NAT, VPN, Routen, Diensten und Administratoren. Alles aus dem gemeinsamen Modell der Leser.
+/// Firewalls chapter (API): overview and one section per firewall with notes, interfaces, the complete
+/// rule list in order, NAT, VPN, routes, services and administrators. All from the readers' common model.
 /// </summary>
 public static partial class DocumentBuilder
 {
@@ -17,11 +17,12 @@ public static partial class DocumentBuilder
         var read = all.Where(o => o.Data["firewall"] is JsonObject).OrderBy(FirewallName, StringComparer.OrdinalIgnoreCase).ToList();
         var section = new Section("Firewalls");
         section.Paragraph(read.Count == 0
-            ? "Keine Firewall konnte über ihre API gelesen werden (siehe Hinweise zur Abfrage)."
-            : $"{(read.Count == 1 ? "Eine Firewall wurde" : $"{read.Count} Firewalls wurden")} über ihre API mit festen Leseanfragen gelesen. "
-              + "Die Hinweise nennen Auffälliges aus der Konfiguration; ob eine Regel gewollt ist, kann nur der Betreiber beurteilen.");
+            ? Tr("No firewall could be read through its API (see query notes).")
+            : Tr($"{(read.Count == 1 ? Tr("One firewall was") : Tr($"{read.Count} firewalls were"))} read through the API with fixed "
+                 + $"read requests. The notes point out anomalies in the configuration; only the operator can judge whether a rule is "
+                 + $"intended."));
         if (read.Count > 0)
-            section.Table(["Firewall", "Plattform", "Modell", "Seriennummer", "Firmware", "Regeln", "Hinweise"],
+            section.Table(["Firewall", Tr("Platform"), Tr("Model"), Tr("Serial number"), "Firmware", Tr("Rules"), Tr("Notes")],
                 read.Select(o =>
                 {
                     var d = o.Data["firewall"]!;
@@ -29,14 +30,14 @@ public static partial class DocumentBuilder
                     return (IReadOnlyList<string>)
                     [
                         FirewallName(o), $"{Str(d, "vendor")} {Str(d, "family")}".Trim(), Str(sys, "model") ?? "", Str(sys, "serial") ?? "",
-                        Str(sys, "version") ?? "", Rows(d, "rules").Count().ToString(De), Rows(d, "findings").Count().ToString(De),
+                        Str(sys, "version") ?? "", Rows(d, "rules").Count().ToString(Texts.Culture), Rows(d, "findings").Count().ToString(Texts.Culture),
                     ];
                 }));
         foreach (var o in read) section.Subsections.Add(FirewallDeviceSection(o));
 
         var messages = all.Where(o => o.Errors.Count + o.Warnings.Count > 0).ToList();
         if (messages.Count > 0)
-            section.Sub("Hinweise zur Abfrage").Table(["Firewall", "Hinweis"],
+            section.Sub(Tr("Query notes")).Table(["Firewall", Tr("Note")],
                 messages.Select(o => (IReadOnlyList<string>)[FirewallName(o), string.Join("; ", o.Errors.Concat(o.Warnings).Select(Shorten))]));
         return section;
     }
@@ -50,31 +51,31 @@ public static partial class DocumentBuilder
         var settings = d["settings"];
         var s = new Section(FirewallName(o)) { Key = SectionKeys.Output(o) };
         s.KeyValues(
-            ("Plattform", $"{Str(d, "vendor")} {Str(d, "family")}".Trim()),
-            ("Adresse", $"{o.Target} (Port {Str(d, "port")})"),
-            ("Modell", Str(sys, "model")),
-            ("Seriennummer", Str(sys, "serial")),
+            (Tr("Platform"), $"{Str(d, "vendor")} {Str(d, "family")}".Trim()),
+            (Tr("Address"), $"{o.Target} (Port {Str(d, "port")})"),
+            (Tr("Model"), Str(sys, "model")),
+            (Tr("Serial number"), Str(sys, "serial")),
             ("Firmware", Str(sys, "version")),
-            ("Hochverfügbarkeit", Str(sys, "ha")),
-            ("Lizenz", Str(sys, "license")),
-            ("DNS-Server", ListText(settings, "dns")),
-            ("NTP-Server", ListText(settings, "ntp")),
-            ("Protokollserver", ListText(settings, "syslog")),
-            ("SNMPv1/v2c", Field(settings, "snmpV2c") is JsonValue v2 && v2.TryGetValue<bool>(out var on) ? (on ? "konfiguriert" : "keine Community") : null),
-            ("Fernzugriff", Str(settings, "remoteAccess")),
-            ("Abgefragt", DateTimeText(o.CollectedAt)));
+            (Tr("High availability"), Str(sys, "ha")),
+            (Tr("License"), Str(sys, "license")),
+            (Tr("DNS server"), ListText(settings, "dns")),
+            (Tr("NTP server"), ListText(settings, "ntp")),
+            (Tr("Log server"), ListText(settings, "syslog")),
+            ("SNMPv1/v2c", Field(settings, "snmpV2c") is JsonValue v2 && v2.TryGetValue<bool>(out var on) ? (on ? Tr("configured") : Tr("no community")) : null),
+            (Tr("Remote access"), Str(settings, "remoteAccess")),
+            (Tr("Queried"), DateTimeText(o.CollectedAt)));
 
         var findings = Rows(d, "findings").Select(f => f.ToString()).ToList();
-        if (findings.Count > 0) s.Sub("Hinweise").Table(["Hinweis"], findings.Select(f => (IReadOnlyList<string>)[f]));
+        if (findings.Count > 0) s.Sub(Tr("Notes")).Table([Tr("Note")], findings.Select(f => (IReadOnlyList<string>)[f]));
 
-        AddIfFilled(s, "Schnittstellen", sub => sub.Table(["Schnittstelle", "Typ", "Adresse", "VLAN", "Rolle", "Zustand", "Verwaltung", "Beschreibung"],
+        AddIfFilled(s, Tr("Interfaces"), sub => sub.Table([Tr("Interface"), Tr("Type"), Tr("Address"), "VLAN", Tr("Role"), Tr("State"), Tr("Management"), Tr("Description")],
             Rows(d, "interfaces").Select(i => (IReadOnlyList<string>)
             [
                 Str(i, "name") ?? "", Str(i, "type") ?? "", Str(i, "address") ?? "",
-                Str(i, "vlan") is { } vlan ? vlan + (Str(i, "parent") is { } parent ? $" auf {parent}" : "") : "",
+                Str(i, "vlan") is { } vlan ? vlan + (Str(i, "parent") is { } parent ? Tr($" on {parent}") : "") : "",
                 Str(i, "role") ?? "", Str(i, "status") ?? "", Join(i, "access"), Str(i, "description") ?? "",
             ])));
-        AddIfFilled(s, "Zonen", sub => sub.Table(["Zone", "Schnittstellen"],
+        AddIfFilled(s, Tr("Zones"), sub => sub.Table(["Zone", Tr("Interfaces")],
             Rows(d, "zones").Select(z => (IReadOnlyList<string>)[Str(z, "name") ?? "", Join(z, "interfaces")])));
 
         var rules = Rows(d, "rules").ToList();
@@ -82,43 +83,43 @@ public static partial class DocumentBuilder
         {
             var hasApps = rules.Any(r => r["application"] is JsonArray);
             var hits = d["hitCounts"] is JsonValue h && h.TryGetValue<bool>(out var withHits) && withHits;
-            IReadOnlyList<string> header = ["Nr.", "Name", "Aktion", "Von", "Nach", "Quelle", "Ziel", hasApps ? "Dienst / Anwendung" : "Dienst", "Log", .. (hits ? ["Treffer"] : Array.Empty<string>()), "Kommentar"];
-            s.Sub("Regeln").Table(header, rules.Select(r => (IReadOnlyList<string>)
+            IReadOnlyList<string> header = ["Nr.", "Name", Tr("Action"), Tr("From"), Tr("To"), Tr("Source"), Tr("Target"), hasApps ? Tr("Service / application") : Tr("Service"), "Log", .. (hits ? [Tr("Hits")] : Array.Empty<string>()), Tr("Comment")];
+            s.Sub(Tr("Rules")).Table(header, rules.Select(r => (IReadOnlyList<string>)
             [
                 Str(r, "position") ?? "", Str(r, "name") ?? Str(r, "id") ?? "",
                 RuleAction(r), Join(r, "from"), Join(r, "to"),
-                Join(r, "source") + (Join(r, "users") is { Length: > 0 } users ? $" (nur Benutzer: {users})" : ""), Join(r, "destination"),
+                Join(r, "source") + (Join(r, "users") is { Length: > 0 } users ? Tr($" (users only: {users})") : ""), Join(r, "destination"),
                 Join(r, "service") + (hasApps && Join(r, "application") is { Length: > 0 } apps ? " / " + apps : ""),
                 Str(r, "logMode") ?? YesNo(r["log"] is JsonValue l && l.TryGetValue<bool>(out var log) ? log : null),
-                .. (hits ? [Str(r, "hits") is { } n ? n + (Str(r, "lastHit") is { } last ? $" (zuletzt {last})" : "") : ""] : Array.Empty<string>()),
+                .. (hits ? [Str(r, "hits") is { } n ? n + (Str(r, "lastHit") is { } last ? Tr($" (last {last})") : "") : ""] : Array.Empty<string>()),
                 Shorten(Str(r, "comment") ?? ""),
-            ]), caption: "In der Reihenfolge, in der die Firewall sie prüft. „any“: jede Adresse, jeder Dienst bzw. jede Anwendung.");
+            ]), caption: Tr("In the order in which the firewall checks them. \"any\": every address, every service or application."));
         }
 
-        AddIfFilled(s, "NAT", sub => sub.Table(["Name", "Art", "Schnittstelle", "Original", "Umgesetzt", "Kommentar"],
+        AddIfFilled(s, "NAT", sub => sub.Table(["Name", Tr("Kind"), Tr("Interface"), "Original", Tr("Translated"), Tr("Comment")],
             Rows(d, "nat").Select(n => (IReadOnlyList<string>)
             [
                 Str(n, "name") ?? "", Str(n, "type") ?? "", Str(n, "interface") ?? "", Str(n, "original") ?? "", Str(n, "translated") ?? "",
                 Shorten(Str(n, "comment") ?? ""),
             ])));
-        AddIfFilled(s, "VPN", sub => sub.Table(["Name", "Art", "Gegenstelle", "Schnittstelle", "Verfahren", "Netze", "Zustand"],
+        AddIfFilled(s, "VPN", sub => sub.Table(["Name", Tr("Kind"), Tr("Remote end"), Tr("Interface"), Tr("Method"), Tr("Networks"), Tr("State")],
             Rows(d, "vpn").Select(v => (IReadOnlyList<string>)
             [
                 Str(v, "name") ?? "", Str(v, "type") ?? "", Str(v, "remote") ?? "", Str(v, "interface") ?? "",
                 string.Join(", ", new[] { Str(v, "ike"), Str(v, "auth"), Str(v, "proposal") }.Where(x => x is not null)),
                 Join(v, "networks"), Str(v, "status") ?? "",
             ])));
-        AddIfFilled(s, "Statische Routen", sub => sub.Table(["Ziel", "Gateway", "Schnittstelle", "Distanz", "Aktiv", "Kommentar"],
+        AddIfFilled(s, Tr("Static routes"), sub => sub.Table([Tr("Target"), "Gateway", Tr("Interface"), Tr("Distance"), Tr("Active"), Tr("Comment")],
             Rows(d, "routes").Select(r => (IReadOnlyList<string>)
             [
                 Str(r, "destination") ?? "", Str(r, "gateway") ?? "", Str(r, "interface") ?? "", Str(r, "distance") ?? "",
                 YesNo(r["enabled"] is JsonValue e && e.TryGetValue<bool>(out var en) ? en : null), Shorten(Str(r, "comment") ?? ""),
             ])));
-        AddIfFilled(s, "Adressobjekte", sub => sub.Table(["Name", "Art", "Wert", "Kommentar"],
+        AddIfFilled(s, Tr("Address objects"), sub => sub.Table(["Name", Tr("Kind"), Tr("Value"), Tr("Comment")],
             Rows(d, "addresses").Select(a => (IReadOnlyList<string>)[Str(a, "name") ?? "", Str(a, "type") ?? "", Shorten(Str(a, "value") ?? ""), Shorten(Str(a, "comment") ?? "")])));
-        AddIfFilled(s, "Dienstobjekte", sub => sub.Table(["Name", "Art", "Ports", "Kommentar"],
+        AddIfFilled(s, Tr("Service objects"), sub => sub.Table(["Name", Tr("Kind"), "Ports", Tr("Comment")],
             Rows(d, "services").Select(a => (IReadOnlyList<string>)[Str(a, "name") ?? "", Str(a, "type") ?? "", Shorten(Str(a, "value") ?? ""), Shorten(Str(a, "comment") ?? "")])));
-        AddIfFilled(s, "Administratoren", sub => sub.Table(["Name", "Profil", "Zwei-Faktor", "Anmeldung nur von bestimmten Adressen"],
+        AddIfFilled(s, Tr("Administrators"), sub => sub.Table(["Name", Tr("Profile"), Tr("Two-factor"), Tr("Logon only from specific addresses")],
             Rows(d, "admins").Select(a => (IReadOnlyList<string>)
             [
                 Str(a, "name") ?? "", Str(a, "profile") ?? "",
@@ -130,11 +131,11 @@ public static partial class DocumentBuilder
 
     private static string RuleAction(JsonNode r)
     {
-        var action = Str(r, "action") switch { "allow" => "erlauben", "deny" => "verwerfen", "drop" => "verwerfen", "reject" => "ablehnen", { } other => other, null => "" };
-        return r["enabled"] is JsonValue e && e.TryGetValue<bool>(out var enabled) && !enabled ? action + " (deaktiviert)" : action;
+        var action = Str(r, "action") switch { "allow" => Tr("allow"), "deny" => Tr("discard"), "drop" => Tr("discard"), "reject" => Tr("reject"), { } other => other, null => "" };
+        return r["enabled"] is JsonValue e && e.TryGetValue<bool>(out var enabled) && !enabled ? Tr($"{action} (disabled)") : action;
     }
 
-    /// <summary>Liste aus den Einstellungen; leer heißt „keiner“ (nur wenn das Gerät die Liste geliefert hat).</summary>
+    /// <summary>List from the settings; empty means "none" (only if the device delivered the list).</summary>
     private static string? ListText(JsonNode? node, string key) =>
-        node?[key] is JsonArray a ? (a.Count == 0 ? "keiner" : string.Join(", ", a.Where(x => x is not null).Select(x => x!.ToString()))) : null;
+        node?[key] is JsonArray a ? (a.Count == 0 ? Tr("none set") : string.Join(", ", a.Where(x => x is not null).Select(x => x!.ToString()))) : null;
 }

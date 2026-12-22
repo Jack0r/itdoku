@@ -13,10 +13,10 @@ using ItDoku.Transports.Http;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// UniFi über Integration-API (Schlüssel) und alte Sitzungs-API (Benutzer und Kennwort) gegen einen nachgebauten Controller:
-/// Abbildung ins gemeinsame WLAN-Modell, Hinweise, keine Geheimnisse in Daten, Hinweisen, Dokument und Audit, nur freigegebene
-/// Anfragen, Erkennung der Bauart ohne Zugangsdaten. Nicht lokal testbar: ein echter Controller (Antwortformate anderer
-/// Versionen, Name des Schlüssel-Headers, Statusseite unter UniFi OS, Rechte eines Lesekontos, Zwei-Faktor-Konten).
+/// UniFi via integration API (key) and old session API (user and password) against a simulated controller: mapping into the
+/// common Wi-Fi model, notes, no secrets in data, notes, document and audit, only approved requests, detection of the variant
+/// without credentials. Not testable locally: a real controller (response formats of other versions, name of the key header,
+/// status page under UniFi OS, permissions of a read account, two-factor accounts).
 /// </summary>
 public sealed class UniFiTests
 {
@@ -60,7 +60,8 @@ public sealed class UniFiTests
 
     private static string J(JsonNode? node) => string.Join(",", node!.AsArray().Select(x => x!.ToString()));
 
-    /// <summary>Kein Geheimnis aus den Antworten in Daten, Hinweisen, Dokument oder Audit; Gegenprobe: die Antworten enthalten sie.</summary>
+    /// <summary>No secret from the responses in data, notes, document or audit; counter-check: the responses contain
+    /// them.</summary>
     private static void NoSecrets(UniFiFake fake, CollectorOutput output, MemoryAuditSink audit)
     {
         var everything = new StringBuilder()
@@ -145,7 +146,7 @@ public sealed class UniFiTests
         Assert.Contains(output.Warnings, w => w.StartsWith("Administratoren: liefert die Integration-API nicht", StringComparison.Ordinal));
         Assert.Equal(CollectStatus.Ok, output.Status);
 
-        // Erkennung ohne Schlüssel; der Schlüssel nur an die Integration-API, nie an SSID-Einzelansicht, Clients oder Hotspot.
+        // Detection without key; the key goes only to the integration API, never to the SSID detail view, clients or hotspot.
         var requests = fake.Requests.ToList();
         Assert.All(requests.Where(r => r.Path.EndsWith("/status", StringComparison.Ordinal)), r => Assert.DoesNotContain(UniFiFake.Key, r.Raw, StringComparison.Ordinal));
         Assert.All(requests.Where(r => r.Raw.Contains(UniFiFake.Key, StringComparison.Ordinal)),
@@ -168,7 +169,7 @@ public sealed class UniFiTests
         var hint = Assert.Single(output.Warnings, w => w.Contains("erst ab UniFi Network 10", StringComparison.Ordinal));
         Assert.Contains("Netze, RADIUS-Profile, SSIDs", hint, StringComparison.Ordinal);
         Assert.Contains("(hier 9.0.114)", hint, StringComparison.Ordinal);
-        // Selbst betrieben: ohne /proxy/network.
+        // Self-hosted: without /proxy/network.
         Assert.Contains(fake.Requests, r => r.Path == "/integration/v1/info");
         Assert.DoesNotContain(fake.Requests, r => r.Path.StartsWith("/proxy/network/integration", StringComparison.Ordinal));
     }
@@ -190,7 +191,7 @@ public sealed class UniFiTests
         var (output, error, _) = await Collect(fake, KeyProfile());
         Assert.Null(error);
         Assert.Equal(2, output.Data["wlan"]!["devices"]!.AsArray().Count);
-        // Drei Seiten: zwei mit je einem Gerät, eine leere.
+        // Three pages: two with one device each, one empty.
         Assert.Equal(["offset=0&limit=200", "offset=1&limit=200", "offset=2&limit=200"],
             fake.Requests.Where(r => r.Path.EndsWith("/devices", StringComparison.Ordinal)).Select(r => r.Raw.Split(' ')[1].Split('?')[1]));
     }
@@ -209,27 +210,27 @@ public sealed class UniFiTests
             (Str(ap, "type"), Str(ap, "firmware"), Str(ap, "serial"), Str(ap, "radios")));
         Assert.Equal(("Switch", "getrennt"), (Str(Named(d, "devices", "ZZZQA Switch"), "type"), Str(Named(d, "devices", "ZZZQA Switch"), "state")));
         Assert.Equal(("Gastnetz", "30", "198.51.100.1/24"), (Str(Named(d, "networks", "ZZZQA Gast"), "purpose"), Str(Named(d, "networks", "ZZZQA Gast"), "vlan"), Str(Named(d, "networks", "ZZZQA Gast"), "subnet")));
-        Assert.Null(Named(d, "networks", "ZZZQA LAN")["vlan"]); // VLAN aus: kein VLAN
+        Assert.Null(Named(d, "networks", "ZZZQA LAN")["vlan"]); // VLAN off: no VLAN
         Assert.Equal(("192.0.2.10:1812", "192.0.2.10:1813"), (J(Named(d, "radius", "ZZZQA NPS")["servers"]), J(Named(d, "radius", "ZZZQA NPS")["accounting"])));
         Assert.Equal(("WPA2-Personal", "ZZZQA LAN", "2,4 GHz,5 GHz"), (Str(Named(d, "ssids", "ZZZQA Büro"), "security"), Str(Named(d, "ssids", "ZZZQA Büro"), "network"), J(Named(d, "ssids", "ZZZQA Büro")["bands"])));
         Assert.Equal(("WPA/WPA2-Personal", "true"), (Str(Named(d, "ssids", "ZZZQA Alt"), "security"), Str(Named(d, "ssids", "ZZZQA Alt"), "legacyWpa")));
         Assert.Equal("false", Str(Named(d, "ssids", "ZZZQA Büro"), "legacyWpa"));
         Assert.Equal(("ZZZQA NPS", "false"), (Str(Named(d, "ssids", "ZZZQA Radius"), "radiusProfile"), Str(Named(d, "ssids", "ZZZQA Radius"), "enabled")));
         Assert.Equal(("zzzqa-admin", "Super-Administrator"), (Str(d["admins"]![0], "name"), Str(d["admins"]![0], "role")));
-        Assert.Equal(2, d["admins"]![0]!.AsObject().Count); // nur Name und Rolle
+        Assert.Equal(2, d["admins"]![0]!.AsObject().Count); // only name and role
 
         var findings = d["findings"]!.AsArray().Select(f => f!.ToString()).ToList();
         Assert.Contains("SSID „ZZZQA Alt“ (Site ZZZQA Zentrale) erlaubt WPA (Version 1) bzw. TKIP (veraltet).", findings);
-        // Deaktivierte SSIDs geben keinen Hinweis (Gegenprobe zur offenen Gast-SSID).
+        // Disabled SSIDs give no note (counter-check to the open guest SSID).
         Assert.DoesNotContain(findings, f => f.Contains("ZZZQA Radius", StringComparison.Ordinal));
         Assert.Contains(findings, f => f.Contains("„ZZZQA Gast“", StringComparison.Ordinal) && f.Contains("offen", StringComparison.Ordinal));
         Assert.Empty(output.Warnings);
 
-        // Genau eine Anmeldung, das Kennwort nur dort (maskiert im JSON), am Ende abgemeldet.
+        // Exactly one logon, the password only there (masked in JSON), logged out at the end.
         var requests = fake.Requests.ToList();
         var login = Assert.Single(requests, r => r.Method == "POST" && r.Path == "/api/login");
         Assert.Contains("\"username\":\"zzzqa-leser\"", login.Raw, StringComparison.Ordinal);
-        Assert.Contains(@"\u0022Pw\u0022", login.Raw, StringComparison.Ordinal); // maskiert, kein Zusammensetzen
+        Assert.Contains(@"\u0022Pw\u0022", login.Raw, StringComparison.Ordinal); // masked, no string concatenation
         Assert.Equal("/api/logout", requests[^1].Path);
         Assert.DoesNotContain(requests.Where(r => r.Path != "/api/login"), r => r.Raw.Contains(@"Pw\u0022", StringComparison.Ordinal));
         Assert.DoesNotContain(requests, r => r.Path.Contains("stat/sta", StringComparison.Ordinal) || r.Path.Contains("/cmd/", StringComparison.Ordinal));
@@ -269,12 +270,12 @@ public sealed class UniFiTests
     {
         var fake = new UniFiFake(unifiOs: false) { LoginResponse = TestHttpServer.Response(400, """{"meta":{"rc":"error","msg":"api.err.Ubic2faTokenRequired"},"data":[]}""") };
         var (_, error, _) = await Collect(fake, LoginProfile());
-        // Kein Anmeldefehler: Der Runner versucht das nächste Profil (z. B. einen Schlüssel) und sperrt nichts.
+        // Not a logon failure: the runner tries the next profile (e.g. a key) and disables nothing.
         var unsuitable = Assert.IsType<ProfileNotSuitableException>(error);
         Assert.Contains("Zwei-Faktor", unsuitable.Message, StringComparison.Ordinal);
     }
 
-    // ---------- Befunde der Reviews: Profilwechsel, Fehler nach der Anmeldung, Teilfehler ----------
+    // ---------- Review findings: profile switch, errors after logon, partial errors ----------
 
     private static async Task<(CollectorOutput Output, string? Disabled)> RunWithRunner(UniFiFake fake, params CredentialProfile[] profiles)
     {
@@ -304,7 +305,7 @@ public sealed class UniFiTests
         Assert.Equal(4, output.Data["wlan"]!["ssids"]!.AsArray().Count);
         Assert.Contains(output.Warnings, w => w.Contains("'ZZZ QA UniFi-Schlüssel' passt hier nicht", StringComparison.Ordinal));
 
-        // Gegenprobe: nur der Schlüssel – fehlgeschlagen mit dem Hinweis, aber nicht gesperrt.
+        // Counter-check: only the key – failed with the note, but not disabled.
         var alone = new UniFiFake(unifiOs: false, version: "8.6.9");
         alone.Missing.Add("info");
         var (failed, disabledAlone) = await RunWithRunner(alone, KeyProfile());
@@ -315,7 +316,7 @@ public sealed class UniFiTests
     [Fact]
     public async Task Wrong_password_still_counts_as_rejected_through_the_runner()
     {
-        // Positivkontrolle zum Profilwechsel: Eine echte Ablehnung bleibt eine Ablehnung (nur an diesem Gerät, nicht gesperrt).
+        // Positive control for the profile switch: a real rejection stays a rejection (only on this device, not disabled).
         var fake = new UniFiFake(unifiOs: true);
         var (output, disabled) = await RunWithRunner(fake, LoginProfile("zzzqa-falsch"));
         Assert.Equal((CollectStatus.Failed, (string?)null), (output.Status, disabled));
@@ -366,7 +367,7 @@ public sealed class UniFiTests
         var (output, error, _) = await Collect(fake, LoginProfile());
         Assert.Null(error);
         var warning = Assert.Single(output.Warnings, w => w.Contains("wlanconf", StringComparison.Ordinal));
-        // Gegenprobe: Der Text des Geräts kommt an, nur ohne Steuer- und Formatzeichen.
+        // Counter-check: the device's text arrives, just without control and format characters.
         Assert.Contains("zzzqa", warning, StringComparison.Ordinal);
         Assert.DoesNotContain(warning, c => char.IsControl(c) || System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format);
     }
@@ -382,8 +383,8 @@ public sealed class UniFiTests
         Assert.Null(error);
         var d = output.Data["wlan"]!;
         Assert.Equal(2, d["devices"]!.AsArray().Count);
-        Assert.Null(Named(d, "devices", "ZZZQA AP Flur")["radios"]); // ohne Einzelansicht keine Funkmodule
-        Assert.Equal("192.0.2.1/24", Str(Named(d, "networks", "ZZZQA LAN"), "subnet")); // die Netze danach sind gelesen
+        Assert.Null(Named(d, "devices", "ZZZQA AP Flur")["radios"]); // without the detail view, no radios
+        Assert.Equal("192.0.2.1/24", Str(Named(d, "networks", "ZZZQA LAN"), "subnet")); // the networks after it have been read
         Assert.Single(output.Warnings, w => w.Contains("Einzelansicht von 1", StringComparison.Ordinal));
     }
 
@@ -431,7 +432,7 @@ public sealed class UniFiTests
         Assert.DoesNotContain(fake.Requests, r => r.Raw.Contains(UniFiFake.Key, StringComparison.Ordinal) || r.Raw.Contains("zzzqa-leser", StringComparison.Ordinal));
     }
 
-    // ---------- Zuordnung von Profilen und Geräteliste ----------
+    // ---------- Matching of profiles and device list ----------
 
     [Fact]
     public void Keys_and_accounts_go_only_to_listed_controllers_of_their_platform()
@@ -449,11 +450,11 @@ public sealed class UniFiTests
         Assert.False(CollectorCatalog.Fits(collector, all, unifi));
         Assert.False(collector.AppliesTo(plain));
         Assert.False(collector.AppliesTo(forti));
-        // Ein UniFi-Schlüssel geht nie an eine Firewall (Gegenprobe: der FortiGate-Schlüssel schon).
+        // A UniFi key never goes to a firewall (counter-check: the FortiGate key does).
         var firewall = new Collectors.Firewall.FirewallCollector();
         Assert.False(CollectorCatalog.Fits(firewall, KeyProfile(), forti));
         Assert.True(CollectorCatalog.Fits(firewall, fortiKey, forti));
-        // An keinem anderen Collector.
+        // Fits no other collector.
         Assert.DoesNotContain(CollectorCatalog.All.Where(c => c is not WlanCollector), c => CollectorCatalog.Fits(c, KeyProfile(), unifi) || CollectorCatalog.Fits(c, LoginProfile(), unifi));
     }
 
@@ -464,8 +465,8 @@ public sealed class UniFiTests
         var listed = DeviceList.Apply([server], [new NetworkDeviceEntry("192.0.2.5", "unifi:8443")]).Single();
         Assert.Equal(TargetKind.Windows, listed.Kind);
         Assert.Equal((WlanPlatforms.All[0], 8443), WlanPlatforms.Listed(listed));
-        Assert.Null(WlanPlatforms.Listed(server)); // Original unverändert
-        // Zusammen mit einem Netzwerkgerät: beide Einträge bleiben, in jeder Reihenfolge.
+        Assert.Null(WlanPlatforms.Listed(server)); // original unchanged
+        // Together with a network device: both entries remain, in any order.
         foreach (var entries in new[] { new[] { ("192.0.2.6", "unifi"), ("192.0.2.6", "cisco-ios") }, [("192.0.2.6", "cisco-ios"), ("192.0.2.6", "unifi")] })
         {
             var t = DeviceList.Apply([], [.. entries.Select(e => new NetworkDeviceEntry(e.Item1, e.Item2))]).Single();
@@ -484,7 +485,7 @@ public sealed class UniFiTests
             new ProjectDefinition { Customer = "ZZZ QA", OutputDirectory = "x", Ranges = ["192.0.2.0/24"], NetworkDevices = RunPlanning.ParseNetworkDevices(list) }, []);
         Assert.Empty(Check("192.0.2.6=cisco-ios 192.0.2.6=unifi"));
         Assert.Empty(Check("192.0.2.6=unifi:8443 192.0.2.6=cisco-ios"));
-        // Gegenproben: zwei andere Einträge oder zwei Controller-Einträge bleiben doppelt.
+        // Counter-checks: two other entries or two controller entries remain duplicates.
         Assert.Contains(Check("192.0.2.6=cisco-ios 192.0.2.6=fortigate"), e => e.Contains("doppelt", StringComparison.Ordinal));
         Assert.Contains(Check("192.0.2.6=unifi 192.0.2.6=UNIFI:8443"), e => e.Contains("doppelt", StringComparison.Ordinal));
     }
@@ -495,7 +496,7 @@ public sealed class UniFiTests
         var entries = RunPlanning.ParseNetworkDevices("192.0.2.5=unifi 192.0.2.1=fortigate 192.0.2.2=sophos 192.0.2.9=cisco-ios");
         Assert.Equal(["192.0.2.5", "192.0.2.1", "192.0.2.2"], RunPlanning.ListingsWithoutProfile(entries, [], null).Select(h => h.Split(' ')[0]));
         Assert.Contains("--wlan-key unifi", RunPlanning.ListingsWithoutProfile(entries, [], null).First(), StringComparison.Ordinal);
-        // Mit passenden Profilen kein Hinweis; ein Profil für die eine Art deckt die andere nicht ab.
+        // With matching profiles no hint; a profile for one kind does not cover the other.
         Assert.Equal(["192.0.2.1", "192.0.2.2"], RunPlanning.ListingsWithoutProfile(entries, ["unifi"], null).Select(h => h.Split(' ')[0]));
         Assert.Equal(["192.0.2.1", "192.0.2.2"], RunPlanning.ListingsWithoutProfile(entries, [], CredentialPurpose.Wlan).Select(h => h.Split(' ')[0]));
         Assert.Equal(["192.0.2.5"], RunPlanning.ListingsWithoutProfile(entries, ["fortigate"], CredentialPurpose.Firewall).Select(h => h.Split(' ')[0]));
@@ -508,7 +509,7 @@ public sealed class UniFiTests
         var dc = new Target { Address = "192.0.2.5", Kind = TargetKind.Windows, OpenPorts = new SortedSet<int> { 88, 389, 445, 8443 } };
         var listed = DeviceList.Apply([dc], [new NetworkDeviceEntry("192.0.2.5", "unifi:8443")]).Single();
         Assert.True(CollectorCatalog.Fits(new WlanCollector(), LoginProfile(), listed));
-        // Gegenprobe: Für Windows am DC gilt die Regel weiter (ein lokales Konto träfe dort das Domänenkonto).
+        // Counter-check: for Windows on the DC the rule still applies (a local account would hit the domain account there).
         var local = new CredentialProfile { Name = "L", Kind = CredentialKind.UserPassword, UserName = "admin", Purpose = CredentialPurpose.All, Secret = CredentialProfile.ToSecure("k") };
         var windows = CollectorCatalog.All.Single(c => c.Name == "windows");
         Assert.False(CollectorCatalog.Fits(windows, local, listed));
@@ -529,7 +530,7 @@ public sealed class UniFiTests
         Assert.NotNull(CollectorCatalog.ProfileProblem(new CredentialProfile { Name = "X", Kind = CredentialKind.UserPassword, Purpose = CredentialPurpose.Wlan }));
         Assert.Equal(CredentialPurpose.Wlan, CredentialPurposes.Parse("wlan"));
         Assert.Equal(CredentialPurpose.Wlan, CredentialPurposes.Values[^1]);
-        // Gespeicherte Profile tragen den Zahlenwert: Der neue Zweck hängt hinten an.
+        // Stored profiles carry the numeric value: the new purpose is appended at the end.
         Assert.Equal(7, (int)CredentialPurpose.Firewall);
         Assert.Equal(8, (int)CredentialPurpose.Wlan);
     }
@@ -540,7 +541,7 @@ public sealed class UniFiTests
         var discovery = Settings(new MemoryAuditSink()).ForDiscovery(TimeSpan.FromSeconds(3));
         Assert.Throws<ReadOnlyViolationException>(() => new SafeUniFiApi(discovery, KeyProfile(), "127.0.0.1", 443));
         Assert.Throws<ReadOnlyViolationException>(() => new SafeUniFiApi(discovery, LoginProfile(), "127.0.0.1", 443));
-        // Positivkontrolle: mit geprüften Zertifikaten geht es.
+        // Positive control: with verified certificates it works.
         using var ok = new SafeUniFiApi(Settings(new MemoryAuditSink()), KeyProfile(), "127.0.0.1", 443);
     }
 }

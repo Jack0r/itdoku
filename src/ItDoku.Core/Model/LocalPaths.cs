@@ -1,28 +1,30 @@
 namespace ItDoku.Core.Model;
 
 /// <summary>
-/// Pfade, die ITDoku von sich aus (ohne Wahl des Bedieners im Dialog) anfassen darf: nur lokale. Schon das Prüfen eines
-/// Netzwerkpfads wäre eine Verbindung mit Anmeldung des Bedieners ohne Zielbereich-Prüfung (SMB, WebDAV bis ins Internet).
-/// Bewusst streng und im Zweifel „nicht lokal“: Verknüpfungen (Junctions, symbolische Links, auch Ketten und relative Ziele)
-/// lassen sich ohne Auflösen nicht sicher beurteilen, deshalb gilt jeder Pfad über eine Verknüpfung als nicht lokal.
+/// Paths that ITDoku may touch on its own (without the operator choosing them in a dialog): local ones only. Merely checking a
+/// network path would be a connection with the operator's logon without a target range check (SMB, WebDAV all the way to the
+/// internet). Deliberately strict and "not local" when in doubt: links (junctions, symbolic links, also chains and relative
+/// targets) cannot be judged safely without resolving them, so any path through a link counts as not local.
 /// </summary>
 public static class LocalPaths
 {
-    /// <summary>Nur rein lexikalisch: Freigabe, Geräte- oder NT-Pfad. Fasst nichts an (auch kein GetFullPath, das bei „~“ Kurznamen auflöst).</summary>
+    /// <summary>Purely lexical: share, device or NT path. Touches nothing (not even GetFullPath, which resolves short names for
+    /// "~").</summary>
     public static bool IsNetworkSyntax(string path)
     {
         var p = path.Trim().Replace('/', '\\');
         return p.StartsWith(@"\\", StringComparison.Ordinal) || p.StartsWith(@"\??\", StringComparison.Ordinal);
     }
 
-    /// <summary>Freigabe, Gerätepfad, verbundenes Netzlaufwerk oder ein Laufwerk unbekannter Art; im Zweifel (unlesbarer Pfad) ebenfalls.</summary>
+    /// <summary>Share, device path, mapped network drive or a drive of unknown type; also when in doubt (unreadable
+    /// path).</summary>
     public static bool IsNetworkPath(string path)
     {
         if (IsNetworkSyntax(path)) return true;
         try
         {
             var p = path.Trim().Replace('/', '\\');
-            // Erlaubnisliste statt Sperrliste: Ein getrenntes Netzlaufwerk meldet „unbekannt“, ein umgeleitetes Laufwerk „kein Stamm“.
+            // Allow list instead of block list: a disconnected network drive reports "unknown", a redirected drive "no root".
             return Path.GetPathRoot(Path.GetFullPath(p)) is not { Length: > 0 } root
                    || new DriveInfo(root).DriveType is not (DriveType.Fixed or DriveType.Removable or DriveType.CDRom or DriveType.Ram);
         }
@@ -33,9 +35,8 @@ public static class LocalPaths
     }
 
     /// <summary>
-    /// Lokal und ohne Verknüpfung auf dem Weg. Geprüft wird von der Wurzel abwärts mit den Attributen des jeweiligen Pfadteils
-    /// selbst (Datei oder Ordner; der letzte Teil wird dabei nicht aufgelöst), damit nie ein Teil hinter einer Verknüpfung
-    /// angefasst wird.
+    /// Local and without a link on the way. Checked from the root downwards using the attributes of each path component itself
+    /// (file or folder; the last component is not resolved), so that no component behind a link is ever touched.
     /// </summary>
     public static bool IsLocal(string path)
     {
@@ -55,7 +56,7 @@ public static class LocalPaths
                 }
                 catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
                 {
-                    return true; // Der Rest gibt es noch nicht: nichts, was umleiten könnte.
+                    return true; // The rest does not exist yet: nothing that could redirect.
                 }
                 if ((attributes & FileAttributes.ReparsePoint) != 0) return false;
             }
@@ -67,7 +68,7 @@ public static class LocalPaths
         }
     }
 
-    /// <summary>Datei oder Ordner, der selbst eine Verknüpfung ist (wird nie gelesen: Ihr Ziel kann eine Freigabe sein).</summary>
+    /// <summary>File or folder that is itself a link (never read: its target can be a share).</summary>
     public static bool IsLink(string path)
     {
         try

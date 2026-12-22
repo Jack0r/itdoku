@@ -17,7 +17,7 @@ public class AdValuesTests
     [Fact]
     public void File_time_converts_real_values()
     {
-        // Gegenprobe zu den „nie“-Werten.
+        // Counter-check to the "never" values.
         var t = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
         Assert.Equal(t, AdValues.FileTime(t.ToFileTime()));
     }
@@ -42,7 +42,7 @@ public class AdValuesTests
     {
         Assert.Equal("Bäckerei", AdValues.FirstValue(@"OU=B\C3\A4ckerei,DC=x"));
         Assert.Equal(("DC1 (gelöscht)", null), AdValues.ServerOfDsa(@"CN=NTDS Settings\0ADEL:1,CN=DC1\0ADEL:2,CN=LostAndFoundConfig,CN=Configuration,DC=x"));
-        // Gegenprobe: ein normaler NTDS-DN.
+        // Counter-check: a normal NTDS DN.
         Assert.Equal(("DC1", "Zentrale"), AdValues.ServerOfDsa("CN=NTDS Settings,CN=DC1,CN=Servers,CN=Zentrale,CN=Sites,CN=Configuration,DC=x"));
     }
 
@@ -62,10 +62,10 @@ public class AdValuesTests
     [Fact]
     public void Filter_escape_masks_special_characters()
     {
-        // Ein DN mit maskiertem Komma und Klammern: der Backslash selbst wird für den Filter erneut maskiert.
+        // A DN with an escaped comma and parentheses: the backslash itself is escaped again for the filter.
         Assert.Equal(@"CN=a\5c, b \28x\29 \2a", AdValues.Escape(@"CN=a\, b (x) *"));
         Assert.Equal(@"\28\29\2a\5c\00", AdValues.Escape("()*\\\0"));
-        // Das Ergebnis besteht die Filterprüfung von SafeLdap (Gegenprobe: unmaskiert nicht).
+        // The result passes the filter check of SafeLdap (counter-check: unescaped it does not).
         ItDoku.Transports.Ldap.LdapPolicy.ValidateFilter($"(memberOf={AdValues.Escape("CN=a (x),DC=y")})");
         Assert.Throws<ItDoku.Core.ReadOnlyViolationException>(() => ItDoku.Transports.Ldap.LdapPolicy.ValidateFilter("(memberOf=CN=a (x),DC=y)"));
     }
@@ -93,7 +93,7 @@ public class AdValuesTests
     [Fact]
     public void Replication_xml_with_a_dtd_is_not_processed()
     {
-        // XDocument.Parse verarbeitet keine DTD: Entitäten aus einer fremden Antwort werden nicht aufgelöst.
+        // XDocument.Parse processes no DTD: entities from a foreign response are not resolved.
         Assert.Null(AdValues.ReplicationNeighbor("<!DOCTYPE a [<!ENTITY x SYSTEM \"file:///c:/windows/win.ini\">]><DS_REPL_NEIGHBOR>&x;</DS_REPL_NEIGHBOR>"));
     }
 }
@@ -113,7 +113,7 @@ public class RunSharedTests
         }, CancellationToken.None)));
         Assert.Equal(1, runs);
         Assert.Single(results, r => r);
-        // Gegenprobe: ein anderer Schlüssel läuft eigenständig.
+        // Counter-check: a different key runs independently.
         Assert.True(await shared.OnceAsync("andere", () => Task.FromResult(true), CancellationToken.None));
     }
 

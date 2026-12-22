@@ -12,9 +12,9 @@ using ItDoku.Transports.Snmp;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// SNMP-Mitschnitt: Maskierung, snmprec-Format, Herstellerbaum in der Transport-Schicht und der ganze Weg „lesen →
-/// mitschneiden → abspielen“ mit dem <see cref="SnmpTestAgent"/>. Nur erfundene Geräte. Nicht lokal prüfbar: snmpsim selbst
-/// (das Format ist nach dessen Dokumentation geschrieben und mit dem eigenen Agenten abgespielt) und echte Herstellerbäume.
+/// SNMP capture: masking, snmprec format, vendor tree in the transport layer and the whole path "read → capture → replay" with
+/// the <see cref="SnmpTestAgent"/>. Invented devices only. Not verifiable locally: snmpsim itself (the format is written from
+/// its documentation and replayed with the own agent) and real vendor trees.
 /// </summary>
 public sealed class SnmpCaptureTests : IDisposable
 {
@@ -27,7 +27,7 @@ public sealed class SnmpCaptureTests : IDisposable
         if (Directory.Exists(_dir)) Directory.Delete(_dir, recursive: true);
     }
 
-    // ---------- Maskierung: Adressen ----------
+    // ---------- Masking: addresses ----------
 
     private static uint Ip(string s) => s.Split('.').Aggregate(0u, (a, p) => (a << 8) | uint.Parse(p));
 
@@ -44,12 +44,12 @@ public sealed class SnmpCaptureTests : IDisposable
         for (var i = 0; i < 20_000; i++)
         {
             var a = (uint)rnd.NextInt64(0, 1L << 32);
-            var b = (a & 0xFFFF_0000) | (uint)rnd.Next(0, 1 << 16); // oft dasselbe /16
+            var b = (a & 0xFFFF_0000) | (uint)rnd.Next(0, 1 << 16); // often the same /16
             var (ma, mb) = (m.MapIp(a), m.MapIp(b));
-            // Präfixerhaltend in den ersten 24 Bit, letztes Oktett unverändert.
+            // Prefix-preserving in the first 24 bits, last octet unchanged.
             Assert.Equal(Math.Min(CommonPrefix(a, b), 24), Math.Min(CommonPrefix(ma, mb), 24));
             Assert.Equal(a & 255, ma & 255);
-            // Eindeutig: keine zwei Adressen auf dieselbe.
+            // Unique: no two addresses map to the same one.
             if (seen.TryGetValue(ma, out var other)) Assert.Equal(other, a);
             seen[ma] = a;
             Assert.Equal(IsPrivate(a), IsPrivate(ma));
@@ -65,7 +65,7 @@ public sealed class SnmpCaptureTests : IDisposable
     [InlineData("169.254.10.20")]
     [InlineData("224.0.0.5")]
     [InlineData("255.255.255.255")]
-    [InlineData("255.255.255.0")] // Netzmaske (ipAdEntNetMask)
+    [InlineData("255.255.255.0")] // netmask (ipAdEntNetMask)
     [InlineData("255.255.240.0")]
     public void Special_addresses_and_masks_stay(string address) => Assert.Equal(address, Ip(new SnmpMasker(Key).MapIp(Ip(address))));
 
@@ -77,7 +77,7 @@ public sealed class SnmpCaptureTests : IDisposable
     {
         var a = Ip(address);
         Assert.NotEqual(a, new SnmpMasker(Key).MapIp(a));
-        // Derselbe Schlüssel gibt dasselbe (über Geräte hinweg), ein anderer etwas anderes.
+        // The same key gives the same result (across devices), a different one something else.
         Assert.Equal(new SnmpMasker(Key).MapIp(a), new SnmpMasker(Key).MapIp(a));
         Assert.NotEqual(new SnmpMasker(Key).MapIp(a), new SnmpMasker([.. Key.Reverse()]).MapIp(a));
     }
@@ -89,7 +89,7 @@ public sealed class SnmpCaptureTests : IDisposable
         var seen = new HashSet<ulong>();
         for (ulong low = 0; low < 5000; low++)
         {
-            var mac = 0x00155D_000000ul | (low * 2731 & 0xFFFFFF); // Hyper-V-Präfix
+            var mac = 0x00155D_000000ul | (low * 2731 & 0xFFFFFF); // Hyper-V prefix
             var mapped = m.MapMac(mac);
             Assert.Equal(mac >> 24, mapped >> 24);
             Assert.True(seen.Add(mapped));
@@ -98,7 +98,7 @@ public sealed class SnmpCaptureTests : IDisposable
         Assert.Equal(0xFFFF_FFFF_FFFFul, m.MapMac(0xFFFF_FFFF_FFFFul));
     }
 
-    // ---------- Maskierung: Namen und Texte ----------
+    // ---------- Masking: names and texts ----------
 
     [Fact]
     public void Names_map_label_by_label_ignoring_case()
@@ -122,10 +122,10 @@ public sealed class SnmpCaptureTests : IDisposable
                            + "0011.2233.4455, Version 16.10.0.9 vom 203.0.113.250, Seriennummer 001122AABBCC");
         foreach (var leak in new[] { "core1", "192.0.2.1", "203.0.113.9", "10.9.8.7", "zzzqa@firma", "33:44:55", "2233.4455" })
             Assert.DoesNotContain(leak, text, StringComparison.OrdinalIgnoreCase);
-        // Herstellerteil und Schreibweise bleiben.
+        // Vendor part and notation remain.
         Assert.Contains("MAC 00:11:22:", text, StringComparison.Ordinal);
         Assert.Contains(", 0011.22", text, StringComparison.Ordinal);
-        // Versionsnummern und unbekannte öffentliche Adressen sehen gleich aus: bleiben; zwölf Ziffern ohne Trenner auch.
+        // Version numbers and unknown public addresses look alike: they remain; twelve digits without separators too.
         Assert.Contains("Version 16.10.0.9", text, StringComparison.Ordinal);
         Assert.Contains("203.0.113.250", text, StringComparison.Ordinal);
         Assert.Contains("001122AABBCC", text, StringComparison.Ordinal);
@@ -137,7 +137,7 @@ public sealed class SnmpCaptureTests : IDisposable
         var m = new SnmpMasker(Key);
         m.Learn([], "zzzqa-dc1.local", null);
         Assert.Equal("Local Area Connection", m.Scrub("Local Area Connection"));
-        Assert.DoesNotContain("dc1", m.Scrub("Server zzzqa-dc1"), StringComparison.Ordinal); // Gegenprobe
+        Assert.DoesNotContain("dc1", m.Scrub("Server zzzqa-dc1"), StringComparison.Ordinal); // Counter-check
     }
 
     [Fact]
@@ -166,8 +166,8 @@ public sealed class SnmpCaptureTests : IDisposable
         var arpOid = m.Mask(arp).Oid;
         Assert.StartsWith("1.3.6.1.2.1.4.22.1.2.10.", arpOid, StringComparison.Ordinal);
         Assert.DoesNotContain("192.0.2.20", arpOid, StringComparison.Ordinal);
-        Assert.EndsWith(".20", arpOid, StringComparison.Ordinal); // letztes Oktett bleibt
-        // Dieselbe MAC als Wert (ARP) und im Index (MAC-Tabelle) wird gleich ersetzt.
+        Assert.EndsWith(".20", arpOid, StringComparison.Ordinal); // last octet remains
+        // The same MAC as a value (ARP) and in the index (MAC table) is replaced identically.
         var mac = m.Mask(arp).Raw!;
         Assert.Equal([0x02, 0x00, 0x5E], mac[..3]);
         Assert.EndsWith("." + string.Join(".", mac), m.Mask(fdb).Oid, StringComparison.Ordinal);
@@ -175,31 +175,31 @@ public sealed class SnmpCaptureTests : IDisposable
         var routeOid = m.Mask(route).Oid;
         Assert.Contains(".255.255.255.0.0.", routeOid, StringComparison.Ordinal);
         Assert.DoesNotContain("192.0.2.1", routeOid, StringComparison.Ordinal);
-        // Unbekanntes bleibt (Gegenprobe: die Ersetzung hängt am Gelernten).
+        // Unknown values remain (counter-check: the replacement depends on what was learned).
         Assert.Equal("1.3.6.1.2.1.4.22.1.2.10.198.51.100.9", m.MaskOid("1.3.6.1.2.1.4.22.1.2.10.198.51.100.9"));
     }
 
     [Theory]
-    [InlineData("1.0.8802.1.1.2.1.4.2.1.3.0.1.1.1.4.", "203.0.113.77")] // lldpRemManAddrTable mit Längenstelle
-    [InlineData("1.0.8802.1.1.2.1.4.2.1.3.0.1.1.1.", "203.0.113.78")] // ohne Längenstelle
+    [InlineData("1.0.8802.1.1.2.1.4.2.1.3.0.1.1.1.4.", "203.0.113.77")] // lldpRemManAddrTable with length position
+    [InlineData("1.0.8802.1.1.2.1.4.2.1.3.0.1.1.1.", "203.0.113.78")] // without length position
     [InlineData("1.0.8802.1.1.2.1.3.8.1.3.1.4.", "203.0.113.79")] // lldpLocManAddrTable
     [InlineData("1.0.8802.1.1.2.1.3.8.1.3.1.", "203.0.113.80")]
     public void Lldp_management_addresses_only_in_the_index_are_learned_and_masked(string prefix, string address)
     {
-        // Die Adresse des Nachbarn steht nur im Index (der Wert ist der Schnittstellen-Untertyp).
+        // The neighbor's address is only in the index (the value is the interface subtype).
         var value = new SnmpValue(prefix + address, "2", "Integer32");
         var m = new SnmpMasker(Key);
         m.Learn([value], "127.0.0.1", null);
         var oid = m.Mask(value).Oid;
-        Assert.StartsWith(prefix, oid, StringComparison.Ordinal); // Untertyp, Länge, TimeMark und Port bleiben
+        Assert.StartsWith(prefix, oid, StringComparison.Ordinal); // subtype, length, TimeMark and port remain
         Assert.DoesNotContain(address, oid, StringComparison.Ordinal);
         Assert.EndsWith("." + address.Split('.')[3], oid, StringComparison.Ordinal);
-        // Dieselbe Adresse in Texten und anderen Tabellen wird gleich ersetzt.
+        // The same address in texts and other tables is replaced identically.
         Assert.DoesNotContain(address, m.Scrub($"Nachbar {address}"), StringComparison.Ordinal);
-        // Gegenprobe: dieselbe Adresse an einer Stelle, die zu keinem Untertyp passt, wird nicht gelernt.
+        // Counter-check: the same address at a position that fits no subtype is not learned.
         var wrong = new SnmpMasker(Key);
         var arcs = (prefix + address).Split('.');
-        arcs[prefix.StartsWith("1.0.8802.1.1.2.1.4.", StringComparison.Ordinal) ? 14 : 11] = "9"; // Untertyp
+        arcs[prefix.StartsWith("1.0.8802.1.1.2.1.4.", StringComparison.Ordinal) ? 14 : 11] = "9"; // subtype
         wrong.Learn([new SnmpValue(string.Join(".", arcs), "2", "Integer32")], "127.0.0.1", null);
         Assert.Contains(address, wrong.Scrub($"Nachbar {address}"), StringComparison.Ordinal);
     }
@@ -213,9 +213,9 @@ public sealed class SnmpCaptureTests : IDisposable
         var m = new SnmpMasker(Key);
         m.Learn([value], "127.0.0.1", null);
         var oid = m.Mask(value).Oid;
-        Assert.StartsWith(prefix + "32.1.", oid, StringComparison.Ordinal); // Art der Adresse bleibt
+        Assert.StartsWith(prefix + "32.1.", oid, StringComparison.Ordinal); // address type remains
         Assert.NotEqual(prefix + address, oid);
-        Assert.Equal(prefix + address, new SnmpMasker(Key).MaskOid(prefix + address)); // Gegenprobe: ohne Lernen unverändert
+        Assert.Equal(prefix + address, new SnmpMasker(Key).MaskOid(prefix + address)); // Counter-check: unchanged without learning
     }
 
     [Fact]
@@ -223,15 +223,15 @@ public sealed class SnmpCaptureTests : IDisposable
     {
         var m = new SnmpMasker(Key);
         m.Learn([new SnmpValue("1.3.6.1.2.1.4.20.1.2.10.1.2.3", "1", "Integer32")], "127.0.0.1", null);
-        // Zufällig gleiche Folge in einer Standard-Tabelle (Zähler, ifIndex-Folgen): bleibt.
+        // A sequence that happens to be equal in a standard table (counter, ifIndex sequences): remains.
         Assert.Equal("1.3.6.1.2.1.31.1.1.1.6.10.1.2.3", m.MaskOid("1.3.6.1.2.1.31.1.1.1.6.10.1.2.3"));
-        // In Herstellerbäumen ist der Index-Aufbau unbekannt: dort überall ab der dritten Stelle unter der Nummer.
+        // In vendor trees the index structure is unknown: there everywhere from the third position below the number.
         var vendor = m.MaskOid("1.3.6.1.4.1.99999.1.1.10.1.2.3");
         Assert.NotEqual("1.3.6.1.4.1.99999.1.1.10.1.2.3", vendor);
         Assert.StartsWith("1.3.6.1.4.1.99999.1.1.10.", vendor, StringComparison.Ordinal);
-        // Auch OID-Werte, die auf solche Zeilen zeigen.
+        // Also OID values that point to such rows.
         Assert.Equal(vendor, m.Mask(new SnmpValue("1.3.6.1.4.1.99999.2.0", "1.3.6.1.4.1.99999.1.1.10.1.2.3", "ObjectIdentifier")).Value);
-        // Gegenprobe: an der bekannten Stelle wird ersetzt.
+        // Counter-check: replaced at the known position.
         Assert.NotEqual("1.3.6.1.2.1.4.20.1.2.10.1.2.3", m.MaskOid("1.3.6.1.2.1.4.20.1.2.10.1.2.3"));
     }
 
@@ -243,10 +243,10 @@ public sealed class SnmpCaptureTests : IDisposable
         var bytes = Encoding.Latin1.GetBytes("Gebäude Kundenfirma, zzzqa@kunde.example");
         var masked = m.Mask(new SnmpValue("1.3.6.1.4.1.99999.3.0", "x", "OctetString", bytes));
         var text = Encoding.Latin1.GetString(masked.Raw!);
-        Assert.StartsWith("Gebäude ", text, StringComparison.Ordinal); // bleibt Latin-1
+        Assert.StartsWith("Gebäude ", text, StringComparison.Ordinal); // remains Latin-1
         Assert.DoesNotContain("Kundenfirma", text, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("kunde.example", text, StringComparison.Ordinal);
-        Assert.Contains("GmbH", m.Scrub("Muster GmbH"), StringComparison.Ordinal); // Gegenprobe: Rechtsform bleibt
+        Assert.Contains("GmbH", m.Scrub("Muster GmbH"), StringComparison.Ordinal); // Counter-check: legal form remains
     }
 
     [Fact]
@@ -268,10 +268,10 @@ public sealed class SnmpCaptureTests : IDisposable
     {
         var serials = SnmpMasker.ProfileSerialColumns().ToList();
         var names = SnmpMasker.ProfileNameColumns().ToList();
-        Assert.Contains(serials, c => c.StartsWith("1.3.6.1.4.1.674.", StringComparison.Ordinal)); // Dell Service-Tag
+        Assert.Contains(serials, c => c.StartsWith("1.3.6.1.4.1.674.", StringComparison.Ordinal)); // Dell service tag
         Assert.Contains(names, c => c.StartsWith("1.3.6.1.4.1.6574.", StringComparison.Ordinal)); // Synology raidName
         Assert.Contains(names, c => c.StartsWith("1.3.6.1.4.1.12356.", StringComparison.Ordinal)); // Fortinet HA
-        // Gegenprobe: Modellnamen der Hersteller bleiben lesbar.
+        // Counter-check: the vendors' model names remain readable.
         Assert.DoesNotContain("1.3.6.1.4.1.6574.1.5.1", names);
     }
 
@@ -324,14 +324,14 @@ public sealed class SnmpCaptureTests : IDisposable
             "1.3.6.1.2.1.31.1.1.1.6.1|70|18446744073709551615",
         ], text.TrimEnd('\n').Split('\n'));
 
-        // Der Test-Agent spielt es ab (wirft bei Unbekanntem).
+        // The test agent replays it (throws on unknown).
         _ = new SnmpTestAgent().LoadSnmprec(text);
-        Assert.Throws<FormatException>(() => new SnmpTestAgent().LoadSnmprec("1.3.6.1.2.1.1.1.0|99|x\n")); // Gegenprobe
+        Assert.Throws<FormatException>(() => new SnmpTestAgent().LoadSnmprec("1.3.6.1.2.1.1.1.0|99|x\n")); // Counter-check
     }
 
-    // ---------- Herstellerbaum in der Transport-Schicht ----------
+    // ---------- Vendor tree in the transport layer ----------
 
-    private const string CiscoConfig = "1.3.6.1.4.1.9.9.43"; // gesperrt (ciscoConfigManMIB)
+    private const string CiscoConfig = "1.3.6.1.4.1.9.9.43"; // blocked (ciscoConfigManMIB)
 
     private static TransportSettings Transport(bool allowVendorWalk) => new(ScopePolicy.Parse(["127.0.0.1"]), new MemoryAuditSink())
     {
@@ -361,11 +361,11 @@ public sealed class SnmpCaptureTests : IDisposable
         Assert.Equal(["zzzqa-wert-a", "zzzqa-wert-b", "zzzqa-wert-c"], walk.Values.Select(v => v.Value));
         Assert.Equal(1, walk.SkippedDenied);
         Assert.False(walk.Truncated);
-        // Das Gerät hat genau das erste Objekt des gesperrten Baums gelesen, nicht mehr; geliefert oder mitgeschnitten nichts davon.
+        // The device read exactly the first object of the blocked tree, no more; none of it was returned or captured.
         var servedDenied = agent.Served.Where(o => SafeSnmp.IsUnder(o, CiscoConfig)).ToList();
         Assert.Equal([$"{CiscoConfig}.1.1.0"], servedDenied);
         Assert.Equal(walk.Values.Select(v => v.Oid), recorded.Select(v => v.Oid));
-        // Der Wert hinter dem Herstellerbaum (Überhang) wird nicht übernommen.
+        // The value beyond the vendor tree (overhang) is not taken over.
         Assert.DoesNotContain(recorded, v => v.Value == "zzzqa-anderer-hersteller");
     }
 
@@ -386,7 +386,7 @@ public sealed class SnmpCaptureTests : IDisposable
         var snmp = await SafeSnmp.CreateAsync(Transport(false), "127.0.0.1", SnmpCollectorTests.V2(), Ct, agent.Port);
         await Assert.ThrowsAsync<ReadOnlyViolationException>(() => snmp.WalkVendorTreeAsync("1.3.6.1.4.1.9", Ct));
         Assert.Empty(agent.Requests);
-        // Die Einstellung überlebt das Ändern des Zeitlimits (so erzeugt der Sammler seine Verbindung).
+        // The setting survives changing the timeout (this is how the collector creates its connection).
         Assert.True(Transport(true).WithTimeout(TimeSpan.FromSeconds(1)).AllowSnmpVendorWalk);
         Assert.False(Transport(false).WithTimeout(TimeSpan.FromSeconds(1)).AllowSnmpVendorWalk);
     }
@@ -394,17 +394,17 @@ public sealed class SnmpCaptureTests : IDisposable
     [Theory]
     [InlineData("1.3.6.1.4.1.9", true)]
     [InlineData("1.3.6.1.4.1.99999", true)]
-    [InlineData("1.3.6.1.4.1.9.9", false)] // nur ganze Herstellerbäume
+    [InlineData("1.3.6.1.4.1.9.9", false)] // whole vendor trees only
     [InlineData("1.3.6.1.4.1", false)]
     [InlineData("1.3.6.1.2.1", false)]
     [InlineData("1.3.6.1.6.3", false)]
-    [InlineData("1.3.6.1.4.1.8072", false)] // Net-SNMP: nsExtend führt Befehle aus
+    [InlineData("1.3.6.1.4.1.8072", false)] // Net-SNMP: nsExtend executes commands
     [InlineData("1.3.6.1.4.1.2021", false)] // UCD: extTable
-    [InlineData("1.3.6.1.4.1.14988", false)] // MikroTik: Skripte
-    [InlineData("1.3.6.1.4.1.318", false)] // APC: Benutzer und Kennwörter der Netzwerkkarte
+    [InlineData("1.3.6.1.4.1.14988", false)] // MikroTik: scripts
+    [InlineData("1.3.6.1.4.1.318", false)] // APC: users and passwords of the network card
     [InlineData("1.3.6.1.4.1.534", false)] // Eaton
     [InlineData("1.3.6.1.4.1.705", false)] // MGE
-    [InlineData("1.3.6.1.4.1.3180", true)] // Gegenprobe: nur der Baum selbst
+    [InlineData("1.3.6.1.4.1.3180", true)] // Counter-check: only the tree itself
     [InlineData("1.3.6.1.4.1.09", false)]
     public async Task Vendor_roots_are_checked(string root, bool allowed)
     {
@@ -423,11 +423,12 @@ public sealed class SnmpCaptureTests : IDisposable
         Assert.Equal("1.3.6.1.4.1.9.9.44", SafeSnmp.Successor(CiscoConfig));
     }
 
-    // ---------- Sammler ----------
+    // ---------- Collector ----------
 
     private static async Task<CollectorOutput> Collect(SnmpTestAgent agent, SnmpCaptureStore? capture, string label, bool allowVendorWalk = false)
     {
-        // Beide Test-Agenten laufen auf 127.0.0.1: In der Ausgabe unterscheidbar machen (für die Karte); verbunden wird über ctx.Target.
+        // Both test agents run on 127.0.0.1: make them distinguishable in the output (for the map); the connection uses
+        // ctx.Target.
         var output = new CollectorOutput { Collector = "snmp", Target = label, Category = CollectorCategory.Network };
         var ctx = new CollectContext(new Target { Address = "127.0.0.1" }, SnmpCollectorTests.V2(), Transport(allowVendorWalk), output, _ => { }, Ct)
         {
@@ -452,7 +453,7 @@ public sealed class SnmpCaptureTests : IDisposable
         Assert.Equal(plain.Requests.Select(r => string.Join(",", r.Oids)), captured.Requests.Select(r => string.Join(",", r.Oids)));
         var device = Assert.Single(store.Devices);
         Assert.Null(device.VendorTree);
-        // Was ITDoku ohnehin nicht liest (Köder im Herstellerbaum), steht auch nicht im Mitschnitt.
+        // What ITDoku does not read anyway (decoy in the vendor tree) is not in the capture either.
         Assert.DoesNotContain(device.Values, v => v.Oid.StartsWith("1.3.6.1.4.1.9.2.", StringComparison.Ordinal));
         Assert.Contains(device.Values, v => v.Oid == SnmpCollectorTests.SysName);
     }
@@ -465,11 +466,11 @@ public sealed class SnmpCaptureTests : IDisposable
         var output = await Collect(agent, store, "a", allowVendorWalk: true);
 
         Assert.Equal(CollectStatus.Ok, output.Status);
-        Assert.Empty(output.Warnings); // Der Mitschnitt steht nicht im Dokument.
+        Assert.Empty(output.Warnings); // The capture is not in the document.
         var device = Assert.Single(store.Devices);
         Assert.StartsWith("gelesen (1.3.6.1.4.1.9)", device.VendorTree, StringComparison.Ordinal);
         Assert.Contains(device.Values, v => v.Oid == "1.3.6.1.4.1.9.2.1.1.0");
-        // Erst nach allem anderen (zuletzt liest der Sammler ipForwarding und das Geräteprofil).
+        // Only after everything else (the collector last reads ipForwarding and the device profile).
         var requests = agent.Requests.Select(r => string.Join(",", r.Oids)).ToList();
         Assert.True(requests.IndexOf("1.3.6.1.4.1.9") > requests.IndexOf("1.3.6.1.2.1.4.1.0"));
         Assert.True(requests.IndexOf("1.3.6.1.2.1.4.1.0") >= 0);
@@ -483,18 +484,20 @@ public sealed class SnmpCaptureTests : IDisposable
         var output = await Collect(agent, store, "a", allowVendorWalk: true);
         Assert.NotNull(output.Data["wlan"]);
 
-        // Kein Walk des Cisco-Baums: Die übrigen CISCO-LWAPP-MIBs (AAA, Clients) sind nicht recherchiert und nicht gesperrt.
+        // No walk of the Cisco tree: the remaining CISCO-LWAPP-MIBs (AAA, clients) have not been researched and are not
+        // blocked.
         var device = Assert.Single(store.Devices);
         Assert.Contains("Cisco WLAN-Controller", device.VendorTree, StringComparison.Ordinal);
         Assert.DoesNotContain(agent.Requests, r => r.Oids.Contains("1.3.6.1.4.1.9"));
         Assert.Equal(1, store.WriteAll());
         var file = await File.ReadAllTextAsync(Assert.Single(Directory.GetFiles(_dir, "*.snmprec")), Ct);
-        // Seriennummern, AP-Namen, SSIDs, AP-Gruppen, Profile, Schnittstellen- und Kontennamen (auch im Index), AP-MACs im Index.
+        // Serial numbers, AP names, SSIDs, AP groups, profiles, interface and account names (also in the index), AP MACs in
+        // the index.
         foreach (var text in new[] { "ZZZQA5520SN", "ZZZQAAP1", "zzzqa-ap-a", "ZZZQA Buero", "ZZZQA-Gruppe-1", "ZZZQA-Corp", "zzzqa-buero", "ZZZCANARY" })
             Assert.DoesNotContain(text, file, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain(".11.122.122.122.113.97.45.97.100.109.105.110|", file, StringComparison.Ordinal); // „zzzqa-admin“ im Index
+        Assert.DoesNotContain(".11.122.122.122.113.97.45.97.100.109.105.110|", file, StringComparison.Ordinal); // "zzzqa-admin" in the index
         Assert.DoesNotContain(".2.0.0.0.16.1|", file, StringComparison.Ordinal);
-        // Gegenprobe: Die Spalten stehen maskiert im Mitschnitt, das Modell (kein Kundendatum) unverändert.
+        // Counter-check: the columns are masked in the capture, the model (no customer data) unchanged.
         Assert.Contains("1.3.6.1.4.1.14179.2.2.1.1.3.2.0.0.", file, StringComparison.Ordinal);
         Assert.Contains("1.3.6.1.4.1.14179.2.5.11.1.3.", file, StringComparison.Ordinal);
         Assert.Contains("AIR-CT5520-K9", file, StringComparison.Ordinal);
@@ -507,16 +510,16 @@ public sealed class SnmpCaptureTests : IDisposable
     {
         var m = new SnmpMasker(Key);
         const string user = "1.3.6.1.4.1.14179.2.5.11.1.3.";
-        var good = m.MaskOid(user + "5.122.122.122.113.97"); // „zzzqa“
-        var broken = m.MaskOid(user + "9.122.122.122.113.97"); // Länge passt nicht
-        var wide = m.MaskOid(user + "2.300.97"); // Stelle über 255
+        var good = m.MaskOid(user + "5.122.122.122.113.97"); // "zzzqa"
+        var broken = m.MaskOid(user + "9.122.122.122.113.97"); // length does not match
+        var wide = m.MaskOid(user + "2.300.97"); // position above 255
         Assert.All(new[] { good, broken, wide }, o => Assert.StartsWith(user + "21.122.122.122.113.97.45.116.101.120.116.45", o, StringComparison.Ordinal));
         Assert.DoesNotContain(".122.122.122.113.97", good[(user.Length + 3)..].Replace("122.122.122.113.97.45.116.101.120.116.45", "", StringComparison.Ordinal), StringComparison.Ordinal);
         Assert.NotEqual(good, broken);
-        // Wert und Index desselben Namens werden gleich ersetzt (bsnDot11EssInterfaceName verweist auf den Index).
+        // Value and index of the same name are replaced identically (bsnDot11EssInterfaceName refers to the index).
         var value = m.Mask(new SnmpValue("1.3.6.1.4.1.14179.2.1.1.1.42.1", "zzzqa", "OctetString", Encoding.UTF8.GetBytes("zzzqa")));
         Assert.Equal(good[user.Length..], $"{value.Value.Length}." + string.Join('.', value.Value.Select(c => (int)c)));
-        // Gegenprobe: Tabellen ohne Namen im Index bleiben unverändert.
+        // Counter-check: tables without a name in the index remain unchanged.
         Assert.Equal("1.3.6.1.4.1.14179.2.5.1.1.2.5", m.MaskOid("1.3.6.1.4.1.14179.2.5.1.1.2.5"));
     }
 
@@ -527,9 +530,9 @@ public sealed class SnmpCaptureTests : IDisposable
         var mac = new SnmpValue("1.3.6.1.4.1.14179.2.2.1.1.33.2.0.0.0.16.1", "ZZQA!a", "OctetString", "ZZQA!a"u8.ToArray());
         m.Learn([mac], "192.0.2.1", null);
         var masked = m.Mask(mac);
-        Assert.Equal(mac.Raw![..3], masked.Raw![..3]); // Herstellerteil bleibt
+        Assert.Equal(mac.Raw![..3], masked.Raw![..3]); // vendor part remains
         Assert.NotEqual(mac.Raw, masked.Raw);
-        // Gegenprobe: derselbe Text in einer beliebigen Herstellerspalte bleibt Text (wird nicht als MAC gelernt).
+        // Counter-check: the same text in any vendor column remains text (is not learned as a MAC).
         var other = new SnmpMasker(Key);
         var text = mac with { Oid = "1.3.6.1.4.1.14179.2.2.1.1.8.2.0.0.0.16.1" };
         other.Learn([text], "192.0.2.1", null);
@@ -545,14 +548,15 @@ public sealed class SnmpCaptureTests : IDisposable
         Assert.Contains("Cisco WLAN-Controller", Assert.Single(store.Devices).VendorTree, StringComparison.Ordinal);
         Assert.DoesNotContain(agent.Requests, r => r.Oids.Contains("1.3.6.1.4.1.9"));
         Assert.NotNull(SafeSnmp.VendorWalkRefusal("1.3.6.1.4.1.14179"));
-        Assert.Null(SafeSnmp.VendorWalkRefusal("1.3.6.1.4.1.9")); // Gegenprobe: andere Cisco-Geräte (siehe Vendor_tree_capture_reads_the_vendor_tree_last)
+        Assert.Null(SafeSnmp.VendorWalkRefusal("1.3.6.1.4.1.9")); // Counter-check: other Cisco devices (see Vendor_tree_capture_reads_the_vendor_tree_last)
     }
 
     [Fact]
     public async Task Net_snmp_devices_get_no_vendor_walk()
     {
         await using var agent = SnmpCollectorTests.MinimalAgent().SetOid("1.3.6.1.2.1.1.2.0", "1.3.6.1.4.1.8072.3.2.10")
-            // Harmloses Objekt davor: Der CDP-Walk einer leeren Tabelle holt genau ein Objekt hinter 9.9.23 (siehe PoE-Test).
+            // Harmless object before it: the CDP walk of an empty table fetches exactly one object beyond 9.9.23 (see PoE
+            // test).
             .SetText("1.3.6.1.4.1.1000.1.0", "zzzqa-fuell")
             .SetText("1.3.6.1.4.1.8072.1.3.2.3.1.1.4.116.101.115.116", "zzzqa-befehl");
         var store = Store(SnmpCaptureMode.VendorTree);
@@ -566,7 +570,7 @@ public sealed class SnmpCaptureTests : IDisposable
     [Fact]
     public async Task Only_the_job_that_read_the_device_captures_it()
     {
-        // Zwei Adressen desselben Geräts (gleiche Bridge-MAC): Der zweite Auftrag liest nicht und schneidet nichts mit.
+        // Two addresses of the same device (same bridge MAC): the second job does not read and captures nothing.
         await using var agent = SnmpCollectorTests.Switch();
         var store = Store();
         var shared = new RunShared();
@@ -578,7 +582,7 @@ public sealed class SnmpCaptureTests : IDisposable
             await new SnmpCollector { Port = agent.Port }.CollectAsync(ctx, Ct);
         }
         Assert.Single(store.Devices);
-        Assert.Equal(0, Store(dir: Path.Combine(_dir, "leer")).WriteAll()); // nichts gelesen: kein Ordner
+        Assert.Equal(0, Store(dir: Path.Combine(_dir, "leer")).WriteAll()); // nothing read: no folder
         Assert.False(Directory.Exists(Path.Combine(_dir, "leer")));
     }
 
@@ -586,7 +590,7 @@ public sealed class SnmpCaptureTests : IDisposable
     public async Task Job_timeout_during_the_vendor_walk_keeps_the_device_ok()
     {
         await using var agent = SnmpCollectorTests.Switch();
-        agent.DropBulkFrom.Add("1.3.6.1.4.1.9"); // Gerät schweigt im Herstellerbaum
+        agent.DropBulkFrom.Add("1.3.6.1.4.1.9"); // device stays silent in the vendor tree
         var audit = new MemoryAuditSink();
         var transport = new TransportSettings(ScopePolicy.Parse(["127.0.0.1"]), audit) { Timeout = TimeSpan.FromSeconds(5), AllowSnmpVendorWalk = true };
         var store = Store(SnmpCaptureMode.VendorTree);
@@ -598,13 +602,13 @@ public sealed class SnmpCaptureTests : IDisposable
         };
         var run = new SnmpCollector { Port = agent.Port }.CollectAsync(ctx, job.Token);
         await agent.BulkDropped.WaitAsync(Ct);
-        await job.CancelAsync(); // Zeitlimit des Auftrags
+        await job.CancelAsync(); // timeout of the job
         await run;
 
         Assert.Equal(CollectStatus.Ok, output.Status);
         var device = Assert.Single(store.Devices);
         Assert.StartsWith("abgebrochen (1.3.6.1.4.1.9)", device.VendorTree, StringComparison.Ordinal);
-        Assert.Contains(device.Values, v => v.Oid == SnmpCollectorTests.SysName); // Gelesenes bleibt
+        Assert.Contains(device.Values, v => v.Oid == SnmpCollectorTests.SysName); // What was read remains
         Assert.Contains(audit.Entries, e => e.Operation.Contains("Herstellerbaum", StringComparison.Ordinal)
                                             && e.Outcome.StartsWith("abgebrochen", StringComparison.Ordinal));
     }
@@ -618,7 +622,7 @@ public sealed class SnmpCaptureTests : IDisposable
         [
             new("1.3.6.1.2.1.1.5.0", "zzzqa-sw9", "OctetString", Encoding.UTF8.GetBytes("zzzqa-sw9")),
             new("1.3.6.1.4.1.99999.1.1.0", "x", "OctetString", Encoding.UTF8.GetBytes($"snmp-server community {community} RO")),
-            new("1.3.6.1.4.1.99999.1.2." + string.Join(".", Encoding.ASCII.GetBytes(community)), "2", "Integer32"), // Community im Index
+            new("1.3.6.1.4.1.99999.1.2." + string.Join(".", Encoding.ASCII.GetBytes(community)), "2", "Integer32"), // community in the index
             new("1.3.6.1.4.1.99999.1.3.0", "x", "OctetString", Encoding.UTF8.GetBytes("snmp-server user zzzqa-v3benutzer")),
             new("1.3.6.1.4.1.99999.1.4.0", "x", "OctetString", Encoding.UTF8.GetBytes("Standort Kundenfirma Halle 2")),
             new("1.3.6.1.4.1.99999.1.5.0", "x", "OctetString", Encoding.UTF8.GetBytes("zzzqa harmlos")),
@@ -633,10 +637,10 @@ public sealed class SnmpCaptureTests : IDisposable
         foreach (var leak in new[] { community, "zzzqa-v3benutzer", "Kundenfirma", SnmpCollectorTests.AuthPass, SnmpCollectorTests.PrivPass })
             Assert.False(Contains(file, leak) || file.Contains(string.Join(".", Encoding.ASCII.GetBytes(leak)), StringComparison.Ordinal), leak);
         Assert.Contains("zzzqa harmlos", file, StringComparison.Ordinal);
-        Assert.Contains("1.3.6.1.4.1.99999.1.3.0|", file, StringComparison.Ordinal); // Benutzer ersetzt, Wert bleibt
-        Assert.Contains("\"mitZugangsdatenVerworfen\": 4", await File.ReadAllTextAsync(Path.Combine(_dir, "mitschnitt.json"), Ct), StringComparison.Ordinal);
+        Assert.Contains("1.3.6.1.4.1.99999.1.3.0|", file, StringComparison.Ordinal); // user replaced, value remains
+        Assert.Contains("\"droppedWithCredentials\": 4", await File.ReadAllTextAsync(Path.Combine(_dir, "capture.json"), Ct), StringComparison.Ordinal);
 
-        // Gegenprobe: ohne Zugangsdaten und Kunden stehen sie im Mitschnitt.
+        // Counter-check: without credentials and customer they are in the capture.
         var plain = new SnmpCaptureStore(SnmpCaptureMode.Read, Path.Combine(_dir, "ohne"), [], null, Key);
         plain.Commit(Device());
         plain.WriteAll();
@@ -648,9 +652,10 @@ public sealed class SnmpCaptureTests : IDisposable
         Assert.True(Contains(plainFile, SnmpCollectorTests.PrivPass));
     }
 
-    // ---------- Rundlauf ----------
+    // ---------- Round trip ----------
 
-    /// <summary>Erfundener Router (zzzqa-core1), per LLDP am Switch aus <see cref="SnmpCollectorTests.Switch"/>, routet zwischen zwei Netzen.</summary>
+    /// <summary>Invented router (zzzqa-core1), via LLDP on the switch from <see cref="SnmpCollectorTests.Switch"/>, routes
+    /// between two networks.</summary>
     private static SnmpTestAgent Router()
     {
         const string If = "1.3.6.1.2.1.2.2.1";
@@ -664,7 +669,7 @@ public sealed class SnmpCaptureTests : IDisposable
         a.SetInteger("1.3.6.1.2.1.4.20.1.2.192.0.2.1", 1).SetIp("1.3.6.1.2.1.4.20.1.3.192.0.2.1", "255.255.255.0");
         a.SetInteger("1.3.6.1.2.1.4.20.1.2.198.51.100.1", 2).SetIp("1.3.6.1.2.1.4.20.1.3.198.51.100.1", "255.255.255.0");
         a.SetInteger("1.3.6.1.2.1.4.1.0", 1);
-        // LLDP: Nachbar zzzqa-sw1 (Chassis = Bridge-MAC des Switches) an Port 1
+        // LLDP: neighbor zzzqa-sw1 (chassis = bridge MAC of the switch) on port 1
         const string Rem = "1.0.8802.1.1.2.1.4.1.1";
         a.SetInteger($"{Rem}.4.0.1.1", 4).SetBytes($"{Rem}.5.0.1.1", SnmpCollectorTests.BridgeMac)
             .SetInteger($"{Rem}.6.0.1.1", 5).SetText($"{Rem}.7.0.1.1", "Gi1/0/1").SetText($"{Rem}.9.0.1.1", "zzzqa-sw1");
@@ -704,15 +709,15 @@ public sealed class SnmpCaptureTests : IDisposable
 
         var replayed = await Replay(_dir);
         var before = Shape(original);
-        Assert.Contains("gelesen-gelesen:Lldp:True", before.Links, StringComparison.Ordinal); // Sinn des Vergleichs: eine beidseitige Verbindung
+        Assert.Contains("gelesen-gelesen:Lldp:True", before.Links, StringComparison.Ordinal); // Point of the comparison: a two-sided connection
         Assert.Equal(before, Shape(replayed));
-        // Namen passen über Geräte hinweg: der LLDP-Nachbar des Switches heißt wie der maskierte Router.
+        // Names match across devices: the switch's LLDP neighbor is named like the masked router.
         var routerName = (string?)replayed.Single(o => o.Target.Contains("juniper", StringComparison.Ordinal)).Data["snmp"]!["system"]!["name"];
         Assert.StartsWith("zzzqa-", routerName, StringComparison.Ordinal);
         Assert.Contains(replayed.Single(o => o.Target.Contains("cisco", StringComparison.Ordinal)).Data["snmp"]!["neighbors"]!.AsArray(),
             n => (string?)n!["name"] == routerName);
 
-        // Leck-Suche über alle Dateien, mit Gegenprobe am unmaskierten Mitschnitt.
+        // Leak search over all files, with a counter-check on the unmasked capture.
         var masked = string.Join("\n", Directory.GetFiles(_dir).Select(File.ReadAllText));
         var unmasked = string.Join("\n", store.Devices.Select(d => Snmprec.Write(d.Values)));
         foreach (var needle in Needles)
@@ -722,23 +727,23 @@ public sealed class SnmpCaptureTests : IDisposable
         }
     }
 
-    /// <summary>Kundendaten der beiden Test-Geräte, als Text, als OID-Stellen und als Hex.</summary>
+    /// <summary>Customer data of the two test devices, as text, as OID positions and as hex.</summary>
     private static readonly string[] Needles =
     [
-        "192.0.2.1|", "192.0.2.10", "192.0.2.20", "198.51.100.1", "c0000232", // Adressen (CDP-Adresse 192.0.2.50 als Hex)
-        "02005eaa0001", "02005ebb0001", "02005edd0020", "17.7.1.2.2.1.2.10.2.0.0.0.0.1|", // MACs (Bridge, ARP; MAC-Tabelle im Index)
+        "192.0.2.1|", "192.0.2.10", "192.0.2.20", "198.51.100.1", "c0000232", // addresses (CDP address 192.0.2.50 as hex)
+        "02005eaa0001", "02005ebb0001", "02005edd0020", "17.7.1.2.2.1.2.10.2.0.0.0.0.1|", // MACs (bridge, ARP; MAC table in the index)
         "zzzqa-sw1", "zzzqa-core1", "zzzqa-phone1", "zzzqa Serverraum", "zzzqa Keller", "zzzqa-netz@example.test", "zzzqa Uplink", "ZZZQA0001",
     ];
 
     private static bool Contains(string text, string needle) =>
         text.Contains(needle, StringComparison.OrdinalIgnoreCase)
-        // Text als Hex (nicht lesbare Werte stehen hexadezimal in der Datei).
+        // Text as hex (values that are not readable are hexadecimal in the file).
         || text.Contains(Convert.ToHexStringLower(Encoding.UTF8.GetBytes(needle)), StringComparison.Ordinal);
 
     [Fact]
     public async Task Different_keys_per_device_would_break_the_map()
     {
-        // Gegenprobe zum Rundlauf: Ein Schlüssel je Gerät statt je Lauf, und die beidseitige Verbindung ist weg.
+        // Counter-check for the round trip: one key per device instead of per run, and the two-sided connection is gone.
         var swStore = Store(dir: Path.Combine(_dir, "a"));
         var routerStore = Store(key: [.. Key.Reverse()], dir: Path.Combine(_dir, "b"));
         List<CollectorOutput> original;
@@ -759,14 +764,14 @@ public sealed class SnmpCaptureTests : IDisposable
             await Collect(sw, store, "sw", allowVendorWalk: true);
         store.WriteAll();
         Assert.True(File.Exists(Path.Combine(_dir, "01-cisco.snmprec")));
-        var index = await File.ReadAllTextAsync(Path.Combine(_dir, "mitschnitt.json"), Ct);
-        Assert.Contains("\"herstellerbaum\": \"gelesen (1.3.6.1.4.1.9)", index, StringComparison.Ordinal);
-        Assert.Contains("\"adresse\": \"127.0.0.1\"", index, StringComparison.Ordinal); // Loopback bleibt
+        var index = await File.ReadAllTextAsync(Path.Combine(_dir, "capture.json"), Ct);
+        Assert.Contains("\"vendorTree\": \"gelesen (1.3.6.1.4.1.9)", index, StringComparison.Ordinal);
+        Assert.Contains("\"address\": \"127.0.0.1\"", index, StringComparison.Ordinal); // loopback remains
         Assert.DoesNotContain("zzzqa-sw1", index, StringComparison.Ordinal);
         Assert.Contains("vor der Weitergabe prüfen", index, StringComparison.Ordinal);
     }
 
-    // ---------- Lauf ----------
+    // ---------- Run ----------
 
     [Theory]
     [InlineData(SnmpCaptureMode.Off, false)]

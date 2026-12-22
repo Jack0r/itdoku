@@ -1,8 +1,8 @@
 namespace ItDoku.Report;
 
 /// <summary>
-/// Formatneutrales Dokumentmodell. Wird aus den Rohdaten gebaut und von den Renderern
-/// (Word, HTML) ausgegeben, damit alle Formate denselben Inhalt zeigen.
+/// Format-neutral document model. Built from the raw data and output by the renderers (Word, HTML), so that all formats show
+/// the same content.
 /// </summary>
 public sealed class DocumentModel
 {
@@ -10,17 +10,18 @@ public sealed class DocumentModel
     public required string Customer { get; init; }
     public DateTimeOffset Date { get; init; } = DateTimeOffset.Now;
     public List<Section> Sections { get; } = [];
-    /// <summary>Kundenlogo aus der Redaktion (PNG oder JPEG, schon geprüft); null: keins.</summary>
+    /// <summary>Customer logo from the document edits (PNG or JPEG, already checked); null: none.</summary>
     public byte[]? Logo { get; set; }
-    /// <summary>Wirksame Firmenvorlage (Angaben, Akzentfarbe, Firmenlogo); ohne Vorlage die bisherigen Farben.</summary>
+    /// <summary>Effective company template (details, accent color, company logo); without a template the previous
+    /// colors.</summary>
     public DocumentStyle Style { get; set; } = DocumentStyle.Default;
     /// <summary>
-    /// Kompakt (Änderungsbericht): in Word ohne Deckblatt und Inhaltsverzeichnis, Kapitel ohne Seitenumbruch; Kopf- und Fußzeile,
-    /// Farben und Vermerk wie im Hauptdokument.
+    /// Compact (change report): in Word without cover page and table of contents, chapters without page break; header and
+    /// footer, colors and confidentiality note as in the main document.
     /// </summary>
     public bool Compact { get; set; }
 
-    /// <summary>Alle Karten im Dokument, in Lesereihenfolge (für die draw.io-Datei).</summary>
+    /// <summary>All maps in the document, in reading order (for the draw.io file).</summary>
     public IReadOnlyList<MapDrawing> Figures()
     {
         var result = new List<MapDrawing>();
@@ -37,9 +38,10 @@ public sealed class DocumentModel
 public sealed class Section(string title)
 {
     public string Title { get; } = title;
-    /// <summary>Feste Kennung eines Kapitels (nur oberste Ebene, siehe DocumentBuilder.Chapters); die Redaktion bezieht sich darauf.</summary>
+    /// <summary>Fixed identifier of a chapter (top level only, see DocumentBuilder.Chapters); the document edits refer to
+    /// it.</summary>
     public string? Id { get; set; }
-    /// <summary>Kennung eines Geräteabschnitts, auf den die Netzwerkkarte verweist (siehe SectionKeys).</summary>
+    /// <summary>Identifier of a device section that the network map links to (see SectionKeys).</summary>
     public string? Key { get; set; }
     public List<Block> Blocks { get; } = [];
     public List<Section> Subsections { get; } = [];
@@ -88,7 +90,7 @@ public abstract record Block;
 
 public sealed record ParagraphBlock(string Text, bool IsNote = false) : Block;
 
-/// <summary>Netzwerkkarte; jedes Format zeichnet dieselbe angeordnete Karte.</summary>
+/// <summary>Network map; every format draws the same laid-out map.</summary>
 public sealed record FigureBlock(MapDrawing Drawing) : Block;
 
 public sealed record TableBlock(IReadOnlyList<string>? Header, IReadOnlyList<IReadOnlyList<string>> Rows, bool IsKeyValue = false, string? Caption = null) : Block;

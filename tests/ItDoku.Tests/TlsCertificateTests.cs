@@ -8,9 +8,9 @@ using ItDoku.Transports.Vim;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// TLS-Zertifikate nach dem ersten Kontakt (TOFU): Ein abweichendes Zertifikat bricht im Handshake ab, also bevor eine
-/// Anfrage mit Zugangsdaten das Gerät erreicht. Gegen einen echten TLS-Server auf 127.0.0.1, der sein Zertifikat wechseln
-/// kann; jede Ablehnung hat ihre Positivkontrolle (dasselbe Zertifikat bzw. derselbe Schlüssel geht durch).
+/// TLS certificates after first contact (TOFU): a differing certificate aborts in the handshake, i.e. before a request with
+/// credentials reaches the device. Against a real TLS server on 127.0.0.1 that can change its certificate; every rejection has
+/// its positive control (the same certificate or the same key gets through).
 /// </summary>
 public sealed class TlsCertificateTests : IDisposable
 {
@@ -71,12 +71,12 @@ public sealed class TlsCertificateTests : IDisposable
         var after = TlsCertificateStore.Fingerprint(server.Certificate);
         var ex = await Assert.ThrowsAsync<IdentityChangedException>(() => GetStatus(settings, server));
 
-        // Kein einziges HTTP-Byte, also auch kein Authorization-Header, kam beim Server an.
+        // Not a single HTTP byte, so no Authorization header either, reached the server.
         Assert.Equal(requests, server.Requests.Count);
         Assert.Contains(before, ex.Message);
         Assert.Contains(after, ex.Message);
         Assert.Contains(Key(server), ex.Message);
-        // Der gespeicherte Eintrag bleibt der alte: Eine Abweichung überschreibt nichts.
+        // The stored entry remains the old one: a mismatch overwrites nothing.
         Assert.Equal(before, Assert.Single(TofuStore.ReadEntries(StorePath)).Value);
         Assert.Contains(audit.Entries, e => e.Target == Key(server) && e.Outcome == "abgebrochen");
     }
@@ -87,7 +87,7 @@ public sealed class TlsCertificateTests : IDisposable
         await using var server = new TestHttpServer(tls: true);
         Assert.Equal(200, await GetStatus(Settings(new TlsCertificateStore(StorePath)), server));
 
-        // Positivkontrolle: neuer Lauf, gleiches Zertifikat.
+        // Positive control: new run, same certificate.
         var second = new TlsCertificateStore(StorePath);
         Assert.True(second.KnownBeforeRun(Key(server)));
         Assert.Equal(200, await GetStatus(Settings(second), server));
@@ -118,7 +118,7 @@ public sealed class TlsCertificateTests : IDisposable
         Assert.Equal(200, await GetStatus(settings, server));
         server.ReplaceCertificate(sameKey: false);
 
-        // Ginge der Speicher beim Kopieren verloren, hätte die Kopie einen leeren und nähme das neue Zertifikat an.
+        // If the store were lost when copying, the copy would have an empty one and accept the new certificate.
         await Assert.ThrowsAsync<IdentityChangedException>(() => GetStatus(settings.WithTimeout(TimeSpan.FromSeconds(5)), server));
         Assert.Same(settings.TlsCertificates, settings.WithTimeout(TimeSpan.FromSeconds(5)).TlsCertificates);
     }
@@ -137,7 +137,7 @@ public sealed class TlsCertificateTests : IDisposable
         server.ReplaceCertificate(sameKey: false);
         using (var probe = new SafeHttp(settings.ForDiscovery(TimeSpan.FromSeconds(5))))
             Assert.Equal(200, (await probe.ProbeAsync(new Uri(server.BaseUri, "redfish/v1/"), TestContext.Current.CancellationToken)).Status);
-        // Gegenprobe: Der Collector mit Zugangsdaten bricht ab.
+        // Counter-check: the collector with credentials aborts.
         await Assert.ThrowsAsync<IdentityChangedException>(() => GetStatus(settings, server));
     }
 
@@ -216,7 +216,7 @@ public sealed class TlsCertificateTests : IDisposable
 
         Assert.Throws<ReadOnlyViolationException>(() => new SafeHttp(discovery, HttpWritePolicy.ReadOnly, Basic(), "127.0.0.1"));
         Assert.Throws<ReadOnlyViolationException>(() => new SafeVim(discovery, "127.0.0.1", Basic(), port: server.Port));
-        // Zugangsdaten, die erst nach dem Aufbau dazukommen (Firewall-Schlüssel als Header), hält der Wächter auf.
+        // Credentials added only after the connection is set up (firewall key as header) are stopped by the guard.
         using (var api = new SafeFirewallApi(discovery, FirewallApiKind.FortiGate, FirewallApiTests.Key(), "127.0.0.1", server.Port))
             await Assert.ThrowsAsync<ReadOnlyViolationException>(() => api.FortiGetAsync("cmdb/firewall/policy", "root", TestContext.Current.CancellationToken));
         using (var http = new SafeHttp(discovery))
@@ -226,7 +226,7 @@ public sealed class TlsCertificateTests : IDisposable
         }
         Assert.Empty(server.Requests);
 
-        // Positivkontrolle: dieselben Zugriffe mit geprüften Zertifikaten gehen hinaus.
+        // Positive control: the same accesses with verified certificates go out.
         var checkedSettings = Settings(new TlsCertificateStore(StorePath));
         using (var api = new SafeFirewallApi(checkedSettings, FirewallApiKind.FortiGate, FirewallApiTests.Key(), "127.0.0.1", server.Port))
             await api.FortiGetAsync("cmdb/firewall/policy", "root", TestContext.Current.CancellationToken);
@@ -238,7 +238,7 @@ public sealed class TlsCertificateTests : IDisposable
     {
         await using var server = TestHttpServer.ForRequests(_ => TestHttpServer.Response(500, "<x/>"), tls: true);
         using var vim = new SafeVim(Settings(new TlsCertificateStore(StorePath)).ForDiscovery(TimeSpan.FromSeconds(5)), "127.0.0.1", port: server.Port);
-        // RetrieveServiceContent geht hinaus (die Antwort 500 ist hier gleich).
+        // RetrieveServiceContent goes out (the 500 response is irrelevant here).
         await Assert.ThrowsAnyAsync<Exception>(() => vim.ConnectAsync(TestContext.Current.CancellationToken));
         Assert.Contains("RetrieveServiceContent", Assert.Single(server.Requests), StringComparison.Ordinal);
     }
@@ -269,7 +269,7 @@ public sealed class TlsCertificateTests : IDisposable
             .Where(f => File.ReadAllText(f).Contains("ForDiscovery(", StringComparison.Ordinal))
             .Select(Path.GetFileName)
             .Order(StringComparer.Ordinal);
-        // Gegenprobe gegen einen leeren Fund: Die Suche selbst muss die beiden erwarteten Dateien finden.
+        // Counter-check against an empty result: the search itself must find the two expected files.
         Assert.Equal(["DiscoveryService.cs", "TransportSettings.cs"], users);
     }
 
@@ -282,7 +282,7 @@ public sealed class TlsCertificateTests : IDisposable
         var store = new TlsCertificateStore(StorePath);
         Assert.True(store.Check("192.0.2.1:443", "192.0.2.1:443", first, chainValid: false, audit));
 
-        // Gegenprobe: ohne gültige Kette wird nicht ersetzt.
+        // Counter-check: without a valid chain nothing is replaced.
         Assert.False(store.Check("192.0.2.1:443", "192.0.2.1:443", second, chainValid: false, audit));
         Assert.Equal(TlsCertificateStore.Fingerprint(first), Assert.Single(TofuStore.ReadEntries(StorePath)).Value);
 
@@ -302,7 +302,7 @@ public sealed class TlsCertificateTests : IDisposable
         await Assert.ThrowsAsync<IdentityChangedException>(() => GetStatus(settings, server));
 
         await server.DisposeAsync();
-        // Abgewiesene Verbindung ohne Handshake: keine Meldung über ein geändertes Zertifikat.
+        // Refused connection without handshake: no message about a changed certificate.
         var ex = await Assert.ThrowsAsync<HttpRequestException>(() => GetStatus(settings, server));
         Assert.IsNotType<IdentityChangedException>(ex);
     }
@@ -318,7 +318,7 @@ public sealed class TlsCertificateTests : IDisposable
         Assert.Equal(200, await GetStatus(later, server));
         Assert.False(File.Exists(StorePath));
 
-        // Gegenprobe: ein neues Ziel schreibt.
+        // Counter-check: a new target writes.
         await using var other = new TestHttpServer(tls: true);
         Assert.Equal(200, await GetStatus(later, other));
         Assert.Single(TofuStore.ReadEntries(StorePath));
@@ -336,10 +336,10 @@ public sealed class TlsCertificateTests : IDisposable
         var run2 = Settings(new TlsCertificateStore(StorePath));
         Assert.Equal(200, await GetStatus(run1, b));
         Assert.Equal(200, await GetStatus(run2, c));
-        // Beide Seiten sortiert: Die Schlüssel enthalten zufällige Ports, die Reihenfolge der Server sagt nichts.
+        // Both sides sorted: the keys contain random ports, the order of the servers means nothing.
         Assert.Equal(new[] { Key(a), Key(b), Key(c) }.Order(StringComparer.Ordinal), TofuStore.ReadEntries(StorePath).Select(e => e.Key).Order(StringComparer.Ordinal));
 
-        // Während eines Laufs vergessen: Der Lauf kannte a nur aus der Datei und schreibt es nicht zurück.
+        // Forgotten during a run: the run knew a only from the file and does not write it back.
         TofuStore.Forget(StorePath, [Key(a)]);
         await using var d = new TestHttpServer(tls: true);
         Assert.Equal(200, await GetStatus(run1, d));
@@ -356,7 +356,7 @@ public sealed class TlsCertificateTests : IDisposable
         File.WriteAllText(StorePath, content);
         var ex = Assert.Throws<InvalidDataException>(() => new TlsCertificateStore(StorePath));
         Assert.Contains(TlsCertificateStore.FileName, ex.Message, StringComparison.Ordinal);
-        // Gegenprobe: eine gültige Datei lädt.
+        // Counter-check: a valid file loads.
         File.WriteAllText(StorePath, """{"192.0.2.1:443":"SPKI SHA256:aaa"}""");
         Assert.True(new TlsCertificateStore(StorePath).KnownBeforeRun("192.0.2.1:443"));
     }
@@ -399,7 +399,7 @@ public sealed class TlsCertificateTests : IDisposable
         await Assert.ThrowsAsync<ReadOnlyViolationException>(() => unchecked_.SendAsync(Soap("RetrieveServiceContent", "vmware_soap_session=zzzqa"), ct));
         Assert.Equal(1, inner.Calls);
 
-        // Positivkontrolle: mit geprüftem Zertifikat geht Logout durch.
+        // Positive control: with a verified certificate, logout goes through.
         var checkedInner = new Answer();
         using var checked_ = new HttpMessageInvoker(new VimGuardHandler(new MemoryAuditSink()) { InnerHandler = checkedInner });
         (await checked_.SendAsync(Soap("Logout"), ct)).Dispose();

@@ -9,7 +9,7 @@ public partial class CredentialsPanel : UserControl
 {
     public CredentialsPanel() => InitializeComponent();
 
-    /// <summary>Eingetippte, nicht hinzugefügte Kennwörter verwerfen (Schritt- oder Artwechsel, Schließen).</summary>
+    /// <summary>Discard passwords that were typed but not added (change of step or kind, closing).</summary>
     public void ClearSecrets()
     {
         PasswordInput.Clear();
@@ -22,7 +22,7 @@ public partial class CredentialsPanel : UserControl
         VaultChangeRepeatInput.Clear();
     }
 
-    // Hauptkennwörter wie die übrigen Kennwörter nur als SecureString; die Felder werden in jedem Fall geleert.
+    // Master passwords, like the other passwords, only as SecureString; the fields are cleared in any case.
 
     private async void OnCreateVault(object sender, RoutedEventArgs e)
     {
@@ -60,8 +60,8 @@ public partial class CredentialsPanel : UserControl
     }
 
     /// <summary>
-    /// Kennwort direkt als SecureString aus der PasswordBox übergeben; es wird nie an einen string gebunden.
-    /// SecurePassword liefert bei jedem Zugriff eine neue Kopie: die wird hier freigegeben.
+    /// Pass the password directly from the PasswordBox as a SecureString; it is never bound to a string.
+    /// SecurePassword returns a new copy on every access: that copy is released here.
     /// </summary>
     private void OnAddCredential(object sender, RoutedEventArgs e)
     {
@@ -73,7 +73,7 @@ public partial class CredentialsPanel : UserControl
         ClearSecrets();
     }
 
-    /// <summary>Aufgeklappte Hinweise ins Bild holen: Sie liegen sonst unterhalb des sichtbaren Bereichs.</summary>
+    /// <summary>Bring expanded hints into view: otherwise they are below the visible area.</summary>
     private void OnHintsExpanded(object sender, RoutedEventArgs e)
     {
         if (sender is Expander expander) expander.Dispatcher.BeginInvoke(() => expander.BringIntoView(), System.Windows.Threading.DispatcherPriority.Loaded);

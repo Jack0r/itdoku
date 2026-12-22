@@ -1,172 +1,211 @@
-// Erzeugt aus der Tabelle „Konten und Rechte“ des Datenblatts; der Test DatenblattAccessTableMatchesCatalog hält beide gleich.
+// Generated from the table "Accounts and permissions" of the data sheet; the test DatenblattAccessTableMatchesCatalog keeps
+// the two identical.
 using ItDoku.Core;
 
 namespace ItDoku.Core.Access;
 
 public static partial class AccessCatalog
 {
-    /// <summary>Alle Einträge in der Reihenfolge des Datenblatts.</summary>
-    public static IReadOnlyList<AccessGuide> All { get; } =
-    [
+    /// <summary>All entries in the order of the data sheet.</summary>
+    public static IReadOnlyList<AccessGuide> All => AllByLanguage.Value;
+
+    private static readonly PerLanguage<IReadOnlyList<AccessGuide>> AllByLanguage = new(() => [
         new(
             Key: "windows",
             Title: "Windows",
-            Account: "Konto mit Leserechten per WMI (Domänenkonto oder lokaler Administrator); ohne Profil das angemeldete Konto",
+            Account: Tr("Account with read permissions via WMI (domain account or local administrator); without a profile the "
+                        + "signed-in account"),
             Purpose: CredentialPurpose.Windows,
             Kinds: [CredentialKind.CurrentUser, CredentialKind.UserPassword],
             Platforms: [],
             Collectors: ["windows"],
-            Ports: "5985/5986 (WinRM) bzw. 135 und 49152–65535 (DCOM/RPC)",
+            Ports: Tr("5985/5986 (WinRM) or 135 and 49152–65535 (DCOM/RPC)"),
             Rejected: null,
-            Denied: "Dienste, Software und lokale Administratoren lassen sich meist nur mit lokalen Administratorrechten lesen: das Konto in die lokale Gruppe „Administratoren“ aufnehmen.",
-            Setup: """
-            Angemeldetes Domänenkonto (Kerberos) oder ein eingegebenes Konto (an Domänencontrollern nur Domänenkonten, siehe Active Directory). Dienste, Software und lokale Administratoren lassen sich remote meist nur mit lokalen Administratorrechten lesen.
-            """),
+            Denied: Tr("Services, software and local administrators can usually only be read with local administrator permissions: "
+                       + "add the account to the local group \"Administrators\"."),
+            Setup: Tr("Signed-in domain account (Kerberos) or an entered account (on domain controllers only domain accounts, see "
+                      + "Active Directory). Services, software and local administrators can usually only be read remotely with local "
+                      + "administrator permissions.")),
         new(
             Key: "activedirectory",
             Title: "Active Directory",
-            Account: "Domänenkonto (DOMÄNE\\Name oder name@domäne); lokale Konten gehen nie an Domänencontroller",
+            Account: Tr("Domain account (DOMAIN\\name or name@domain); local accounts are never sent to domain controllers"),
             Purpose: CredentialPurpose.Windows,
             Kinds: [CredentialKind.CurrentUser, CredentialKind.UserPassword],
             Platforms: [],
             Collectors: ["activedirectory"],
             Ports: "389 (LDAP)",
-            Rejected: "Nur Domänenkonten werden am Domänencontroller angenommen: Profil mit Domäne eintragen (DOMÄNE\\Name).",
-            Denied: "Jedes Domänenkonto liest das meiste; für feingranulare Kennwortrichtlinien Leserecht auf den „Password Settings Container“ delegieren.",
-            Setup: """
-            Nur Domänenkonten (`DOMÄNE\Name` oder `name@domäne`); lokale Profile (`.\Name` oder ohne Domäne) werden an Domänencontrollern gar nicht versucht, weder für AD (LDAP) noch für die Windows-Abfrage (CIM), weil ein DC keine lokalen Konten hat und ein falsches Kennwort als Fehlversuch des gleichnamigen Domänenkontos zählte. Gibt es kein Domänenprofil, wird am DC das angemeldete Konto verwendet. Als DC gilt ein System mit offenen Ports 88 und 389; bei abgeschalteter Suche sind die Ports unbekannt, dann greift dieser Schutz nicht (Domänencontroller dann nur mit Domänenprofilen oder dem angemeldeten Konto eintragen). Jedes Domänenkonto liest das meiste. Feingranulare Kennwortrichtlinien sind ohne Domänen-Admin-Rechte meist nicht sichtbar (das Dokument weist darauf hin); dafür reicht auch ein Konto mit delegiertem Leserecht auf den „Password Settings Container“.
-            """),
+            Rejected: Tr("Only domain accounts are accepted on the domain controller: enter a profile with a domain (DOMAIN\\name)."),
+            Denied: Tr("Any domain account reads most of it; for fine-grained password policies delegate read permission on the "
+                       + "\"Password Settings Container\"."),
+            Setup: Tr("Domain accounts only (`DOMAIN\\name` or `name@domain`); local profiles (`.\\name` or without a domain) are "
+                      + "not even tried on domain controllers, neither for AD (LDAP) nor for the Windows query (CIM), because a DC has "
+                      + "no local accounts and a wrong password would count as a failed attempt of the domain account of the same "
+                      + "name. If there is no domain profile, the signed-in account is used on the DC. A system with open ports 88 and "
+                      + "389 counts as a DC; with discovery turned off the ports are unknown and this protection does not apply (then "
+                      + "enter domain controllers only with domain profiles or the signed-in account). Any domain account reads most "
+                      + "of it. Fine-grained password policies are usually not visible without domain admin permissions (the document "
+                      + "points this out); an account with delegated read permission on the \"Password Settings Container\" is also "
+                      + "sufficient for that.")),
         new(
             Key: "bmc",
             Title: "iDRAC / iLO / iRMC / XCC",
-            Account: "lokales Konto des Management-Boards mit Leserolle (iDRAC „Read Only“, iLO „Login“, iRMC „User“, XCC „Read Only“)",
+            Account: Tr("local account of the management board with a read-only role (iDRAC \"Read Only\", iLO \"Login\", iRMC "
+                        + "\"User\", XCC \"Read Only\")"),
             Purpose: CredentialPurpose.Bmc,
             Kinds: [CredentialKind.UserPassword],
             Platforms: [],
             Collectors: ["redfish"],
             Ports: "443 (HTTPS)",
-            Rejected: "Ein Konto des Management-Boards selbst verwenden (ohne Domäne) mit Zweck „Nur Management-Boards“; manche Boards sperren die Adresse nach Fehlversuchen.",
+            Rejected: Tr("Use an account of the management board itself (without a domain) with the purpose \"Management boards "
+                         + "only\"; some boards block the address after failed attempts."),
             Denied: null,
-            Setup: """
-            eigener lokaler Benutzer mit Leserecht (iDRAC „Read Only“, iLO nur „Login“, iRMC „User“, XCC „Read Only“), als Profil mit Benutzer und Kennwort ohne Domäne und dem Zweck „Nur Management-Boards“ (Befehlszeile: `--purpose bmc`). Ein gemeinsames Konto für alle BMCs genügt; mehrere Profile werden der Reihe nach versucht.
-            """),
+            Setup: Tr("dedicated local user with read permission (iDRAC \"Read Only\", iLO only \"Login\", iRMC \"User\", XCC \"Read "
+                      + "Only\"), as a profile with user and password without a domain and the purpose \"Management boards only\" "
+                      + "(command line: `--purpose bmc`). One shared account for all BMCs is enough; several profiles are tried one "
+                      + "after another.")),
         new(
             Key: "vcenter",
             Title: "vCenter",
-            Account: "vSphere-Konto mit Domäne (z. B. itdoku@vsphere.local) und Rolle „Nur lesen“ auf oberster Ebene",
+            Account: Tr("vSphere account with domain (e.g. itdoku@vsphere.local) and the \"Read-only\" role at the top level"),
             Purpose: CredentialPurpose.Virtualization,
             Kinds: [CredentialKind.UserPassword],
             Platforms: [],
             Collectors: ["vcenter"],
             Ports: "443 (HTTPS)",
-            Rejected: "Konto mit Domäne (z. B. itdoku@vsphere.local) und Zweck „Nur Virtualisierung“ verwenden.",
+            Rejected: Tr("Use an account with a domain (e.g. itdoku@vsphere.local) and the purpose \"Virtualization only\"."),
             OnlyOwnPurpose: true,
-            Denied: "Rolle „Read-only“ auf der obersten Ebene vergeben und an untergeordnete Objekte weitergeben; für Lizenzen zusätzlich „Global.Licenses“.",
-            Setup: """
-            eigenes SSO-Konto (z. B. `itdoku@vsphere.local`) oder ein AD-Konto, mit der Rolle „Read-only“ auf der obersten Ebene (vCenter), weitergegeben an untergeordnete Objekte. Für die Lizenzen zusätzlich das Recht „Global.Licenses“ (ohne fehlen nur die Lizenzen). Als Profil mit Benutzer und Kennwort mit Domäne und dem Zweck „Nur Virtualisierung“ (Befehlszeile: `--purpose virtualisierung`); mit anderem Zweck geht kein Profil ans vCenter. Ohne ein solches Profil wird ein gefundenes vCenter nicht abgefragt (wie ein BMC ohne passendes Profil); es fehlt dann ohne eigenen Hinweis im Dokument.
-            """),
+            Denied: Tr("Assign the \"Read-only\" role at the top level and propagate it to child objects; for licenses additionally "
+                       + "\"Global.Licenses\"."),
+            Setup: Tr("dedicated SSO account (e.g. `itdoku@vsphere.local`) or an AD account, with the \"Read-only\" role at the top "
+                      + "level (vCenter), propagated to child objects. For the licenses additionally the privilege \"Global.Licenses\" "
+                      + "(without it only the licenses are missing). As a profile with user and password with domain and the purpose "
+                      + "\"Virtualization only\" (command line: `--purpose virtualization`); a profile with another purpose is never "
+                      + "sent to the vCenter. Without such a profile a discovered vCenter is not queried (like a BMC without a "
+                      + "matching profile); it is then missing from the document without a separate note.")),
         new(
             Key: "esxi",
-            Title: "ESXi (ohne vCenter)",
-            Account: "lokaler Benutzer ohne Domäne mit Rolle „Read-only“ am Host (nicht root)",
+            Title: Tr("ESXi (without vCenter)"),
+            Account: Tr("local user without a domain with the \"Read-only\" role on the host (not root)"),
             Purpose: CredentialPurpose.Virtualization,
             Kinds: [CredentialKind.UserPassword],
             Platforms: [],
             Collectors: ["esxi"],
             Ports: "443 (HTTPS)",
-            Rejected: "Lokalen Benutzer des Hosts ohne Domäne mit Zweck „Nur Virtualisierung“ verwenden.",
-            Denied: "Dem Benutzer am Host die Rolle „Read-only“ geben.",
-            Setup: """
-            lokaler Benutzer mit der Rolle „Read-only“ am Host (nicht `root`), als Profil ohne Domäne mit dem Zweck „Nur Virtualisierung“.
-            """),
+            Rejected: Tr("Use a local user of the host without a domain with the purpose \"Virtualization only\"."),
+            Denied: Tr("Give the user the \"Read-only\" role on the host."),
+            Setup: Tr("local user with the \"Read-only\" role on the host (not `root`), as a profile without a domain with the "
+                      + "purpose \"Virtualization only\".")),
         new(
             Key: "proxmox",
             Title: "Proxmox",
-            Account: "API-Token mit Rolle PVEAuditor (Art „API-Token (Proxmox)“)",
+            Account: Tr("API token with the PVEAuditor role (type \"API token (Proxmox)\")"),
             Purpose: null,
             Kinds: [CredentialKind.ApiToken],
             Platforms: [],
             Collectors: ["proxmox"],
             Ports: "8006 (HTTPS)",
-            Rejected: "Token-ID (benutzer@realm!name) und Geheimnis prüfen; das Token darf nicht abgelaufen sein.",
-            Denied: "Bei Rechtetrennung braucht das Token die Rolle selbst: pveum acl modify / -token 'itdoku@pve!doku' -role PVEAuditor.",
-            Setup: """
-            eigener Benutzer (z. B. `itdoku@pve`) mit der Rolle `PVEAuditor` auf `/`, dazu ein API-Token (`pveum user token add itdoku@pve doku`). Neue Tokens haben standardmäßig „Rechtetrennung“: dann braucht das Token die Rolle zusätzlich selbst (`pveum acl modify / -token 'itdoku@pve!doku' -role PVEAuditor`). Ohne `Sys.Audit` (in `PVEAuditor` enthalten) fehlen Cluster-Zustand, Knotendaten und Sicherungsjobs. Ein Token je Cluster; mehrere Tokens werden der Reihe nach versucht. Nach dem Lauf kann der Kunde das Token löschen.
-            """),
+            Rejected: Tr("Check the token ID (user@realm!name) and secret; the token must not have expired."),
+            Denied: Tr("With privilege separation the token needs the role itself: pveum acl modify / -token 'itdoku@pve!doku' -role "
+                       + "PVEAuditor."),
+            Setup: Tr("dedicated user (e.g. `itdoku@pve`) with the `PVEAuditor` role on `/`, plus an API token (`pveum user token "
+                      + "add itdoku@pve doku`). New tokens have \"Privilege Separation\" by default: the token then needs the role "
+                      + "itself as well (`pveum acl modify / -token 'itdoku@pve!doku' -role PVEAuditor`). Without `Sys.Audit` "
+                      + "(included in `PVEAuditor`) cluster state, node data and backup jobs are missing. One token per cluster; "
+                      + "several tokens are tried one after another. After the run the customer can delete the token.")),
         new(
             Key: "veeam",
             Title: "Veeam",
-            Account: "Veeam-Rolle „Backup Viewer“ und Remoting-Recht auf dem VBR-Server (Remote Management Users)",
+            Account: Tr("Veeam role \"Backup Viewer\" and remoting permission on the VBR server (Remote Management Users)"),
             Purpose: CredentialPurpose.Windows,
             Kinds: [CredentialKind.CurrentUser, CredentialKind.UserPassword],
             Platforms: [],
             Collectors: ["veeam"],
-            Ports: "5985 (Remoting) bzw. 9419 (REST)",
+            Ports: Tr("5985 (remoting) or 9419 (REST)"),
             Rejected: null,
-            Denied: "Konto in „Remote Management Users“ aufnehmen und in Veeam die Rolle „Backup Viewer“ geben.",
-            Setup: """
-            PowerShell-Remoting (zuerst): Remoting-Recht auf dem VBR-Server (Mitglied von „Remote Management Users“ oder Administrator) und die Veeam-Rolle „Backup Viewer“; das angemeldete Domänenkonto genügt. REST-Rückfall: eingegebenes Konto mit „Backup Viewer“ (Kennwortprofil; die API kennt kein Kerberos). Lehnt Veeam ein Konto ab, das sich im selben Lauf schon angemeldet hat, wird es nicht gesperrt („keine Rechte hier“). Steht ein Profil „angemeldetes Konto“ vor einem Kennwortprofil und scheitert Remoting, wird das Kennwortprofil an diesem Server nicht mehr versucht: Soll REST genutzt werden, das Kennwortprofil zuerst eintragen. Ob „Backup Viewer“ über die REST-API alle Teile lesen darf (insbesondere das Konfigurations-Backup), ist noch nicht an einem echten Server geprüft; fehlende Teile zeigt das Dokument als „nicht gelesen“.
-            """),
+            Denied: Tr("Add the account to \"Remote Management Users\" and give it the \"Backup Viewer\" role in Veeam."),
+            Setup: Tr("PowerShell remoting (first): remoting permission on the VBR server (member of \"Remote Management Users\" or "
+                      + "administrator) and the Veeam role \"Backup Viewer\"; the signed-in domain account is sufficient. REST "
+                      + "fallback: entered account with \"Backup Viewer\" (password profile; the API does not support Kerberos). If "
+                      + "Veeam rejects an account that has already logged on in the same run, it is not disabled (\"no permissions "
+                      + "here\"). If a \"signed-in account\" profile comes before a password profile and remoting fails, the password "
+                      + "profile is no longer tried on this server: to use REST, enter the password profile first. Whether \"Backup "
+                      + "Viewer\" may read all parts via the REST API (in particular the configuration backup) has not yet been "
+                      + "verified on a real server; missing parts are shown in the document as \"not read\".")),
         new(
             Key: "failover-cluster",
-            Title: "Failover-Cluster",
-            Account: "wie Windows, mit lokalen Administratorrechten auf dem Knoten",
+            Title: Tr("Failover cluster"),
+            Account: Tr("like Windows, with local administrator permissions on the node"),
             Purpose: CredentialPurpose.Windows,
             Kinds: [CredentialKind.CurrentUser, CredentialKind.UserPassword],
             Platforms: [],
             Collectors: [],
-            Ports: "5985/5986 (WinRM) bzw. 135 und 49152–65535 (DCOM/RPC)",
+            Ports: Tr("5985/5986 (WinRM) or 135 and 49152–65535 (DCOM/RPC)"),
             Rejected: null,
-            Denied: "Lesen von root\\MSCluster verlangt lokale Administratorrechte auf dem Knoten.",
-            Setup: """
-            wie Windows; Lesen von `root\MSCluster` verlangt in der Regel lokale Administratorrechte auf dem Knoten.
-            """),
+            Denied: Tr("Reading root\\MSCluster requires local administrator permissions on the node."),
+            Setup: Tr("like Windows; reading `root\\MSCluster` usually requires local administrator permissions on the node.")),
         new(
             Key: "snmp",
-            Title: "Netzwerk",
-            Account: "SNMPv3-Benutzer mit Leserechten (authPriv) oder Lese-Community",
+            Title: Tr("Network"),
+            Account: Tr("SNMPv3 user with read permissions (authPriv) or read community"),
             Purpose: null,
             Kinds: [CredentialKind.SnmpV3, CredentialKind.SnmpCommunity],
             Platforms: [],
             Collectors: ["snmp"],
             Ports: "161/UDP (SNMP)",
-            Rejected: "SNMPv3-Benutzer, Kennwörter und Verfahren (Auth/Priv) am Gerät prüfen, bei v2c die Community.",
-            Denied: "Dem Benutzer eine Lese-View auf die nötigen MIB-Bäume geben (siehe Datenblatt).",
-            Setup: """
-            SNMPv3-Benutzer mit authPriv und einer Lese-View (mindestens die im Datenblatt unter „Netzwerkgeräte“ genannten MIB-Bäume, für USVs zusätzlich UPS-MIB 1.3.6.1.2.1.33 und die Herstellerbäume 1.3.6.1.4.1.318.1.1.1 bzw. 1.3.6.1.4.1.534.1, für Cisco-AireOS-Controller 1.3.6.1.4.1.14179 und 1.3.6.1.4.1.9.9.512, .513 und .521; ohne Schreib-View), alternativ eine reine Lese-Community (v2c, unverschlüsselt). Für SSH siehe „Netzwerkgeräte (SSH-CLI)“.
-            """),
+            Rejected: Tr("Check the SNMPv3 user, passwords and algorithms (auth/priv) on the device; for v2c the community."),
+            Denied: Tr("Give the user a read view on the required MIB trees (see data sheet)."),
+            Setup: Tr("SNMPv3 user with authPriv and a read view (at least the MIB trees named in the data sheet under \"Network "
+                      + "devices\", for UPSs additionally UPS-MIB 1.3.6.1.2.1.33 and the vendor trees 1.3.6.1.4.1.318.1.1.1 or "
+                      + "1.3.6.1.4.1.534.1, for Cisco AireOS controllers 1.3.6.1.4.1.14179 and 1.3.6.1.4.1.9.9.512, .513 and .521; "
+                      + "without a write view), alternatively a read-only community (v2c, unencrypted). For SSH see \"Network devices "
+                      + "(SSH CLI)\".")),
         new(
             Key: "linux",
             Title: "Linux",
-            Account: "SSH-Konto ohne besondere Rechte (am besten mit Schlüssel)",
+            Account: Tr("SSH account without special permissions (preferably with a key)"),
             Purpose: CredentialPurpose.Linux,
             Kinds: [CredentialKind.UserPassword, CredentialKind.SshKey],
             Platforms: [],
             Collectors: ["linux"],
             Ports: "22 (SSH)",
             Rejected: null,
-            Denied: "Für Seriennummer, LVM, Firewall und Container den sudoers-Eintrag aus dem Datenblatt anlegen (nur genau diese Befehle).",
-            Setup: """
-            eigener Benutzer ohne besondere Rechte (am besten mit SSH-Schlüssel), Profil mit dem Zweck „Nur Linux (SSH)“. Ohne sudo fehlen Seriennummer, LVM, Firewall-Regeln, Crontabs der Benutzer, podman und auf rpm-Systemen die Updates. Mit sudo (je Lauf): ein Eintrag in sudoers mit `NOPASSWD` nur für genau diese Befehle mit genau diesen Argumenten, **ohne Platzhalter** (mit `*` oder ohne Argumente wären `docker`, `podman` und `firewall-cmd` root-gleich): `/usr/bin/cat /sys/class/dmi/id/product_serial`, `/usr/sbin/lvs --noheadings --units b --nosuffix --separator | -o vg_name,lv_name,lv_size`, `/usr/sbin/ufw status`, `/usr/bin/firewall-cmd --list-all`, `/usr/bin/ls -1p /var/spool/cron/crontabs /var/spool/cron/tabs /var/spool/cron`, `/usr/bin/docker ps -a --format {{.Names}}|{{.Image}}|{{.Status}}`, `/usr/bin/podman ps -a --format {{.Names}}|{{.Image}}|{{.Status}}`, `/usr/sbin/lldpctl -f keyvalue`, `/usr/bin/dnf -C -q check-update` (Pfade je Distribution prüfen; `|` in sudoers ggf. mit `\` schützen). Ohne Eintrag schlägt `sudo -n` fehl und wird protokolliert.
-            """),
+            Denied: Tr("For serial number, LVM, firewall and containers create the sudoers entry from the data sheet (exactly these "
+                       + "commands only)."),
+            Setup: Tr("dedicated user without special permissions (preferably with an SSH key), profile with the purpose \"Linux "
+                      + "only (SSH)\". Without sudo the serial number, LVM, firewall rules, users' crontabs, podman and, on rpm "
+                      + "systems, the updates are missing. With sudo (per run): an entry in sudoers with `NOPASSWD` only for exactly "
+                      + "these commands with exactly these arguments, **without wildcards** (with `*` or without arguments, `docker`, "
+                      + "`podman` and `firewall-cmd` would be equivalent to root): `/usr/bin/cat /sys/class/dmi/id/product_serial`, "
+                      + "`/usr/sbin/lvs --noheadings --units b --nosuffix --separator | -o vg_name,lv_name,lv_size`, `/usr/sbin/ufw "
+                      + "status`, `/usr/bin/firewall-cmd --list-all`, `/usr/bin/ls -1p /var/spool/cron/crontabs /var/spool/cron/tabs "
+                      + "/var/spool/cron`, `/usr/bin/docker ps -a --format {{.Names}}|{{.Image}}|{{.Status}}`, `/usr/bin/podman ps -a "
+                      + "--format {{.Names}}|{{.Image}}|{{.Status}}`, `/usr/sbin/lldpctl -f keyvalue`, `/usr/bin/dnf -C -q "
+                      + "check-update` (check the paths per distribution; protect `|` in sudoers with `\\` if necessary). Without the "
+                      + "entry `sudo -n` fails and is logged.")),
         new(
             Key: "netcli",
-            Title: "Netzwerkgeräte (SSH-CLI)",
-            Account: "SSH-Konto mit Leserechten, das die Konfiguration lesen darf",
+            Title: Tr("Network devices (SSH CLI)"),
+            Account: Tr("SSH account with read permissions that may read the configuration"),
             Purpose: CredentialPurpose.Network,
             Kinds: [CredentialKind.UserPassword, CredentialKind.SshKey],
             Platforms: ["cisco-ios", "aruba-cx", "hpe-procurve", "hpe-comware", "dell-os10", "cisco-9800-cli"],
             Collectors: ["netcli"],
             Ports: "22 (SSH)",
             Rejected: null,
-            Denied: "Der Rolle das Lesen der laufenden Konfiguration erlauben (z. B. privilege 15 oder Read-only-Rolle mit show running-config) oder ein enable-Kennwort eintragen.",
-            Setup: """
-            eigener Benutzer mit Leserechten, der zusätzlich die laufende Konfiguration lesen darf, als Profil mit dem Zweck „Nur Netzwerkgeräte (SSH)“. Cisco IOS: am besten ein Konto, das per TACACS+-Autorisierung bzw. `privilege exec level` nur die genannten show-Befehle darf; sonst ein Konto der Stufe 1 plus enable-Kennwort (ohne enable fehlt dann die Konfiguration). Bei den anderen Plattformen die Rolle vorab am Gerät prüfen: Viele reine Leserollen zeigen die Konfiguration nicht; dann fehlt im Dokument nur die Konfiguration (Hinweis „Konfiguration nicht lesbar“). ProCurve: ein enable mit Benutzername unterstützt ITDoku nicht.
-            """),
+            Denied: Tr("Allow the role to read the running configuration (e.g. privilege 15 or a read-only role with show "
+                       + "running-config) or enter an enable password."),
+            Setup: Tr("dedicated user with read permissions that may also read the running configuration, as a profile with the "
+                      + "purpose \"Network devices only (SSH)\". Cisco IOS: preferably an account that may only run the named show "
+                      + "commands via TACACS+ authorization or `privilege exec level`; otherwise a level 1 account plus enable "
+                      + "password (without enable the configuration is then missing). On the other platforms check the role on the "
+                      + "device beforehand: many pure read-only roles do not show the configuration; then only the configuration is "
+                      + "missing from the document (note \"Configuration not readable\"). ProCurve: ITDoku does not support an enable "
+                      + "with a user name.")),
         new(
             Key: "storagecli",
-            Title: "Speichersysteme (SSH-CLI)",
-            Account: "Konto mit reiner Leserolle (MSA/ME „monitor“, Nimble „guest“, ETERNUS „Monitor“)",
+            Title: Tr("Storage systems (SSH CLI)"),
+            Account: Tr("account with a pure read-only role (MSA/ME \"monitor\", Nimble \"guest\", ETERNUS \"Monitor\")"),
             Purpose: CredentialPurpose.Storage,
             Kinds: [CredentialKind.UserPassword, CredentialKind.SshKey],
             Platforms: ["hpe-msa", "dell-me", "hpe-nimble", "fujitsu-eternus"],
@@ -174,13 +213,14 @@ public static partial class AccessCatalog
             Ports: "22 (SSH)",
             Rejected: null,
             Denied: null,
-            Setup: """
-            eigener Benutzer mit reiner Leserolle als Profil mit dem Zweck „Nur Speichersysteme (SSH, API)“: MSA/ME Rolle `monitor` (Schnittstelle CLI), Nimble/Alletra 6000 Rolle `guest` (sieht nicht alles, sonst `operator`), ETERNUS Rolle `Monitor`. Ein Befehl, den die Rolle nicht darf, steht als Hinweis im Dokument; die übrigen werden gelesen.
-            """),
+            Setup: Tr("dedicated user with a pure read-only role as a profile with the purpose \"Storage systems only (SSH, API)\": "
+                      + "MSA/ME role `monitor` (interface CLI), Nimble/Alletra 6000 role `guest` (does not see everything, otherwise "
+                      + "`operator`), ETERNUS role `Monitor`. A command the role is not allowed to run appears as a note in the "
+                      + "document; the others are read.")),
         new(
             Key: "powerstore",
             Title: "Dell PowerStore (API)",
-            Account: "lokaler Benutzer mit Rolle Operator",
+            Account: Tr("local user with the Operator role"),
             Purpose: CredentialPurpose.Storage,
             Kinds: [CredentialKind.UserPassword],
             Platforms: ["dell-powerstore"],
@@ -188,13 +228,13 @@ public static partial class AccessCatalog
             Ports: "443 (HTTPS)",
             Rejected: null,
             Denied: null,
-            Setup: """
-            eigener lokaler Benutzer mit der Rolle **Operator** (laut Dell nur Überwachen, voller Lesezugriff), als „Benutzer und Kennwort“ mit dem Zweck „Nur Speichersysteme (SSH, API)“. Ob Operator jeden gelesenen Bereich sehen darf, ist nicht belegt; ein Abschnitt ohne Recht steht als Hinweis im Dokument.
-            """),
+            Setup: Tr("dedicated local user with the **Operator** role (according to Dell monitoring only, full read access), as "
+                      + "\"User and password\" with the purpose \"Storage systems only (SSH, API)\". Whether Operator may see every "
+                      + "area that is read is not documented; a section without permission appears as a note in the document.")),
         new(
             Key: "unity",
             Title: "Dell Unity (API)",
-            Account: "lokaler Benutzer mit Rolle Operator",
+            Account: Tr("local user with the Operator role"),
             Purpose: CredentialPurpose.Storage,
             Kinds: [CredentialKind.UserPassword],
             Platforms: ["dell-unity"],
@@ -202,27 +242,29 @@ public static partial class AccessCatalog
             Ports: "443 (HTTPS)",
             Rejected: null,
             Denied: null,
-            Setup: """
-            eigener lokaler Benutzer mit der Rolle **Operator** (nur lesen), als „Benutzer und Kennwort“ mit dem Zweck „Nur Speichersysteme (SSH, API)“. Ob Operator jeden gelesenen Bereich sehen darf, ist nicht belegt; ein Abschnitt ohne Recht steht als Hinweis im Dokument.
-            """),
+            Setup: Tr("dedicated local user with the **Operator** role (read only), as \"User and password\" with the purpose "
+                      + "\"Storage systems only (SSH, API)\". Whether Operator may see every area that is read is not documented; a "
+                      + "section without permission appears as a note in the document.")),
         new(
             Key: "hpe-wsapi",
             Title: "HPE 3PAR / Primera / Alletra (API)",
-            Account: "lokaler Benutzer mit Rolle browse in der Domäne all",
+            Account: Tr("local user with the browse role in the all domain"),
             Purpose: CredentialPurpose.Storage,
             Kinds: [CredentialKind.UserPassword],
             Platforms: ["hpe-3par", "hpe-alletra"],
             Collectors: ["storageapi"],
-            Ports: "8080 (3PAR) bzw. 443 (HTTPS)",
+            Ports: Tr("8080 (3PAR) or 443 (HTTPS)"),
             Rejected: null,
             Denied: null,
-            Setup: """
-            eigener lokaler Benutzer mit der Rolle **browse** (nur lesen) in der Domäne `all`, als „Benutzer und Kennwort“ mit dem Zweck „Nur Speichersysteme (SSH, API)“. WSAPI muss auf dem System laufen (`showwsapi`, sonst `startwsapi`, bei 3PAR zusätzlich `setwsapi -https enable`). Dass browse jeden gelesenen Bereich sehen darf (Konten, Ereignisse, Remote Copy), ist nur durch Drittquellen belegt; ein Abschnitt ohne Recht steht als Hinweis im Dokument. Jede Abfrage belegt eine Sitzung, ITDoku gibt sie am Ende frei.
-            """),
+            Setup: Tr("dedicated local user with the **browse** role (read only) in the `all` domain, as \"User and password\" with "
+                      + "the purpose \"Storage systems only (SSH, API)\". WSAPI must be running on the system (`showwsapi`, otherwise "
+                      + "`startwsapi`, on 3PAR additionally `setwsapi -https enable`). That browse may see every area that is read "
+                      + "(accounts, events, Remote Copy) is only supported by third-party sources; a section without permission "
+                      + "appears as a note in the document. Every query occupies a session, ITDoku releases it at the end.")),
         new(
             Key: "santricity",
             Title: "NetApp E-Series / Lenovo DE (API)",
-            Account: "Benutzer „monitor“ (Kennwort in System Manager setzen)",
+            Account: Tr("User \"monitor\" (set the password in System Manager)"),
             Purpose: CredentialPurpose.Storage,
             Kinds: [CredentialKind.UserPassword],
             Platforms: ["netapp-eseries", "lenovo-de"],
@@ -230,134 +272,188 @@ public static partial class AccessCatalog
             Ports: "8443 (HTTPS)",
             Rejected: null,
             Denied: null,
-            Setup: """
-            der eingebaute Benutzer **monitor** (nur lesen; Kennwort in System Manager unter Zugriffsverwaltung setzen) oder ein LDAP-Konto mit nur der Rolle Monitor, als „Benutzer und Kennwort“ mit dem Zweck „Nur Speichersysteme (SSH, API)“. Ob monitor Hardware-Inventar und Ausfälle lesen darf, ist nicht belegt (ein Abschnitt ohne Recht steht als Hinweis im Dokument, dann ohne „OK“). Mit SAML geht kein Basic.
-            """),
+            Setup: Tr("the built-in user **monitor** (read only; set the password in System Manager under Access Management) or an "
+                      + "LDAP account with only the Monitor role, as \"User and password\" with the purpose \"Storage systems only "
+                      + "(SSH, API)\". Whether monitor may read hardware inventory and failures is not documented (a section without "
+                      + "permission appears as a note in the document, then without \"OK\"). With SAML, Basic authentication does not "
+                      + "work.")),
         new(
             Key: "synology",
             Title: "Synology DSM (API)",
-            Account: "lokales Konto in „administrators“ ohne Zwei-Faktor-Anmeldung",
+            Account: Tr("local account in \"administrators\" without two-factor logon"),
             Purpose: CredentialPurpose.Storage,
             Kinds: [CredentialKind.UserPassword],
             Platforms: ["synology-dsm"],
             Collectors: ["storageapi"],
             Ports: "5001 (HTTPS)",
-            Rejected: "Zwei-Faktor-Anmeldung am Konto ausschalten; hat das NAS die Adresse gesperrt (Auto Block), dort freigeben.",
+            Rejected: Tr("Turn off two-factor logon on the account; if the NAS has blocked the address (Auto Block), release it "
+                         + "there."),
             Denied: null,
-            Setup: """
-            eigener lokaler Benutzer in der Gruppe **administrators**, ohne Zwei-Faktor-Anmeldung, als „Benutzer und Kennwort“ mit dem Zweck „Nur Speichersysteme (SSH, API)“. DSM kennt keine reine Leserolle für Systemeinstellungen; ob delegierte Verwaltung (DSM 7.2) über die API reicht, ist nicht belegt. ITDoku schickt nur Leseaufrufe (Wächter), das Konto könnte aber mehr: Kennwort lang und nur für ITDoku, nach der Dokumentation deaktivieren. Ohne Rechte fehlt der Abschnitt (Code 105, Hinweis). Das NAS sperrt nach Fehlversuchen die Adresse (Auto Block): ITDoku versucht es mit diesem Profil je Lauf genau einmal; lehnt das NAS das Konto ab (deaktiviert, keine Rechte), kann wie überall ein weiteres Speicherprofil folgen (begrenzt, siehe „Schutz vor Kontosperren“). Das Kennwort muss wie bei den übrigen Speicherprofilen aus druckbaren ASCII-Zeichen bestehen (ein Profil gilt für alle Speichersysteme, auch die mit Basic).
-            """),
+            Setup: Tr("dedicated local user in the **administrators** group, without two-factor logon, as \"User and password\" with "
+                      + "the purpose \"Storage systems only (SSH, API)\". DSM has no pure read-only role for system settings; whether "
+                      + "delegated administration (DSM 7.2) is sufficient via the API is not documented. ITDoku only sends read calls "
+                      + "(guard), but the account could do more: use a long password just for ITDoku and disable the account after the "
+                      + "documentation. Without permissions the section is missing (code 105, note). The NAS blocks the address after "
+                      + "failed attempts (Auto Block): ITDoku tries exactly once per run with this profile; if the NAS rejects the "
+                      + "account (disabled, no permissions), another storage profile may follow as everywhere (limited, see "
+                      + "\"Protection against account lockouts\"). As with the other storage profiles, the password must consist of "
+                      + "printable ASCII characters (a profile applies to all storage systems, including those using Basic "
+                      + "authentication).")),
         new(
             Key: "ontap",
             Title: "NetApp ONTAP (API)",
-            Account: "lokaler Benutzer mit Rolle readonly und Anwendung http",
+            Account: Tr("local user with the readonly role and the http application"),
             Purpose: CredentialPurpose.Storage,
             Kinds: [CredentialKind.UserPassword],
             Platforms: ["netapp-ontap"],
             Collectors: ["storageapi"],
             Ports: "443 (HTTPS)",
-            Rejected: "Ohne die Anwendung „http“ lehnt ONTAP das Konto wie ein falsches Kennwort ab: security login create … -application http -authentication-method password -role readonly.",
-            Denied: "Verweigert readonly die Volumes, eine eigene Rolle mit Lesezugriff auf /api anlegen.",
-            Setup: """
-            eigener lokaler Benutzer mit der Rolle `readonly` und der Anwendung `http` mit Kennwort (`security login create -user-or-group-name <name> -application http -authentication-method password -role readonly`), als „Benutzer und Kennwort“ mit dem Zweck „Nur Speichersysteme (SSH, API)“. Ohne die Anwendung `http` lehnt ONTAP das Konto ab wie ein falsches Kennwort; das Profil ist dann für den ganzen Lauf gesperrt, auch für Speichersysteme per SSH-CLI. Laut NetApp-KB verweigert die Rolle `readonly` bei manchen Versionen die Volumes (Code 6); dann eine eigene Rolle mit Lesezugriff auf `/api` anlegen. Ein Abschnitt ohne Recht steht als Hinweis im Dokument.
-            """),
+            Rejected: Tr("Without the \"http\" application, ONTAP rejects the account like a wrong password: security login create … "
+                         + "-application http -authentication-method password -role readonly."),
+            Denied: Tr("If readonly is denied the volumes, create a custom role with read access to /api."),
+            Setup: Tr("dedicated local user with the `readonly` role and the `http` application with password (`security login "
+                      + "create -user-or-group-name <name> -application http -authentication-method password -role readonly`), as "
+                      + "\"User and password\" with the purpose \"Storage systems only (SSH, API)\". Without the `http` application "
+                      + "ONTAP rejects the account like a wrong password; the profile is then disabled for the whole run, also for "
+                      + "storage systems via SSH CLI. According to the NetApp KB the `readonly` role is denied the volumes in some "
+                      + "versions (code 6); in that case create a custom role with read access to `/api`. A section without permission "
+                      + "appears as a note in the document.")),
         new(
             Key: "fortigate",
             Title: "FortiGate",
-            Account: "REST-API-Administrator mit Profil super_admin_readonly, Trusted Host dieses Rechners",
+            Account: Tr("REST API administrator with the super_admin_readonly profile, trusted host of this computer"),
             Purpose: CredentialPurpose.Firewall,
             Kinds: [CredentialKind.ApiKey],
             Platforms: ["fortigate"],
             Collectors: ["firewall"],
             Ports: "443 (HTTPS)",
-            Rejected: "„Trusted Hosts“ des REST-API-Administrators auf die Adresse dieses Rechners prüfen; Schlüssel ggf. neu erzeugen.",
+            Rejected: Tr("Check that the REST API administrator's \"Trusted Hosts\" include this computer's address; generate a new "
+                         + "key if necessary."),
             Denied: null,
-            Setup: """
-            eigener REST-API-Administrator (System > Administratoren > REST API Admin) mit dem Profil `super_admin_readonly` oder einem eigenen Profil mit Leserechten für alle Bereiche, „Trusted Hosts“ auf die Adresse des Jump-Hosts, ohne PKI-Gruppe; den erzeugten Schlüssel als Profil „API-Schlüssel (FortiGate, Palo Alto)“ mit der Firewall „FortiGate“ eintragen (Befehlszeile `--firewall-key fortigate`). Was das Profil nicht lesen darf, steht als Hinweis im Dokument; die übrigen Bereiche werden gelesen. Ob `super_admin_readonly` für REST-API-Administratoren auf jeder FortiOS-Version alle Bereiche liest, ist nicht geprüft.
-            """),
+            Setup: Tr("dedicated REST API administrator (System > Administrators > REST API Admin) with the `super_admin_readonly` "
+                      + "profile or a custom profile with read permissions for all areas, \"Trusted Hosts\" set to the jump host's "
+                      + "address, without a PKI group; enter the generated key as an \"API key (FortiGate, Palo Alto)\" profile with "
+                      + "the firewall \"FortiGate\" (command line `--firewall-key fortigate`). What the profile may not read appears "
+                      + "as a note in the document; the other areas are read. Whether `super_admin_readonly` for REST API "
+                      + "administrators reads all areas on every FortiOS version has not been verified.")),
         new(
             Key: "panos",
             Title: "Palo Alto PAN-OS",
-            Account: "Administrator mit Rolle superreader, XML-API „Configuration“ und „Operational Requests“",
+            Account: Tr("administrator with the superreader role, XML API \"Configuration\" and \"Operational Requests\""),
             Purpose: CredentialPurpose.Firewall,
             Kinds: [CredentialKind.ApiKey],
             Platforms: ["panos"],
             Collectors: ["firewall"],
             Ports: "443 (HTTPS)",
-            Rejected: "Fehlt der Rolle „Operational Requests“, sieht das wie ein abgelehnter Schlüssel aus; sonst den Schlüssel neu erzeugen.",
+            Rejected: Tr("If the role lacks \"Operational Requests\", this looks like a rejected key; otherwise generate a new key."),
             Denied: null,
-            Setup: """
-            eigener Administrator mit der Rolle `superreader` (Superuser, nur lesen) oder einer Admin-Rolle mit Lesezugriff, dazu unter „XML API“ nur „Configuration“ und „Operational Requests“; mit diesem Konto einen API-Schlüssel erzeugen (beim Kunden per POST, damit Benutzer und Kennwort nicht in der Adresse und im Protokoll der Firewall stehen: `curl -k -X POST -d "type=keygen" --data-urlencode "user=…" --data-urlencode "password=…" https://<firewall>/api/`; wenn möglich mit Ablaufzeit des Schlüssels in den Einstellungen) und als Profil „API-Schlüssel (FortiGate, Palo Alto)“ mit der Firewall „Palo Alto“ eintragen (Befehlszeile `--firewall-key panos`). Verwaltung über die Management-Schnittstelle oder ein Verwaltungsprofil mit HTTPS, Zugriff auf die Adresse des Jump-Hosts beschränken. Was die Rolle nicht lesen darf, steht als Hinweis im Dokument; die übrigen Bereiche werden gelesen. Fehlt der Rolle „Operational Requests“, scheitert schon die erste Abfrage, und das sieht aus wie ein abgelehnter Schlüssel. Das Zertifikat der Firewall ist beim ersten Kontakt ungeprüft: Den Schlüssel nach dem Einsatz widerrufen (Kennwort des API-Administrators ändern oder Konto löschen). An einer echten Firewall nicht geprüft.
-            """),
+            Setup: Tr("dedicated administrator with the `superreader` role (superuser, read only) or an admin role with read access, "
+                      + "and under \"XML API\" only \"Configuration\" and \"Operational Requests\"; generate an API key with this "
+                      + "account (at the customer's site via POST so that user and password do not appear in the address and in the "
+                      + "firewall's log: `curl -k -X POST -d \"type=keygen\" --data-urlencode \"user=…\" --data-urlencode "
+                      + "\"password=…\" https://<firewall>/api/`; if possible with a key lifetime set in the settings) and enter it as "
+                      + "an \"API key (FortiGate, Palo Alto)\" profile with the firewall \"Palo Alto\" (command line `--firewall-key "
+                      + "panos`). Manage via the management interface or a management profile with HTTPS, and restrict access to the "
+                      + "jump host's address. What the role may not read appears as a note in the document; the other areas are read. "
+                      + "If the role lacks \"Operational Requests\", even the first query fails, and that looks like a rejected key. "
+                      + "The firewall's certificate is unverified on first contact: revoke the key after use (change the API "
+                      + "administrator's password or delete the account). Not tested on a real firewall.")),
         new(
             Key: "sophos",
             Title: "Sophos Firewall (SFOS)",
-            Account: "Administrator mit Leseprofil, API für diesen Rechner freigegeben",
+            Account: Tr("administrator with a read-only profile, API allowed for this computer"),
             Purpose: CredentialPurpose.Firewall,
             Kinds: [CredentialKind.UserPassword],
             Platforms: ["sophos"],
             Collectors: ["firewall"],
             Ports: "4444 (HTTPS)",
-            Rejected: "Unter „Sicherung & Firmware > API“ die API einschalten und die Adresse dieses Rechners freigeben.",
+            Rejected: Tr("Under \"Backup & firmware > API\" turn on the API and allow this computer's address."),
             Denied: null,
-            Setup: """
-            eigener Administrator (Benutzertyp Administrator) mit einem Administrationsprofil, das alle Bereiche nur lesen darf; beim Kunden unter „Sicherung & Firmware > API“ die API einschalten und nur die Adresse des Jump-Hosts freigeben; Benutzer und Kennwort als Profil „Benutzer und Kennwort“ mit dem Zweck „Nur Firewalls (API)“ eintragen (Befehlszeile `--user` mit `--purpose firewall`), Standardport 4444 (Port der Verwaltungsoberfläche). Das Kennwort geht mit jeder Anfrage an die Firewall, deren Zertifikat beim ersten Kontakt ungeprüft ist: nach dem Einsatz ändern oder das Konto löschen und die API wieder ausschalten. Ob die API mit einem Profil nur mit Leserechten alle Bereiche liest, sagt keine Quelle von Sophos und ist nicht geprüft; was das Profil nicht lesen darf, steht als Hinweis im Dokument, die übrigen Bereiche werden gelesen. Die API liefert zu Administratoren nur die Liste aller Benutzer (mit Namen, E-Mail und Kennwort-Hash); ITDoku übernimmt davon nur Anmeldename, Profil, Zustand und Adressbeschränkung der Administratoren. An einer echten Firewall nicht geprüft.
-            """),
+            Setup: Tr("dedicated administrator (user type Administrator) with an administration profile with read-only access to all "
+                      + "areas; at the customer's site turn on the API under \"Backup & firmware > API\" and allow only the jump "
+                      + "host's address; enter user and password as a \"User and password\" profile with the purpose \"Firewalls only "
+                      + "(API)\" (command line `--user` with `--purpose firewall`), default port 4444 (port of the web admin "
+                      + "interface). The password goes to the firewall with every request, and its certificate is unverified on first "
+                      + "contact: change it after use, or delete the account and turn the API off again. No Sophos source says whether "
+                      + "the API reads all areas with a read-only profile, and this has not been verified; what the profile may not "
+                      + "read appears as a note in the document, the other areas are read. For administrators the API only returns the "
+                      + "list of all users (with names, email and password hash); ITDoku takes over only the logon name, profile, "
+                      + "state and address restriction of the administrators. Not tested on a real firewall.")),
         new(
             Key: "unifi",
             Title: "UniFi Network",
-            Account: "API-Schlüssel eines Administrators „View Only“ oder lokales Konto „View Only“ ohne Zwei-Faktor",
+            Account: Tr("API key of a \"View Only\" administrator or local \"View Only\" account without two-factor"),
             Purpose: CredentialPurpose.Wlan,
             Kinds: [CredentialKind.ApiKey, CredentialKind.UserPassword],
             Platforms: ["unifi"],
             Collectors: ["wlan"],
-            Ports: "443 bzw. 8443 (HTTPS)",
-            Rejected: "Lokales Konto ohne Zwei-Faktor verwenden (kein UI-/Cloud-Konto) bzw. den Schlüssel neu erzeugen.",
+            Ports: Tr("443 or 8443 (HTTPS)"),
+            Rejected: Tr("Use a local account without two-factor (not a UI/cloud account), or generate a new key."),
             Denied: null,
-            Setup: """
-            ab UniFi Network 10 am besten ein API-Schlüssel (unter „Integrations“ des Controllers erzeugen; die Rechte folgen dem Administrator, der ihn anlegt, daher von einem Administrator mit der Rolle „View Only“ bzw. nur lesend), Profil „API-Schlüssel“ mit Plattform UniFi (Befehlszeile `--wlan-key unifi`). Für ältere Controller oder für die Liste der Administratoren ein lokales Konto mit der Rolle „View Only“ bzw. nur lesend, ohne Zwei-Faktor-Anmeldung und kein UI-/Cloud-Konto, als „Benutzer und Kennwort“ mit dem Zweck „Nur WLAN-Controller (API)“ (Befehlszeile `--user` mit `--purpose wlan`); die Administratorenliste sieht nur ein Super-Administrator. Standardport 443 (UniFi OS), eine selbst betriebene Network Application meist 8443 (`10.0.0.5=unifi:8443`). Nach dem Einsatz Schlüssel bzw. Konto löschen. An einem echten Controller nicht geprüft.
-            """),
+            Setup: Tr("from UniFi Network 10 preferably an API key (generate it under \"Integrations\" on the controller; the "
+                      + "permissions follow the administrator who creates it, so use an administrator with the \"View Only\" or a "
+                      + "read-only role), \"API key\" profile with platform UniFi (command line `--wlan-key unifi`). For older "
+                      + "controllers or for the list of administrators a local account with the \"View Only\" or a read-only role, "
+                      + "without two-factor logon and not a UI/cloud account, as \"User and password\" with the purpose \"WLAN "
+                      + "controllers only (API)\" (command line `--user` with `--purpose wlan`); only a super administrator can see "
+                      + "the administrator list. Default port 443 (UniFi OS), a self-hosted Network Application usually 8443 "
+                      + "(`10.0.0.5=unifi:8443`). Delete the key or account after use. Not tested on a real controller.")),
         new(
             Key: "omada",
             Title: "TP-Link Omada",
-            Account: "API-Schlüssel mit Recht „View“ oder Client-Anwendung mit Leserolle",
+            Account: Tr("API key with the \"View\" permission or client application with a read-only role"),
             Purpose: CredentialPurpose.Wlan,
             Kinds: [CredentialKind.ApiKey],
             Platforms: ["omada"],
             Collectors: ["wlan"],
-            Ports: "8043 bzw. 443 (HTTPS)",
-            Rejected: "Schlüssel bzw. „Client-ID:Client-Secret“ prüfen; die Anwendung braucht Zugriff auf alle Sites.",
+            Ports: Tr("8043 or 443 (HTTPS)"),
+            Rejected: Tr("Check the key or \"client ID:client secret\"; the application needs access to all sites."),
             Denied: null,
-            Setup: """
-            unter Einstellungen > Plattform-Integration > Open API: ab Controller 6.4 einen API-Schlüssel mit Recht „View“ (nur lesen), sonst (ab 5.12) eine Anwendung im Client-Modus mit einer Rolle, die nur lesen darf, und Zugriff auf alle Sites; als Profil „API-Schlüssel“ mit Plattform Omada, Schlüssel = API-Schlüssel oder „Client-ID:Client-Secret“ (Befehlszeile `--wlan-key omada`). Nötig sind Leserechte für Geräte und die Site-Einstellungen (Netze, WLAN, Profile); für Name und Version des Controllers „Global Other Setting View Only“. Standardport 8043, Hardware-Controller (OC200/OC300) meist 443. Nach dem Einsatz Schlüssel bzw. Anwendung löschen. An einem echten Controller nicht geprüft.
-            """),
+            Setup: Tr("under Settings > Platform Integration > Open API: from controller 6.4 an API key with the \"View\" permission "
+                      + "(read only), otherwise (from 5.12) an application in client mode with a role that may only read, and access "
+                      + "to all sites; as an \"API key\" profile with platform Omada, key = API key or \"client ID:client secret\" "
+                      + "(command line `--wlan-key omada`). Read permissions for devices and site settings (networks, WLAN, profiles) "
+                      + "are required; for the name and version of the controller \"Global Other Setting View Only\". Default port "
+                      + "8043, hardware controllers (OC200/OC300) usually 443. Delete the key or application after use. Not tested on "
+                      + "a real controller.")),
         new(
             Key: "aruba",
             Title: "HPE Aruba (AOS 8, Instant)",
-            Account: "lokales Konto mit Rolle „read-only“ (Instant: REST-API einschalten)",
+            Account: Tr("local account with the \"read-only\" role (Instant: turn on the REST API)"),
             Purpose: CredentialPurpose.Wlan,
             Kinds: [CredentialKind.UserPassword],
             Platforms: ["aruba-os8", "aruba-instant"],
             Collectors: ["wlan"],
             Ports: "4343 (HTTPS)",
-            Rejected: "Bei Instant die REST-API einschalten (allow-rest-api, commit apply).",
+            Rejected: Tr("On Instant turn on the REST API (allow-rest-api, commit apply)."),
             Denied: null,
-            Setup: """
-            ein lokales Verwaltungskonto mit der Rolle „read-only“ als „Benutzer und Kennwort“ mit dem Zweck „Nur WLAN-Controller (API)“ (Befehlszeile `--user` mit `--purpose wlan`); AOS 8 am Mobility Conductor bzw. Controller (`mgmt-user <Name> read-only`), Instant am virtuellen Controller. Bei Instant zusätzlich die REST-API einschalten (`allow-rest-api`, danach `commit apply`) und die IPv4-Adresse des Conductor-AP eintragen. Standardport 4343. Nach dem Einsatz Konto löschen und bei Instant die REST-API wieder ausschalten. An einem echten Gerät nicht geprüft.
-            """),
+            Setup: Tr("a local management account with the \"read-only\" role as \"User and password\" with the purpose \"WLAN "
+                      + "controllers only (API)\" (command line `--user` with `--purpose wlan`); AOS 8 on the Mobility Conductor or "
+                      + "controller (`mgmt-user <Name> read-only`), Instant on the virtual controller. On Instant additionally turn on "
+                      + "the REST API (`allow-rest-api`, then `commit apply`) and enter the IPv4 address of the conductor AP. Default "
+                      + "port 4343. After use delete the account and on Instant turn the REST API off again. Not tested on a real "
+                      + "device.")),
         new(
             Key: "cisco-9800",
             Title: "Cisco Catalyst 9800",
-            Account: "lokales Konto Privilege 1 mit NACM-Leseregeln (ab IOS-XE 17.5)",
+            Account: Tr("local privilege 1 account with NACM read rules (from IOS-XE 17.5)"),
             Purpose: CredentialPurpose.Wlan,
             Kinds: [CredentialKind.UserPassword],
             Platforms: ["cisco-9800"],
             Collectors: ["wlan"],
-            Ports: "443 (HTTPS) bzw. 22 (SSH)",
-            Rejected: "RESTCONF einschalten (restconf, ip http secure-server); Benutzer und Kennwort nur aus ASCII-Zeichen.",
-            Denied: "NACM-Leseregeln laden: request platform software yang-management nacm populate-read-rules privilege 1.",
-            Setup: """
-            ab IOS-XE 17.5 ein lokales Konto mit Privilege 1 und den NACM-Leseregeln des Herstellers (`request platform software yang-management nacm populate-read-rules privilege 1`), als „Benutzer und Kennwort“ mit dem Zweck „Nur WLAN-Controller (API)“ (Befehlszeile `--user` mit `--purpose wlan`), Benutzer und Kennwort nur aus ASCII-Zeichen (ohne Umlaute), Benutzer ohne Doppelpunkt und ohne Leerzeichen am Rand (sonst bekommt der 9800 das Profil nicht; die Befehlszeile weist beim Benutzer darauf hin). Vor 17.5 verlangt RESTCONF Privilege 15, also ein Konto mit Schreibrechten (ITDoku sendet trotzdem nur GET; Restrisiko). RESTCONF muss eingeschaltet sein (`restconf`, `ip http secure-server`). Standardport 443. Über die SSH-CLI: Profil „Nur Netzwerkgeräte (SSH)“; welche Show-Befehle mit niedrigerem Privilege laufen, ist nicht geprüft (abgelehnte Befehle stehen als Hinweis im Ergebnis); die Konfiguration (und damit Sicherheit, VLANs und RADIUS) braucht Privilege 15 oder ein enable-Kennwort, also Schreibrechte (ITDoku sendet trotzdem nur die festen Show-Befehle; Restrisiko). Nach dem Einsatz Konto löschen. An einem echten Gerät nicht geprüft.
-            """),
-    ];
+            Ports: Tr("443 (HTTPS) or 22 (SSH)"),
+            Rejected: Tr("Turn on RESTCONF (restconf, ip http secure-server); user and password with ASCII characters only."),
+            Denied: Tr("Load the NACM read rules: request platform software yang-management nacm populate-read-rules privilege 1."),
+            Setup: Tr("from IOS-XE 17.5 a local account with privilege 1 and the vendor's NACM read rules (`request platform "
+                      + "software yang-management nacm populate-read-rules privilege 1`), as \"User and password\" with the purpose "
+                      + "\"WLAN controllers only (API)\" (command line `--user` with `--purpose wlan`), user and password with ASCII "
+                      + "characters only (no umlauts), user without a colon and without leading or trailing spaces (otherwise the 9800 "
+                      + "does not get the profile; the command line points this out for the user). Before 17.5 RESTCONF requires "
+                      + "privilege 15, i.e. an account with write permissions (ITDoku still sends only GET; residual risk). RESTCONF "
+                      + "must be turned on (`restconf`, `ip http secure-server`). Default port 443. Via SSH CLI: profile \"Network "
+                      + "devices only (SSH)\"; which show commands work with a lower privilege has not been verified (rejected "
+                      + "commands appear as a note in the result); the configuration (and with it security, VLANs and RADIUS) needs "
+                      + "privilege 15 or an enable password, i.e. write permissions (ITDoku still sends only the fixed show commands; "
+                      + "residual risk). Delete the account after use. Not tested on a real device.")),
+    ]);
 }

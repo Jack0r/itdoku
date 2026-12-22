@@ -10,8 +10,8 @@ using ItDoku.Tests.Support;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// RVTools-Import: erfundene, im Test erzeugte Exporte (Spaltennamen wie RVTools 4.x bzw. ältere Versionen).
-/// Nicht gegen eine echte RVTools-Datei geprüft (siehe Datenblatt).
+/// RVTools import: made-up exports generated in the test (column names as in RVTools 4.x or older versions). Not checked
+/// against a real RVTools file (see data sheet).
 /// </summary>
 public sealed class RvToolsTests : IDisposable
 {
@@ -32,11 +32,11 @@ public sealed class RvToolsTests : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    // ---------- Beispieldatei ----------
+    // ---------- Sample file ----------
 
     /// <summary>
-    /// Blätter eines erfundenen Exports. <paramref name="oldNames"/>: Spaltennamen älterer Versionen („MB“, „vCenter UUID“);
-    /// <paramref name="withoutServer"/>: Blätter ohne die Spalten „VI SDK Server“/„VI SDK UUID“.
+    /// Sheets of a made-up export. <paramref name="oldNames"/>: column names of older versions ("MB", "vCenter UUID");
+    /// <paramref name="withoutServer"/>: sheets without the columns "VI SDK Server"/"VI SDK UUID".
     /// </summary>
     private static List<XlsxSheet> SampleSheets(string server = Server, string uuid = Uuid, bool oldNames = false, DateTime? exported = null,
         int extraVms = 0, bool withMetaData = true, string[]? withoutServer = null)
@@ -97,7 +97,7 @@ public sealed class RvToolsTests : IDisposable
         return sheets;
     }
 
-    /// <summary>Dokumenteigenschaft „erstellt“ der Beispieldateien (UTC); gilt, wenn vMetaData fehlt.</summary>
+    /// <summary>Document property "created" of the sample files (UTC); applies when vMetaData is missing.</summary>
     private static readonly DateTime CreatedUtc = new(2026, 11, 20, 9, 0, 0, DateTimeKind.Utc);
 
     private string Write(string fileName, List<XlsxSheet> sheets, string? danglingSheet = null)
@@ -116,7 +116,7 @@ public sealed class RvToolsTests : IDisposable
         vs[list]!.AsArray().Single(x => x?["name"]?.GetValue<string>() == name)!;
     private static List<string> Names(JsonNode vs, string list) => vs[list]!.AsArray().Select(x => x!["name"]!.GetValue<string>()).ToList();
 
-    // ---------- Lesen ----------
+    // ---------- Reading ----------
 
     [Fact]
     public void Export_is_mapped_like_the_live_reading()
@@ -143,9 +143,9 @@ public sealed class RvToolsTests : IDisposable
         Assert.Equal("ZZZ QA Notiz: Webserver", web["annotation"]!.GetValue<string>());
         Assert.Equal(["10.0.0.51", "10.0.1.51"], web["ips"]!.AsArray().Select(i => i!.GetValue<string>()));
         Assert.Equal("VM-LAN", web["nics"]![0]!["network"]!.GetValue<string>());
-        // Wahrheitswert-Zelle statt Text: gleich gelesen.
+        // Boolean cell instead of text: read the same.
         Assert.True(Find(vs, "vms", "zzzqa-vorlage")["template"]!.GetValue<bool>());
-        // Verknüpft über die UUID der VM, nicht über die Zeile.
+        // Linked via the VM's UUID, not via the row.
         var db = Find(vs, "vms", "zzzqa-db01");
         Assert.Equal("toolsNotInstalled", db["toolsStatus"]!.GetValue<string>());
         var snapshot = db["snapshots"]![0]!;
@@ -180,7 +180,7 @@ public sealed class RvToolsTests : IDisposable
         Assert.Equal("…ABCDE", license["keyEnd"]!.GetValue<string>());
         var json = JsonSerializer.Serialize(output, RunStore.Json);
         Assert.DoesNotContain("ZZZQA-11111", json, StringComparison.Ordinal);
-        // Gegenprobe: Der Schlüssel steht wirklich in der Datei (sonst bewiese der Test nichts).
+        // Counter-check: the key really is in the file (otherwise the test would prove nothing).
         using var xlsx = XlsxSheets.Open(path);
         var table = xlsx.Read("vLicense", ["Key"], Ct)!;
         Assert.Equal(LicenseKey, table.Get(table.Rows[0], "Key"));
@@ -189,7 +189,7 @@ public sealed class RvToolsTests : IDisposable
     [Fact]
     public void Only_requested_columns_are_kept()
     {
-        // Dünn besetzt: je Zeile eine Zelle weit rechts. Behalten wird nur die angeforderte Spalte (kein Auffüllen bis dorthin).
+        // Sparse: one cell far to the right per row. Only the requested column is kept (no padding up to it).
         var path = Write("duenn.xlsx",
         [
             new("vInfo", ["VM", "Geheim"], [[ "zzzqa-a", new At(1999, "ZZZ QA weit rechts") ], [ "zzzqa-b", new At(5000, "ZZZ QA jenseits der Grenze") ]]),
@@ -201,9 +201,9 @@ public sealed class RvToolsTests : IDisposable
         Assert.Equal(1, table.Width);
         Assert.All(table.Rows, r => Assert.Single(r));
         Assert.Equal(["zzzqa-a", "zzzqa-b"], table.Rows.Select(r => table.Get(r, "VM")));
-        // Eine nicht angeforderte Spalte ist ein Programmierfehler, kein stilles „leer“.
+        // A column that was not requested is a programming error, not a silent "empty".
         Assert.Throws<InvalidOperationException>(() => table.Get(table.Rows[0], "Geheim"));
-        // Gegenprobe: angefordert, wird sie gelesen.
+        // Counter-check: if requested, it is read.
         var both = xlsx.Read("vInfo", ["VM", "Geheim"], Ct)!;
         Assert.Equal(2, both.Width);
         Assert.Null(both.Get(both.Rows[0], "Geheim"));
@@ -235,7 +235,7 @@ public sealed class RvToolsTests : IDisposable
         Assert.Equal(1048576L * 1024 * 1024, Find(vs, "datastores", "DS-QA-01")["capacityBytes"]!.GetValue<long>());
     }
 
-    /// <summary>Zusammengeführte Datei: die Zeilen mehrerer Exporte an denselben Blättern.</summary>
+    /// <summary>Merged file: the rows of several exports on the same sheets.</summary>
     private static List<XlsxSheet> Merge(params List<XlsxSheet>[] exports) =>
         exports[0].Select(s => s with { Rows = exports.SelectMany(e => e.Single(x => x.Name == s.Name).Rows).ToList() }).ToList();
 
@@ -255,13 +255,13 @@ public sealed class RvToolsTests : IDisposable
     [Fact]
     public void Sheets_without_server_column_count_for_a_single_vcenter_only()
     {
-        // Ein vCenter: Blätter ohne „VI SDK Server“ gehören dazu.
+        // One vCenter: sheets without "VI SDK Server" belong to it.
         var single = Assert.Single(RvToolsImport.Read(Write("einer.xlsx", SampleSheets(withoutServer: ["vLicense", "vSource"])), Ct));
         Assert.Equal(CollectStatus.Ok, single.Status);
         Assert.Equal("…ABCDE", Vs(single)["licenses"]![0]!["keyEnd"]!.GetValue<string>());
         Assert.Equal("8.0.2", Vs(single)["about"]!["version"]!.GetValue<string>());
 
-        // Mehrere: nicht zuordenbar, und das wird gemeldet statt still verworfen.
+        // Several: cannot be assigned, and that is reported instead of silently discarded.
         var merged = Merge(SampleSheets(withoutServer: ["vLicense"]), SampleSheets(server: "vc02.zzzqa.test", uuid: "zzzqa-uuid-2", withoutServer: ["vLicense"]));
         var outputs = RvToolsImport.Read(Write("zwei.xlsx", merged), Ct);
         Assert.Equal(2, outputs.Count);
@@ -277,7 +277,7 @@ public sealed class RvToolsTests : IDisposable
     public void Child_rows_without_uuid_are_linked_by_unique_name_only()
     {
         var sheets = SampleSheets();
-        // Snapshots ohne UUID-Spalte (ältere Version) und eine zweite VM namens zzzqa-web01 in einem anderen Rechenzentrum.
+        // Snapshots without a UUID column (older version) and a second VM named zzzqa-web01 in another datacenter.
         sheets[sheets.FindIndex(s => s.Name == "vSnapshot")] = new("vSnapshot", ["VM", "Name", "Date / time"],
             [["zzzqa-db01", "ZZZ QA ohne UUID", SnapshotTime], ["zzzqa-web01", "ZZZ QA mehrdeutig", SnapshotTime]]);
         var vInfo = sheets.Single(s => s.Name == "vInfo");
@@ -285,40 +285,40 @@ public sealed class RvToolsTests : IDisposable
 
         var vs = Vs(Assert.Single(RvToolsImport.Read(Write("verknuepfung.xlsx", sheets), Ct)));
 
-        // Eindeutiger Name: verknüpft (Gegenprobe zu unten).
+        // Unique name: linked (counter-check for the one below).
         Assert.Equal("ZZZ QA ohne UUID", Find(vs, "vms", "zzzqa-db01")["snapshots"]![0]!["name"]!.GetValue<string>());
-        // Mehrdeutiger Name: keiner der beiden gleichnamigen VMs zugeschlagen.
+        // Ambiguous name: assigned to neither of the two VMs with the same name.
         var twins = vs["vms"]!.AsArray().Where(v => v!["name"]!.GetValue<string>() == "zzzqa-web01").ToList();
         Assert.Equal(2, twins.Count);
         Assert.All(twins, t => Assert.Empty(t!["snapshots"]!.AsArray()));
-        // Über die UUID verknüpfte Zeilen bleiben eindeutig.
+        // Rows linked via the UUID remain unambiguous.
         Assert.Single(twins, t => t!["toolsStatus"]?.GetValue<string>() == "toolsOk");
     }
 
     [Fact]
     public void Foreign_or_broken_files_are_rejected()
     {
-        // Gültige xlsx, aber kein RVTools-Export.
+        // Valid xlsx, but not an RVTools export.
         var other = Write("andere.xlsx", [new("Tabelle1", ["Name"], [["ZZZ QA"]])]);
         var ex = Assert.Throws<InvalidDataException>(() => RvToolsImport.Read(other, Ct));
         Assert.Contains("kein RVTools-Export", ex.Message, StringComparison.Ordinal);
 
-        // Keine Excel-Datei.
+        // Not an Excel file.
         var text = Path.Combine(_dir, "kaputt.xlsx");
         File.WriteAllText(text, "ZZZ QA kein Zip");
         Assert.Throws<InvalidDataException>(() => RvToolsImport.Read(text, Ct));
 
-        // Blatt-Verweis ins Leere (präpariert): sauber abgelehnt, keine ArgumentOutOfRangeException.
+        // Sheet reference pointing nowhere (crafted): cleanly rejected, no ArgumentOutOfRangeException.
         var dangling = Write("verweis.xlsx", [new("vSource", ["Name"], [["ZZZ QA"]])], danglingSheet: "vInfo");
         Assert.Throws<InvalidDataException>(() => RvToolsImport.Read(dangling, Ct));
 
-        // DTD im Blatt (Entity-Angriffe): abgelehnt, nicht aufgelöst.
+        // DTD in the sheet (entity attacks): rejected, not resolved.
         var dtd = Sample("dtd.xlsx");
         XlsxBuilder.Patch(dtd, XlsxBuilder.SheetEntry(dtd, "vInfo"),
             xml => xml.Replace("<x:worksheet", "<!DOCTYPE x [<!ENTITY e \"ZZZ QA\">]><x:worksheet", StringComparison.Ordinal));
         Assert.Throws<InvalidDataException>(() => RvToolsImport.Read(dtd, Ct));
 
-        // Gegenprobe: Die Beispieldatei wird angenommen.
+        // Counter-check: the sample file is accepted.
         Assert.Single(RvToolsImport.Read(Sample(), Ct));
     }
 
@@ -329,26 +329,27 @@ public sealed class RvToolsTests : IDisposable
         long vInfoBytes;
         using (var zip = ZipFile.OpenRead(path)) vInfoBytes = zip.GetEntry(XlsxBuilder.SheetEntry(path, "vInfo"))!.Length;
 
-        // Grenze unter der Größe des Blatts: Die Vorprüfung (bis 4 Byte je Zeichen) lässt es durch, das SDK lehnt beim Lesen ab.
+        // Limit below the size of the sheet: the pre-check (up to 4 bytes per character) lets it through, the SDK rejects it
+        // while reading.
         var ex = Assert.Throws<InvalidDataException>(() => RvToolsImport.Read(path, maxCharactersInPart: vInfoBytes / 2, maxRows: 1000, Ct));
         Assert.Contains("rvtools.xlsx, Blatt vInfo: nicht lesbar", ex.Message, StringComparison.Ordinal);
-        // Weit darunter: schon die Vorprüfung im Archiv, bevor etwas entpackt wird.
+        // Far below: already the pre-check in the archive, before anything is unpacked.
         var early = Assert.Throws<InvalidDataException>(() => RvToolsImport.Read(path, maxCharactersInPart: vInfoBytes / 8, maxRows: 1000, Ct));
         Assert.Contains("entpackt zu groß", early.Message, StringComparison.Ordinal);
-        // Gegenprobe: mit ausreichender Grenze lesbar.
+        // Counter-check: readable with a sufficient limit.
         Assert.Equal(303, Vs(Assert.Single(RvToolsImport.Read(path, maxCharactersInPart: vInfoBytes, maxRows: 1000, Ct)))["vms"]!.AsArray().Count);
     }
 
     [Fact]
     public void Oversized_side_parts_are_rejected_by_the_archive_check()
     {
-        // Eigenschaften und Beziehungen liest das Paket ohne Zeichengrenze: über 10 MB entpackt abgelehnt.
+        // The package reads properties and relationships without a character limit: rejected above 10 MB unpacked.
         var path = Sample("gross.xlsx");
         XlsxBuilder.Add(path, "docProps/zzzqa.xml", new string(' ', 11 * 1024 * 1024));
         var ex = Assert.Throws<InvalidDataException>(() => RvToolsImport.Read(path, Ct));
         Assert.Contains("docProps/zzzqa.xml", ex.Message, StringComparison.Ordinal);
 
-        // Gegenprobe: knapp darunter angenommen.
+        // Counter-check: just below is accepted.
         var ok = Sample("klein.xlsx");
         XlsxBuilder.Add(ok, "docProps/zzzqa.xml", new string(' ', 9 * 1024 * 1024));
         Assert.Single(RvToolsImport.Read(ok, Ct));
@@ -365,7 +366,7 @@ public sealed class RvToolsTests : IDisposable
         Assert.Contains(output.Warnings, w => w.Contains("vInfo", StringComparison.Ordinal));
         Assert.True(Vs(output)["truncated"]!.GetValue<bool>());
         Assert.Equal(4, Vs(output)["vms"]!.AsArray().Count);
-        // Gegenprobe: genau so viele Zeilen wie erlaubt ist kein Abschneiden; ohne Grenze alle acht VMs.
+        // Counter-check: exactly as many rows as allowed is not a truncation; without a limit all eight VMs.
         Assert.Empty(Assert.Single(RvToolsImport.Read(Sample("genau.xlsx", extraVms: 1), XlsxSheets.DefaultMaxCharactersInPart, maxRows: 4, Ct)).Warnings);
         var full = Assert.Single(RvToolsImport.Read(path, Ct));
         Assert.Equal(8, Vs(full)["vms"]!.AsArray().Count);
@@ -379,7 +380,7 @@ public sealed class RvToolsTests : IDisposable
 
         var ex = Assert.Throws<InvalidDataException>(() => RvToolsImport.Read(Write("viele.xlsx", Merge(exports)), Ct));
         Assert.Contains("mehr als 50 vCenter", ex.Message, StringComparison.Ordinal);
-        // Gegenprobe: an der Grenze angenommen.
+        // Counter-check: accepted at the limit.
         Assert.Equal(RvToolsImport.MaxServers, RvToolsImport.Read(Write("grenze.xlsx", Merge(exports[1..])), Ct).Count);
     }
 
@@ -391,7 +392,7 @@ public sealed class RvToolsTests : IDisposable
         cancelled.Cancel();
 
         Assert.ThrowsAny<OperationCanceledException>(() => RvToolsImport.Read(path, cancelled.Token));
-        // Gegenprobe: ohne Abbruch gelesen.
+        // Counter-check: read without cancellation.
         Assert.Single(RvToolsImport.Read(path, Ct));
     }
 
@@ -414,11 +415,11 @@ public sealed class RvToolsTests : IDisposable
     public void Column_letters_are_converted(string reference, int? expected) => Assert.Equal(expected, XlsxSheets.ColumnIndex(reference));
 
     [Theory]
-    // Tag ≤ 12: Ein Punkt heißt deutsch (5. Juni), nie amerikanisch (6. Mai).
+    // Day ≤ 12: a dot means German (5 June), never American (6 May).
     [InlineData("05.06.2026 10:30", "2026-06-05 10:30")]
     [InlineData("20.11.2026 10:30", "2026-11-20 10:30")]
     [InlineData("5.6.2026", "2026-06-05 00:00")]
-    // Schrägstrich mit Jahr am Ende: amerikanisch (Monat zuerst), wie RVTools schreibt.
+    // Slash with the year at the end: American (month first), as RVTools writes it.
     [InlineData("6/5/2026 10:30:00", "2026-06-05 10:30")]
     [InlineData("11/20/2026 10:30:00 AM", "2026-11-20 10:30")]
     [InlineData("2026/11/20 10:30:00", "2026-11-20 10:30")]
@@ -431,7 +432,7 @@ public sealed class RvToolsTests : IDisposable
     public void Dates_are_read_only_when_unambiguous(string text, string? expected) =>
         Assert.Equal(expected, RvToolsImport.ParseDate(text)?.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture));
 
-    // ---------- Dokument ----------
+    // ---------- Document ----------
 
     private static CollectorOutput Live(string target, string? hostName, string? uuid)
     {
@@ -460,10 +461,10 @@ public sealed class RvToolsTests : IDisposable
         Assert.Contains("RVTools-Export rvtools.xlsx (RVTools 4.6.1.1)", texts);
         Assert.Contains("zzzqa-web01", texts);
         Assert.Contains("ZZZ QA vor Update", texts);
-        // Alter zum Stand des Exports (1.10. bis 20.11.), nicht zum Tag des Dokuments.
+        // Age relative to the export's date (1 October to 20 November), not to the document's day.
         Assert.Contains("50 Tage", texts);
         Assert.Contains("…ABCDE", texts);
-        // Dieselben Hinweise wie live: HA aus, Tools fehlen, Datastore knapp, Lizenz abgelaufen.
+        // The same notes as live: HA off, Tools missing, datastore nearly full, license expired.
         var note = texts.Single(t => t.StartsWith("Auffällig:", StringComparison.Ordinal));
         Assert.Contains("HA im Cluster CL-QA ausgeschaltet", note, StringComparison.Ordinal);
         Assert.Contains("VMware Tools fehlen oder laufen nicht: zzzqa-db01", note, StringComparison.Ordinal);
@@ -481,7 +482,7 @@ public sealed class RvToolsTests : IDisposable
 
         Assert.Contains("Die Virtualisierung konnte aus keinem RVTools-Export übernommen werden.", texts);
         Assert.Contains("ZZZ QA keine lesbare Excel-Datei", texts);
-        // Gegenprobe: mit einem gescheiterten Live-Versuch werden beide genannt.
+        // Counter-check: with a failed live attempt, both are named.
         var live = new CollectorOutput { Collector = "vcenter", Target = "10.0.0.10", Category = CollectorCategory.Virtualization, Status = CollectStatus.Failed };
         Assert.Contains("Die Virtualisierung konnte an keinem vCenter oder ESXi-Host gelesen und aus keinem RVTools-Export übernommen werden.",
             DocTexts(failed, live));
@@ -492,17 +493,17 @@ public sealed class RvToolsTests : IDisposable
     {
         var export = Assert.Single(RvToolsImport.Read(Sample(), Ct));
 
-        // Gleiche UUID, andere Adresse: dieselbe Umgebung.
+        // Same UUID, different address: the same environment.
         var texts = DocTexts(Live("10.0.0.10", null, Uuid), export);
         Assert.Contains("1 vCenter gelesen.", texts);
         Assert.Contains($"Der RVTools-Export von {Server} (rvtools.xlsx) wurde nicht übernommen, weil dieselbe Umgebung live gelesen wurde.", texts);
         Assert.DoesNotContain("zzzqa-web01", texts);
         Assert.Contains("zzzqa-live-vm", texts);
 
-        // Ohne UUID: über den Namen (Kurzname gegen vollständigen Namen).
+        // Without a UUID: via the name (short name against full name).
         Assert.DoesNotContain("zzzqa-web01", DocTexts(Live("10.0.0.10", "vc01", null), export));
 
-        // Gegenprobe: anderes vCenter (andere UUID, gleicher Kurzname in anderer Domäne) – beide erscheinen.
+        // Counter-check: different vCenter (different UUID, same short name in another domain) – both appear.
         var both = DocTexts(Live("10.0.0.10", "vc01.andere.test", "zzzqa-andere-uuid"), export);
         Assert.Contains("1 vCenter, 1 Umgebung aus einem RVTools-Export gelesen.", both);
         Assert.Contains("zzzqa-web01", both);
@@ -513,7 +514,7 @@ public sealed class RvToolsTests : IDisposable
     [Fact]
     public void Of_two_exports_of_the_same_vcenter_the_newer_counts()
     {
-        // Dasselbe vCenter, einmal über die Adresse und einmal über den Namen exportiert (gleiche UUID).
+        // The same vCenter, exported once via the address and once via the name (same UUID).
         var older = Assert.Single(RvToolsImport.Read(Sample("alt.xlsx", server: "10.0.0.10", exported: Exported.AddDays(-30)), Ct));
         var newer = Assert.Single(RvToolsImport.Read(Sample("neu.xlsx"), Ct));
 
@@ -521,7 +522,7 @@ public sealed class RvToolsTests : IDisposable
 
         Assert.Contains("1 Umgebung aus einem RVTools-Export gelesen.", texts);
         Assert.Contains("Der RVTools-Export von 10.0.0.10 (alt.xlsx) wurde nicht übernommen, weil ein neuerer Export derselben Umgebung vorliegt (neu.xlsx).", texts);
-        // Gegenprobe: verschiedene UUIDs – zwei Umgebungen.
+        // Counter-check: different UUIDs – two environments.
         var otherVcenter = Assert.Single(RvToolsImport.Read(Sample("anderes.xlsx", server: "10.0.0.10", uuid: "zzzqa-andere-uuid"), Ct));
         Assert.Contains("2 Umgebungen aus RVTools-Exporten gelesen.", DocTexts(otherVcenter, newer));
     }
@@ -536,7 +537,7 @@ public sealed class RvToolsTests : IDisposable
     public void Host_names_match_only_when_unambiguous(string a, string b, bool same) =>
         Assert.Equal(same, DocumentBuilder.SameHostName(a, b));
 
-    // ---------- Lauf ----------
+    // ---------- Run ----------
 
     private ProjectDefinition Project(params string[] files) => new()
     {
@@ -549,9 +550,9 @@ public sealed class RvToolsTests : IDisposable
     public void Import_only_needs_no_range_or_target()
     {
         Assert.Empty(RunPlanning.Validate(Project(Sample()), []));
-        // Gegenprobe: ohne Export, Bereich und Ziel kein gültiger Lauf.
+        // Counter-check: without export, range and target there is no valid run.
         Assert.NotEmpty(RunPlanning.Validate(Project(), []));
-        // Und ein Export erlaubt keine fremden Ziele ohne Bereich.
+        // And an export does not permit foreign targets without a range.
         Assert.NotEmpty(RunPlanning.Validate(Project(Sample()), ["10.0.0.5"]));
         Assert.Contains(RunPlanning.Validate(Project(Path.Combine(_dir, "fehlt.xlsx")), []), e => e.Contains("nicht gefunden", StringComparison.Ordinal));
         Assert.Contains(RunPlanning.Validate(Project(Path.Combine(_dir, "export.csv")), []), e => e.Contains(".xlsx", StringComparison.Ordinal));
@@ -565,7 +566,7 @@ public sealed class RvToolsTests : IDisposable
     {
         Assert.True(RunPlanning.IsNetworkPath(path));
         Assert.Contains(RunPlanning.Validate(Project(path), []), e => e.Contains("im Netzwerk", StringComparison.Ordinal));
-        // Gegenprobe: eine lokale Datei ist kein Netzwerkpfad.
+        // Counter-check: a local file is not a network path.
         Assert.False(RunPlanning.IsNetworkPath(Sample()));
     }
 
@@ -588,31 +589,31 @@ public sealed class RvToolsTests : IDisposable
             runDir = session.Store.Directory;
         }
 
-        // Kaputte Dateien halten den Lauf nicht auf: Die nach ihnen genannte Datei wird noch übernommen.
+        // Broken files do not stop the run: the file named after them is still taken over.
         Assert.Equal(3, outputs.Count);
         var ok = outputs.Single(o => o.Status == CollectStatus.Ok);
         Assert.Equal("neu.xlsx", Vs(ok)["source"]!["file"]!.GetValue<string>());
         Assert.Contains(outputs, o => o.Status == CollectStatus.Failed && o.Target == "kaputt.xlsx");
         Assert.Contains(outputs, o => o.Status == CollectStatus.Failed && o.Target == "verweis.xlsx");
         Assert.Contains(events, e => e.Message.Contains("ersetzt einen älteren Export", StringComparison.Ordinal));
-        // Rohdaten: „report --run“ findet den Import wieder.
+        // Raw data: "report --run" finds the import again.
         var raw = RunStore.ReadRaw(runDir);
         Assert.Contains(raw, o => o.Collector == "rvtools" && o.Target == Server && Vs(o)["source"]!["file"]!.GetValue<string>() == "neu.xlsx");
         var everything = string.Concat(Directory.GetFiles(runDir, "*", SearchOption.AllDirectories).Select(File.ReadAllText));
         Assert.DoesNotContain(LicenseKey, everything, StringComparison.Ordinal);
-        // Keine vollständigen Pfade der Exporte (Benutzername des Jump-Hosts) im Laufordner, nur Dateinamen.
-        // (Der gewählte Ausgabeordner steht bewusst in project.json.)
+        // No full paths of the exports (user name of the jump host) in the run folder, only file names.
+        // (The chosen output folder is deliberately stored in project.json.)
         foreach (var file in project.RvToolsFiles)
         {
             Assert.DoesNotContain(file.Replace(@"\", @"\\", StringComparison.Ordinal), everything, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(file, everything, StringComparison.OrdinalIgnoreCase);
         }
-        // Gegenprobe: Der Ausgabeordner (unter demselben Verzeichnis) ist als voller Pfad auffindbar – die Suche greift also.
+        // Counter-check: the output folder (under the same directory) can be found as a full path – so the search works.
         Assert.Contains(project.OutputDirectory.Replace(@"\", @"\\", StringComparison.Ordinal), everything, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("neu.xlsx", File.ReadAllText(Path.Combine(runDir, "project.json")), StringComparison.Ordinal);
-        // Keine Verbindung: das Audit-Log ist leer.
+        // No connection: the audit log is empty.
         Assert.Equal("", File.ReadAllText(Path.Combine(runDir, "audit.jsonl")).Trim());
-        // Neben den Quelldateien wurde nichts geschrieben.
+        // Nothing was written next to the source files.
         Assert.Equal(["alt.xlsx", "kaputt.xlsx", "neu.xlsx", "verweis.xlsx"], Directory.GetFiles(_dir).Select(Path.GetFileName).Order(StringComparer.Ordinal));
     }
 }

@@ -11,7 +11,7 @@ using ItDoku.Transports;
 
 namespace ItDoku.Tests;
 
-/// <summary>Katalog „Konten und Rechte“: eine Stelle für Datenblatt, Liste, Formular und Behebung.</summary>
+/// <summary>Catalog "Accounts and permissions": one place for data sheet, list, form and remedy.</summary>
 public sealed class AccessCatalogTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "itdoku-test-" + Guid.NewGuid().ToString("N"));
@@ -29,7 +29,7 @@ public sealed class AccessCatalogTests : IDisposable
         return Path.Combine(dir.FullName, relative);
     }
 
-    /// <summary>Zeilen der Tabelle „| System | Empfohlenes Konto |“ im Datenblatt.</summary>
+    /// <summary>Rows of the table "| System | Recommended account |" in the data sheet.</summary>
     private static List<(string Title, string Setup)> DatenblattRows()
     {
         var lines = File.ReadAllLines(RepoFile("docs/Datenblatt.md"));
@@ -50,7 +50,7 @@ public sealed class AccessCatalogTests : IDisposable
     {
         var rows = DatenblattRows();
         Assert.Equal(rows, AccessCatalog.All.Select(g => (g.Title, g.Setup)).ToList());
-        // Gegenprobe: Der Vergleich erkennt eine Abweichung in einem einzigen Zeichen.
+        // Counter-check: the comparison detects a deviation in a single character.
         var changed = rows.Select((r, i) => i == 3 ? (r.Title, r.Setup + ".") : r).ToList();
         Assert.NotEqual(changed, AccessCatalog.All.Select(g => (g.Title, g.Setup)).ToList());
     }
@@ -66,7 +66,7 @@ public sealed class AccessCatalogTests : IDisposable
             Assert.NotEmpty(g.Kinds);
             Assert.False(string.IsNullOrWhiteSpace(g.Account));
         }
-        // Eine Plattform gehört zu genau einem Eintrag.
+        // A platform belongs to exactly one entry.
         var all = AccessCatalog.All.SelectMany(g => g.Platforms).ToList();
         Assert.Equal(all.Count, all.Distinct(StringComparer.OrdinalIgnoreCase).Count());
     }
@@ -83,7 +83,7 @@ public sealed class AccessCatalogTests : IDisposable
             Assert.Contains(CredentialKind.ApiKey, g.Kinds);
             Assert.Equal(p.Purpose, g.Purpose);
         }
-        // Gegenprobe: unbekannte Namen ergeben keinen Eintrag.
+        // Counter-check: unknown names yield no entry.
         Assert.Null(AccessCatalog.Find("gibtsnicht", null));
         Assert.Null(AccessCatalog.ForPlatform("gibtsnicht"));
     }
@@ -91,7 +91,7 @@ public sealed class AccessCatalogTests : IDisposable
     [Fact]
     public void Profile_hints_with_purpose_all_match_the_collectors()
     {
-        // „Alle Systeme“ im Formular nur dort nennen, wo der Collector ein solches Profil auch annimmt (lokal oder mit Domäne).
+        // Name "All systems" in the form only where the collector actually accepts such a profile (local or with a domain).
         var all = AccessCatalog.ForProfile(CredentialKind.UserPassword, CredentialPurpose.All);
         foreach (var g in AccessCatalog.All.Where(g => g.Kinds.Contains(CredentialKind.UserPassword)))
             foreach (var name in g.Collectors)
@@ -106,7 +106,8 @@ public sealed class AccessCatalogTests : IDisposable
     [Fact]
     public void Every_listed_platform_leads_to_an_entry_of_its_collector()
     {
-        // Jede Plattform der Geräteliste: Eintrag mit passendem Collector; Netzwerkgeräte (SSH) mit Zweck „Netzwerkgeräte“.
+        // Every platform of the device list: entry with a matching collector; network devices (SSH) with the purpose "Network
+        // devices".
         foreach (var id in DeviceList.Ids)
         {
             var g = AccessCatalog.ForPlatform(id);
@@ -115,7 +116,7 @@ public sealed class AccessCatalogTests : IDisposable
         }
         foreach (var id in ItDoku.Collectors.NetCli.NetPlatforms.Ids)
             Assert.Equal(CredentialPurpose.Network, AccessCatalog.ForPlatform(id)!.Purpose);
-        // Gegenprobe: ohne Plattform kein geratener Eintrag unter mehreren plattformgebundenen.
+        // Counter-check: without a platform, no guessed entry among several platform-bound ones.
         Assert.Null(AccessCatalog.Find("storageapi", null));
         Assert.Null(AccessCatalog.Find("firewall", "gibtsnicht"));
     }
@@ -130,7 +131,7 @@ public sealed class AccessCatalogTests : IDisposable
             Assert.DoesNotContain("**", plain, StringComparison.Ordinal);
             Assert.DoesNotContain("Etappe", plain, StringComparison.Ordinal);
         }
-        // Gegenprobe: das Datenblatt hat die Auszeichnung.
+        // Counter-check: the data sheet has the markup.
         Assert.Contains(AccessCatalog.All, g => g.Setup.Contains("**", StringComparison.Ordinal));
     }
 
@@ -139,7 +140,7 @@ public sealed class AccessCatalogTests : IDisposable
     {
         Assert.Equal("ontap", AccessCatalog.Find("storageapi", "netapp-ontap")?.Key);
         Assert.Equal("fortigate", AccessCatalog.Find("firewall", "FortiGate")?.Key);
-        // Eine Plattform eines anderen Collectors zählt nicht: Die SNMP-Abfrage an einer FortiGate bleibt SNMP.
+        // A platform of another collector does not count: the SNMP query of a FortiGate remains SNMP.
         Assert.Equal("snmp", AccessCatalog.Find("snmp", "fortigate")?.Key);
         Assert.Equal("netcli", AccessCatalog.Find("netcli", null)?.Key);
     }
@@ -154,11 +155,11 @@ public sealed class AccessCatalogTests : IDisposable
         Assert.Contains("Nur Speichersysteme", rejected, StringComparison.Ordinal);
 
         Assert.Equal(ontap.Denied, AccessCatalog.Fix(CollectProblem.AccessDenied, ontap));
-        // Ohne eigenen Text bei fehlenden Rechten: das nötige Konto.
+        // Without its own text for missing permissions: the required account.
         var powerstore = AccessCatalog.ByKey("powerstore")!;
         Assert.Contains(powerstore.Account, AccessCatalog.Fix(CollectProblem.AccessDenied, powerstore), StringComparison.Ordinal);
         Assert.Contains("8006", AccessCatalog.Fix(CollectProblem.Unreachable, AccessCatalog.ByKey("proxmox")), StringComparison.Ordinal);
-        // Windows braucht keinen Zweck („Alle Systeme“ reicht), BMC schon.
+        // Windows needs no purpose ("All systems" is enough), BMC does.
         Assert.DoesNotContain("Zweck", AccessCatalog.Need(AccessCatalog.ByKey("windows")!), StringComparison.Ordinal);
         Assert.Contains("Nur Management-Boards", AccessCatalog.Need(AccessCatalog.ByKey("bmc")!), StringComparison.Ordinal);
 
@@ -178,7 +179,7 @@ public sealed class AccessCatalogTests : IDisposable
             Problem = CollectProblem.Rejected, AccessGuide = "ontap",
         };
         Assert.Contains("ONTAP", AccessCatalog.Fix(output), StringComparison.Ordinal);
-        // Gegenproben: Erfolg, ohne Fehlerart und unbekannter Schlüssel.
+        // Counter-checks: success, without an error type, and unknown key.
         output.Status = CollectStatus.Ok;
         Assert.Null(AccessCatalog.Fix(output));
         output.Status = CollectStatus.Failed;
@@ -205,7 +206,7 @@ public sealed class AccessCatalogTests : IDisposable
         Assert.Equal("192.0.2.1 (x), 192.0.2.2 (x)", fixes[0].Affected);
         Assert.Equal("192.0.2.3 (x)", fixes[1].Affected);
 
-        // Viele Betroffene werden gekürzt.
+        // Many affected entries are truncated.
         var many = AccessCatalog.Fixes(Enumerable.Range(1, 12).Select(i => Failed($"192.0.2.{i}", "bmc", CollectProblem.Rejected)), maxAffected: 3);
         Assert.EndsWith("und 9 weitere", Assert.Single(many).Affected, StringComparison.Ordinal);
     }
@@ -218,7 +219,7 @@ public sealed class AccessCatalogTests : IDisposable
         Assert.Null(output.Problem);
         Assert.Null(AccessCatalog.Fix(output));
 
-        // Neue Felder werden als Text gespeichert und wieder gelesen.
+        // New fields are stored as text and read back.
         output.Problem = CollectProblem.AccessDenied;
         output.AccessGuide = "windows";
         var again = JsonSerializer.Deserialize<CollectorOutput>(JsonSerializer.Serialize(output, RunStore.Json), RunStore.Json)!;
@@ -240,7 +241,7 @@ public sealed class AccessCatalogTests : IDisposable
         Assert.Equal("Behebung", table.Header![^1]);
         var rows = table.Rows.ToDictionary(r => r[0], r => r[^1]);
         Assert.Equal(AccessCatalog.Fix(CollectProblem.Rejected, AccessCatalog.ByKey("bmc")), rows["192.0.2.5"]);
-        // Gegenprobe: eine erfolgreiche Abfrage hat keine Behebung, auch wenn ein früherer Versuch scheiterte.
+        // Counter-check: a successful query has no remedy, even if an earlier attempt failed.
         Assert.Equal("", rows["192.0.2.6"]);
     }
 
@@ -280,7 +281,7 @@ public sealed class AccessCatalogTests : IDisposable
         var unreachable = new NamedCollector("redfish", _ => throw new HttpRequestException("weg", new SocketException(10061)));
         Assert.Equal(CollectProblem.Unreachable, (await RunOne(unreachable, new Target { Address = "127.0.0.1" }, Profile("ZZZ QA A"))).Problem);
 
-        // Gegenprobe: ein Programmfehler ohne erkennbare Ursache bekommt keine erfundene Behebung.
+        // Counter-check: a program error without a recognizable cause gets no invented remedy.
         var broken = new NamedCollector("redfish", _ => throw new InvalidOperationException("kaputt"));
         var none = await RunOne(broken, new Target { Address = "127.0.0.1" }, Profile("ZZZ QA A"));
         Assert.Equal((CollectStatus.Failed, (CollectProblem?)null), (none.Status, none.Problem));
@@ -314,14 +315,14 @@ public sealed class AccessCatalogTests : IDisposable
     [Fact]
     public async Task Runner_does_not_keep_a_rejection_after_a_later_other_failure()
     {
-        // Erst abgelehnt (nur an diesem Gerät), dann ein Programmfehler: Die Ablehnung darf nicht stehen bleiben.
+        // First rejected (only on this device), then a program error: the rejection must not remain.
         var first = Profile("ZZZ QA A");
         var collector = new NamedCollector("redfish", ctx =>
             ctx.Credential == first ? throw new AuthenticationFailedException("abgelehnt", targetOnly: true) : throw new InvalidOperationException("kaputt"));
         var output = await RunOne(collector, new Target { Address = "127.0.0.1" }, first, Profile("ZZZ QA B"));
         Assert.Equal((CollectStatus.Failed, (CollectProblem?)null), (output.Status, output.Problem));
 
-        // Gegenprobe: beide abgelehnt, dann bleibt die Ablehnung.
+        // Counter-check: both rejected, then the rejection remains.
         var rejecting = new NamedCollector("redfish", _ => throw new AuthenticationFailedException("abgelehnt", targetOnly: true));
         Assert.Equal(CollectProblem.Rejected, (await RunOne(rejecting, new Target { Address = "127.0.0.1" }, Profile("ZZZ QA C"), Profile("ZZZ QA D"))).Problem);
     }
@@ -333,7 +334,7 @@ public sealed class AccessCatalogTests : IDisposable
         blocked.Disable("abgelehnt");
         var output = await RunOne(new NamedCollector("redfish", _ => Task.CompletedTask), new Target { Address = "127.0.0.1" }, blocked);
         Assert.Equal((CollectStatus.Skipped, (CollectProblem?)CollectProblem.Rejected), (output.Status, output.Problem));
-        // Gegenprobe: mit nutzbarem Profil läuft die Abfrage ohne Fehlerart.
+        // Counter-check: with a usable profile the query runs without an error type.
         var fine = await RunOne(new NamedCollector("redfish", _ => Task.CompletedTask), new Target { Address = "127.0.0.1" }, Profile("ZZZ QA B"));
         Assert.Equal((CollectStatus.Ok, (CollectProblem?)null), (fine.Status, fine.Problem));
     }
@@ -359,18 +360,18 @@ public sealed class AccessCatalogTests : IDisposable
         Assert.Contains(" oder ", AccessNeeds.For(new Target { Address = "192.0.2.1", Kind = TargetKind.Hypervisor }), StringComparison.Ordinal);
         Assert.Contains(AccessCatalog.ByKey("esxi")!, AccessNeeds.Guides(new Target { Address = "192.0.2.1", Kind = TargetKind.Hypervisor }));
 
-        // Domänencontroller: AD zuerst; Gegenprobe: ein gewöhnlicher Windows-Server nur Windows.
+        // Domain controller: AD first; counter-check: an ordinary Windows server only Windows.
         var dc = new Target { Address = "192.0.2.1", Kind = TargetKind.Windows, OpenPorts = [88, 135, 389] };
         Assert.Equal(["activedirectory", "windows"], AccessNeeds.Guides(dc).Select(g => g.Key));
         Assert.Equal(["windows"], AccessNeeds.Guides(new Target { Address = "192.0.2.1", Kind = TargetKind.Windows, OpenPorts = [135] }).Select(g => g.Key));
 
-        // WLAN-Controller auf einem Windows-Server: beides nennen.
+        // Wi-Fi controller on a Windows server: name both.
         var controller = new Target { Address = "192.0.2.1", Kind = TargetKind.Windows };
         controller.Fingerprints["wlan.listed"] = "omada";
         Assert.Equal(["omada", "windows"], AccessNeeds.Guides(controller).Select(g => g.Key));
         Assert.Contains("Plattform wählen", AccessNeeds.For(new Target { Address = "192.0.2.1", Kind = TargetKind.Storage }), StringComparison.Ordinal);
 
-        // Gewählte Plattform schlägt die Art: eine eingetragene FortiGate braucht den API-Schlüssel, kein SNMP.
+        // The selected platform beats the kind: a FortiGate entered in the list needs the API key, not SNMP.
         var listed = new Target { Address = "192.0.2.1", Kind = TargetKind.NetworkDevice };
         listed.Fingerprints["firewall.listed"] = "fortigate";
         Assert.Equal([AccessCatalog.ByKey("fortigate")!], AccessNeeds.Guides(listed));
@@ -388,14 +389,14 @@ public sealed class AccessCatalogTests : IDisposable
         Assert.Contains("windows", all);
         Assert.Contains("bmc", all);
         Assert.Contains("esxi", all);
-        // Gegenprobe: „Alle Systeme“ geht nie ans vCenter, per SSH oder an Geräte mit Plattform.
+        // Counter-check: "All systems" never goes to the vCenter, via SSH or to devices with a platform.
         Assert.DoesNotContain("vcenter", all);
         Assert.DoesNotContain("linux", all);
         Assert.DoesNotContain("ontap", all);
         Assert.Equal(["omada"], AccessCatalog.ForProfile(CredentialKind.ApiKey, CredentialPurpose.Wlan, "omada").Select(g => g.Key));
         Assert.Equal(["snmp"], AccessCatalog.ForProfile(CredentialKind.SnmpV3, CredentialPurpose.All).Select(g => g.Key));
         Assert.Equal(2, AccessCatalog.KindNotes(CredentialKind.SshKey, CredentialPurpose.Network).Count);
-        // Der v3-Hinweis gehört nicht zur Community.
+        // The v3 note does not belong to the community.
         Assert.Contains("authPriv", AccessCatalog.KindNotes(CredentialKind.SnmpV3, CredentialPurpose.All).Single(), StringComparison.Ordinal);
         Assert.DoesNotContain("authPriv", AccessCatalog.KindNotes(CredentialKind.SnmpCommunity, CredentialPurpose.All).Single(), StringComparison.Ordinal);
         Assert.Single(AccessCatalog.KindNotes(CredentialKind.SshKey, CredentialPurpose.Linux));

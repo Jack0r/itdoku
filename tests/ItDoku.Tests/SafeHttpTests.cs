@@ -46,7 +46,7 @@ public class SafeHttpTests
         await using var server = new TestHttpServer();
         var audit = new MemoryAuditSink();
         using var http = new SafeHttp(Ctx(audit, "10.0.0.0/8"));
-        // Ausgepackt, damit der Runner den Auftrag als Zielbereich-Verstoß kennzeichnet (nicht als Netzwerkfehler).
+        // Unwrapped so that the runner marks the job as a target range violation (not as a network error).
         await Assert.ThrowsAsync<ScopeViolationException>(() => http.GetAsync(server.BaseUri, TestContext.Current.CancellationToken));
         Assert.Equal(0, server.Connections);
     }
@@ -66,7 +66,7 @@ public class SafeHttpTests
     [Fact]
     public async Task System_proxy_is_ignored()
     {
-        // Ein Firmen-Proxy (z. B. Cloud-Proxy) würde den Verkehr aus dem Netz leiten.
+        // A corporate proxy (e.g. a cloud proxy) would route the traffic out of the network.
         await using var proxy = new TestHttpServer();
         await using var target = new TestHttpServer();
         var previous = HttpClient.DefaultProxy;
@@ -75,7 +75,7 @@ public class SafeHttpTests
             HttpClient.DefaultProxy = new WebProxy(proxy.BaseUri) { BypassProxyOnLocal = false };
             var ct = TestContext.Current.CancellationToken;
 
-            // Gegenprobe: Ein normaler HttpClient nimmt den Proxy wirklich.
+            // Counter-check: a normal HttpClient really uses the proxy.
             using (var plain = new HttpClient(new SocketsHttpHandler()))
             {
                 try { await plain.GetAsync(target.BaseUri, ct); } catch { /* Antwort egal */ }
@@ -103,7 +103,7 @@ public class SafeHttpTests
         using var http = new SafeHttp(Ctx(new MemoryAuditSink()), policy);
         var ct = TestContext.Current.CancellationToken;
 
-        // Fremde Sitzung schließen: blockiert, bevor überhaupt eine Sitzung existiert
+        // Closing a foreign session: blocked before a session even exists
         var foreign = new HttpRequestMessage(HttpMethod.Delete, new Uri(server.BaseUri, "redfish/v1/SessionService/Sessions/7"));
         await Assert.ThrowsAsync<ReadOnlyViolationException>(() => http.SendAsync(foreign, ct));
 
@@ -113,11 +113,11 @@ public class SafeHttpTests
         using var logout = await http.SendAsync(new HttpRequestMessage(HttpMethod.Delete, new Uri(server.BaseUri, "redfish/v1/SessionService/Sessions/42")), ct);
         Assert.Equal(HttpStatusCode.OK, logout.StatusCode);
 
-        // Nach dem Abmelden ist auch die eigene Sitzung kein erlaubtes Ziel mehr
+        // After logoff even one's own session is no longer an allowed target
         var again = new HttpRequestMessage(HttpMethod.Delete, new Uri(server.BaseUri, "redfish/v1/SessionService/Sessions/42"));
         await Assert.ThrowsAsync<ReadOnlyViolationException>(() => http.SendAsync(again, ct));
 
-        // Andere POSTs bleiben verboten
+        // Other POSTs remain forbidden
         var action = new HttpRequestMessage(HttpMethod.Post, new Uri(server.BaseUri, "redfish/v1/Systems/1/Actions/ComputerSystem.Reset"));
         await Assert.ThrowsAsync<ReadOnlyViolationException>(() => http.SendAsync(action, ct));
     }
@@ -140,7 +140,7 @@ public class SafeHttpTests
         }
         Assert.Equal(0, plain.Connections);
 
-        // Gegenprobe: über HTTPS (selbstsigniert) geht derselbe Login, und der Rumpf kommt an.
+        // Counter-check: over HTTPS (self-signed) the same login works, and the body arrives.
         await using var tls = new TestHttpServer(tls: true);
         using (var http = new SafeHttp(Ctx(new MemoryAuditSink()), policy()))
         {
@@ -162,13 +162,13 @@ public class SafeHttpTests
             Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);
         Assert.False(profile.IsDisabled);
 
-        // Andere POSTs bleiben verboten, auch ähnliche Pfade.
+        // Other POSTs remain forbidden, including similar paths.
         await Assert.ThrowsAsync<ReadOnlyViolationException>(() =>
             http.SendAsync(new HttpRequestMessage(HttpMethod.Post, new Uri(server.BaseUri, "api/oauth2/logout/x")), ct, profile));
         await Assert.ThrowsAsync<ReadOnlyViolationException>(() =>
             http.SendAsync(new HttpRequestMessage(HttpMethod.Post, new Uri(server.BaseUri, "api/v1/jobs/1/start")), ct, profile));
 
-        // Gegenprobe: 401 auf eine gewöhnliche Abfrage sperrt das Profil weiterhin.
+        // Counter-check: 401 on an ordinary query still disables the profile.
         await Assert.ThrowsAsync<AuthenticationFailedException>(() =>
             http.SendAsync(new HttpRequestMessage(HttpMethod.Get, new Uri(server.BaseUri, "api/v1/jobs")), ct, profile));
         Assert.True(profile.IsDisabled);
@@ -179,7 +179,7 @@ public class SafeHttpTests
     {
         using var http = new SafeHttp(Ctx(new MemoryAuditSink()));
         http.SetSessionHeader("x-api-version", "1.1-rev0");
-        // Gegenprobe: unbekannte Header bleiben gesperrt.
+        // Counter-check: unknown headers remain blocked.
         Assert.Throws<ReadOnlyViolationException>(() => http.SetSessionHeader("x-forwarded-for", "1.2.3.4"));
     }
 }

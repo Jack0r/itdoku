@@ -5,7 +5,7 @@ using ItDoku.ViewModels;
 
 namespace ItDoku.Tests;
 
-/// <summary>Schritt „Redaktion“: Laden aus Ergebnis und Laufliste, Speichern mit Neuerzeugen, Rückfrage und Logo.</summary>
+/// <summary>"Edit document" step: loading from result and run list, saving with regeneration, confirmation and logo.</summary>
 public sealed partial class WizardViewModelTests
 {
     private static readonly DateTimeOffset RedactionDate = new(2026, 5, 11, 9, 0, 0, TimeSpan.FromHours(2));
@@ -21,7 +21,7 @@ public sealed partial class WizardViewModelTests
         },
     };
 
-    /// <summary>Laufordner mit run.json, Zielen, Rohdaten und erzeugtem Dokument (wie nach einem Lauf).</summary>
+    /// <summary>Run folder with run.json, targets, raw data and generated document (as after a run).</summary>
     private static string RedactionRun(string root, params CollectorOutput[] outputs)
     {
         string dir;
@@ -77,16 +77,16 @@ public sealed partial class WizardViewModelTests
             await vm.SaveRedactionCommand.ExecuteAsync(null);
 
             Assert.StartsWith("Gespeichert", vm.RedactionStatus, StringComparison.Ordinal);
-            Assert.Empty(shell.Confirmations); // nicht von Hand bearbeitet: keine Rückfrage
+            Assert.Empty(shell.Confirmations); // not edited by hand: no confirmation
             var html = MainHtml(run);
             Assert.Contains("ZZZ QA Einleitungstext", html, StringComparison.Ordinal);
             Assert.Contains("ZZZ QA Bewertung", html, StringComparison.Ordinal);
             Assert.Contains("qa@example.invalid", html, StringComparison.Ordinal);
             Assert.DoesNotContain("Abfrageprotokoll", html, StringComparison.Ordinal);
             Assert.DoesNotContain("zzzqa-srv02", html, StringComparison.OrdinalIgnoreCase);
-            // Gegenprobe: das nicht ausgeblendete Gerät steht weiter drin.
+            // Counter-check: the device not hidden is still in it.
             Assert.Contains("zzzqa-srv01", html, StringComparison.OrdinalIgnoreCase);
-            Assert.Equal(ReportWriter.MainFiles(run, "ZZZ QA Kunde", RedactionDate).Html, vm.Report!.Html); // Ergebnis zeigt das neue Dokument
+            Assert.Equal(ReportWriter.MainFiles(run, "ZZZ QA Kunde", RedactionDate).Html, vm.Report!.Html); // result shows the new document
             Assert.Null(vm.Report!.RedactionNote);
 
             var saved = CustomerRedactions.Load(root, "ZZZ QA Kunde")!;
@@ -111,7 +111,7 @@ public sealed partial class WizardViewModelTests
         {
             var run = RedactionRun(root, RedactionWin("192.0.2.10", "zzzqa-srv01", "ZZZQA-SN-1"));
             var (vm, _, _) = CreateWith(new FileCustomerProfiles(), root);
-            // Ohne geladenes Profil weiß der Assistent nicht, zu wem der Lauf gehört: nichts passiert.
+            // Without a loaded profile the wizard does not know whom the run belongs to: nothing happens.
             var stray = new ProfileRunItem(new RunEntry(null, RedactionDate, run), run, found: true);
             vm.Step = WizardStep.Project;
             await vm.RedactRunCommand.ExecuteAsync(stray);
@@ -122,10 +122,10 @@ public sealed partial class WizardViewModelTests
             var item = Assert.Single(vm.ProfileRuns);
             Assert.True(item.Found);
             Assert.True(vm.RedactRunCommand.CanExecute(item));
-            // Ein anderer Lauf (andere Lauf-ID) unter demselben Pfad wird nicht redigiert.
+            // Another run (different run ID) under the same path is not edited.
             await vm.RedactRunCommand.ExecuteAsync(new ProfileRunItem(item.Entry with { RunId = Guid.NewGuid(), Started = RedactionDate.AddDays(-1) }, run, found: true));
             Assert.Equal(WizardStep.Project, vm.Step);
-            // Gegenprobe: nicht gefundene oder Netzwerk-Läufe lassen sich nicht redigieren.
+            // Counter-check: runs not found or on the network cannot be edited.
             Assert.False(vm.RedactRunCommand.CanExecute(new ProfileRunItem(item.Entry, run, found: false)));
             Assert.False(vm.RedactRunCommand.CanExecute(new ProfileRunItem(item.Entry, run, found: false, remote: true)));
 
@@ -133,7 +133,7 @@ public sealed partial class WizardViewModelTests
             await vm.RedactRunCommand.ExecuteAsync(item);
             Assert.Equal(WizardStep.Redaction, vm.Step);
             Assert.Equal(run, vm.RedactionRunDirectory);
-            Assert.Null(vm.RunDirectory); // kein laufendes Ergebnis wird berührt
+            Assert.Null(vm.RunDirectory); // no ongoing result is touched
 
             vm.RedactionChapters.Single(c => c.Id == DocumentBuilder.Chapters.Protocol).Hidden = true;
             await vm.SaveRedactionCommand.ExecuteAsync(null);
@@ -171,7 +171,7 @@ public sealed partial class WizardViewModelTests
             Assert.Equal(edited, File.ReadAllBytes(word));
             Assert.Null(CustomerRedactions.Load(root, "ZZZ QA Kunde"));
 
-            // Gegenprobe: mit „Ja“ wird gespeichert und neu erzeugt.
+            // Counter-check: with "Yes" it is saved and regenerated.
             shell.ConfirmAnswer = true;
             await vm.SaveRedactionCommand.ExecuteAsync(null);
             Assert.Equal(2, shell.Confirmations.Count);
@@ -200,7 +200,7 @@ public sealed partial class WizardViewModelTests
             await vm.OpenRedactionCommand.ExecuteAsync(null);
             Assert.Equal("Kein Logo.", vm.LogoStatus);
 
-            // Abbruch im Dialog ändert nichts.
+            // Cancel in the dialog changes nothing.
             shell.PickedImage = null;
             vm.ChooseLogoCommand.Execute(null);
             Assert.Equal("Kein Logo.", vm.LogoStatus);
@@ -212,7 +212,7 @@ public sealed partial class WizardViewModelTests
             Assert.Null(CustomerRedactions.Load(root, "ZZZ QA Kunde")!.Logo);
             Assert.DoesNotContain("class=\"logo\"", MainHtml(run), StringComparison.Ordinal);
 
-            // Gegenprobe: ein echtes PNG wird übernommen und steht im Dokument.
+            // Counter-check: a real PNG is adopted and is in the document.
             shell.PickedImage = png;
             vm.ChooseLogoCommand.Execute(null);
             Assert.StartsWith("Neues Logo gewählt", vm.LogoStatus, StringComparison.Ordinal);
@@ -258,7 +258,7 @@ public sealed partial class WizardViewModelTests
             Assert.Equal("ZZZQA-SN-ALT", Assert.Single(Assert.Single(saved.HiddenDevices).Serials));
             Assert.Equal("ZZZ QA Sicherung ok", saved.Chapter(DocumentBuilder.Chapters.Veeam)!.Assessment);
 
-            // Gegenprobe: abgewählt, ist der Eintrag weg.
+            // Counter-check: deselected, the entry is gone.
             absent.Hidden = false;
             await vm.SaveRedactionCommand.ExecuteAsync(null);
             Assert.Empty(CustomerRedactions.Load(root, "ZZZ QA Kunde")!.HiddenDevices);
@@ -310,7 +310,7 @@ public sealed partial class WizardViewModelTests
             await vm.SaveRedactionCommand.ExecuteAsync(null);
             Assert.Equal(["ZZZ QA Geändert", "ZZZ QA Zweiter"], CustomerRedactions.Load(root, "ZZZ QA Kunde")!.Contacts.Select(c => c.Name));
 
-            // Inzwischen von einer neueren Version gespeichert: weder Redaktion noch Logo werden angefasst.
+            // Meanwhile saved by a newer version: neither document edits nor logo are touched.
             var file = CustomerRedactions.PathIn(RunStore.CustomerDirectory(root, "ZZZ QA Kunde"));
             var node = JsonNode.Parse(File.ReadAllText(file))!;
             node["Version"] = 99;
@@ -346,7 +346,7 @@ public sealed partial class WizardViewModelTests
                 await vm.SaveRedactionCommand.ExecuteAsync(null);
             Assert.StartsWith("Redaktion gespeichert, das Dokument aber nicht neu erzeugt", vm.RedactionStatus, StringComparison.Ordinal);
             Assert.Equal("ZZZ QA Einleitungstext", CustomerRedactions.Load(root, "ZZZ QA Kunde")!.Introduction);
-            // Gegenprobe: wieder frei, wird das Dokument erzeugt.
+            // Counter-check: free again, the document is generated.
             await vm.SaveRedactionCommand.ExecuteAsync(null);
             Assert.StartsWith("Gespeichert", vm.RedactionStatus, StringComparison.Ordinal);
         }
@@ -367,10 +367,10 @@ public sealed partial class WizardViewModelTests
             vm.Step = WizardStep.Result;
             vm.OutputDirectory = @"\\zzzqa.example.invalid\freigabe";
             await vm.OpenRedactionCommand.ExecuteAsync(null);
-            // Abgelehnt, bevor irgendein Zugriff auf den Netzwerkpfad geschieht.
+            // Rejected before any access to the network path happens.
             Assert.Equal("Redaktion nicht möglich: Der Ausgabeordner fehlt oder liegt im Netzwerk.", vm.Error);
             Assert.Equal(WizardStep.Result, vm.Step);
-            // Gegenprobe: lokal geht es.
+            // Counter-check: locally it works.
             vm.OutputDirectory = root;
             await vm.OpenRedactionCommand.ExecuteAsync(null);
             Assert.Equal(WizardStep.Redaction, vm.Step);
@@ -393,12 +393,12 @@ public sealed partial class WizardViewModelTests
             vm.RunDirectory = run;
             await vm.OpenRedactionCommand.ExecuteAsync(null);
 
-            // Aus dem Netzwerk wird kein Logo gelesen.
+            // No logo is read from the network.
             shell.PickedImage = @"\\zzzqa.example.invalid\freigabe\logo.png";
             vm.ChooseLogoCommand.Execute(null);
             Assert.StartsWith("Das Logo muss auf diesem Rechner", vm.LogoStatus, StringComparison.Ordinal);
 
-            // Ein Ordner unter dem Namen des Logos: Übernehmen scheitert, die übrige Redaktion ist trotzdem gespeichert.
+            // A folder with the logo's name: applying it fails, the other document edits are saved anyway.
             var blocker = Path.Combine(RunStore.CustomerDirectory(root, "ZZZ QA Kunde"), "logo.png");
             Directory.CreateDirectory(blocker);
             shell.PickedImage = png;
@@ -411,7 +411,7 @@ public sealed partial class WizardViewModelTests
             Assert.Equal("ZZZ QA Einleitungstext", saved.Introduction);
             Assert.Null(saved.Logo);
 
-            // Gegenprobe: ohne Hindernis wird das Logo nachgetragen.
+            // Counter-check: without the obstacle the logo is added.
             Directory.Delete(blocker);
             await vm.SaveRedactionCommand.ExecuteAsync(null);
             Assert.Equal("logo.png", CustomerRedactions.Load(root, "ZZZ QA Kunde")!.Logo);
@@ -439,9 +439,9 @@ public sealed partial class WizardViewModelTests
 
             var vc = Assert.Single(vm.RedactionDevices, d => d.Addresses.Contains("192.0.2.30", StringComparison.Ordinal));
             Assert.True(vc.EnvironmentOnly);
-            // Die vCenter-Abfrage liefert keine Seriennummer und keinen Namen fürs Gerät: daher auch „nur an der Adresse“.
+            // The vCenter query provides no serial number and no name for the device: hence also "only by address".
             Assert.Equal("nur an der Adresse erkennbar; nur Abfragen für die ganze Umgebung, sie bleiben im Dokument", vc.Note);
-            // Gegenprobe: der Windows-Server mit eigener Abfrage.
+            // Counter-check: the Windows server with its own query.
             var srv = Assert.Single(vm.RedactionDevices, d => d.Addresses.Contains("192.0.2.10", StringComparison.Ordinal));
             Assert.False(srv.EnvironmentOnly);
             Assert.Equal("", srv.Note);

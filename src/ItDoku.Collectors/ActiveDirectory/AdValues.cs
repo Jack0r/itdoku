@@ -7,10 +7,10 @@ using ItDoku.Transports.Ldap;
 
 namespace ItDoku.Collectors.ActiveDirectory;
 
-/// <summary>Umrechnungen für AD-Werte (reine Funktionen, ohne Verbindung testbar).</summary>
+/// <summary>Conversions for AD values (pure functions, testable without a connection).</summary>
 internal static class AdValues
 {
-    // FILETIME 0 und Int64.MaxValue bedeuten in AD „nie“ (z. B. lastLogonTimestamp, accountExpires).
+    // FILETIME 0 and Int64.MaxValue mean "never" in AD (e.g. lastLogonTimestamp, accountExpires).
     public static DateTimeOffset? FileTime(long? value)
     {
         if (value is null or <= 0 or long.MaxValue) return null;
@@ -25,8 +25,8 @@ internal static class AdValues
     }
 
     /// <summary>
-    /// Zeitspannen wie maxPwdAge stehen als negative 100-ns-Ticks. Ergebnis in Minuten (Projektregel).
-    /// Int64.MinValue ist kein Messwert, sondern „unbegrenzt“ (siehe <see cref="IsUnlimited"/>) und ergibt hier null.
+    /// Time spans such as maxPwdAge are stored as negative 100 ns ticks. Result in minutes (project rule).
+    /// Int64.MinValue is not a measured value but "unlimited" (see <see cref="IsUnlimited"/>) and yields null here.
     /// </summary>
     public static long? IntervalMinutes(long? ticks)
     {
@@ -35,19 +35,19 @@ internal static class AdValues
     }
 
     /// <summary>
-    /// Int64.MinValue: bei maxPwdAge „Kennwort läuft nie ab“, bei lockoutDuration „gesperrt bis ein Admin entsperrt“.
-    /// Muss sich in den Rohdaten von „nicht gelesen“ unterscheiden.
+    /// Int64.MinValue: for maxPwdAge "password never expires", for lockoutDuration "locked until an admin unlocks".
+    /// Must be distinguishable from "not read" in the raw data.
     /// </summary>
     public static bool IsUnlimited(long? ticks) => ticks == long.MinValue;
 
-    /// <summary>Schreibt eine Zeitspanne als "&lt;key&gt;" (Minuten) und, falls unbegrenzt, "&lt;key&gt;Unlimited" = true.</summary>
+    /// <summary>Writes a time span as "&lt;key&gt;" (minutes) and, if unlimited, "&lt;key&gt;Unlimited" = true.</summary>
     public static void SetInterval(JsonObject target, string key, long? ticks)
     {
         target[key] = IntervalMinutes(ticks);
         if (IsUnlimited(ticks)) target[key + "Unlimited"] = true;
     }
 
-    /// <summary>GeneralizedTime wie "20240131120000.0Z" (whenCreated, whenChanged).</summary>
+    /// <summary>GeneralizedTime like "20240131120000.0Z" (whenCreated, whenChanged).</summary>
     public static DateTimeOffset? GeneralizedTime(string? value)
     {
         if (string.IsNullOrEmpty(value) || value.Length < 14) return null;
@@ -56,8 +56,8 @@ internal static class AdValues
     }
 
     /// <summary>
-    /// Teile eines DN als (Typ, Wert). Maskierte Zeichen ("\,") gehören zum Wert; Hex-Maskierungen ("\0A", "\C3\A4")
-    /// sind UTF-8-Bytes. Nur der erste '=' eines Teils trennt Typ und Wert.
+    /// Parts of a DN as (type, value). Escaped characters ("\,") belong to the value; hex escapes ("\0A", "\C3\A4") are UTF-8
+    /// bytes. Only the first '=' of a part separates type and value.
     /// </summary>
     public static IReadOnlyList<(string Type, string Value)> DnParts(string dn)
     {
@@ -108,25 +108,25 @@ internal static class AdValues
     }
 
     /// <summary>
-    /// Gelöschte Objekte tragen im Namen "\nDEL:&lt;GUID&gt;". Bei FSMO-Inhabern und Replikationspartnern heißt das:
-    /// Der DC wurde entfernt, ohne Rollen bzw. Verbindungen zu bereinigen. Ein Befund, den die Doku zeigen muss.
+    /// Deleted objects carry "\nDEL:&lt;GUID&gt;" in their name. For FSMO role holders and replication partners this means:
+    /// the DC was removed without cleaning up roles or connections. A finding the documentation must show.
     /// </summary>
     private static string Readable(string value)
     {
         var del = value.IndexOf("\nDEL:", StringComparison.Ordinal);
-        return del < 0 ? value : value[..del] + " (gelöscht)";
+        return del < 0 ? value : Tr($"{value[..del]} (deleted)");
     }
 
     /// <summary>"DC=corp,DC=example,DC=com" → "corp.example.com".</summary>
     public static string DnsName(string dn) =>
         string.Join('.', DnParts(dn).Where(p => p.Type.Equals("DC", StringComparison.OrdinalIgnoreCase)).Select(p => p.Value));
 
-    /// <summary>Erster Wert eines DN ("CN=DC1,CN=Servers,…" → "DC1").</summary>
+    /// <summary>First value of a DN ("CN=DC1,CN=Servers,…" → "DC1").</summary>
     public static string FirstValue(string dn) => DnParts(dn) is [var first, ..] ? first.Value : dn;
 
     /// <summary>
-    /// Server aus einem NTDS-Settings-DN, wie ihn fSMORoleOwner und Replikationspartner nennen:
-    /// "CN=NTDS Settings,CN=DC1,CN=Servers,CN=Standort,…" → ("DC1", "Standort").
+    /// Server from an NTDS Settings DN as named by fSMORoleOwner and replication partners:
+    /// "CN=NTDS Settings,CN=DC1,CN=Servers,CN=Site,…" → ("DC1", "Site").
     /// </summary>
     public static (string? Server, string? Site) ServerOfDsa(string? dsaDn)
     {
@@ -135,7 +135,7 @@ internal static class AdValues
         if (p.Count == 0) return (null, null);
         var ntds = p[0].Value.StartsWith("NTDS Settings", StringComparison.OrdinalIgnoreCase);
         var server = ntds && p.Count > 1 ? p[1].Value : p[0].Value;
-        // Ist schon das NTDS-Objekt gelöscht (Server-Teil aber nicht), gilt der DC trotzdem als entfernt.
+        // If only the NTDS object is deleted (but not the server part), the DC still counts as removed.
         if (ntds && p[0].Value.Contains("\nDEL:", StringComparison.Ordinal) && !server.Contains("\nDEL:", StringComparison.Ordinal))
             server += "\nDEL:";
         var serversIndex = p.ToList().FindIndex(x => x.Value.Equals("Servers", StringComparison.OrdinalIgnoreCase));
@@ -143,7 +143,7 @@ internal static class AdValues
         return (Readable(server), site);
     }
 
-    /// <summary>Wert für einen LDAP-Suchfilter maskieren (RFC 4515).</summary>
+    /// <summary>Escape a value for an LDAP search filter (RFC 4515).</summary>
     public static string Escape(string value)
     {
         var sb = new StringBuilder(value.Length);
@@ -160,7 +160,7 @@ internal static class AdValues
         return sb.ToString();
     }
 
-    /// <summary>SID als Filterwert in Binärform (\01\05…), die jeder DC versteht.</summary>
+    /// <summary>SID as a filter value in binary form (\01\05…), which every DC understands.</summary>
     public static string SidFilterValue(SecurityIdentifier sid)
     {
         var bytes = new byte[sid.BinaryLength];
@@ -182,7 +182,7 @@ internal static class AdValues
     }
 
     /// <summary>
-    /// gPLink: "[LDAP://cn={GUID},cn=policies,…;0][…]". Status 1 = Verknüpfung deaktiviert, 2 = erzwungen.
+    /// gPLink: "[LDAP://cn={GUID},cn=policies,…;0][…]". Status 1 = link disabled, 2 = enforced.
     /// </summary>
     public static IReadOnlyList<(string Guid, bool Disabled, bool Enforced)> GpoLinks(string? gPLink)
     {
@@ -203,8 +203,8 @@ internal static class AdValues
     }
 
     /// <summary>
-    /// Ein Wert von msDS-NCReplInboundNeighbors (XML in Textform) als Replikationspartner.
-    /// DTDs sind verboten: Die Antwort kommt vom Netz, Entitäten sollen weder Dateien lesen noch Speicher sprengen.
+    /// A value of msDS-NCReplInboundNeighbors (XML as text) as a replication partner.
+    /// DTDs are forbidden: the response comes from the network, entities must neither read files nor blow up memory.
     /// </summary>
     public static JsonObject? ReplicationNeighbor(string xml)
     {
@@ -212,7 +212,7 @@ internal static class AdValues
         try
         {
             var settings = new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Prohibit, XmlResolver = null };
-            // Werte können mit \0 enden (C-Zeichenkette); das ist kein Fehler des Partners.
+            // Values can end with \0 (C string); that is not an error of the partner.
             using var reader = System.Xml.XmlReader.Create(new StringReader(xml.TrimEnd('\0')), settings);
             root = XDocument.Load(reader).Root!;
         }
@@ -239,7 +239,7 @@ internal static class AdValues
     {
         if (!DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var t))
             return null;
-        // 1601-01-01 steht für „noch nie“.
+        // 1601-01-01 stands for "never yet".
         return t.Year <= 1601 ? null : JsonValue.Create(t);
     }
 
@@ -248,7 +248,7 @@ internal static class AdValues
 
     public static JsonNode? Time(DateTimeOffset? t) => t is null ? null : JsonValue.Create(t.Value);
 
-    /// <summary>userAccountControl-Bits, die die Doku auswertet.</summary>
+    /// <summary>userAccountControl bits that the documentation evaluates.</summary>
     public const long UacDisabled = 0x2;
     public const long UacPasswordNotRequired = 0x20;
     public const long UacPasswordNeverExpires = 0x10000;

@@ -14,10 +14,10 @@ using ItDoku.Transports.Http;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Cisco Catalyst 9800 über RESTCONF gegen einen nachgebauten Controller: Wächter (nur GET auf die wörtliche Freigabeliste),
-/// Abbildung ins gemeinsame WLAN-Modell, keine Geheimnisse in Daten, Hinweisen, Dokument und Audit, Verhalten bei Ablehnung und
-/// fehlenden Rechten. Nicht lokal testbar: ein echter Controller (ob er fields beachtet, Antworten bei NACM-Leseregeln, Einheit
-/// der Kanalbreite).
+/// Cisco Catalyst 9800 via RESTCONF against a simulated controller: guard (only GET on the literal allow list),
+/// mapping into the common Wi-Fi model, no secrets in data, notes, document and audit, behavior on rejection and
+/// missing permissions. Not testable locally: a real controller (whether it honors fields, responses with NACM read rules, unit
+/// of the channel width).
 /// </summary>
 public sealed class CiscoTests
 {
@@ -60,7 +60,7 @@ public sealed class CiscoTests
         .Append(error?.ToString())
         .ToString();
 
-    // ---------- Wächter ----------
+    // ---------- Guard ----------
 
     private static async Task<string?> Check(HttpMethod method, string pathAndQuery, string? body = null)
     {
@@ -78,7 +78,8 @@ public sealed class CiscoTests
     public async Task Requests_on_the_list_pass_unchanged(string request)
     {
         Assert.Null(await Check(HttpMethod.Get, request));
-        // So wie der Leser die Adresse baut, bleibt sie wörtlich (sonst stünde auf der Liste etwas anderes als gesendet wird).
+        // The way the reader builds the address it stays literal (otherwise the list would contain something other than what
+        // is sent).
         Assert.Equal(request, new Uri(new Uri("https://192.0.2.9:443"), request).PathAndQuery);
         foreach (var method in new[] { HttpMethod.Post, HttpMethod.Put, HttpMethod.Patch, HttpMethod.Delete, HttpMethod.Head })
             Assert.NotNull(await Check(method, request));
@@ -86,21 +87,21 @@ public sealed class CiscoTests
     }
 
     [Theory]
-    // Ganze Konfiguration mit Kennwörtern, Schlüsseln und PSKs
+    // Entire configuration with passwords, keys and PSKs
     [InlineData("/restconf/data/Cisco-IOS-XE-native:native")]
     [InlineData("/restconf/data/Cisco-IOS-XE-native:native/username")]
     [InlineData("/restconf/data/Cisco-IOS-XE-native:native/username?fields=name;privilege;secret")]
     [InlineData("/restconf/data/Cisco-IOS-XE-native:native/username=zzzqa?fields=name;privilege")]
     [InlineData("/restconf/data/Cisco-IOS-XE-native:native/radius")]
-    // WLANs ohne bzw. mit anderen Feldern (psk, wep-key)
+    // WLANs without or with other fields (psk, wep-key)
     [InlineData("/restconf/data/Cisco-IOS-XE-wireless-wlan-cfg:wlan-cfg-data/wlan-cfg-entries")]
     [InlineData("/restconf/data/Cisco-IOS-XE-wireless-wlan-cfg:wlan-cfg-data/wlan-cfg-entries?fields=wlan-cfg-entry(profile-name;psk)")]
     [InlineData("/restconf/data/Cisco-IOS-XE-wireless-wlan-cfg:wlan-cfg-data/wlan-cfg-entries/wlan-cfg-entry=ZZZQA-Corp")]
     [InlineData("/restconf/data/Cisco-IOS-XE-wireless-wlan-cfg:wlan-cfg-data")]
-    // Verwaltungskonto der APs, Clients
+    // Management account of the APs, clients
     [InlineData("/restconf/data/Cisco-IOS-XE-wireless-site-cfg:site-cfg-data")]
     [InlineData("/restconf/data/Cisco-IOS-XE-wireless-client-oper:client-oper-data")]
-    // Abwandlungen einer freigegebenen Anfrage
+    // Variations of an allowed request
     [InlineData("/restconf/data/Cisco-IOS-XE-native:native/hostname?depth=5")]
     [InlineData("/restconf/data/Cisco-IOS-XE-native:native/hostname?fields=hostname")]
     [InlineData("/restconf/data/Cisco-IOS-XE-native:native/hostname/")]
@@ -121,7 +122,7 @@ public sealed class CiscoTests
     [InlineData("/restconf/data/Cisco-IOS-XE-native:native/./hostname")]
     public async Task Spellings_that_net_normalizes_are_checked_and_sent_as_the_listed_request(string spelling)
     {
-        // .NET bringt die Adresse vor dem Wächter in die übliche Form; geprüft und gesendet wird genau diese.
+        // .NET brings the address into its usual form before the guard; exactly this is checked and sent.
         Assert.Equal(WlanApiPolicy.CiscoHostname, new Uri(new Uri("https://192.0.2.9"), spelling).PathAndQuery);
         Assert.Null(await Check(HttpMethod.Get, spelling));
         await using var server = new TestHttpServer(tls: true);
@@ -144,7 +145,7 @@ public sealed class CiscoTests
             Assert.NotNull(reason);
             Assert.DoesNotContain(secret, reason, StringComparison.Ordinal);
         }
-        // Gegenprobe: Der Pfad steht im Grund.
+        // Counter-check: the path is in the reason.
         Assert.Contains("native/username", await Check(HttpMethod.Get, $"/restconf/data/Cisco-IOS-XE-native:native/username?fields={secret}"), StringComparison.Ordinal);
     }
 
@@ -166,12 +167,12 @@ public sealed class CiscoTests
         Assert.Empty(server.Requests);
         Assert.Equal(4, audit.Entries.Count(e => e.Outcome == "blockiert"));
 
-        // Positivkontrolle: eine Anfrage der Liste geht hinaus.
+        // Positive control: a request on the list goes out.
         (await http.SendAsync(new HttpRequestMessage(HttpMethod.Get, new Uri(b, WlanApiPolicy.CiscoHostname.TrimStart('/'))), Ct)).Dispose();
         Assert.Single(server.Requests);
     }
 
-    // ---------- Lesen ----------
+    // ---------- Reading ----------
 
     [Fact]
     public async Task Reads_a_controller_into_the_common_model()
@@ -196,13 +197,13 @@ public sealed class CiscoTests
             (Str(ap, "site"), Str(ap, "type"), Str(ap, "model"), Str(ap, "ip"), Str(ap, "mac"), Str(ap, "serial"), Str(ap, "firmware"), Str(ap, "state"), Str(ap, "connected")));
         Assert.Equal("2,4 GHz Kanal 6 (20 MHz); 5 GHz Kanal 36 (40 MHz)", Str(ap, "radios"));
         var lager = Named(d, "devices", "zzzqa-ap-lager");
-        // Ohne Ethernet-MAC die Funk-MAC; abgeschaltetes Funkmodul mit „aus“, unklare Breite (7) weggelassen.
-        // Funkmodul gehört trotz MAC in Großbuchstaben zum AP.
+        // Without an Ethernet MAC the radio MAC; disabled radio with "off", unclear width (7) omitted. The radio belongs to
+        // the AP despite a MAC in uppercase.
         Assert.Equal(("Access Point (FlexConnect)", "02:00:00:00:10:0a", "lädt Software, abgeschaltet", "2,4 GHz Kanal 1 aus"),
             (Str(lager, "type"), Str(lager, "mac"), Str(lager, "state"), Str(lager, "radios")));
 
         var corp = Named(d, "ssids", "ZZZQA Büro");
-        // Ohne Schalter in der Antwort gilt der YANG-Standard: WPA2 mit 802.1X.
+        // Without a switch in the response the YANG default applies: WPA2 with 802.1X.
         Assert.Equal(("WPA2 802.1X", "enterprise", "false", "10", "ZZZQA-PP-Buero", "true", "false"),
             (Str(corp, "security"), Str(corp, "securityClass"), Str(corp, "legacyWpa"), Str(corp, "vlan"), Str(corp, "network"), Str(corp, "enabled"), Str(corp, "hidden")));
         var psk = Named(d, "ssids", "ZZZQA Lager");
@@ -216,11 +217,11 @@ public sealed class CiscoTests
         Assert.Equal(("WPA3 SAE", "personal", "false", null), (Str(sae, "security"), Str(sae, "securityClass"), Str(sae, "legacyWpa"), Str(sae, "enabled")));
 
         Assert.Equal(("10", "true"), (Str(Named(d, "networks", "ZZZQA-PP-Buero"), "vlan"), Str(Named(d, "networks", "ZZZQA-PP-Buero"), "enabled")));
-        // Ohne interface-name gilt der YANG-Standard „1“.
+        // Without interface-name the YANG default "1" applies.
         Assert.Equal(("false", "1"), (Str(Named(d, "networks", "ZZZQA-PP-Aus"), "enabled"), Str(Named(d, "networks", "ZZZQA-PP-Aus"), "vlan")));
         var ise = Named(d, "radius", "ZZZQA-ISE");
         Assert.Equal(("192.0.2.10:1812,192.0.2.11:1812", "192.0.2.10:1813"), (J(ise["servers"]), J(ise["accounting"])));
-        // Konten: nur Name und Rolle, nie password oder secret.
+        // Accounts: only name and role, never password or secret.
         var admins = d["admins"]!.AsArray();
         Assert.Equal(2, admins.Count);
         Assert.All(admins, a => Assert.Equal(["name", "role"], a!.AsObject().Select(p => p.Key).Order()));
@@ -229,7 +230,7 @@ public sealed class CiscoTests
         var findings = J(d["findings"]);
         Assert.Contains("SSID „ZZZQA Gast“ ist offen", findings, StringComparison.Ordinal);
         Assert.Contains("SSID „ZZZQA Lager“ erlaubt WPA (Version 1)", findings, StringComparison.Ordinal);
-        // Abgeschaltetes WLAN (WEP) ohne Hinweis; Gegenprobe über das eingeschaltete offene WLAN oben. WPA3/SAE ist unauffällig.
+        // Disabled WLAN (WEP) without a note; counter-check via the enabled open WLAN above. WPA3/SAE is unremarkable.
         Assert.DoesNotContain("ZZZQA Alt", findings, StringComparison.Ordinal);
         Assert.DoesNotContain("ZZZQA Neu", findings, StringComparison.Ordinal);
 
@@ -237,13 +238,13 @@ public sealed class CiscoTests
         var basic = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{CiscoFake.User}:{CiscoFake.Password}"));
         foreach (var secret in CiscoFake.Secrets.Append(CiscoFake.Password).Append(basic))
             Assert.DoesNotContain(secret, all, StringComparison.Ordinal);
-        // Gegenprobe: Der Basic-Kopf ging tatsächlich hinaus.
+        // Counter-check: the Basic header actually went out.
         Assert.Contains(basic, fake.Requests.First().Raw, StringComparison.Ordinal);
-        // Gegenprobe: Die Antworten enthielten die Geheimnisse.
+        // Counter-check: the responses contained the secrets.
         var responses = string.Join("\n", fake.Responses);
         Assert.All(CiscoFake.Secrets, x => Assert.Contains(x, responses, StringComparison.Ordinal));
 
-        // Genau die Anfragen der Liste, jede einmal, nur GET, jede mit Basic und YANG-JSON.
+        // Exactly the requests on the list, each once, GET only, each with Basic and YANG JSON.
         var requests = fake.Requests.ToList();
         Assert.Equal(WlanApiPolicy.CiscoRequests.Order(StringComparer.Ordinal),
             requests.Select(r => r.Path + (r.Query.Length > 0 ? "?" + r.Query : "")).Order(StringComparer.Ordinal));
@@ -276,7 +277,7 @@ public sealed class CiscoTests
         Assert.True(Assert.IsType<AuthenticationFailedException>(error).TargetOnly);
         Assert.Equal(0, accepted);
         Assert.Single(fake.Requests);
-        // Ebenso, wenn der Controller das richtige Konto ablehnt (kein RESTCONF-Recht).
+        // Likewise if the controller rejects the correct account (no RESTCONF permission).
         var denied = new CiscoFake { RejectFrom = 1 };
         var (_, error2, _) = await Collect(denied);
         Assert.True(Assert.IsType<AuthenticationFailedException>(error2).TargetOnly);
@@ -289,13 +290,13 @@ public sealed class CiscoTests
         var fake = new CiscoFake { RejectFrom = 3 };
         var (output, error, audit) = await Collect(fake);
         Assert.Null(error);
-        // Die dritte Anfrage wird abgelehnt, danach geht keine mehr hinaus (das Kennwort ginge sonst mit jeder erneut).
+        // The third request is rejected, after that none goes out (otherwise the password would be sent again with each).
         Assert.Equal(3, fake.Requests.Count);
         Assert.Equal(CollectStatus.Partial, output.Status);
-        // Ein Hinweis für den Abbruch, nicht noch einer je Abschnitt danach.
+        // One note for the abort, not another one per section after it.
         Assert.Contains("weitere Anfragen nicht gesendet", Assert.Single(output.Warnings), StringComparison.Ordinal);
         Assert.DoesNotContain(CiscoFake.Password, Everything(output, audit), StringComparison.Ordinal);
-        // Gegenprobe: ohne Ablehnung alle neun.
+        // Counter-check: without rejection all nine.
         var ok = new CiscoFake();
         await Collect(ok);
         Assert.Equal(9, ok.Requests.Count);
@@ -319,7 +320,7 @@ public sealed class CiscoTests
         var d = output.Data["wlan"]!;
         Assert.Null(d["admins"]);
         Assert.Empty(d["radius"]!.AsArray());
-        // 204 heißt „keine Daten“: kein Hinweis, die APs stehen ohne Funkmodule da.
+        // 204 means "no data": no note, the APs are listed without radios.
         Assert.Null(Str(Named(d, "devices", "zzzqa-ap-flur"), "radios"));
         Assert.Equal("Cisco: RADIUS-Server, Verwaltungskonten nicht lesbar (Konto ohne Leserecht über NACM oder in dieser Version nicht vorhanden)",
             Assert.Single(output.Warnings));
@@ -333,12 +334,12 @@ public sealed class CiscoTests
         var accepted = 0;
         var (output, error, _) = await Collect(fake, loginAccepted: () => accepted++);
         Assert.Null(error);
-        // Eine RESTCONF-Fehlerantwort statt 401 heißt: Das Konto ist angenommen, nur dieser Teil ist ihm verborgen.
+        // A RESTCONF error response instead of 401 means: the account is accepted, only this part is hidden from it.
         Assert.Equal(1, accepted);
         Assert.Equal(9, fake.Requests.Count);
         Assert.Equal("Cisco: Version nicht lesbar (Konto ohne Leserecht über NACM oder in dieser Version nicht vorhanden)", Assert.Single(output.Warnings));
         var d = output.Data["wlan"]!;
-        // Ohne Inventar trotzdem der Controller (Hostname, ohne Modell und Seriennummer), dazu die APs.
+        // Without inventory still the controller (hostname, without model and serial number), plus the APs.
         var wlc = Named(d, "devices", "zzzqa-wlc01");
         Assert.Equal(("Controller", null, null), (Str(wlc, "type"), Str(wlc, "model"), Str(wlc, "serial")));
         Assert.Equal(3, d["devices"]!.AsArray().Count);
@@ -374,18 +375,18 @@ public sealed class CiscoTests
         var (output, error, _) = await Collect(fake);
         Assert.Null(error);
         var d = output.Data["wlan"]!;
-        // Zwei Gehäuse, ohne Hostname „Controller“ mit Nummer; Modell aus dem ersten Gehäuse.
+        // Two chassis, without hostname "Controller" with a number; model from the first chassis.
         Assert.Equal(("C9800-L-F-K9", "ZZZQAHA1"), (Str(Named(d, "devices", "Controller (1)"), "model"), Str(Named(d, "devices", "Controller (1)"), "serial")));
         Assert.Equal(("C9800-L-C-K9", "ZZZQAHA2"), (Str(Named(d, "devices", "Controller (2)"), "model"), Str(Named(d, "devices", "Controller (2)"), "serial")));
         Assert.Equal(2, d["devices"]!.AsArray().Count(x => Str(x, "type") == "Controller"));
         Assert.Equal("Catalyst 9800 (C9800-L-F-K9)", Str(d["system"], "controller"));
-        // Mehrere Profile: alle VLANs (PP-Aus mit dem YANG-Standard 1); ein unbekanntes Profil neben PP-Buero: keins
-        // (Gegenprobe: Gast nur mit PP-Buero).
+        // Several profiles: all VLANs (PP-Aus with the YANG default 1); an unknown profile next to PP-Buero: none
+        // (counter-check: guest only with PP-Buero).
         Assert.Equal("1, 10", Str(Named(d, "ssids", "ZZZQA Büro"), "vlan"));
         Assert.Null(Str(Named(d, "ssids", "ZZZQA Lager"), "vlan"));
         Assert.Equal("10", Str(Named(d, "ssids", "ZZZQA Gast"), "vlan"));
         Assert.Equal("192.0.2.10:1812,[2001:db8::10]:1812", J(Named(d, "radius", "RADIUS")["servers"]));
-        // Konten ohne Namen zählen nicht; bleibt keins übrig, fehlt die Liste mit Hinweis.
+        // Accounts without a name do not count; if none remains, the list is missing with a note.
         Assert.Null(d["admins"]);
         Assert.Equal("Cisco: Hostname, Verwaltungskonten nicht lesbar (Konto ohne Leserecht über NACM oder in dieser Version nicht vorhanden)", Assert.Single(output.Warnings));
     }
@@ -415,17 +416,17 @@ public sealed class CiscoTests
     [InlineData(200, "<html>Login</html>", "kein JSON-Objekt")]
     [InlineData(200, "[1,2]", "kein JSON-Objekt")]
     [InlineData(500, """{"ietf-restconf:errors":{"error":[{"error-tag":"operation-failed","error-message":"ZZZQA-Cisco:\"Kennwort& \u001b[31m"}]}}""", "HTTP 500: operation-failed")]
-    // Kein RESTCONF (anderer Webserver, RESTCONF aus): auch 403/404 sind dann kein „nur dieser Abschnitt fehlt“.
+    // No RESTCONF (different web server, RESTCONF off): then 403/404 are not "only this section is missing" either.
     [InlineData(404, "<html>nicht hier</html>", "HTTP 404 ohne RESTCONF-Fehlerantwort")]
     [InlineData(403, "", "HTTP 403 ohne RESTCONF-Fehlerantwort")]
-    // Leere oder fremde Antwort: kein Beleg, dass hier ein 9800 das Konto angenommen hat.
+    // Empty or foreign response: no evidence that a 9800 has accepted the account here.
     [InlineData(200, "{}", "ohne device-hardware")]
     [InlineData(200, """{"ietf-restconf:data":{}}""", "ohne device-hardware")]
     [InlineData(204, "", "ohne device-hardware")]
-    // 404 bzw. ein anderer 403 als „access-denied“ belegen keine Anmeldung, auch mit RESTCONF-Rumpf.
+    // 404, or a 403 other than "access-denied", do not prove a logon, even with a RESTCONF body.
     [InlineData(404, """{"ietf-restconf:errors":{"error":[{"error-tag":"invalid-value"}]}}""", "HTTP 404: invalid-value")]
     [InlineData(403, """{"ietf-restconf:errors":{"error":[{"error-tag":"lock-denied"}]}}""", "HTTP 403: lock-denied")]
-    // Kein Wort aus RFC 8040 als error-tag (hier das gesendete Kennwort): keine RESTCONF-Fehlerantwort, der Text erscheint nicht.
+    // No word from RFC 8040 as error-tag (here the sent password): not a RESTCONF error response, the text does not appear.
     [InlineData(500, """{"ietf-restconf:errors":{"error":[{"error-tag":"ZZZQA-Cisco:\"Kennwort&"}]}}""", "HTTP 500 ohne RESTCONF-Fehlerantwort")]
     public async Task Other_answers_to_the_first_request_stop_without_reading(int status, string body, string hint)
     {
@@ -433,16 +434,16 @@ public sealed class CiscoTests
         var accepted = 0;
         var (output, error, audit) = await Collect(fake, loginAccepted: () => accepted++);
         var message = Assert.IsType<IOException>(error).Message;
-        // Kein Beleg, dass das Konto hier gilt: Es zählt nicht als angenommen.
+        // No evidence that the account is valid here: it does not count as accepted.
         Assert.Equal(0, accepted);
         Assert.Contains(hint, message, StringComparison.Ordinal);
         Assert.Single(fake.Requests);
         Assert.Empty(output.Data["wlan"]?["devices"]?.AsArray() ?? []);
-        // Freie Texte des Geräts erscheinen nicht (sie könnten das Kennwort wiederholen).
+        // Free texts of the device do not appear (they could repeat the password).
         Assert.DoesNotContain(CiscoFake.Password, Everything(output, audit, error), StringComparison.Ordinal);
     }
 
-    // ---------- Einzelteile ----------
+    // ---------- Individual parts ----------
 
     private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement.Clone();
 
@@ -469,7 +470,7 @@ public sealed class CiscoTests
         var row = CiscoReader.Wlan(Parse("""{"profile-name":"p","psk":"ZZZQA-psk-geheim","wep-key":"ZZZQA-wep-geheim","apf-vap-id-data":{"ssid":"s","x":"ZZZQA"}}"""));
         Assert.DoesNotContain("ZZZQA", row.ToJsonString(), StringComparison.Ordinal);
         Assert.Equal("s", Str(row, "name"));
-        // Ohne SSID der Profilname.
+        // Without SSID the profile name.
         Assert.Equal("p", Str(CiscoReader.Wlan(Parse("""{"profile-name":"p"}""")), "name"));
     }
 
@@ -503,7 +504,7 @@ public sealed class CiscoTests
         Assert.Empty(CiscoReader.List(Parse("{}"), "capwap-data"));
     }
 
-    // ---------- Geräteliste, Profile, Befehlszeile ----------
+    // ---------- Device list, profiles, command line ----------
 
     [Fact]
     public void Listing_ports_and_profiles()
@@ -511,7 +512,7 @@ public sealed class CiscoTests
         Assert.Equal(("cisco-9800", 443), (WlanPlatforms.Parse("cisco-9800")!.Value.Platform.Id, WlanPlatforms.Parse("cisco-9800")!.Value.Port));
         Assert.Equal(8443, WlanPlatforms.Parse("cisco-9800:8443")!.Value.Port);
         Assert.Null(WlanPlatforms.Parse("cisco-9800@abc"));
-        // cisco-ios bleibt ein Switch für die SSH-CLI (Gegenprobe: kein WLAN-Controller).
+        // cisco-ios remains a switch for the SSH CLI (counter-check: not a Wi-Fi controller).
         Assert.Null(WlanPlatforms.Find("cisco-ios"));
         var wlc = DeviceList.Apply([], [new NetworkDeviceEntry("192.0.2.9", "cisco-9800")]).Single();
         var omada = DeviceList.Apply([], [new NetworkDeviceEntry("192.0.2.7", "omada")]).Single();
@@ -520,14 +521,15 @@ public sealed class CiscoTests
         Assert.False(CollectorCatalog.Fits(collector, UniFiTests.KeyProfile(), wlc));
         Assert.False(CollectorCatalog.Fits(collector, OmadaTests.KeyProfile(), wlc));
         Assert.False(CollectorCatalog.Fits(collector, Profile(), omada));
-        // Einen Benutzer, den Basic nicht sauber überträgt, bekommt der 9800 gar nicht erst (die Omada-Gegenprobe oben nimmt ihn).
+        // A user that Basic cannot transmit cleanly is not sent to the 9800 at all (the Omada counter-check above accepts it).
         Assert.False(collector.Accepts(Profile(user: "zzzqa:ro"), wlc));
         Assert.True(collector.Accepts(Profile(user: "zzzqa:ro"), DeviceList.Apply([], [new NetworkDeviceEntry("192.0.2.8", "aruba-os8")]).Single()));
         Assert.DoesNotContain(ApiKeyPlatforms.All, p => p.Id.StartsWith("cisco", StringComparison.Ordinal));
         var hint = Assert.Single(RunPlanning.ListingsWithoutProfile(RunPlanning.ParseNetworkDevices("192.0.2.9=cisco-9800"), [], null));
         Assert.EndsWith("(--user mit --purpose wlan).", hint, StringComparison.Ordinal);
         Assert.Empty(RunPlanning.ListingsWithoutProfile(RunPlanning.ParseNetworkDevices("192.0.2.9=cisco-9800"), [], CredentialPurpose.Wlan));
-        // Ein Benutzer, den der 9800 nicht bekommt, fehlte sonst still im Dokument (Gegenprobe: derselbe an Aruba ohne Hinweis).
+        // A user that the 9800 does not receive would otherwise be silently missing in the document (counter-check: the same
+        // to Aruba without a note).
         Assert.Contains("Doppelpunkt", Assert.Single(RunPlanning.ListingsWithoutProfile(RunPlanning.ParseNetworkDevices("192.0.2.9=cisco-9800"), [], CredentialPurpose.Wlan, "zzzqa:ro")), StringComparison.Ordinal);
         Assert.Empty(RunPlanning.ListingsWithoutProfile(RunPlanning.ParseNetworkDevices("192.0.2.8=aruba-os8"), [], CredentialPurpose.Wlan, "zzzqa:ro"));
         Assert.Empty(RunPlanning.ListingsWithoutProfile(RunPlanning.ParseNetworkDevices("192.0.2.9=cisco-9800"), [], CredentialPurpose.Wlan, CiscoFake.User));
@@ -543,15 +545,15 @@ public sealed class CiscoTests
         foreach (var user in new[] { "zzzqa:ro", " zzzqa", "zzzqa ", "zzzqä", "zzzqa\u0001" })
             Assert.NotNull(SafeCiscoRestconfApi.SecretProblem(Profile(user: user)));
         Assert.Null(SafeCiscoRestconfApi.SecretProblem(Profile(user: "zzzqa.ro-1@x")));
-        // Dazu die allgemeinen Regeln: kein Steuerzeichen im Kennwort (es ginge sonst in den Basic-Kopf).
+        // Plus the general rules: no control character in the password (it would otherwise go into the Basic header).
         Assert.NotNull(SafeCiscoRestconfApi.SecretProblem(Profile(password: "ZZZQA\u0001")));
         Assert.NotNull(SafeCiscoRestconfApi.SecretProblem(Profile(password: "ZZZQA-Kennwört")));
-        // Allgemeine Regeln der WLAN-Controller gelten mit (leerer Benutzer; die Basic-Regeln allein ließen ihn durch).
+        // The general rules of the Wi-Fi controllers apply too (empty user; the Basic rules alone would let it through).
         Assert.Null(SafeCiscoRestconfApi.UserProblem(""));
         Assert.NotNull(SafeCiscoRestconfApi.SecretProblem(Profile(user: "")));
-        // Gegenprobe: Das Kennwort des Fakes (mit „:“, Anführungszeichen und „&“) ist reines ASCII.
+        // Counter-check: the password of the fake (with ":", quotes and "&") is pure ASCII.
         Assert.Null(SafeCiscoRestconfApi.SecretProblem(Profile()));
-        // Positivkontrolle: Doppelpunkt im Kennwort ist erlaubt (Basic trennt am ersten).
+        // Positive control: a colon in the password is allowed (Basic splits at the first).
         using var api = new SafeCiscoRestconfApi(settings, Profile(), "127.0.0.1", 443);
         Assert.False(api.Accepted);
     }
@@ -561,7 +563,7 @@ public sealed class CiscoTests
     {
         Assert.True(WlanApiPolicy.MethodAllowed(WlanApiKind.CiscoRestconf, HttpMethod.Get));
         Assert.False(WlanApiPolicy.MethodAllowed(WlanApiKind.CiscoRestconf, HttpMethod.Post));
-        // Gegenprobe: Aruba AOS 8 meldet sich per POST an.
+        // Counter-check: Aruba AOS 8 logs in via POST.
         Assert.True(WlanApiPolicy.MethodAllowed(WlanApiKind.ArubaOs8, HttpMethod.Post));
         Assert.False(WlanApiPolicy.MethodAllowed(WlanApiKind.ArubaOs8, HttpMethod.Put));
     }
@@ -577,7 +579,7 @@ public sealed class CiscoTests
         Assert.False(api.Stopped);
         await Assert.ThrowsAsync<IOException>(() => api.GetAsync(WlanApiPolicy.CiscoHostname, Ct));
         Assert.True(api.Stopped);
-        // Auch wer trotzdem weiter fragt, schickt das Kennwort nicht noch einmal.
+        // Even a caller that keeps asking does not send the password again.
         await Assert.ThrowsAsync<IOException>(() => api.GetAsync(WlanApiPolicy.CiscoUsers, Ct));
         Assert.Equal(2, fake.Requests.Count);
     }

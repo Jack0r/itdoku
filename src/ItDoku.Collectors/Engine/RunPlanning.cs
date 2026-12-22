@@ -8,25 +8,24 @@ using ItDoku.Transports;
 namespace ItDoku.Collectors.Engine;
 
 /// <summary>
-/// Regeln für einen Lauf, die Oberfläche und Kommandozeile gleich anwenden müssen
-/// (eine Stelle, damit beide nicht auseinanderlaufen).
+/// Rules for a run that UI and command line must apply in the same way (one place, so that the two do not diverge).
 /// </summary>
 public static class RunPlanning
 {
-    /// <summary>Standard-Ausgabeordner: neben dem Programm (portabel, z. B. auf dem USB-Stick).</summary>
-    public static string DefaultOutputDirectory => Path.Combine(AppContext.BaseDirectory, "Ausgabe");
+    /// <summary>Default output folder: next to the program (portable, e.g. on the USB stick).</summary>
+    public static string DefaultOutputDirectory => Path.Combine(AppContext.BaseDirectory, "Output");
 
     /// <summary>
-    /// Prüft die Projektangaben und ergänzt den Zielbereich für reine localhost-Läufe.
-    /// Liefert die Fehlermeldungen (leer = in Ordnung); wirft nicht, damit die Oberfläche sie anzeigen kann.
+    /// Checks the project details and adds the target range for pure localhost runs.
+    /// Returns the error messages (empty = fine); does not throw, so that the UI can show them.
     /// </summary>
     public static IReadOnlyList<string> Validate(ProjectDefinition project, IReadOnlyCollection<string> manualTargets)
     {
         var errors = new List<string>();
         if (string.IsNullOrWhiteSpace(project.Customer))
-            errors.Add("Kundenname fehlt.");
+            errors.Add(Tr("Customer name is missing."));
         if (string.IsNullOrWhiteSpace(project.OutputDirectory))
-            errors.Add("Ausgabeordner fehlt.");
+            errors.Add(Tr("Output folder is missing."));
 
         var rangesValid = true;
         foreach (var text in project.Ranges.Concat(project.Exclusions))
@@ -45,50 +44,53 @@ public static class RunPlanning
         foreach (var file in project.RvToolsFiles)
         {
             if (!string.Equals(Path.GetExtension(file), ".xlsx", StringComparison.OrdinalIgnoreCase))
-                errors.Add($"RVTools-Export muss eine .xlsx-Datei sein: {Path.GetFileName(file)}");
+                errors.Add(Tr($"The RVTools export must be an .xlsx file: {Path.GetFileName(file)}"));
             else if (IsNetworkPath(file))
-                errors.Add($"RVTools-Export liegt im Netzwerk (Freigabe oder Netzlaufwerk): {Path.GetFileName(file)}. Bitte zuerst lokal oder auf den Stick kopieren.");
+                errors.Add(Tr($"The RVTools export is on the network (share or network drive): {Path.GetFileName(file)}. Copy it "
+                              + $"locally or to the USB stick first."));
             else if (!File.Exists(file))
-                errors.Add($"RVTools-Export nicht gefunden: {Path.GetFileName(file)}");
+                errors.Add(Tr($"RVTools export not found: {Path.GetFileName(file)}"));
         }
 
-        // Nur Import: kein Zielbereich und kein System nötig, es gibt dann keine Verbindung.
+        // Import only: no target range and no system needed, there is then no connection.
         var importOnly = project.RvToolsFiles.Count > 0 && manualTargets.Count == 0;
         if (project.Ranges.Count == 0 && !importOnly)
         {
-            // Ohne Zielbereich ist nur der eigene Rechner erlaubt; alles andere wäre ungeprüft.
+            // Without a target range only the own machine is allowed; anything else would be unchecked.
             if (manualTargets.Count == 0 || manualTargets.Any(t => !IsAllowedWithoutRange(t)))
-                errors.Add("Mindestens einen Zielbereich angeben (z. B. 10.0.0.0/24). Ohne Bereich ist nur der eigene Rechner (localhost) möglich.");
+                errors.Add(Tr("Specify at least one target range (e.g. 10.0.0.0/24). Without a range, only this computer (localhost) "
+                              + "is possible."));
             else
                 project.Ranges.Add("127.0.0.1");
         }
 
-        // DNS-Server müssen IP-Adressen im Zielbereich sein; mit fehlerhaften Bereichen ließe sich das nicht prüfen.
+        // DNS servers must be IP addresses in the target range; with faulty ranges this could not be checked.
         if (project.DnsServers.Count > 0 && rangesValid && !importOnly)
             errors.AddRange(DnsNames.Usable(ScopePolicy.Parse(project.Ranges, project.Exclusions, project.AllowPublicRanges), project.DnsServers).Problems);
 
         if (project.Parallelism is < 1 or > 64)
-            errors.Add("Gleichzeitige Abfragen: 1 bis 64.");
+            errors.Add(Tr("Concurrent queries: 1 to 64."));
         if (project.ConnectionTimeoutSeconds is < 1 or > 600)
-            errors.Add("Zeitlimit je Verbindung: 1 bis 600 Sekunden.");
+            errors.Add(Tr("Time limit per connection: 1 to 600 seconds."));
         if (project.CollectorTimeoutMinutes is < 1 or > 240)
-            errors.Add("Zeitlimit je System: 1 bis 240 Minuten.");
+            errors.Add(Tr("Time limit per system: 1 to 240 minutes."));
         errors.AddRange(project.Ups.Problems());
         errors.AddRange(project.Map.Problems());
         foreach (var entry in project.NetworkDevices)
             if (DeviceList.EntryProblem(entry.Address, entry.Platform) is { } deviceProblem)
                 errors.Add(deviceProblem);
-        // Ein WLAN-Controller-Eintrag ändert die Zielart nicht und darf neben einem anderen Eintrag derselben Adresse stehen
-        // (z. B. Cisco 9800: Netzwerkgerät und Controller); sonst je Adresse ein Eintrag.
+        // A Wi-Fi controller entry does not change the target kind and may stand next to another entry of the same address
+        // (e.g. Cisco 9800: network device and controller); otherwise one entry per address.
         if (project.NetworkDevices.GroupBy(e => (e.Address.Trim().ToUpperInvariant(), Wlan.WlanPlatforms.Parse(e.Platform) is not null))
                 .FirstOrDefault(g => g.Count() > 1) is { } twice)
-            errors.Add($"Gerät {twice.First().Address.Trim()} ist doppelt eingetragen.");
+            errors.Add(Tr($"Device {twice.First().Address.Trim()} is listed twice."));
         return errors;
     }
 
     /// <summary>
-    /// Hinweise der Befehlszeile: eingetragene Firewalls und WLAN-Controller, für die kein Profil angegeben ist (sie fehlten sonst still
-    /// im Dokument). keyPlatforms: Plattformen mit API-Schlüssel (--firewall-key, --wlan-key); userPurpose: Zweck von --user, null ohne.
+    /// Command-line hints: listed firewalls and Wi-Fi controllers for which no profile is given (they would otherwise be
+    /// silently missing from the document). keyPlatforms: platforms with an API key (--firewall-key, --wlan-key); userPurpose:
+    /// purpose of --user, null without.
     /// </summary>
     public static IEnumerable<string> ListingsWithoutProfile(IEnumerable<NetworkDeviceEntry> entries, IReadOnlyCollection<string> keyPlatforms,
         CredentialPurpose? userPurpose, string? userName = null)
@@ -99,27 +101,25 @@ public static class RunPlanning
             {
                 var key = fw.Platform.CredentialKind == CredentialKind.ApiKey;
                 if (key ? !keyPlatforms.Contains(fw.Platform.Id) : userPurpose != CredentialPurpose.Firewall)
-                    yield return $"{entry.Address} ({fw.Platform.Name}) wird ohne passendes Profil nicht gelesen ("
-                                 + (key ? $"--firewall-key {fw.Platform.Id}" : "--user mit --purpose firewall") + ").";
+                    yield return Tr($"{entry.Address} ({fw.Platform.Name}) is not read without a matching profile ({(key ? $"--firewall-key {fw.Platform.Id}" : Tr("--user with --purpose firewall"))}).");
             }
             else if (Wlan.WlanPlatforms.Parse(entry.Platform) is { } wl && !keyPlatforms.Contains(wl.Platform.Id))
             {
-                // Nicht jeder Controller nimmt beides an: Omada nur Schlüssel bzw. Client-ID:Secret, Aruba nur Benutzer und Kennwort.
+                // Not every controller accepts both: Omada only keys or client ID:secret, Aruba only user and password.
                 var password = wl.Platform.CredentialKinds.Contains(CredentialKind.UserPassword);
                 var key = wl.Platform.CredentialKinds.Contains(CredentialKind.ApiKey);
                 if (!password || userPurpose != CredentialPurpose.Wlan)
-                    yield return $"{entry.Address} ({wl.Platform.Name}) wird ohne passendes Profil nicht gelesen ("
-                                 + string.Join(" oder ", new[] { key ? $"--wlan-key {wl.Platform.Id}" : null, password ? "--user mit --purpose wlan" : null }.OfType<string>()) + ").";
-                // Der 9800 bekommt nur Benutzer, die Basic sauber überträgt; sonst fehlte er still.
+                    yield return Tr($"{entry.Address} ({wl.Platform.Name}) is not read without a matching profile ({string.Join(Tr(" or "), new[] { key ? $"--wlan-key {wl.Platform.Id}" : null, password ? Tr("--user with --purpose wlan") : null }.OfType<string>())}).");
+                // The 9800 only gets users that Basic transmits cleanly; otherwise it would be silently missing.
                 else if (wl.Platform.Api == Transports.Http.WlanApiKind.CiscoRestconf && Transports.Http.SafeCiscoRestconfApi.UserProblem(userName) is { } problem)
-                    yield return $"{entry.Address} ({wl.Platform.Name}) wird mit diesem Profil nicht gelesen: {problem}";
+                    yield return Tr($"{entry.Address} ({wl.Platform.Name}) is not read with this profile: {problem}");
             }
         }
     }
 
     /// <summary>
-    /// Liste „Adresse=Plattform“ (Zeilen, Kommas, Semikolons, Leerzeichen) in Einträge. Einträge ohne „=“ ergeben eine leere
-    /// Plattform, die <see cref="Validate"/> als Fehler meldet.
+    /// "address=platform" list (lines, commas, semicolons, spaces) into entries. Entries without "=" yield an empty platform,
+    /// which <see cref="Validate"/> reports as an error.
     /// </summary>
     public static List<NetworkDeviceEntry> ParseNetworkDevices(string? text) =>
         SplitList(Regex.Replace(text ?? "", @"[ \t]*=[ \t]*", "=")).Select(e =>
@@ -128,7 +128,7 @@ public static class RunPlanning
             return at < 0 ? new NetworkDeviceEntry(e, "") : new NetworkDeviceEntry(e[..at].Trim(), PlatformText(e[(at + 1)..].Trim()));
         }).ToList();
 
-    /// <summary>Plattform und Port in Kleinbuchstaben; eine Controller-Kennung nach „@“ (Omada-ID) bleibt, wie sie ist.</summary>
+    /// <summary>Platform and port in lower case; a controller identifier after "@" (Omada ID) stays as it is.</summary>
     private static string PlatformText(string platform)
     {
         var at = platform.IndexOf('@', StringComparison.Ordinal);
@@ -136,8 +136,8 @@ public static class RunPlanning
     }
 
     /// <summary>
-    /// Von Hand eingegebene Ziele (Name oder IP). Ohne Discovery wissen wir nur, dass es Windows
-    /// sein soll (bisher einziger Collector); der Zielbereich wird beim Verbinden geprüft.
+    /// Manually entered targets (name or IP). Without discovery we only know that it is meant to be Windows (the only collector
+    /// so far); the target range is checked on connecting.
     /// </summary>
     public static IReadOnlyList<Target> ManualTargets(IEnumerable<string> entries) =>
         entries.Select(e => e.Trim())
@@ -147,17 +147,17 @@ public static class RunPlanning
             .ToArray();
 
     /// <summary>
-    /// Freigabe, Gerätepfad oder verbundenes Netzlaufwerk: Schon das Prüfen der Datei wäre eine Verbindung
-    /// (mit Anmeldung des Bedieners) ohne Zielbereich-Prüfung.
+    /// Share, device path or mapped network drive: merely checking the file would be a connection (with the operator's logon)
+    /// without a target range check.
     /// </summary>
     public static bool IsNetworkPath(string path) => LocalPaths.IsNetworkPath(path);
 
-    /// <summary>Ziel, das auch ohne Zielbereich erlaubt ist: nur der eigene Rechner.</summary>
+    /// <summary>Target that is allowed even without a target range: only the own machine.</summary>
     public static bool IsAllowedWithoutRange(string target) => ScopedResolver.IsLocalName(target.Trim());
 
     /// <summary>
-    /// Mehrzeilige Eingabe (Zeilen, Kommas, Semikolons, Leerzeichen) in einzelne Einträge.
-    /// "10.0.0.5 - 10.0.0.40" bleibt ein Bereich (Leerzeichen um den Bindestrich werden entfernt).
+    /// Multi-line input (lines, commas, semicolons, spaces) into individual entries.
+    /// "10.0.0.5 - 10.0.0.40" stays one range (spaces around the hyphen are removed).
     /// </summary>
     public static List<string> SplitList(string? text) =>
         Regex.Replace(text ?? "", @"[ \t]*-[ \t]*", "-")

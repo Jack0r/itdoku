@@ -6,27 +6,27 @@ public sealed record MapBox(string Id, string Label, MapNodeKind Kind, double X,
     public string? Key { get; init; }
     public bool StpRoot { get; init; }
     public int Endpoints { get; init; }
-    /// <summary>Zusammengefasste nicht gelesene Nachbarn (Anzahl), sonst 0.</summary>
+    /// <summary>Grouped neighbors that were not read (count), otherwise 0.</summary>
     public int Grouped { get; init; }
     public required string Tooltip { get; init; }
     public double W => MapLayout.BoxWidth;
     public double H => MapLayout.BoxHeight;
 }
 
-/// <summary>Eine Linie je Gerätepaar; <see cref="Count"/> Verbindungen (z. B. LAG-Mitglieder) zusammengefasst.</summary>
+/// <summary>One line per device pair; <see cref="Count"/> connections (e.g. LAG members) combined.</summary>
 public sealed record MapLine(string A, string B, double X1, double Y1, double X2, double Y2)
 {
     public int Count { get; init; } = 1;
-    /// <summary>Alle Verbindungen nur aus MAC-Tabellen abgeleitet.</summary>
+    /// <summary>All connections only derived from MAC tables.</summary>
     public bool Derived { get; init; }
-    /// <summary>Alle Verbindungen des Paars von STP blockiert (sonst nur ein Teil, siehe <see cref="BlockedCount"/>).</summary>
+    /// <summary>All connections of the pair blocked by STP (otherwise only some, see <see cref="BlockedCount"/>).</summary>
     public bool Blocked { get; init; }
     public int BlockedCount { get; init; }
     public bool ToUnread { get; init; }
     public required string Tooltip { get; init; }
 }
 
-/// <summary>Fertig angeordnete Karte; HTML, Word und draw.io zeichnen daraus dasselbe Bild.</summary>
+/// <summary>Fully laid-out map; HTML, Word and draw.io draw the same picture from it.</summary>
 public sealed class MapDrawing
 {
     public required string Title { get; init; }
@@ -34,16 +34,16 @@ public sealed class MapDrawing
     public double Height { get; init; }
     public List<MapBox> Boxes { get; } = [];
     public List<MapLine> Lines { get; } = [];
-    /// <summary>Oberkante des Bereichs der Kästen ohne Linie (null = keiner).</summary>
+    /// <summary>Top edge of the area of the boxes without a line (null = none).</summary>
     public double? LooseTop { get; init; }
-    /// <summary>Überschrift dieses Bereichs.</summary>
+    /// <summary>Heading of this area.</summary>
     public string LooseTitle { get; init; } = MapLayout.DefaultLooseTitle;
 }
 
 /// <summary>
-/// Ebenen-Layout: Je zusammenhängendem Teil ausgehend von der STP-Root-Bridge (sonst vom Netzwerkgerät mit den meisten
-/// Verbindungen) nach Abstand; innerhalb einer Ebene nach der Lage der Geräte darüber. Bei gleichen Daten immer gleich
-/// (Grundlage für den Vergleich zweier Läufe).
+/// Layered layout: per connected component starting from the STP root bridge (otherwise from the network device with the most
+/// connections) by distance; within a layer by the position of the devices above. Always the same for the same data (basis for
+/// comparing two runs).
 /// </summary>
 internal static class MapLayout
 {
@@ -54,17 +54,18 @@ internal static class MapLayout
     private const double ComponentGap = 60;
     private const double Margin = 20;
     private const double LooseHeader = 30;
-    /// <summary>Geräte je Zeile; breitere Ebenen werden umbrochen, damit die Karte auf eine Seite passt.</summary>
+    /// <summary>Devices per row; wider layers are wrapped so that the map fits on one page.</summary>
     private const int MaxPerRow = 8;
-    /// <summary>Ab so vielen nicht gelesenen Nachbarn mit nur dieser einen Verbindung an einem Gerät: ein Sammelkasten (IP-Telefone, APs).</summary>
+    /// <summary>From this many unread neighbors with only this one connection on a device: one collective box (IP phones,
+    /// APs).</summary>
     internal const int MaxUnreadLeaves = 6;
 
     private static readonly MapNodeKind[] KindOrder =
         [MapNodeKind.Network, MapNodeKind.Subnet, MapNodeKind.Hypervisor, MapNodeKind.Server, MapNodeKind.Storage, MapNodeKind.Ups, MapNodeKind.Unread];
 
-    internal const string DefaultLooseTitle = "Ohne erkannte Verbindung";
+    internal static string DefaultLooseTitle => Tr("Without detected connection");
 
-    public static MapDrawing Build(NetworkGraph graph, string title, string looseTitle = DefaultLooseTitle)
+    public static MapDrawing Build(NetworkGraph graph, string title, string? looseTitle = null)
     {
         var nodes = graph.Nodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
         var neighbors = graph.Nodes.ToDictionary(n => n.Id, _ => new SortedSet<string>(StringComparer.Ordinal), StringComparer.Ordinal);
@@ -74,7 +75,7 @@ internal static class MapLayout
             neighbors[l.B].Add(l.A);
         }
 
-        // Nicht gelesene Blätter je Gerät zusammenfassen.
+        // Group unread leaves per device.
         var groupOf = new Dictionary<string, string>(StringComparer.Ordinal);
         var groups = new List<MapNode>();
         var groupMembers = new Dictionary<string, List<MapNode>>(StringComparer.Ordinal);
@@ -83,13 +84,13 @@ internal static class MapLayout
         {
             var id = $"grp:{g.Key}";
             foreach (var n in g) groupOf[n.Id] = id;
-            groups.Add(new MapNode(id, $"{g.Count()} weitere Nachbarn", MapNodeKind.Unread) { Detail = "LLDP/CDP, nicht gelesen" });
+            groups.Add(new MapNode(id, Tr($"{g.Count()} more neighbors"), MapNodeKind.Unread) { Detail = Tr("LLDP/CDP, not read") });
             groupMembers[id] = g.OrderBy(n => n.Label, StringComparer.OrdinalIgnoreCase).ToList();
         }
         string Map(string id) => groupOf.GetValueOrDefault(id, id);
         var shown = graph.Nodes.Where(n => !groupOf.ContainsKey(n.Id)).Concat(groups).ToDictionary(n => n.Id, StringComparer.Ordinal);
 
-        // Linien je Paar
+        // Lines per pair
         var pairs = graph.Links
             .GroupBy(l => string.CompareOrdinal(Map(l.A), Map(l.B)) < 0 ? (Map(l.A), Map(l.B)) : (Map(l.B), Map(l.A)))
             .OrderBy(g => g.Key.Item1, StringComparer.Ordinal).ThenBy(g => g.Key.Item2, StringComparer.Ordinal).ToList();
@@ -100,7 +101,7 @@ internal static class MapLayout
             adjacency[p.Key.Item2].Add(p.Key.Item1);
         }
 
-        // Teile und Ebenen
+        // Components and layers
         var positions = new Dictionary<string, (double X, double Y)>(StringComparer.Ordinal);
         var placed = new HashSet<string>(StringComparer.Ordinal);
         double x0 = Margin, maxBottom = Margin;
@@ -126,7 +127,7 @@ internal static class MapLayout
                 levels.Add(next);
             }
 
-            // Zeilen: Ebene nach Lage der Nachbarn in der Zeile darüber, breite Ebenen umbrochen.
+            // Rows: layer ordered by the position of the neighbors in the row above, wide layers wrapped.
             var rows = new List<List<string>>();
             var index = new Dictionary<string, double>(StringComparer.Ordinal);
             foreach (var level in levels)
@@ -167,7 +168,7 @@ internal static class MapLayout
             Width = Math.Max(positions.Values.Select(p => p.X + BoxWidth).DefaultIfEmpty(0).Max(), loose.Count > 0 ? 400 : 0) + Margin,
             Height = maxBottom + Margin,
             LooseTop = looseTop,
-            LooseTitle = looseTitle,
+            LooseTitle = looseTitle ?? DefaultLooseTitle,
         };
         foreach (var n in shown.Values.OrderBy(n => n.Id, StringComparer.Ordinal))
         {
@@ -177,10 +178,10 @@ internal static class MapLayout
             {
                 Detail = n.Detail, Key = n.Key, StpRoot = n.StpRoot, Endpoints = n.Endpoints, Grouped = members?.Count ?? 0,
                 Tooltip = members is null
-                    ? string.Join("\n", new[] { n.Label, n.Detail, KindText(n.Kind), n.StpRoot ? "STP-Root-Bridge" : null,
-                        n.Endpoints > 0 ? $"{n.Endpoints} Endgeräte an Access-Ports" : null }.Where(t => t is not null))
+                    ? string.Join("\n", new[] { n.Label, n.Detail, KindText(n.Kind), n.StpRoot ? Tr("STP root bridge") : null,
+                        n.Endpoints > 0 ? Tr($"{n.Endpoints} end devices on access ports") : null }.Where(t => t is not null))
                     : string.Join("\n", members.Take(40).Select(m => m.Detail is null ? m.Label : $"{m.Label} ({m.Detail})"))
-                      + (members.Count > 40 ? $"\n… und {members.Count - 40} weitere" : ""),
+                      + (members.Count > 40 ? Tr($"\n… and {members.Count - 40} more") : ""),
             });
         }
         foreach (var p in pairs)
@@ -190,20 +191,20 @@ internal static class MapLayout
             var grouped = groupMembers.ContainsKey(p.Key.Item1) || groupMembers.ContainsKey(p.Key.Item2);
             drawing.Lines.Add(new MapLine(p.Key.Item1, p.Key.Item2, x1, y1, x2, y2)
             {
-                // Zum Sammelkasten: je Nachbar eine Verbindung, keine parallelen Links; die Anzahl steht im Kasten.
+                // To the collective box: one connection per neighbor, no parallel links; the count is shown in the box.
                 Count = grouped ? 1 : p.Count(),
                 Derived = p.All(l => l.Derived),
-                // Ein blockierter Zweitlink macht die Verbindung nicht rot: Der andere leitet weiter.
+                // A blocked second link does not turn the connection red: the other one forwards.
                 Blocked = p.All(l => l.Blocked),
                 BlockedCount = p.Count(l => l.Blocked),
                 ToUnread = shown[p.Key.Item1].Kind == MapNodeKind.Unread || shown[p.Key.Item2].Kind == MapNodeKind.Unread,
-                Tooltip = string.Join("\n", p.Take(20).Select(l => LinkText(l, nodes))) + (p.Count() > 20 ? $"\n… und {p.Count() - 20} weitere" : ""),
+                Tooltip = string.Join("\n", p.Take(20).Select(l => LinkText(l, nodes))) + (p.Count() > 20 ? Tr($"\n… and {p.Count() - 20} more") : ""),
             });
         }
         return drawing;
     }
 
-    /// <summary>Von Kastenrand zu Kastenrand: übereinander oben/unten, in einer Zeile seitlich.</summary>
+    /// <summary>From box edge to box edge: above each other top/bottom, in one row sideways.</summary>
     private static (double, double, double, double) Ends((double X, double Y) a, (double X, double Y) b)
     {
         if (Math.Abs(a.Y - b.Y) < 0.5)
@@ -217,26 +218,26 @@ internal static class MapLayout
 
     internal static string LinkText(MapLink l, IReadOnlyDictionary<string, MapNode> nodes) =>
         $"{nodes[l.A].Label} {l.PortA} ↔ {nodes[l.B].Label} {l.PortB}".Replace("  ", " ", StringComparison.Ordinal).Trim()
-        + $" ({SourceText(l)}{(l.Blocked ? ", STP blockiert" : "")})";
+        + $" ({SourceText(l)}{(l.Blocked ? Tr(", blocked by STP") : "")})";
 
     internal static string SourceText(MapLink l) => l.Source switch
     {
-        MapLinkSource.Lldp => l.BothSides ? "LLDP, beidseitig" : "LLDP",
-        MapLinkSource.Cdp => l.BothSides ? "CDP, beidseitig" : "CDP",
-        MapLinkSource.MacTable => l.BothSides ? "MAC-Tabellen, beidseitig" : "MAC-Tabelle, abgeleitet",
-        MapLinkSource.Address => "Adresse im Subnetz",
+        MapLinkSource.Lldp => l.BothSides ? Tr("LLDP, both sides") : "LLDP",
+        MapLinkSource.Cdp => l.BothSides ? Tr("CDP, both sides") : "CDP",
+        MapLinkSource.MacTable => l.BothSides ? Tr("MAC tables, both sides") : Tr("MAC table, derived"),
+        MapLinkSource.Address => Tr("Address in subnet"),
         _ => throw new ArgumentOutOfRangeException(nameof(l), l.Source, null),
     };
 
     internal static string KindText(MapNodeKind kind) => kind switch
     {
-        MapNodeKind.Network => "Netzwerkgerät",
+        MapNodeKind.Network => Tr("Network device"),
         MapNodeKind.Server => "Server",
-        MapNodeKind.Hypervisor => "Hypervisor-Host",
-        MapNodeKind.Storage => "Speichersystem",
-        MapNodeKind.Ups => "USV",
-        MapNodeKind.Unread => "nicht gelesen (nur als Nachbar bekannt)",
-        MapNodeKind.Subnet => "IPv4-Subnetz",
+        MapNodeKind.Hypervisor => Tr("Hypervisor host"),
+        MapNodeKind.Storage => Tr("Storage system"),
+        MapNodeKind.Ups => Tr("UPS"),
+        MapNodeKind.Unread => Tr("not read (known only as a neighbor)"),
+        MapNodeKind.Subnet => Tr("IPv4 subnet"),
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 }

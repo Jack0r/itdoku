@@ -6,12 +6,12 @@ using ItDoku.ViewModels;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Kundenprofil im Assistenten: Laden nur auf Knopfdruck, Speichern beim Laufstart ohne Geheimnisse, Vorschläge in der
-/// Geräteliste, Vorlagen für Zugangsdaten und die Laufliste mit Pfadkorrektur. Testdaten anonymisiert (ZZZ QA, 10.0.0.x, 192.0.2.x).
+/// Customer profile in the wizard: load only on button press, save at run start without secrets, suggestions in the device
+/// list, credential templates and the run list with path correction. Test data anonymized (ZZZ QA, 10.0.0.x, 192.0.2.x).
 /// </summary>
 public sealed partial class WizardViewModelTests
 {
-    /// <summary>Profile im Speicher; schreibt nichts auf die Platte.</summary>
+    /// <summary>Profiles in memory; writes nothing to disk.</summary>
     private sealed class FakeProfiles : ICustomerProfiles
     {
         private readonly Dictionary<string, string> _files = new(StringComparer.OrdinalIgnoreCase);
@@ -42,7 +42,7 @@ public sealed partial class WizardViewModelTests
         }
     }
 
-    // Lokal (der Schutz vor Netzwerkpfaden lehnt ein nicht vorhandenes Laufwerk ab), angelegt wird nichts: Die Profile sind gefälscht.
+    // Local (the network path protection rejects a non-existent drive), nothing is created: the profiles are fake.
     private static readonly string FakeOutput = Path.Combine(Path.GetTempPath(), "ZZZ QA Ausgabe (nur Fake)");
 
     private static (WizardViewModel Vm, FakeEngine Engine, FakeShell Shell) CreateWith(ICustomerProfiles profiles, string? output = null, ICustomerVaults? vaults = null)
@@ -81,7 +81,7 @@ public sealed partial class WizardViewModelTests
         await vm.RefreshCustomersCommand.ExecuteAsync(null);
         Assert.Equal(["ZZZ QA Kunde"], vm.KnownCustomers);
 
-        // Gegenprobe: Ohne „Profil laden“ bleibt, was eingetippt ist.
+        // Counter-check: without "Load profile" what was typed stays.
         Assert.Equal("10.0.0.0/24", vm.RangesText);
         Assert.False(vm.HasProfile);
 
@@ -99,12 +99,12 @@ public sealed partial class WizardViewModelTests
         Assert.Equal(9, vm.UplinkMacs);
         Assert.Contains("geladen", vm.ProfileStatus);
         Assert.Contains("1 Zielbereich, 1 Ausnahme, 1 System von Hand, 1 Eintrag unter „Erweitert“", vm.ProfileStatus);
-        Assert.True(vm.AdvancedExpanded); // übernommene Geräteliste soll sichtbar sein
-        // Gelten nur je Lauf: bleiben, wie gewählt.
+        Assert.True(vm.AdvancedExpanded); // adopted device list should be visible
+        // Apply only per run: stay as chosen.
         Assert.Equal(SnmpCaptureOption.Options[1], vm.SnmpCapture);
         Assert.True(vm.LinuxSudo);
 
-        // Anderer Kunde: Das Profil gehört nicht mehr dazu.
+        // Different customer: the profile no longer belongs to it.
         vm.Customer = "ZZZ QA Anderer";
         Assert.False(vm.HasProfile);
     }
@@ -142,7 +142,7 @@ public sealed partial class WizardViewModelTests
         Assert.Equal(WizardStep.Result, vm.Step);
         var json = profiles.Json(FakeOutput, "ZZZ QA Kunde")!;
         Assert.DoesNotContain("ZZZ-GEHEIM", json);
-        Assert.Contains(@"ZZZQA\\admin", json); // Positivkontrolle der Suche
+        Assert.Contains(@"ZZZQA\\admin", json); // Positive control of the search
         var saved = profiles.Load(FakeOutput, "ZZZ QA Kunde")!;
         Assert.Equal(["10.0.0.0/24"], saved.Ranges);
         Assert.Equal(["10.0.0.5", "10.0.0.6"], saved.ManualTargets);
@@ -155,7 +155,7 @@ public sealed partial class WizardViewModelTests
         Assert.Equal(engine.LastRun.Started, entry.Started);
         Assert.Contains("angelegt", vm.ProfileSaveNote);
 
-        // Zweiter Lauf ohne Zugangsprofil: Der Hinweis nennt die Änderung, beide Läufe stehen in der Liste.
+        // Second run without credential profile: the note names the change, both runs are in the list.
         vm.NewRunCommand.Execute(null);
         await GoToTargets(vm);
         await vm.NextCommand.ExecuteAsync(null);
@@ -163,7 +163,7 @@ public sealed partial class WizardViewModelTests
         Assert.DoesNotContain("Zielbereiche", vm.ProfileSaveNote);
         saved = profiles.Load(FakeOutput, "ZZZ QA Kunde")!;
         Assert.Equal(2, saved.Runs.Count);
-        Assert.Equal(engine.LastRun.RunId, saved.Runs[0].RunId); // jüngster zuerst
+        Assert.Equal(engine.LastRun.RunId, saved.Runs[0].RunId); // most recent first
     }
 
     [Fact]
@@ -174,7 +174,7 @@ public sealed partial class WizardViewModelTests
         vm.ManualTargetsText = "10.0.0.5";
         vm.UseDiscovery = false;
         await GoToTargets(vm);
-        // Schon bekannt (anders geschrieben) und neu: nur das neue kommt dazu, nichts doppelt.
+        // Already known (written differently) and new: only the new one is added, nothing twice.
         vm.AddTargetText = " 10.0.0.5 srv-zzzqa";
         vm.AddTargetCommand.Execute(null);
         Assert.Contains(vm.Targets, t => t.Address == "srv-zzzqa");
@@ -182,7 +182,7 @@ public sealed partial class WizardViewModelTests
         await vm.NextCommand.ExecuteAsync(null);
         Assert.Equal(["10.0.0.5", "srv-zzzqa"], profiles.Load(FakeOutput, "ZZZ QA Kunde")!.ManualTargets);
 
-        // Zweiter Lauf in derselben Sitzung: Das Gerät steht wieder in der Liste und bleibt im Profil.
+        // Second run in the same session: the device is in the list again and stays in the profile.
         vm.NewRunCommand.Execute(null);
         await GoToTargets(vm);
         Assert.Contains(vm.Targets, t => t.Address == "srv-zzzqa");
@@ -195,7 +195,7 @@ public sealed partial class WizardViewModelTests
     {
         var profiles = new FakeProfiles();
         var (vm, engine, _) = CreateWith(profiles);
-        // Linux ohne passendes Profil: automatisch nicht angehakt (kein Zugang), aber nicht vom Techniker abgewählt.
+        // Linux without a matching profile: automatically not ticked (no access), but not deselected by the technician.
         engine.Discover = _ => Task.FromResult<IReadOnlyList<Target>>([WindowsServer("10.0.0.10"), WindowsServer("10.0.0.11"), LinuxServer("10.0.0.20")]);
         await GoToTargets(vm);
         Assert.False(vm.Targets.Single(t => t.Address == "10.0.0.20").Selected);
@@ -204,7 +204,7 @@ public sealed partial class WizardViewModelTests
         await vm.NextCommand.ExecuteAsync(null);
 
         Assert.Equal(["10.0.0.11"], profiles.Load(FakeOutput, "ZZZ QA Kunde")!.Deselected);
-        // Der Lauf selbst bekommt weiter alle nicht gelesenen (für den Vergleich).
+        // The run itself still gets all unread ones (for the comparison).
         Assert.Equal(["10.0.0.11", "10.0.0.20"], engine.LastRun!.Deselected!.Order());
     }
 
@@ -221,7 +221,8 @@ public sealed partial class WizardViewModelTests
         await vm.LoadProfileCommand.ExecuteAsync(null);
         await GoToTargets(vm);
         Assert.True(vm.Targets.Single(t => t.Address == "10.0.0.5").Selected);
-        // Gegenprobe: im Schritt Geräte von Hand ergänzt ebenso ausgewählt; die Abwahl wirkt nur auf gefundene Geräte (siehe oben).
+        // Counter-check: added by hand in the Devices step, also selected; deselection only affects discovered devices (see
+        // above).
         vm.AddTargetText = "10.0.0.6";
         vm.AddTargetCommand.Execute(null);
         Assert.True(vm.Targets.Single(t => t.Address == "10.0.0.6").Selected);
@@ -263,7 +264,7 @@ public sealed partial class WizardViewModelTests
 
         await GoToTargets(vm);
         vm.NewUserName = @"ZZZQA\admin";
-        vm.AddCredential(Secret("geheim")); // bewertet alle Zeilen neu: Die Abwahl bleibt trotzdem
+        vm.AddCredential(Secret("geheim")); // re-evaluates all rows: the deselection stays anyway
 
         var t10 = vm.Targets.Single(t => t.Address == "10.0.0.10");
         var t11 = vm.Targets.Single(t => t.Address == "10.0.0.11");
@@ -275,14 +276,14 @@ public sealed partial class WizardViewModelTests
             Assert.False(t11.Selected);
             Assert.True(t12.IsNew);
             Assert.False(t10.IsNew);
-            // Vorschläge sind in der Zeile gekennzeichnet.
+            // Suggestions are marked in the row.
             Assert.Equal("Plattform aus Profil", t10.ProfileNote);
             Assert.Equal("abgewählt laut Profil", t11.ProfileNote);
             Assert.Equal("neu", t12.ProfileNote);
         }
         else
         {
-            // Gegenprobe ohne geladenes Profil: wie bisher.
+            // Counter-check without a loaded profile: as before.
             Assert.Equal(PlatformOption.Automatic, t10.Platform);
             Assert.True(t11.Selected);
             Assert.False(t12.IsNew);
@@ -310,7 +311,7 @@ public sealed partial class WizardViewModelTests
         await vm.LoadProfileCommand.ExecuteAsync(null);
         await GoToTargets(vm);
         Assert.True(vm.HasSavedCredentials);
-        Assert.Empty(vm.Credentials); // Vorlagen sind keine Profile: ohne Kennwort wird nichts versucht
+        Assert.Empty(vm.Credentials); // Templates are not profiles: without a password nothing is attempted
 
         vm.ApplySavedCredentialCommand.Execute(vm.SavedCredentials[0]);
         Assert.Equal(CredentialKind.SnmpV3, vm.NewKind.Value);
@@ -324,16 +325,16 @@ public sealed partial class WizardViewModelTests
         Assert.Equal(CredentialKind.UserPassword, vm.NewKind.Value);
         Assert.True(vm.NewOnlyMarked);
         Assert.Contains("10.0.0.5", vm.CredentialTemplateNote);
-        // Nicht still an dieselbe Adresse gebunden: Ohne Markierung kein Profil.
+        // Not silently bound to the same address: without a mark no profile.
         Assert.False(vm.AddCredential(Secret("geheim")));
         Assert.Contains("Keine Geräte markiert", vm.Error);
-        // Positivkontrolle: markiert geht es.
+        // Positive control: marked, it works.
         vm.Targets.Single(t => t.Address == "10.0.0.5").IsMarked = true;
         Assert.True(vm.AddCredential(Secret("geheim")));
         Assert.Equal(["10.0.0.5"], vm.Credentials.Single().Profile.RestrictTo!);
     }
 
-    // ---------- Laufliste (echte Ordner) ----------
+    // ---------- Run list (real folders) ----------
 
     private static readonly DateTimeOffset RunA = new(2026, 5, 4, 9, 0, 0, TimeSpan.FromHours(2));
     private static readonly DateTimeOffset RunB = new(2026, 5, 11, 9, 0, 0, TimeSpan.FromHours(2));
@@ -366,19 +367,19 @@ public sealed partial class WizardViewModelTests
         var idB = Guid.NewGuid();
         var dirA = MakeRun(Path.Combine(customerDir, "2026-05-04_090000"), RunA, idA);
         var dirB = MakeRun(Path.Combine(tmp.Path, "Archiv", "2026-05-11_090000"), RunB, idB);
-        // Im Profil steht B noch am alten Ort im Kundenordner.
+        // In the profile, B is still at the old location in the customer folder.
         CustomerProfiles.Update(output, "ZZZ QA Kunde", p => p.Runs = [new RunEntry(idB, RunB, "2026-05-11_090000")]);
         var (vm, _, shell) = CreateWith(new FileCustomerProfiles(), output);
         await vm.LoadProfileCommand.ExecuteAsync(null);
 
-        Assert.Equal(2, vm.ProfileRuns.Count); // A kommt aus dem Kundenordner dazu
+        Assert.Equal(2, vm.ProfileRuns.Count); // A is added from the customer folder
         var b = vm.ProfileRuns.Single(r => r.Entry.RunId == idB);
         Assert.True(b.Missing);
         Assert.True(vm.ProfileRuns.Single(r => r.Entry.RunId == idA).Found);
         await vm.OpenProfileRunCommand.ExecuteAsync(b);
-        Assert.Empty(shell.Opened); // fehlt: nichts öffnen
+        Assert.Empty(shell.Opened); // missing: open nothing
 
-        // Gegenprobe: Ordner eines anderen Laufs wird nicht übernommen.
+        // Counter-check: the folder of another run is not adopted.
         var before = File.ReadAllText(CustomerProfiles.PathIn(customerDir));
         shell.PickedFolder = dirA;
         await vm.CorrectRunPathCommand.ExecuteAsync(b);
@@ -391,7 +392,7 @@ public sealed partial class WizardViewModelTests
         b = vm.ProfileRuns.Single(r => r.Entry.RunId == idB);
         Assert.True(b.Found);
         Assert.Equal(Path.GetFullPath(dirB), CustomerProfiles.Load(output, "ZZZ QA Kunde")!.Runs.Single(r => r.RunId == idB).Path);
-        // Außerhalb des Kundenordners nur nach Rückfrage.
+        // Outside the customer folder only after confirmation.
         shell.ConfirmAnswer = false;
         await vm.OpenProfileRunCommand.ExecuteAsync(b);
         Assert.Empty(shell.Opened);
@@ -414,14 +415,14 @@ public sealed partial class WizardViewModelTests
         await vm.LoadProfileCommand.ExecuteAsync(null);
         Assert.True(vm.ProfileRuns.Single().Missing);
 
-        // Netzwerkfreigabe als Ablageort: abgelehnt, nichts gespeichert.
+        // Network share as storage location: rejected, nothing saved.
         shell.PickedFolder = @"\\192.0.2.10\archiv";
         await vm.AddRunLocationCommand.ExecuteAsync(null);
         Assert.Contains("Netzwerk", vm.ProfileStatus);
         Assert.Empty(vm.RunLocations);
         Assert.Empty(CustomerProfiles.Load(output, "ZZZ QA Kunde")!.RunLocations);
 
-        // Gegenprobe: ohne Ablageort nicht gefunden.
+        // Counter-check: not found without a storage location.
         await vm.SearchMissingRunsCommand.ExecuteAsync(null);
         Assert.Contains("nicht gefunden", vm.ProfileStatus);
         Assert.True(vm.ProfileRuns.Single().Missing);
@@ -485,13 +486,13 @@ public sealed partial class WizardViewModelTests
         Assert.Equal([idA], CustomerProfiles.Load(output, "ZZZ QA Kunde")!.Runs.Select(r => r.RunId));
         Assert.Single(vm.ProfileRuns);
 
-        // Ein Lauf im Kundenordner erschiene ohnehin wieder: nicht entfernen, Ordner unberührt.
+        // A run in the customer folder would reappear anyway: do not remove, folder untouched.
         await vm.RemoveProfileRunCommand.ExecuteAsync(vm.ProfileRuns.Single());
         Assert.Contains("Kundenordner", vm.ProfileStatus);
         Assert.Single(CustomerProfiles.Load(output, "ZZZ QA Kunde")!.Runs);
         Assert.True(File.Exists(Path.Combine(dirA, "run.json")));
 
-        // Ohne Rohdaten (z. B. beim Speichern abgebrochen) käme der Lauf nicht wieder: entfernbar.
+        // Without raw data (e.g. canceled while saving) the run would not come back: removable.
         Directory.Delete(Path.Combine(dirA, "raw"), recursive: true);
         await vm.LoadProfileCommand.ExecuteAsync(null);
         await vm.RemoveProfileRunCommand.ExecuteAsync(vm.ProfileRuns.Single());

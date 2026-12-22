@@ -5,9 +5,9 @@ using ItDoku.Core.Model;
 namespace ItDoku.Collectors.Proxmox;
 
 /// <summary>
-/// Proxmox VE über die REST-API (HTTPS 8006), nur GET, angemeldet nur mit einem API-Token (so entschieden: kein
-/// Kennwort über die Leitung, keine Fehlversuche gegen root/PAM). Ein Cluster wird einmal gelesen; die übrigen
-/// Knoten gelten als „anderweitig dokumentiert“. Feste Ziele (--target) haben keine Erkennung und bekommen kein Token.
+/// Proxmox VE via the REST API (HTTPS 8006), GET only, signed in only with an API token (decided this way: no password over the
+/// wire, no failed attempts against root/PAM). A cluster is read once; the other nodes count as "documented elsewhere". Fixed
+/// targets (--target) have no detection and get no token.
 /// </summary>
 public sealed class ProxmoxCollector : ICollector
 {
@@ -17,38 +17,39 @@ public sealed class ProxmoxCollector : ICollector
     public CredentialPurpose Purpose => CredentialPurpose.Virtualization;
     public IReadOnlySet<CredentialKind> CredentialKinds { get; } = new HashSet<CredentialKind> { CredentialKind.ApiToken };
 
-    /// <summary>Nur wo die Erkennung ohne Anmeldung den Proxmox-Dienst gesehen hat: Sonst ginge das Token an einen fremden Dienst.</summary>
+    /// <summary>Only where detection without logon has seen the Proxmox service: otherwise the token would go to a foreign
+    /// service.</summary>
     public bool AppliesTo(Target target) => target.Fingerprints.ContainsKey(ProxmoxFingerprints.Server);
 
-    // Kein SkipReason: Welche Knoten zu einem Cluster gehören, sagt erst die Anmeldung, und das wäre eine Angabe des Servers.
-    // Ein fremdes Gerät könnte sich sonst als Cluster ausgeben und echte Knoten von der Dokumentation ausschließen. Jeder
-    // Knoten fragt daher selbst nach (zwei Anfragen) und gilt nur als „anderweitig dokumentiert“, wenn er denselben Cluster meldet.
+    // No SkipReason: which nodes belong to a cluster is only known after logon, and that would be information supplied by the
+    // server. A foreign device could otherwise pose as a cluster and exclude real nodes from the documentation. Each node
+    // therefore asks itself (two requests) and counts as "documented elsewhere" only if it reports the same cluster.
 
     public async Task CollectAsync(CollectContext ctx, CancellationToken ct)
     {
         var token = ctx.Credential is { Kind: CredentialKind.ApiToken } c
             ? c
-            : throw new InvalidOperationException("Proxmox braucht ein API-Token.");
-        // Die Adresse aus der Erkennung, nicht der Rückwärtsname: Dort wurde Proxmox gesehen.
+            : throw new InvalidOperationException(Tr("Proxmox needs an API token."));
+        // The address from detection, not the reverse DNS name: that is where Proxmox was seen.
         await ProxmoxReader.ReadAsync(ctx, token, ProxmoxReader.BaseUri(ctx.Target.Address), ct).ConfigureAwait(false);
     }
 }
 
-/// <summary>Merkmale, die die Erkennung ohne Anmeldung übernimmt.</summary>
+/// <summary>Fingerprints that detection takes without logon.</summary>
 public static class ProxmoxFingerprints
 {
     public const int Port = 8006;
-    /// <summary>Server-Header der API (z. B. „pve-api-daemon/3.0“).</summary>
+    /// <summary>Server header of the API (e.g. "pve-api-daemon/3.0").</summary>
     public const string Server = "proxmox.server";
 
     /// <summary>
-    /// Server-Header der Proxmox-API. Den sendet auch das Mail Gateway auf 8006 (gleiche Grundlage), daher zusätzlich
-    /// <see cref="HasPveRealm"/>; der Backup Server sendet keinen.
+    /// Server header of the Proxmox API. The Mail Gateway on 8006 sends it too (same base), hence additionally <see
+    /// cref="HasPveRealm"/>; the Backup Server sends none.
     /// </summary>
     public static bool IsProxmoxVe(string? server) =>
         server is { Length: <= 200 } && server.Trim().StartsWith("pve-api-daemon", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Die Liste der Anmeldebereiche enthält den fest eingebauten Bereich vom Typ „pve“ (nur Proxmox VE).</summary>
+    /// <summary>The list of realms contains the built-in realm of type "pve" (Proxmox VE only).</summary>
     public static bool HasPveRealm(string? body)
     {
         if (string.IsNullOrEmpty(body)) return false;
@@ -63,7 +64,7 @@ public static class ProxmoxFingerprints
         }
         catch (System.Text.Json.JsonException)
         {
-            // Auch eine abgeschnittene Antwort (mehr als 64 KiB) ist keine Proxmox-Bereichsliste.
+            // A truncated response (more than 64 KiB) is not a Proxmox realm list either.
             return false;
         }
     }

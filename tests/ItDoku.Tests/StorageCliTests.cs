@@ -12,7 +12,8 @@ using static ItDoku.Tests.StorageCliFixtures;
 
 namespace ItDoku.Tests;
 
-/// <summary>Speichersysteme per SSH-CLI: Auswertung je Plattform, Erkennung, Liste, Zuordnung der Profile und Dokument.</summary>
+/// <summary>Storage systems via SSH CLI: parsing per platform, detection, list, assignment of the profiles and
+/// document.</summary>
 public sealed class StorageCliTests
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 29, 10, 0, 0, TimeSpan.FromHours(1));
@@ -46,13 +47,13 @@ public sealed class StorageCliTests
 
     private static string[] Problems(JsonObject d) => d["problems"]!.AsArray().Select(p => p!.GetValue<string>()).ToArray();
 
-    // ---------- Auswertung ----------
+    // ---------- Parsing ----------
 
     [Fact]
     public void A_huge_line_does_not_stop_the_parser()
     {
-        // Eine riesige Zeile (Gerät ohne Zeilenumbrüche, hier mit vielen Doppel-Leerzeichen für das Feldmuster) stört die
-        // Auswertung nicht: Die übrigen Felder werden gelesen, nichts läuft in ein Zeitlimit.
+        // A huge line (device without line breaks, here with many double spaces for the field pattern) does not disturb
+        // parsing: the other fields are read, nothing runs into a timeout.
         var outputs = new Dictionary<string, string>(MsaOutputs);
         outputs["system"] = "System Name: " + string.Concat(Enumerable.Repeat("x  ", 300_000)) + "\n" + outputs["system"];
         var d = Parse(StoragePlatforms.HpeMsa, outputs);
@@ -66,7 +67,7 @@ public sealed class StorageCliTests
     {
         var row = new StorageCliParser.TableRow([("Pool Name", "zzzqa-pool"), ("Name", "zzzqa-vol"), ("Size (MiB)", "2048")]);
         Assert.Equal("zzzqa-vol", row.Get("Name"));
-        // Gegenproben: ohne genaue Spalte gilt die erste, die den Text enthält; die Einheit kommt aus der Überschrift.
+        // Counter-checks: without an exact column the first one containing the text applies; the unit comes from the heading.
         Assert.Equal("zzzqa-pool", row.Get("Pool"));
         Assert.Equal("2048 MiB", row.Sized("Size"));
     }
@@ -87,21 +88,21 @@ public sealed class StorageCliTests
         Assert.Equal(["1798.6GB"], Column(d, "pools", "size"));
         Assert.Equal(["798.6GB"], Column(d, "pools", "free"));
         Assert.Equal(["RAID5"], Column(d, "groups", "raid"));
-        // „Health“ ist nicht „Health Reason“ und nicht „Health Recommendation“ (eigene Spalten mit gefüllten Werten).
+        // "Health" is not "Health Reason" and not "Health Recommendation" (own columns with filled values).
         Assert.Equal(["Degraded"], Column(d, "groups", "status"));
         Assert.Equal(["OK", "OK"], Column(d, "volumes", "status"));
         Assert.Equal(["ZZZQA-Vol01", "ZZZQA-Vol02"], Column(d, "volumes", "name"));
         Assert.Equal(["600.0GB", "400.0GB"], Column(d, "volumes", "size"));
-        // Ein nur entdeckter Initiator ohne Namen fehlt nicht, er heißt nach seiner Kennung.
+        // An initiator that is only discovered and has no name is not missing; it is named after its identifier.
         Assert.Equal(["zzzqa-esx01-p1", "zzzqa-esx02-p1", "500605b000000003"], Column(d, "hosts", "name"));
         Assert.Equal(["500605b000000001", "500605b000000002", "500605b000000003"], Column(d, "hosts", "ids"));
-        // Die Fußzeile „Info: …“ ist kein Laufwerk.
+        // The footer line "Info: …" is not a drive.
         Assert.DoesNotContain("Info:", Column(d, "disks", "location"));
         Assert.Equal(["ZZZQA-Vol01", "ZZZQA-Vol02"], Column(d, "mappings", "volume"));
         Assert.Equal(["zzzqa-esx01-p1", "zzzqa-esx02-p1"], Column(d, "mappings", "host"));
         Assert.Equal(["1", "2"], Column(d, "mappings", "lun"));
         Assert.Equal(["read-write", "read-only"], Column(d, "mappings", "access"));
-        // Nur Warnungen und Fehler, keine Informationen.
+        // Only warnings and errors, no information.
         Assert.Equal(["WARNING", "ERROR"], Column(d, "events", "severity"));
 
         var problems = Problems(d);
@@ -109,10 +110,10 @@ public sealed class StorageCliTests
         Assert.Contains(problems, p => p.StartsWith("1 Laufwerk", StringComparison.Ordinal) && p.Contains("1.3", StringComparison.Ordinal));
         Assert.Contains(problems, p => p.Contains("RAID-/Disk-Gruppe", StringComparison.Ordinal));
         Assert.Contains(problems, p => p.StartsWith("2 Warnungen", StringComparison.Ordinal));
-        // Gegenprobe: Controller, Pools und Volumes sind in Ordnung und tauchen nicht auf.
+        // Counter-check: controllers, pools and volumes are fine and do not appear.
         Assert.DoesNotContain(problems, p => p.Contains("Controller", StringComparison.Ordinal) || p.Contains("Volume", StringComparison.Ordinal)
                                              || p.Contains("Pool(s)", StringComparison.Ordinal));
-        // Die Statuszeile der CLI ist keine Ausgabe.
+        // The CLI's status line is not output.
         Assert.DoesNotContain("Success", d.ToJsonString(), StringComparison.Ordinal);
     }
 
@@ -124,7 +125,7 @@ public sealed class StorageCliTests
         Assert.Equal(("zzzqa-nimble01", "AF40", "AF-ZZZQA0001", "6.1.2.100-1009998-opt"), (S(sys, "name"), S(sys, "model"), S(sys, "serial"), S(sys, "firmware")));
         Assert.Equal(["A", "B"], Column(d, "controllers", "name"));
         Assert.Equal(["active", "standby"], Column(d, "controllers", "status"));
-        // Zweizeilige Überschrift („Disk / Size(GB)“) und rechtsbündige Zahlen.
+        // Two-line heading ("Disk / Size(GB)") and right-aligned numbers.
         Assert.Equal(["1920.38 GB", "1920.38 GB", "1920.38 GB"], Column(d, "disks", "size"));
         Assert.Equal(["in use", "in use", "failed"], Column(d, "disks", "status"));
         Assert.Equal(["ZZZQASSD0001", "ZZZQASSD0002", "ZZZQASSD0003"], Column(d, "disks", "serial"));
@@ -135,14 +136,14 @@ public sealed class StorageCliTests
         Assert.Equal(["online", "offline"], Column(d, "volumes", "status"));
         Assert.Equal(["default", "default"], Column(d, "volumes", "pool"));
         Assert.Equal(["zzzqa-esx01", "zzzqa-esx02"], Column(d, "hosts", "name"));
-        // Replikation: Partner und nur die Volume-Sammlung mit Partner.
+        // Replication: partner and only the volume collection with a partner.
         Assert.Equal(["zzzqa-dr01", "zzzqa-vc1"], Column(d, "replication", "name"));
         Assert.Equal(["198.51.100.60", "zzzqa-dr01"], Column(d, "replication", "partner"));
 
         var problems = Problems(d);
         Assert.Contains(problems, p => p.StartsWith("1 Laufwerk", StringComparison.Ordinal) && p.Contains("3 (failed)", StringComparison.Ordinal));
         Assert.Contains(problems, p => p.StartsWith("1 Volume", StringComparison.Ordinal) && p.Contains("zzzqa-old", StringComparison.Ordinal));
-        // Gegenprobe: „standby“, „in use“ und „connected“ sind keine Probleme.
+        // Counter-check: "standby", "in use" and "connected" are not problems.
         Assert.DoesNotContain(problems, p => p.Contains("Controller", StringComparison.Ordinal) || p.Contains("Replikation", StringComparison.Ordinal));
     }
 
@@ -161,7 +162,7 @@ public sealed class StorageCliTests
         Assert.Equal(["1048576 MB", "524288 MB"], Column(d, "volumes", "size"));
         Assert.Equal(["TPP01"], Column(d, "pools", "name"));
         Assert.Equal(["ZZZQA-VOL01", "ZZZQA-VOL02"], Column(d, "volumes", "name"));
-        // Zweite „Name“-Spalte ist der Pool, nicht das Volume.
+        // Second "Name" column is the pool, not the volume.
         Assert.Equal(["TPP01", "TPP01"], Column(d, "volumes", "pool"));
         Assert.Equal(["Available", "Not Ready"], Column(d, "volumes", "status"));
         Assert.Equal(["PG_ZZZQA"], Column(d, "mappings", "ports"));
@@ -200,7 +201,7 @@ public sealed class StorageCliTests
         var rows = StorageCliParser.DashTable("Name  Wert\n----  ----\nzzzqa 1\nzzzqb 2\n\nnachher  9").ToList();
         Assert.Equal(["zzzqa", "zzzqb"], rows.Select(r => r.Get("Name")));
         Assert.Equal(["1", "2"], rows.Select(r => r.Get("Wert")));
-        // Gegenprobe: eine durchgehende Strichzeile (MSA-Stil) ist keine Spaltenvorgabe.
+        // Counter-check: a continuous dash line (MSA style) does not define columns.
         Assert.Empty(StorageCliParser.DashTable("Name Wert\n----------\nzzzqa 1"));
     }
 
@@ -214,7 +215,7 @@ public sealed class StorageCliTests
     [InlineData("Name   Status\n----   ------\nzzzqa  Error: disk missing", false)]
     public void Rejected_outputs(string output, bool rejected) => Assert.Equal(rejected, StorageCliCollector.IsRejected(output));
 
-    // ---------- Befehle ----------
+    // ---------- Commands ----------
 
     [Fact]
     public void Every_platform_command_is_a_fixed_read_command_that_passes_the_policy()
@@ -228,14 +229,14 @@ public sealed class StorageCliTests
                 Assert.Equal(c, SshCommandPolicy.Validate(c, allowed));
             }
             Assert.Equal(p.Access == StorageAccess.Shell, p.PromptRegex is not null);
-            // Gegenproben: Einstellungen (auch für die Sitzung), Löschen, Abwandlungen und Verkettung gehen nicht durch.
+            // Counter-checks: settings (also for the session), deletion, variations and chaining do not get through.
             foreach (var bad in new[] { "set cli-parameters pager disabled", "delete volumes zzzqa", "vol --delete zzzqa", "group --edit --name x",
                          "show disks; restart sc a", "show disks && reboot", "show disks extra", "clearlog", "shutdown" })
                 Assert.Throws<ReadOnlyViolationException>(() => SshCommandPolicy.Validate(bad, allowed));
         }
     }
 
-    // ---------- Erkennung ----------
+    // ---------- Detection ----------
 
     [Theory]
     [InlineData("1.3.6.1.4.1.11.2.51", "HPE MSA 2060 SAS", StoragePlatforms.HpeMsa)]
@@ -246,7 +247,7 @@ public sealed class StorageCliTests
     [InlineData("1.3.6.1.4.1.8072.3.2.10", "HPE Alletra 6010", StoragePlatforms.Nimble)]
     [InlineData("1.3.6.1.4.1.211.1.21.1.150", "ETERNUS DX100 S5", StoragePlatforms.Eternus)]
     [InlineData("1.3.6.1.4.1.211.1.21.1.153", "FUJITSU ETERNUS AF250 S3", StoragePlatforms.Eternus)]
-    // Gegenproben: Switches, Linux, andere Fujitsu-Geräte, ein Server-Name mit „ME4“ als Teil.
+    // Counter-checks: switches, Linux, other Fujitsu devices, a server name with "ME4" as a part.
     [InlineData("1.3.6.1.4.1.9.1.2494", "Cisco IOS Software, Catalyst L3 Switch Software", null)]
     [InlineData("1.3.6.1.4.1.8072.3.2.10", "Linux zzzqa-web01 5.15.0", null)]
     [InlineData("1.3.6.1.4.1.211.1.21.1.9", "Fujitsu PRIMERGY iRMC", null)]
@@ -276,7 +277,7 @@ public sealed class StorageCliTests
         Assert.Equal((StoragePlatforms.Nimble, "SNMP"), Pick(target));
         target.Fingerprints[StoragePlatforms.ListedFingerprint] = StoragePlatforms.Eternus;
         Assert.Equal((StoragePlatforms.Eternus, "eingetragen"), Pick(target));
-        // Gegenproben: andere Adresse (auch mit gleichem Anfang), und ein Banner allein reicht nie.
+        // Counter-checks: different address (also with the same beginning), and a banner alone is never enough.
         Assert.Null(StoragePlatforms.Detect(SshTarget("192.0.2.5"), shared.Published(StoragePlatforms.SnmpPublishedKey)));
         Assert.Null(StoragePlatforms.Detect(SshTarget("192.0.2.500"), shared.Published(StoragePlatforms.SnmpPublishedKey)));
         Assert.Null(StoragePlatforms.Detect(SshTarget("192.0.2.51", "SSH-2.0-OpenSSH_7.4 Nimble"), shared.Published(StoragePlatforms.SnmpPublishedKey)));
@@ -297,17 +298,17 @@ public sealed class StorageCliTests
         var server = SshTarget("192.0.2.70");
 
         Assert.Equal("snmp", storage.RunsAfter);
-        // Nimble (OpenSSH-Banner wie ein Linux-Server): nur die Speicher-CLI.
+        // Nimble (OpenSSH banner like a Linux server): the storage CLI only.
         Assert.Contains("Speichersystem", linux.SkipReason(nimble, shared), StringComparison.Ordinal);
         Assert.Contains("Speichersystem", net.SkipReason(nimble, shared), StringComparison.Ordinal);
         Assert.Null(storage.SkipReason(nimble, shared));
-        // Switch: nur die Netzwerk-CLI.
+        // Switch: the network CLI only.
         Assert.NotNull(storage.SkipReason(cx, shared));
         Assert.Null(net.SkipReason(cx, shared));
-        // Gegenprobe: der Linux-Server bleibt Linux.
+        // Counter-check: the Linux server remains Linux.
         Assert.Null(linux.SkipReason(server, shared));
         Assert.NotNull(storage.SkipReason(server, shared));
-        // Ausdrücklich als Netzwerkgerät eingetragen schlägt die SNMP-Kennung als Speicher (und umgekehrt).
+        // Explicitly entered as a network device beats the SNMP identifier as storage (and vice versa).
         var listedNet = DeviceList.Apply([nimble], [new NetworkDeviceEntry("192.0.2.60", NetPlatforms.ArubaCx)])[0];
         Assert.Null(net.SkipReason(listedNet, shared));
         Assert.Equal("als Netzwerkgerät eingetragen", storage.SkipReason(listedNet, shared));
@@ -321,25 +322,25 @@ public sealed class StorageCliTests
     [Fact]
     public void Storage_with_redfish_is_no_bmc_when_listed_and_still_reaches_the_storage_cli()
     {
-        // Die Suche stuft ein System mit Redfish als BMC ein (z. B. PowerVault ME5).
+        // Discovery classifies a system with Redfish as a BMC (e.g. PowerVault ME5).
         var me5 = SshTarget("192.0.2.55");
         me5.Fingerprints["redfish.version"] = "1.11.0";
         me5.Kind = TargetKind.Bmc;
         var redfish = new ItDoku.Collectors.Redfish.RedfishCollector();
-        Assert.True(redfish.AppliesTo(me5)); // Gegenprobe: ohne Eintrag bleibt es ein BMC
+        Assert.True(redfish.AppliesTo(me5)); // Counter-check: without an entry it remains a BMC
         var listed = DeviceList.Apply([me5], [new NetworkDeviceEntry("192.0.2.55", StoragePlatforms.DellMe)])[0];
         Assert.False(redfish.AppliesTo(listed));
-        // Per SNMP erkannt, aber als BMC eingestuft: die Speicher-CLI gilt trotzdem.
+        // Detected via SNMP but classified as a BMC: the storage CLI applies anyway.
         var shared = new RunShared();
         shared.Publish(StoragePlatforms.SnmpPublishedKey, "192.0.2.55|" + StoragePlatforms.DellMe, "snmp");
         ICollector storage = new StorageCliCollector();
         Assert.True(storage.AppliesTo(me5));
         Assert.Null(storage.SkipReason(me5, shared));
-        // Gegenprobe: ein echtes BMC ohne Speicher-Erkennung wird nicht angefragt.
+        // Counter-check: a real BMC without storage detection is not queried.
         Assert.NotNull(storage.SkipReason(me5, new RunShared()));
     }
 
-    // ---------- Profile und Liste ----------
+    // ---------- Profiles and list ----------
 
     private static CredentialProfile Profile(CredentialPurpose purpose) => new()
     {
@@ -356,16 +357,16 @@ public sealed class StorageCliTests
         var jobs = CollectorCatalog.Plan(target, users);
 
         Assert.Equal([storageProfile], Assert.Single(jobs, j => j.Collector.Name == "storagecli").Credentials);
-        // Seit Etappe 5c auch an die Speicher-API (nur eingetragene ONTAP-Systeme): bewusst geändert. Am MSA kein Auftrag dafür.
+        // Since stage 5c also to the storage API (only entered ONTAP systems): deliberately changed. No job for it on the MSA.
         Assert.Equal(["storagecli", "storageapi"], CollectorCatalog.All.Where(c => CollectorCatalog.Fits(c, storageProfile)).Select(c => c.Name));
         Assert.DoesNotContain(jobs, j => j.Collector.Name == "storageapi");
         foreach (var other in users.Where(u => u.Purpose != CredentialPurpose.Storage))
             Assert.False(CollectorCatalog.Fits(new StorageCliCollector(), other), other.Name);
         Assert.True(new StorageCliCollector().StopAfterRejection);
-        Assert.Equal(CredentialPurpose.Storage, CredentialPurposes.Parse("speicher"));
+        Assert.Equal(CredentialPurpose.Storage, CredentialPurposes.Parse("storage"));
         Assert.Equal(CredentialPurpose.Storage, CredentialPurposes.Parse(" Storage "));
         Assert.Null(CredentialPurposes.Parse("speichersystem"));
-        // Seit Etappe 5c auch für die API (NetApp ONTAP): bewusst geänderter Text.
+        // Since stage 5c also for the API (NetApp ONTAP): deliberately changed text.
         Assert.Equal("Nur Speichersysteme (SSH, API)", CredentialPurposes.Label(CredentialPurpose.Storage));
     }
 
@@ -379,7 +380,7 @@ public sealed class StorageCliTests
             CredentialProfile Key(CredentialPurpose p) => new() { Name = "ZZZ QA Key " + p, Kind = CredentialKind.SshKey, UserName = "zzzqa", Purpose = p, KeyFile = key };
             Assert.Null(CollectorCatalog.ProfileProblem(Key(CredentialPurpose.Storage)));
             Assert.Equal(["storagecli"], CollectorCatalog.All.Where(c => CollectorCatalog.Fits(c, Key(CredentialPurpose.Storage))).Select(c => c.Name));
-            Assert.NotNull(CollectorCatalog.ProfileProblem(Key(CredentialPurpose.All))); // Gegenprobe
+            Assert.NotNull(CollectorCatalog.ProfileProblem(Key(CredentialPurpose.All))); // Counter-check
         }
         finally
         {
@@ -399,9 +400,9 @@ public sealed class StorageCliTests
         var cx = targets.Single(t => t.Address == "192.0.2.21");
         Assert.Equal(TargetKind.NetworkDevice, cx.Kind);
         Assert.Null(cx.Fingerprint(StoragePlatforms.ListedFingerprint));
-        Assert.Null(targets.Single(t => t.Address == "192.0.2.70").Fingerprint(StoragePlatforms.ListedFingerprint)); // Gegenprobe
+        Assert.Null(targets.Single(t => t.Address == "192.0.2.70").Fingerprint(StoragePlatforms.ListedFingerprint)); // Counter-check
 
-        // Ein Ziel, das schon als Netzwerkgerät eingetragen ist, behält nicht beide Plattformen.
+        // A target already entered as a network device does not keep both platforms.
         var both = DeviceList.Apply(DeviceList.Apply([], [new NetworkDeviceEntry("192.0.2.80", NetPlatforms.ArubaCx)]),
             [new NetworkDeviceEntry("192.0.2.80", StoragePlatforms.Eternus)]).Single();
         Assert.Null(both.Fingerprint(NetPlatforms.ListedFingerprint));
@@ -411,7 +412,7 @@ public sealed class StorageCliTests
         Assert.Contains("hpe-msa", DeviceList.EntryProblem("192.0.2.50", "netapp"), StringComparison.Ordinal);
     }
 
-    // ---------- Dokument ----------
+    // ---------- Document ----------
 
     internal static CollectorOutput Output(string target, JsonObject data) => new()
     {
@@ -439,10 +440,10 @@ public sealed class StorageCliTests
         var text = string.Join("\n", Texts(chapter));
         Assert.Contains("Vom System gemeldet", text, StringComparison.Ordinal);
         Assert.Contains("ZZZQADISK0003", text, StringComparison.Ordinal);
-        Assert.Contains("Speichersysteme-Ausgaben/ZZZ-QA-MSA01_192.0.2.50.txt", text, StringComparison.Ordinal);
+        Assert.Contains("Storage-Outputs/ZZZ-QA-MSA01_192.0.2.50.txt", text, StringComparison.Ordinal);
         Assert.Equal("ZZZ-QA-MSA01_192.0.2.50.txt", DocumentBuilder.StorageOutputFileName(o));
 
-        // Gegenproben: ohne Probleme kein Hinweis; ohne Ausgabe kein Kapitel; ein abgedecktes System erscheint nicht doppelt.
+        // Counter-checks: no note without problems; no chapter without output; a covered system does not appear twice.
         var healthy = MsaData();
         healthy["problems"] = new JsonArray();
         Assert.DoesNotContain("Vom System gemeldet", string.Join("\n", Texts(DocumentBuilder.Build("ZZZ QA", [Output("192.0.2.50", healthy)], Now).Sections
@@ -481,7 +482,7 @@ public sealed class StorageCliTests
             var content = File.ReadAllText(Path.Combine(folder, "ZZZ-QA-MSA01_192.0.2.50.txt"));
             Assert.Contains("### show system", content, StringComparison.Ordinal);
             Assert.Contains("Midplane Serial Number: ZZZQA00MSA0001", content, StringComparison.Ordinal);
-            // Gegenprobe: ohne Rohausgaben keine (leere) Datei.
+            // Counter-check: without raw outputs no (empty) file.
             Assert.Equal(["ZZZ-QA-MSA01_192.0.2.50.txt"], Directory.GetFiles(folder).Select(Path.GetFileName));
         }
         finally

@@ -15,10 +15,10 @@ using ItDoku.Transports.Http;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Sophos Firewall (SFOS) über die XML-API gegen einen Test-HTTPS-Server mit anonymisierten Antworten: Abbildung ins
-/// gemeinsame Modell, Hinweise, keine Geheimnisse und keine Daten gewöhnlicher Benutzer in Rohdaten und Dokument, nur
-/// freigegebene Anfragen. Nicht lokal testbar: eine echte Firewall (Antworten anderer SFOS-Versionen, Rechte eines
-/// Administrationsprofils nur mit Leserechten, Reihenfolge der Regeln, Regelgruppen).
+/// Sophos Firewall (SFOS) via the XML API against a test HTTPS server with anonymized responses: mapping into the common model,
+/// notes, no secrets and no data of ordinary users in raw data and document, only approved requests. Not testable locally: a
+/// real firewall (responses of other SFOS versions, permissions of an administration profile with read permissions only, order
+/// of the rules, rule groups).
 /// </summary>
 public sealed partial class SophosTests
 {
@@ -31,11 +31,11 @@ public sealed partial class SophosTests
         Name = "ZZZ QA Sophos", Kind = CredentialKind.UserPassword, UserName = User, Secret = CredentialProfile.ToSecure(Password), Purpose = CredentialPurpose.Firewall,
     };
 
-    /// <summary>Antwortet je Entity aus reqxml; unbekannte Entities wie Sophos mit einem Fehler.</summary>
+    /// <summary>Answers per entity from reqxml; unknown entities with an error like Sophos.</summary>
     private sealed class Fake(Dictionary<string, string> responses)
     {
         public ConcurrentQueue<string> Requests { get; } = new();
-        /// <summary>Entity → ganze Antwort (z. B. ein Rechtefehler oder eine abgelehnte Anmeldung).</summary>
+        /// <summary>Entity → whole response (e.g. a permission error or a rejected logon).</summary>
         public Dictionary<string, string> Raw { get; } = new(StringComparer.Ordinal);
 
         public static string ReqXml(string request) => RequestXml().Match(request).Value;
@@ -95,11 +95,11 @@ public sealed partial class SophosTests
         var d = output.Data["firewall"]!;
         Assert.Equal("sophos", Str(d, "platform"));
         Assert.Equal("ZZZQA-XGS1", Str(d["system"], "hostname"));
-        // Modell, Seriennummer und Firmware liefert keine freigegebene Entity.
+        // No approved entity delivers model, serial number and firmware.
         Assert.Null(d["system"]!["model"]);
         Assert.Null(d["system"]!["version"]);
 
-        // Schnittstellen: Adresse mit Präfix, PPPoE ohne Zugangsdaten, Zone als Rolle, Dienste der Zone als Verwaltung.
+        // Interfaces: address with prefix, PPPoE without credentials, zone as role, the zone's services as management.
         var port1 = Named(d, "interfaces", "Port1");
         Assert.Equal(("192.0.2.1/24", "Zone LAN", "HTTPS,SSH,Ping,DNS,Benutzerportal"), (Str(port1, "address"), Str(port1, "role"), J(port1["access"])));
         Assert.Null(port1["wanAccess"]);
@@ -114,7 +114,7 @@ public sealed partial class SophosTests
         Assert.Equal("Port1,lag1,Port1.10", J(Named(d, "zones", "LAN")["interfaces"]));
         Assert.Equal("Port2,Port2.20", J(Named(d, "zones", "WAN")["interfaces"]));
 
-        // Regeln in Reihenfolge; leere Listen heißen „any“, Ausnahmen „außer“.
+        // Rules in order; empty lists mean "any", exclusions "except".
         var rules = d["rules"]!.AsArray().OfType<JsonObject>().ToList();
         Assert.Equal(["ZZZQA Alles", "ZZZQA Web", "ZZZQA Alt", "ZZZQA Ausnahme", "ZZZQA Benutzer", "ZZZQA Ablehnen", "ZZZQA WAF"], rules.Select(r => Str(r, "name")));
         Assert.Equal(("allow", "LAN", "WAN", "any", "any", "any", "true"), (Str(rules[0], "action"), J(rules[0]["from"]), J(rules[0]["to"]), J(rules[0]["source"]), J(rules[0]["destination"]), J(rules[0]["service"]), Str(rules[0], "log")));
@@ -128,7 +128,7 @@ public sealed partial class SophosTests
         Assert.Equal(Enumerable.Range(1, 7), rules.Select(r => r["position"]!.GetValue<int>()));
         Assert.False(d["hitCounts"]!.GetValue<bool>());
 
-        // Objekte.
+        // Objects.
         Assert.Equal(("Netz", "192.0.2.0/24", "ZZZQA internes Netz"), (Str(Named(d, "addresses", "ZZZQA Netz LAN"), "type"), Str(Named(d, "addresses", "ZZZQA Netz LAN"), "value"), Str(Named(d, "addresses", "ZZZQA Netz LAN"), "comment")));
         Assert.Equal("192.0.2.100 – 192.0.2.199", Str(Named(d, "addresses", "ZZZQA Bereich"), "value"));
         Assert.Equal(("Gruppe", "ZZZQA Server, ZZZQA Bereich"), (Str(Named(d, "addresses", "ZZZQA Gruppe"), "type"), Str(Named(d, "addresses", "ZZZQA Gruppe"), "value")));
@@ -147,7 +147,7 @@ public sealed partial class SophosTests
             (Str(web, "type"), Str(web, "interface"), Str(web, "original"), Str(web, "translated"), Str(web, "comment")));
         Assert.Equal("Ziel ZZZQA Server (ZZZQA Web8443)", Str(Named(d, "nat", "ZZZQA Port"), "translated"));
 
-        // VPN ohne Schlüssel.
+        // VPN without keys.
         var branch = Named(d, "vpn", "ZZZQA-Filiale");
         Assert.Equal(("IPsec (Standort)", "203.0.113.50", "Port2", "PSK", "IKEv2", "ZZZQA Netz LAN ↔ ZZZQA Netz Filiale", "aktiv"),
             (Str(branch, "type"), Str(branch, "remote"), Str(branch, "interface"), Str(branch, "auth"), Str(branch, "proposal"), J(branch["networks"]), Str(branch, "status")));
@@ -155,7 +155,7 @@ public sealed partial class SophosTests
         Assert.Equal(("IPsec (Fernzugriff)", "Zertifikat", "deaktiviert"), (Str(mobile, "type"), Str(mobile, "auth"), Str(mobile, "status")));
         Assert.Equal("SSL-VPN-Richtlinien: ZZZQA Mitarbeiter", Str(d["settings"], "remoteAccess"));
 
-        // Routen und Dienste: IPv6 auf DHCP ohne Server ergibt keinen DNS-Eintrag.
+        // Routes and services: IPv6 on DHCP without a server yields no DNS entry.
         var route = Assert.Single(d["routes"]!.AsArray());
         Assert.Equal(("198.51.100.0/24", "192.0.2.254", "Port1", "1"), (Str(route, "destination"), Str(route, "gateway"), Str(route, "interface"), Str(route, "distance")));
         Assert.Equal("192.0.2.53,192.0.2.54", J(d["settings"]!["dns"]));
@@ -163,7 +163,7 @@ public sealed partial class SophosTests
         Assert.Equal("192.0.2.70:514", J(d["settings"]!["syslog"]));
         Assert.True(d["settings"]!["snmpV2c"]!.GetValue<bool>());
 
-        // Nur Administratoren, nur Anmeldename und Profil.
+        // Administrators only, logon name and profile only.
         var admins = d["admins"]!.AsArray().OfType<JsonObject>().ToList();
         Assert.Equal(["admin", "zzzqa-lesend"], admins.Select(a => Str(a, "name")));
         Assert.Equal(("Administrator", "false"), (Str(admins[0], "profile"), Str(admins[0], "restricted")));
@@ -183,8 +183,8 @@ public sealed partial class SophosTests
         Assert.Contains("SNMPv1/v2c-Community konfiguriert (unverschlüsselt).", findings);
         Assert.Contains("Verwaltung über WAN-Schnittstelle Port2 erlaubt (HTTPS).", findings);
         Assert.Contains("Verwaltung über WAN-Schnittstelle Port2.20 erlaubt (HTTPS).", findings);
-        // Gegenproben: Regel mit Ausnahme, Regel nur für Benutzer, ablehnende Regel und WAF-Regel ohne Aktion sind kein
-        // „jeder Verkehr“; Ping zählt nicht als Verwaltung; NTP und Syslog gesetzt; keine Trefferzähler.
+        // Counter-checks: a rule with exclusion, a rule only for users, a deny rule and a WAF rule without action are not "all
+        // traffic"; ping does not count as management; NTP and syslog set; no hit counters.
         Assert.Single(findings, f => f.Contains("erlaubt jeden Verkehr", StringComparison.Ordinal));
         Assert.DoesNotContain(findings, f => f.Contains("Ping", StringComparison.Ordinal) || f.Contains("Treffer", StringComparison.Ordinal));
         Assert.Equal(6, findings.Length);
@@ -194,7 +194,7 @@ public sealed partial class SophosTests
     public async Task Sophos_secrets_and_user_data_never_reach_raw_data_or_document()
     {
         var responses = SophosFixtures.Responses();
-        // Gegenprobe zu den Testdaten: Jedes Geheimnis und jede persönliche Angabe steht wirklich in den Antworten.
+        // Counter-check for the test data: every secret and every personal detail really is in the responses.
         foreach (var value in SophosFixtures.Secrets.Concat(SophosFixtures.PersonalData))
             Assert.Contains(responses.Values, v => v.Contains(value, StringComparison.Ordinal));
         var (output, server) = await Collect(new Fake(responses));
@@ -207,7 +207,7 @@ public sealed partial class SophosTests
             Assert.DoesNotContain(value, raw, StringComparison.Ordinal);
             Assert.DoesNotContain(value, text, StringComparison.Ordinal);
         }
-        // Positivkontrolle: Kommentare, Beschreibungen und Administratoren stehen drin, nur Geheimnisse und Personen nicht.
+        // Positive control: comments, descriptions and administrators are in there, only secrets and persons are not.
         Assert.Contains("Ticket 4711", raw, StringComparison.Ordinal);
         Assert.Contains("ZZZQA internes Netz", text, StringComparison.Ordinal);
         Assert.Contains("zzzqa-lesend", text, StringComparison.Ordinal);
@@ -221,14 +221,14 @@ public sealed partial class SophosTests
         var (_, server) = await Collect(fake, audit);
         await using var _ = server;
         var requests = fake.Requests.ToArray();
-        // Jede freigegebene Entity genau einmal.
+        // Every approved entity exactly once.
         Assert.Equal(FirewallApiPolicy.SophosEntities.Order(StringComparer.Ordinal), requests.Select(Fake.Entity).Order(StringComparer.Ordinal));
         foreach (var r in requests)
         {
             var head = r[..r.IndexOf("\r\n\r\n", StringComparison.Ordinal)];
             Assert.StartsWith("POST /webconsole/APIController HTTP/1.1\r\n", r, StringComparison.Ordinal);
             Assert.Null(FirewallApiPolicy.CheckSophosXml(Fake.ReqXml(r)));
-            // Kennwort maskiert im Rumpf, nie in Adresse oder Kopfzeilen.
+            // Password masked in the body, never in address or headers.
             Assert.Contains("<Password>zzzqaSophosPw&lt;&amp;&gt;</Password>", r, StringComparison.Ordinal);
             Assert.DoesNotContain("zzzqaSophosPw", head, StringComparison.Ordinal);
         }
@@ -239,10 +239,10 @@ public sealed partial class SophosTests
     public async Task Missing_rights_and_empty_lists_only_cost_their_section()
     {
         var fake = new Fake(SophosFixtures.Responses());
-        // Profil ohne Recht auf Benutzer und Grundeinstellungen: nur diese Abschnitte fallen aus, mit dem Text des Geräts.
+        // Profile without permission for users and basic settings: only these sections drop out, with the device's text.
         fake.Raw["User"] = SophosFixtures.Wrap("<User><Status code=\"599\">Not having privilege</Status></User>");
         fake.Raw["AdminSettings"] = SophosFixtures.Wrap("<AdminSettings><Status code=\"599\">Not having privilege</Status></AdminSettings>");
-        // Leere Listen sind kein Fehler.
+        // Empty lists are not an error.
         foreach (var entity in new[] { "SyslogServers", "NATRule", "SNMPCommunity", "LAG" })
             fake.Raw[entity] = SophosFixtures.Wrap(SophosFixtures.Zero(entity));
         var (output, server) = await Collect(fake);
@@ -260,13 +260,13 @@ public sealed partial class SophosTests
         var findings = Strings(d["findings"]);
         Assert.Contains("Kein externer Protokollserver (Syslog, FortiAnalyzer, Panorama o. Ä.) konfiguriert.", findings);
         Assert.DoesNotContain(findings, f => f.Contains("SNMP", StringComparison.Ordinal));
-        // Positivkontrolle: die übrigen Abschnitte sind da.
+        // Positive control: the other sections are there.
         Assert.Equal(7, d["rules"]!.AsArray().Count);
         Assert.NotEmpty(d["vpn"]!.AsArray());
     }
 
     [Theory]
-    // Fehlende Rechte als Status der Entity oder direkt unter <Response>: nach bestätigter Anmeldung nur ein Hinweis.
+    // Missing permissions as status of the entity or directly under <Response>: after a confirmed logon only a note.
     [InlineData("<AdminSettings><Status code=\"599\">Not having privilege</Status></AdminSettings>")]
     [InlineData("<Status code=\"599\">Not having privilege</Status>")]
     public async Task Missing_rights_on_the_first_request_are_a_partial_result(string records)
@@ -278,7 +278,7 @@ public sealed partial class SophosTests
         Assert.Equal(CollectStatus.Partial, output.Status);
         Assert.StartsWith("Grundeinstellungen lesen", Assert.Single(output.Warnings), StringComparison.Ordinal);
         Assert.Equal(7, output.Data["firewall"]!["rules"]!.AsArray().Count);
-        // Gegenprobe: mit Recht ist das Ergebnis vollständig.
+        // Counter-check: with the permission the result is complete.
         var (full, server2) = await Collect(new Fake(SophosFixtures.Responses()));
         await using var __ = server2;
         Assert.NotEqual(CollectStatus.Partial, full.Status);
@@ -288,10 +288,11 @@ public sealed partial class SophosTests
     public async Task Failed_or_unknown_sections_cause_no_negative_findings()
     {
         var fake = new Fake(SophosFixtures.Responses());
-        // Ohne Rechte auf Zeit, Syslog und Zonen fehlen deren Angaben; daraus darf kein „kein NTP“, „kein Protokollserver“ werden.
+        // Without permissions for time, syslog and zones their details are missing; this must not become "no NTP", "no log
+        // server".
         foreach (var entity in new[] { "Time", "SyslogServers", "Zone" })
             fake.Raw[entity] = SophosFixtures.Wrap($"<{entity}><Status code=\"599\">Not having privilege</Status></{entity}>");
-        // SNMP in unbekanntem Format: keine Aussage statt „keine Community“.
+        // SNMP in an unknown format: no statement instead of "no community".
         fake.Raw["SNMPCommunity"] = SophosFixtures.Wrap("<SNMPCommunity><Name>zzzqaCommunityGeheim</Name><Version>v2c</Version></SNMPCommunity>");
         var (output, server) = await Collect(fake);
         await using var _ = server;
@@ -303,12 +304,12 @@ public sealed partial class SophosTests
         Assert.Null(d["settings"]!["snmpV2c"]);
         Assert.DoesNotContain(Strings(d["findings"]), f => f.Contains("NTP", StringComparison.Ordinal) || f.Contains("Protokollserver", StringComparison.Ordinal)
                                                          || f.Contains("Verwaltung über WAN", StringComparison.Ordinal) || f.Contains("SNMP", StringComparison.Ordinal));
-        // Positivkontrolle: die Regelhinweise bleiben.
+        // Positive control: the rule notes remain.
         Assert.Contains(Strings(d["findings"]), f => f.Contains("erlaubt jeden Verkehr", StringComparison.Ordinal));
     }
 
     [Theory]
-    // Formate, die der Leser nicht kennt: Hinweis statt falscher Aussage.
+    // Formats the reader does not know: note instead of a false statement.
     [InlineData("Time", "<Time><TimeZone>Europe/Berlin</TimeZone></Time>", "Zeit: Format nicht erkannt")]
     [InlineData("SyslogServers", "<SyslogServers><Name>ZZZQA Syslog</Name><Server>192.0.2.70</Server></SyslogServers>", "Syslog: Format nicht erkannt")]
     [InlineData("Zone", "<Zone><Name>WAN</Name></Zone>", "Zone WAN: keine Gerätedienste")]
@@ -330,7 +331,7 @@ public sealed partial class SophosTests
         var (output, server) = await Collect(new Fake(responses));
         await using var _ = server;
         Assert.Equal("SSL-VPN-Richtlinien: ZZZQA Direkt, ZZZQA Portal", Str(output.Data["firewall"]!["settings"], "remoteAccess"));
-        // Gegenprobe: Einträge ohne erkennbaren Namen sind nicht „keine Richtlinie“.
+        // Counter-check: entries without a recognizable name are not "no policy".
         responses["SSLVPNPolicy"] = "<SSLVPNPolicy><Policy>x</Policy></SSLVPNPolicy>";
         var (other, server2) = await Collect(new Fake(responses));
         await using var __ = server2;
@@ -352,12 +353,12 @@ public sealed partial class SophosTests
     }
 
     [Theory]
-    // Community nur für Traps: kein v1/v2c-Zugriff (Gegenprobe zur Community mit v2c in den Testdaten).
+    // Community for traps only: no v1/v2c access (counter-check to the community with v2c in the test data).
     [InlineData("SNMPCommunity", "<SNMPCommunity><Name>zzzqaCommunityGeheim</Name><Supportv1ProtocolVersion>Disable</Supportv1ProtocolVersion>"
                                  + "<Supportv2cProtocolVersion>Disable</Supportv2cProtocolVersion><TrapSupportv2c>Enable</TrapSupportv2c></SNMPCommunity>", "snmpV2c", "false")]
-    // DNS vom Anbieter ohne feste Server: kein leeres Feld, sondern die Herkunft.
+    // DNS from the provider without fixed servers: not an empty field but the origin.
     [InlineData("DNS", "<DNS><IPv4Settings><ObtainDNSFrom>DHCP</ObtainDNSFrom><DNSIPList><DNS1/><DNS2/><DNS3/></DNSIPList></IPv4Settings></DNS>", "dns", "vom Anbieter (DHCP)")]
-    // Gegenprobe: feste Server neben DHCP stehen ohne Herkunftstext.
+    // Counter-check: fixed servers alongside DHCP are shown without origin text.
     [InlineData("DNS", "<DNS><IPv4Settings><ObtainDNSFrom>DHCP</ObtainDNSFrom><DNSIPList><DNS1>192.0.2.53</DNS1></DNSIPList></IPv4Settings></DNS>", "dns", "192.0.2.53")]
     public async Task Settings_are_read_from_their_flags(string entity, string records, string key, string expected)
     {
@@ -392,21 +393,21 @@ public sealed partial class SophosTests
     [Fact]
     public async Task A_wrong_password_ends_the_job_and_a_service_that_is_no_sophos_after_one_request()
     {
-        // Abgelehnte Anmeldung bei der ersten Anfrage: Anmeldefehler, nur für dieses Gerät.
+        // Rejected logon on the first request: logon error, only for this device.
         var rejected = new Fake(new Dictionary<string, string>(StringComparer.Ordinal));
         rejected.Raw["AdminSettings"] = "<Response APIVersion=\"2000.2\"><Login><status>Authentication Failure</status></Login></Response>";
         var auth = await Assert.ThrowsAsync<AuthenticationFailedException>(() => Collect(rejected));
         Assert.True(auth.TargetOnly);
         Assert.Single(rejected.Requests);
 
-        // API aus oder Adresse nicht freigegeben: kein Anmeldefehler, aber der Auftrag endet mit dem Grund.
+        // API off or address not approved: not a logon error, but the job ends with the reason.
         var blocked = new Fake(new Dictionary<string, string>(StringComparer.Ordinal));
         blocked.Raw["AdminSettings"] = "<Response APIVersion=\"2000.2\"><Status code=\"534\">API operations are not allowed from the requester IP address.</Status></Response>";
         var io = await Assert.ThrowsAsync<IOException>(() => Collect(blocked));
         Assert.Contains("API-Freigabeliste", io.Message, StringComparison.Ordinal);
         Assert.Single(blocked.Requests);
 
-        // Ein später abgelehnter Login (z. B. Kennwort zwischendurch geändert) ist kein Hinweis, sondern beendet den Auftrag.
+        // A login rejected later (e.g. password changed in between) is not a note but ends the job.
         var later = new Fake(SophosFixtures.Responses());
         later.Raw["Interface"] = "<Response APIVersion=\"2000.2\"><Login><status>Authentication Failure</status></Login></Response>";
         await Assert.ThrowsAsync<AuthenticationFailedException>(() => Collect(later));

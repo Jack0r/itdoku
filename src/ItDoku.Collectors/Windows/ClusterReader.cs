@@ -6,20 +6,19 @@ using ItDoku.Transports.Windows;
 namespace ItDoku.Collectors.Windows;
 
 /// <summary>
-/// Failover-Cluster über CIM (root\MSCluster), nur Abfragen. Gelesen wird je Lauf einmal je Cluster
-/// (siehe <see cref="WindowsCollector"/>), egal wie viele Knoten erreichbar sind.
-/// Meist mit SELECT * und anschließender Auswahl der Felder: Welche Eigenschaften es gibt, hängt von
-/// der Windows-Version ab, und eine unbekannte Spalte im SELECT ließe die ganze Abfrage scheitern.
-/// Ausnahme Ressourcen: deren private Eigenschaften (z. B. Zugangsdaten eines Cloud-Zeugen) werden nie abgefragt.
+/// Failover cluster via CIM (root\MSCluster), queries only. Read once per cluster per run (see <see cref="WindowsCollector"/>),
+/// no matter how many nodes are reachable. Mostly with SELECT * and subsequent selection of the fields: which properties exist
+/// depends on the Windows version, and an unknown column in the SELECT would make the whole query fail. Exception resources:
+/// their private properties (e.g. credentials of a cloud witness) are never queried.
 /// </summary>
 internal static class ClusterReader
 {
     public const string Ns = @"root\MSCluster";
 
-    /// <summary>Ist der Knoten Teil eines Clusters? Ohne Namespace kein Hinweis und kein Fehlversuch.</summary>
+    /// <summary>Is the node part of a cluster? Without the namespace no hint and no failed attempt.</summary>
     public static bool IsInstalled(ICimReader cim) => CimNamespaces.Exists(cim, Ns);
 
-    /// <summary>Name des Clusters (Schlüssel für das einmalige Lesen); null, wenn das Feature da ist, aber kein Cluster.</summary>
+    /// <summary>Name of the cluster (key for reading once); null if the feature is there but no cluster.</summary>
     public static string? ReadName(ICimReader cim)
     {
         var rows = cim.Query(Ns, "SELECT Name FROM MSCluster_Cluster");
@@ -27,9 +26,9 @@ internal static class ClusterReader
     }
 
     /// <summary>
-    /// Kern (Cluster, Knoten) muss gelingen, sonst wirft es und der nächste Knoten liest nach.
-    /// Die übrigen Teile sind eigene Abschnitte: Scheitert einer (z. B. eine Klasse, die es in dieser
-    /// Windows-Version so nicht gibt), fehlt nur er, mit Hinweis, und nicht das ganze Kapitel.
+    /// The core (cluster, nodes) must succeed, otherwise it throws and the next node reads it. The other parts are separate
+    /// sections: if one fails (e.g. a class that does not exist like this in this Windows version), only that one is missing,
+    /// with a hint, not the whole chapter.
     /// </summary>
     public static async Task<JsonObject> ReadAsync(ICimReader cim, CollectContext ctx)
     {
@@ -57,7 +56,7 @@ internal static class ClusterReader
             }),
         };
 
-        await ctx.SectionAsync("Cluster-Rollen lesen", () =>
+        await ctx.SectionAsync(Tr("Read cluster roles"), () =>
         {
             result["groups"] = Array(cim.Query(Ns, "SELECT * FROM MSCluster_ResourceGroup"), g => new JsonObject
             {
@@ -70,7 +69,7 @@ internal static class ClusterReader
         }).ConfigureAwait(false);
 
         List<IReadOnlyDictionary<string, object?>>? resources = null;
-        await ctx.SectionAsync("Cluster-Ressourcen lesen", () =>
+        await ctx.SectionAsync(Tr("Read cluster resources"), () =>
         {
             resources = [.. cim.Query(Ns, "SELECT Name, Type, State, OwnerGroup, OwnerNode, IsCoreResource FROM MSCluster_Resource")];
             result["resources"] = Array(resources, x => new JsonObject
@@ -84,11 +83,12 @@ internal static class ClusterReader
             });
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("Cluster-Datenträger lesen", () =>
+        await ctx.SectionAsync(Tr("Read cluster disks"), () =>
         {
             var resourceOwner = (resources ?? []).GroupBy(x => Text(x, "Name"), StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => Text(g.First(), "OwnerNode"), StringComparer.OrdinalIgnoreCase);
-            // CSV-Ressource → Pfad; die Größe steht an der Partition. Fehlen Felder (Windows-Version), bleibt der Besitzer leer.
+            // CSV resource → path; the size is on the partition. If fields are missing (Windows version), the owner stays
+            // empty.
             var csvOwners = cim.Query(Ns, "SELECT * FROM MSCluster_ClusterSharedVolume")
                 .Select(v => (Path: Normalize(Text(v, "VolumeName")), Owner: resourceOwner.GetValueOrDefault(Text(v, "Name"))))
                 .Where(v => v.Path.Length > 0)
@@ -99,7 +99,7 @@ internal static class ClusterReader
             foreach (var p in cim.Query(Ns, "SELECT * FROM MSCluster_DiskPartition"))
             {
                 var paths = new[] { Text(p, "Path") }.Concat(Strings(p.GetValueOrDefault("MountPoints"))).Select(Normalize).Where(x => x.Length > 0).ToList();
-                // Zuerst gegen die gemeldeten CSV-Pfade abgleichen, das Präfix des CSV-Ordners nur als Rückfall.
+                // Match against the reported CSV paths first, the prefix of the CSV folder only as a fallback.
                 var csvPath = paths.FirstOrDefault(csvOwners.ContainsKey)
                               ?? paths.FirstOrDefault(x => x.StartsWith(Normalize(root) + @"\", StringComparison.OrdinalIgnoreCase));
                 volumes.Add(new JsonObject
@@ -108,7 +108,7 @@ internal static class ClusterReader
                     ["label"] = Text(p, "VolumeLabel"),
                     ["fileSystem"] = Text(p, "FileSystem"),
                     ["sharedVolume"] = csvPath is not null,
-                    // MSCluster_DiskPartition zählt in MB.
+                    // MSCluster_DiskPartition counts in MB.
                     ["sizeBytes"] = Megabytes(p.GetValueOrDefault("TotalSize")),
                     ["freeBytes"] = Megabytes(p.GetValueOrDefault("FreeSpace")),
                     ["ownerNode"] = csvPath is not null ? csvOwners.GetValueOrDefault(csvPath) : null,
@@ -117,7 +117,7 @@ internal static class ClusterReader
             result["volumes"] = volumes;
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("Cluster-Netzwerke lesen", () =>
+        await ctx.SectionAsync(Tr("Read cluster networks"), () =>
         {
             result["networks"] = Array(cim.Query(Ns, "SELECT * FROM MSCluster_Network"), n => new JsonObject
             {
@@ -141,7 +141,7 @@ internal static class ClusterReader
     private static IEnumerable<string> Strings(object? value) => value switch
     {
         string s => [s],
-        object?[] items => items.OfType<string>(), // deckt auch string[] ab
+        object?[] items => items.OfType<string>(), // also covers string[]
         _ => [],
     };
 

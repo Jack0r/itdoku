@@ -8,11 +8,11 @@ using ItDoku.Report.Compare;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Gültige Testdaten dürfen nie ein Ersatzkapitel („konnte nicht erzeugt werden“) ergeben: Sonst verdeckte der Kapitelschutz
-/// einen Programmfehler. Gesammelt werden alle statischen Helfer der Tests, die Rohdaten liefern (CollectorOutput, Listen
-/// davon, RunData, DocumentModel) und sich ohne besondere Argumente aufrufen lassen. Helfer, die absichtlich kaputte Daten
-/// bauen (<see cref="RawDataRobustnessTests"/>), sind ausgenommen. Nicht erfasst: Rohdaten, die erst ein Collector gegen
-/// einen Test-Server erzeugt (asynchrone Helfer mit Fakes).
+/// Valid test data must never produce a substitute chapter ("could not be generated"): otherwise the chapter protection would
+/// hide a program bug. All static test helpers that return raw data (CollectorOutput, lists of them, RunData, DocumentModel)
+/// and can be called without special arguments are collected. Helpers that deliberately build broken data (<see
+/// cref="RawDataRobustnessTests"/>) are excluded. Not covered: raw data that only a collector generates against a test server
+/// (asynchronous helpers with fakes).
 /// </summary>
 public sealed class FixtureSweepTests
 {
@@ -49,7 +49,7 @@ public sealed class FixtureSweepTests
         OutputTypes.Contains(t) || t.IsArray && t.GetElementType() == typeof(CollectorOutput)
         || t.IsGenericType && t.GetGenericArguments() is [var a] && a == typeof(CollectorOutput) && typeof(IEnumerable).IsAssignableFrom(t);
 
-    /// <summary>(Name des Helfers, Ergebnis) für alle aufrufbaren Helfer.</summary>
+    /// <summary>(Name of the helper, result) for all callable helpers.</summary>
     private static List<(string Name, object Result)> Helpers(List<string> skipped)
     {
         var result = new List<(string, object)>();
@@ -72,7 +72,7 @@ public sealed class FixtureSweepTests
             }
             catch (TargetInvocationException)
             {
-                // Der Helfer selbst passt nicht zu den erfundenen Argumenten: kein Befund über das Dokument.
+                // The helper itself does not fit the made-up arguments: not a finding about the document.
                 skipped.Add(name);
             }
         }
@@ -125,7 +125,7 @@ public sealed class FixtureSweepTests
             }
         }
         TestContext.Current.TestOutputHelper?.WriteLine($"{helpers.Count} Helfer, {all.Count} Rohdaten; übersprungen: {string.Join("; ", skipped)}");
-        // Ohne Helfer bewiese der Test nichts.
+        // Without helpers the test would prove nothing.
         Assert.True(helpers.Count >= 40, $"nur {helpers.Count} Helfer gefunden");
         Assert.True(all.Select(o => o.Collector).Distinct().Count() >= 8, "zu wenige Collector-Arten: " + string.Join(", ", all.Select(o => o.Collector).Distinct()));
         Assert.True(problems.Count == 0, string.Join("\n", problems));
@@ -134,12 +134,12 @@ public sealed class FixtureSweepTests
     [Fact]
     public void All_test_data_together_yields_no_fallback_chapter()
     {
-        // Alle Rohdaten in einem Dokument: Netzwerkkarte, Geräteliste und Vergleich sehen dann viele Quellen zugleich.
+        // All raw data in one document: network map, device list and comparison then see many sources at once.
         var outputs = Helpers([]).Where(h => h.Result is not DocumentModel).SelectMany(h => OutputsOf(h.Result)).ToList();
         var doc = DocumentBuilder.Build("ZZZ QA Kunde", outputs, At, outputs.Select(o => new Target { Address = o.Target }).DistinctBy(t => t.Address).ToList());
         var broken = Fallbacks(doc).ToList();
         Assert.True(broken.Count == 0, "Ersatzkapitel: " + string.Join(", ", broken));
-        // Gegenprobe zum Erkennen: Ein Kapitel mit kaputten Daten wird als Ersatzkapitel erkannt.
+        // Counter-check for the detection: a chapter with broken data is recognized as a substitute chapter.
         var ad = new CollectorOutput
         {
             Collector = "activedirectory", Target = "192.0.2.11",
@@ -160,7 +160,7 @@ public sealed class FixtureSweepTests
         var errors = new DocumentFormat.OpenXml.Validation.OpenXmlValidator().Validate(xlsx, TestContext.Current.CancellationToken)
             .Select(e => $"{e.Path?.XPath}: {e.Description}").Take(6).ToList();
         Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
-        // Jeder Wert jeder Tabelle steht irgendwo in der Datei (Text wie im Dokument oder als Zahl bzw. Datum umgerechnet).
+        // Every value of every table is somewhere in the file (text as in the document, or converted to a number or date).
         var texts = xlsx.WorkbookPart!.WorksheetParts.SelectMany(p => p.Worksheet!.Descendants<DocumentFormat.OpenXml.Spreadsheet.Cell>())
             .Select(c => c.DataType?.Value == DocumentFormat.OpenXml.Spreadsheet.CellValues.InlineString ? c.InnerText : null)
             .OfType<string>().ToHashSet(StringComparer.Ordinal);

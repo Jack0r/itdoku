@@ -8,18 +8,18 @@
              mc:Ignorable="d" d:DataContext="{d:DesignInstance Type=vm:WizardViewModel}">
     <DockPanel>
         <StackPanel DockPanel.Dock="Top">
-            <TextBlock Style="{StaticResource Eyebrow}" Text="SCHRITT 04" />
-            <TextBlock Style="{StaticResource Heading}" Text="Auslesen" />
+            <TextBlock Style="{StaticResource Eyebrow}" Text="{local:Tr 'STEP 04'}" />
+            <TextBlock Style="{StaticResource Heading}" Text="{local:Tr 'Read'}" />
             <Border Style="{StaticResource Card}">
                 <StackPanel>
                     <StackPanel Orientation="Horizontal">
                         <StackPanel Margin="0,0,40,0">
                             <TextBlock Style="{StaticResource KpiValue}" Text="{Binding Completed}" Foreground="{StaticResource LsAccentText}" />
-                            <TextBlock Style="{StaticResource KpiLabel}" Text="Abfragen fertig" />
+                            <TextBlock Style="{StaticResource KpiLabel}" Text="{local:Tr 'Queries completed'}" />
                         </StackPanel>
                         <StackPanel>
                             <TextBlock Style="{StaticResource KpiValue}" Text="{Binding Total}" />
-                            <TextBlock Style="{StaticResource KpiLabel}" Text="Abfragen gesamt" />
+                            <TextBlock Style="{StaticResource KpiLabel}" Text="{local:Tr 'Queries total'}" />
                         </StackPanel>
                     </StackPanel>
                     <ProgressBar Height="6" Value="{Binding Completed}" Margin="0,14,0,10">
@@ -27,7 +27,7 @@
                             <Style TargetType="ProgressBar" BasedOn="{StaticResource {x:Type ProgressBar}}">
                                 <Setter Property="Maximum" Value="{Binding Total}" />
                                 <Style.Triggers>
-                                    <!-- Solange die Zahl der Abfragen noch nicht feststeht, wäre 0 von 0 ein voller Balken. -->
+                                    <!-- While the number of queries is not known yet, 0 of 0 would be a full bar. -->
                                     <DataTrigger Binding="{Binding Total}" Value="0">
                                         <Setter Property="Maximum" Value="1" />
                                     </DataTrigger>

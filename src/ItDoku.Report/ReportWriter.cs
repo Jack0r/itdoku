@@ -3,35 +3,37 @@ using ItDoku.Core.Model;
 namespace ItDoku.Report;
 
 /// <summary>
-/// DrawIo: Netzwerkkarte zum Bearbeiten in draw.io; null, wenn das Dokument keine Karte hat.
-/// RedactionNote: Die Redaktion ließ sich nicht lesen, das Dokument ist ohne sie geschrieben; null: alles in Ordnung.
-/// Excel: Tabellen als Excel-Datei; null, wenn keine gewünscht war und keine im Laufordner lag oder sie sich nicht schreiben
-/// ließ. Eine vorhandene, die nicht neu geschrieben werden konnte, steht hier mit Hinweis in RedactionNote.
+/// DrawIo: network map for editing in draw.io; null if the document has no map.
+/// RedactionNote: the document edits could not be read, the document is written without them; null: all fine.
+/// Excel: tables as an Excel file; null if none was wanted and none was in the run folder, or it could not be written. An
+/// existing one that could not be rewritten is listed here with a note in RedactionNote.
 /// </summary>
 public sealed record ReportFiles(string Word, string Html, string? DrawIo = null, string? RedactionNote = null, string? Excel = null);
 
 /// <summary>
-/// Erzeugt alle Dokumente eines Laufs aus dessen Rohdaten. Geschrieben wird nur über <see cref="AtomicFile"/>: Der Laufordner
-/// besteht schon (Neuschreiben, Laufvergleich), ein dort vorab angelegter Link darf nicht nach außen umleiten.
+/// Generates all documents of a run from its raw data. Writing happens only via <see cref="AtomicFile"/>: the run folder
+/// already exists (rewriting, run comparison), a link created there beforehand must not redirect outside.
 /// </summary>
 public static class ReportWriter
 {
-    /// <param name="writeDrawIo">false: eine vorhandene Netzwerkkarte bleibt unangetastet (sie wird oft von Hand in draw.io nachbearbeitet).</param>
+    /// <param name="writeDrawIo">false: an existing network map stays untouched (it is often reworked by hand in
+    /// draw.io).</param>
     /// <param name="redaction">
-    /// Anzuwendende Redaktion; sie wird als Kopie im Laufordner abgelegt. null: die Kopie aus dem Laufordner (Neuschreiben beim
-    /// Laufvergleich oder per <c>report</c> zeigt dasselbe wie zuletzt).
+    /// Document edits to apply; they are stored as a copy in the run folder. null: the copy from the run folder (rewriting
+    /// during run comparison or via <c>report</c> shows the same as last time).
     /// </param>
     /// <param name="style">
-    /// Wirksame Firmenvorlage (siehe <see cref="LoadStyle"/>), ebenfalls als Kopie abgelegt; eine leere entfernt die Kopie.
-    /// null: die Kopie aus dem Laufordner.
+    /// Effective company template (see <see cref="LoadStyle"/>), also stored as a copy; an empty one removes the copy. null:
+    /// the copy from the run folder.
     /// </param>
     /// <param name="excel">
-    /// Auch die Excel-Datei schreiben. Liegt schon eine im Laufordner, wird sie ohnehin mitgeschrieben: Sonst zeigte sie nach
-    /// späterem Ausblenden weiter, was im Dokument fehlt.
+    /// Also write the Excel file. If one is already in the run folder, it is rewritten anyway: otherwise, after a later hiding,
+    /// it would still show what is missing in the document.
     /// </param>
     public static ReportFiles WriteAll(string runDirectory, string customer, DateTimeOffset date, bool writeDrawIo = true, RedactionInput? redaction = null,
         DocumentStyle? style = null, bool excel = false)
     {
+        using var language = RunInfo.UseLanguage(runDirectory);
         AtomicFile.RemoveStaleTemps(runDirectory);
         string? note = null;
         var redactionUnreadable = false;
@@ -43,7 +45,7 @@ public static class ReportWriter
             }
             catch (IOException ex)
             {
-                note = "Die Firmenvorlage im Laufordner ließ sich nicht lesen; das Dokument ist ohne sie geschrieben: " + ex.Message;
+                note = Tr($"The company template in the run folder could not be read; the document is written without it: {ex.Message}");
             }
         }
         else
@@ -58,7 +60,8 @@ public static class ReportWriter
             }
             catch (IOException ex)
             {
-                note = Join(note, "Die Redaktion im Laufordner ließ sich nicht lesen; das Dokument ist ohne sie geschrieben: " + ex.Message);
+                note = Join(note, Tr($"The document edits in the run folder could not be read; the document is written without them: "
+                                     + $"{ex.Message}"));
                 redactionUnreadable = true;
             }
         }
@@ -70,26 +73,26 @@ public static class ReportWriter
         var targets = RunStore.ReadTargets(runDirectory);
         var doc = BuildDocument(runDirectory, customer, date, outputs, targets, redaction, style);
         var (word, html) = MainFiles(runDirectory, customer, date);
-        // Nebendateien nur für Geräte, die im Dokument stehen; die eines inzwischen ausgeblendeten Geräts werden entfernt.
+        // Side files only for devices that are in the document; those of a meanwhile hidden device are removed.
         var shown = redaction is null ? outputs : DocumentRedaction.HideDevices(redaction.Redaction, targets, outputs).Outputs;
         WriteConfigs(runDirectory, shown);
         WriteStorageOutputs(runDirectory, shown);
-        // Excel vor HTML und Word: Ist Word geöffnet und das Neuschreiben scheitert, zeigt die Excel-Datei trotzdem schon den
-        // neuen Stand (z. B. ein eben ausgeblendetes Gerät nicht mehr).
+        // Excel before HTML and Word: if Word is open and rewriting fails, the Excel file still already shows the new state
+        // (e.g. a just hidden device no longer).
         var excelFile = WriteExcelPart(doc, ExcelFile(runDirectory, customer, date), excel, redactionUnreadable, ref note);
-        // Erst HTML, dann Word: Scheitert Word (Datei geöffnet), ist die HTML-Datei nicht älter als die Word-Datei, und der
-        // Laufvergleich hält das Dokument nicht für „von Hand bearbeitet“.
+        // HTML first, then Word: if Word fails (file open), the HTML file is not older than the Word file, and the run
+        // comparison does not consider the document "edited by hand".
         AtomicFile.WriteText(html, HtmlRenderer.Render(doc));
         WordRenderer.Render(doc, word);
-        // Gleiche Schreibzeit: Die Word-Erzeugung (große Dokumente, langsamer Stick) darf nicht als „von Hand bearbeitet“ gelten.
+        // Same write time: the Word generation (large documents, slow USB stick) must not count as "edited by hand".
         File.SetLastWriteTimeUtc(html, File.GetLastWriteTimeUtc(word));
-        // Erst nach dem Dokument: Eine gesperrte Nebendatei darf das Neuschreiben nicht verhindern.
+        // Only after the document: a locked side file must not prevent rewriting.
         if (RemoveSideFiles(runDirectory, outputs.Except(shown).ToList()) is { } sideProblem)
             note = Join(note, sideProblem);
         string? drawIo = null;
         if (doc.Figures() is { Count: > 0 } figures)
         {
-            drawIo = Path.Combine(runDirectory, $"Netzwerkkarte_{RunStore.SafeName(customer)}_{date.ToLocalTime():yyyy-MM-dd}.drawio");
+            drawIo = Path.Combine(runDirectory, Tr($"Network-map_{RunStore.SafeName(customer)}_{date.ToLocalTime():yyyy-MM-dd}.drawio"));
             if (writeDrawIo || !File.Exists(drawIo))
                 AtomicFile.WriteText(drawIo, DrawIoWriter.Write(figures));
         }
@@ -105,8 +108,8 @@ public static class ReportWriter
     }
 
     /// <summary>
-    /// Excel-Datei zum Dokument, wenn gewünscht oder schon vorhanden. Scheitert sie, ist das nur ein Hinweis: Das Dokument
-    /// selbst darf an der Nebendatei nie scheitern.
+    /// Excel file for the document, if wanted or already present. If it fails, that is only a note: the document itself must
+    /// never fail because of the side file.
     /// </summary>
     private static string? WriteExcelPart(DocumentModel doc, string path, bool wanted, bool redactionUnreadable, ref string? note)
     {
@@ -114,11 +117,11 @@ public static class ReportWriter
         if (!wanted && !exists) return null;
         if (redactionUnreadable)
         {
-            // Ohne lesbare Redaktion entstünde die Tabelle ungeschwärzt; eine vorhandene (mit Redaktion geschriebene) bleibt dann,
-            // wie sie ist, statt Ausgeblendetes nachträglich hineinzuschreiben.
+            // Without readable document edits the spreadsheet would be created without them; an existing one (written with the
+            // edits) then stays as it is, instead of writing hidden content into it afterwards.
             note = Join(note, exists
-                ? "Die Excel-Datei ist deshalb nicht neu geschrieben und zeigt den vorigen Stand."
-                : "Die Excel-Datei ist deshalb nicht geschrieben.");
+                ? Tr("The Excel file has therefore not been rewritten and shows the previous state.")
+                : Tr("The Excel file has therefore not been written."));
             return exists ? path : null;
         }
         try
@@ -128,22 +131,24 @@ public static class ReportWriter
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            var reason = ex is IOException or UnauthorizedAccessException ? $"(geöffnet?): {ex.Message}" : $"({ex.GetType().Name}): {ex.Message}";
+            var reason = ex is IOException or UnauthorizedAccessException ? Tr($"(open?): {ex.Message}") : $"({ex.GetType().Name}): {ex.Message}";
             note = Join(note, File.Exists(path)
-                ? $"Die Excel-Datei ist nicht neu geschrieben {reason}; sie kann Ausgeblendetes weiter zeigen."
-                : $"Die Excel-Datei ließ sich nicht schreiben {reason}");
+                ? Tr($"The Excel file has not been rewritten {reason}; it may still show hidden content.")
+                : Tr($"The Excel file could not be written {reason}"));
             return File.Exists(path) ? path : null;
         }
     }
 
     /// <summary>
-    /// Nur die Excel-Datei eines Laufs, mit der Redaktion und Firmenvorlage, mit denen sein Dokument zuletzt geschrieben wurde
-    /// (Kopien im Laufordner), damit beide zusammenpassen; Word und HTML bleiben unangetastet (sie sind oft von Hand bearbeitet).
+    /// Only the Excel file of a run, with the document edits and company template with which its document was last written
+    /// (copies in the run folder), so that both match; Word and HTML stay untouched (they are often edited by hand).
     /// </summary>
-    /// <exception cref="IOException">Kopie der Redaktion unlesbar (dann keine Excel-Datei: sie zeigte womöglich Ausgeblendetes),
-    /// oder die Datei ist geöffnet. Eine unlesbare Vorlage-Kopie ist nur Aussehen: dann gilt das Standarddesign.</exception>
+    /// <exception cref="IOException">Copy of the document edits unreadable (then no Excel file: it might show hidden content),
+    /// or the file is open. An unreadable template copy only affects the appearance: the default design applies
+    /// then.</exception>
     public static string WriteExcel(string runDirectory, string customer, DateTimeOffset date)
     {
+        using var language = RunInfo.UseLanguage(runDirectory);
         AtomicFile.RemoveStaleTemps(runDirectory);
         var style = RunStyleOrDefault(runDirectory);
         var doc = BuildDocument(runDirectory, customer, date, RunStore.ReadRaw(runDirectory), RunStore.ReadTargets(runDirectory),
@@ -153,20 +158,21 @@ public static class ReportWriter
         return path;
     }
 
-    /// <summary>Pfad der Excel-Datei eines Laufs (neben Word und HTML).</summary>
+    /// <summary>Path of the Excel file of a run (next to Word and HTML).</summary>
     public static string ExcelFile(string runDirectory, string customer, DateTimeOffset date) =>
         Path.ChangeExtension(MainFiles(runDirectory, customer, date).Word, ".xlsx");
 
     /// <summary>
-    /// Dokument mit der aktuellen Redaktion und Firmenvorlage des Kunden. Liegt keine vor, gilt die Kopie im Laufordner
-    /// (verschobener Lauf). Lässt sich eine nicht lesen, entsteht das Dokument trotzdem, mit der Kopie oder ohne, und mit
-    /// Hinweis: Ein Lauf darf daran nicht scheitern. Eine Stelle für Lauf, <c>report</c> und den Schritt „Redaktion“.
+    /// Document with the customer's current document edits and company template. If none exists, the copy in the run folder
+    /// applies (moved run). If one cannot be read, the document is still created, with the copy or without, and with a note: a
+    /// run must not fail because of this. One place for run, <c>report</c> and the "Edit document" step.
     /// </summary>
-    /// <param name="customerDirectory">Kundenordner; null: der Ordner über dem Laufordner.</param>
-    /// <param name="excel">Auch die Excel-Datei (eine vorhandene wird immer mitgeschrieben).</param>
+    /// <param name="customerDirectory">Customer folder; null: the folder above the run folder.</param>
+    /// <param name="excel">Also the Excel file (an existing one is always rewritten).</param>
     public static ReportFiles WriteWithCustomerRedaction(string runDirectory, string customer, DateTimeOffset date, bool writeDrawIo = true,
         string? customerDirectory = null, bool excel = false)
     {
+        using var language = RunInfo.UseLanguage(runDirectory);
         RedactionInput? input;
         customerDirectory ??= Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(runDirectory)))!;
         try
@@ -175,14 +181,14 @@ public static class ReportWriter
         }
         catch (IOException ex)
         {
-            // Die Kopie im Laufordner bleibt, wie sie ist, und gilt weiter: Ein Tippfehler in der Kundendatei darf ausgeblendete
-            // Kapitel und Geräte nicht wieder ins Dokument bringen.
+            // The copy in the run folder stays as it is and continues to apply: a typo in the customer file must not bring
+            // hidden chapters and devices back into the document.
             var files = WriteAll(runDirectory, customer, date, writeDrawIo, excel: excel);
-            // Nicht an RedactionNote ablesen: Die enthält auch Hinweise zu Nebendateien (z. B. Excel-Datei geöffnet).
+            // Do not read this from RedactionNote: it also contains notes on side files (e.g. Excel file open).
             var copy = File.Exists(CustomerRedactions.PathIn(runDirectory)) && RunRedactionProblem(runDirectory, customer) is null
-                ? "; das Dokument ist mit der zuletzt angewandten Redaktion dieses Laufs geschrieben"
-                : "; das Dokument ist ohne Redaktion geschrieben";
-            var note = "Die Redaktion des Kunden ließ sich nicht lesen" + copy + ": " + ex.Message;
+                ? Tr("; the document is written with the last applied document edits of this run")
+                : Tr("; the document is written without document edits");
+            var note = Tr($"The customer's document edits could not be read{copy}: {ex.Message}");
             return files with { RedactionNote = files.RedactionNote is { } more ? note + " " + more : note };
         }
         DocumentStyle? style = null;
@@ -193,10 +199,11 @@ public static class ReportWriter
         }
         catch (IOException ex)
         {
-            // Wie bei der Redaktion: Die Kopie im Laufordner gilt weiter, ein Tippfehler in firma.json lässt das Dokument nicht scheitern.
+            // As with the document edits: the copy in the run folder continues to apply, a typo in company.json does not make
+            // the document fail.
             styleNote = File.Exists(Path.Combine(runDirectory, CompanyTemplates.CopyFileName))
-                ? "Die Firmenvorlage ließ sich nicht lesen; es gilt die zuletzt angewandte dieses Laufs: " + ex.Message
-                : "Die Firmenvorlage ließ sich nicht lesen; das Dokument ist ohne Firmenvorlage geschrieben: " + ex.Message;
+                ? Tr($"The company template could not be read; the one last applied to this run is used: {ex.Message}")
+                : Tr($"The company template could not be read; the document is written without a company template: {ex.Message}");
         }
         var written = WriteAll(runDirectory, customer, date, writeDrawIo, input, style, excel);
         return styleNote is null ? written : written with { RedactionNote = Join(styleNote, written.RedactionNote) };
@@ -205,9 +212,9 @@ public static class ReportWriter
     private static string? Join(string? first, string? second) => first is null ? second : second is null ? first : first + " " + second;
 
     /// <summary>
-    /// Wirksame Firmenvorlage für einen Kunden: jedes Feld aus den Firmenangaben der Redaktion, sonst aus firma.json im
-    /// Ausgabeordner (dem Ordner über dem Kundenordner); Firmenlogo des Kunden vor dem globalen. null: weder das eine noch das
-    /// andere (z. B. verschobener Lauf), dann gilt die Kopie im Laufordner. Unlesbar: IOException.
+    /// Effective company template for a customer: each field from the company details of the document edits, otherwise from
+    /// company.json in the output folder (the folder above the customer folder); the customer's company logo before the global
+    /// one. null: neither one nor the other (e.g. moved run), then the copy in the run folder applies. Unreadable: IOException.
     /// </summary>
     public static DocumentStyle? LoadStyle(string customerDirectory, CustomerRedaction? redaction)
     {
@@ -221,8 +228,8 @@ public static class ReportWriter
     }
 
     /// <summary>
-    /// Firmenvorlage aus der Kopie im Laufordner; fehlt oder unlesbar: ohne Vorlage. Für den Änderungsbericht genügt das ohne
-    /// Hinweis: Es geht nur ums Aussehen, und das Neuschreiben des Hauptdokuments meldet dieselbe unlesbare Kopie.
+    /// Company template from the copy in the run folder; missing or unreadable: without template. For the change report this is
+    /// enough without a note: it is only about appearance, and rewriting the main document reports the same unreadable copy.
     /// </summary>
     internal static DocumentStyle RunStyleOrDefault(string runDirectory)
     {
@@ -236,11 +243,12 @@ public static class ReportWriter
         }
     }
 
-    /// <summary>Kopie im Laufordner; null, wenn der Lauf ohne Firmenvorlage erzeugt wurde.</summary>
+    /// <summary>Copy in the run folder; null if the run was generated without a company template.</summary>
     private static DocumentStyle? RunStyle(string runDirectory) =>
         CompanyTemplates.LoadCopy(runDirectory) is { } t ? new DocumentStyle(t, CompanyTemplates.ReadCopyLogo(runDirectory)) : null;
 
-    /// <summary>Ohne Vorlage keine Kopie: eine ältere wird entfernt, damit ein späteres Neuschreiben nicht die alte Vorlage zeigt.</summary>
+    /// <summary>Without a template no copy: an older one is removed, so that a later rewrite does not show the old
+    /// template.</summary>
     private static void WriteStyleCopy(string runDirectory, DocumentStyle style)
     {
         if (!style.Company.IsEmpty || style.CompanyLogo is not null)
@@ -249,11 +257,11 @@ public static class ReportWriter
             CompanyTemplates.RemoveCopy(runDirectory);
     }
 
-    /// <summary>Redaktion des Kunden mit Logo; null, wenn es im Ordner keine redaktion.json gibt.</summary>
+    /// <summary>The customer's document edits with logo; null if there is no edits.json in the folder.</summary>
     public static RedactionInput? LoadCustomerRedaction(string customerDirectory, string customer) =>
         CustomerRedactions.LoadFrom(customerDirectory, customer) is { } r ? new RedactionInput(r, CustomerRedactions.ReadLogo(customerDirectory, r)) : null;
 
-    /// <summary>Lässt sich die Kopie der Redaktion im Laufordner nicht lesen? null: lesbar oder nicht vorhanden.</summary>
+    /// <summary>Can the copy of the document edits in the run folder not be read? null: readable or not present.</summary>
     public static string? RunRedactionProblem(string runDirectory, string customer)
     {
         try
@@ -267,13 +275,13 @@ public static class ReportWriter
         }
     }
 
-    /// <summary>Kopie im Laufordner; null, wenn der Lauf ohne Redaktion erzeugt wurde.</summary>
+    /// <summary>Copy in the run folder; null if the run was generated without document edits.</summary>
     private static RedactionInput? RunRedaction(string runDirectory, string customer) =>
         CustomerRedactions.LoadFrom(runDirectory, customer) is { } r ? new RedactionInput(r, CustomerRedactions.ReadLogo(runDirectory, r)) : null;
 
     /// <summary>
-    /// Wurde das Word-Dokument nach dem Erzeugen von Hand bearbeitet (deutlich jünger als die HTML-Datei)? Ohne HTML lässt
-    /// sich das nicht erkennen: dann im Zweifel ja. Eine Stelle für Laufvergleich und Redaktion.
+    /// Was the Word document edited by hand after generation (noticeably newer than the HTML file)? Without HTML this cannot be
+    /// detected: then in doubt yes. One place for run comparison and document editing.
     /// </summary>
     public static bool MainDocumentEdited(string runDirectory, string customer, DateTimeOffset date)
     {
@@ -282,12 +290,13 @@ public static class ReportWriter
                && (!File.Exists(html) || File.GetLastWriteTimeUtc(word) - File.GetLastWriteTimeUtc(html) > EditedTolerance);
     }
 
-    /// <summary>Eine Word-Datei, die deutlich nach der HTML-Datei geändert wurde, hat jemand bearbeitet: nicht überschreiben.</summary>
+    /// <summary>A Word file that was changed noticeably after the HTML file has been edited by someone: do not
+    /// overwrite.</summary>
     internal static readonly TimeSpan EditedTolerance = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// Nebendateien ausgeblendeter Geräte entfernen; nur gewöhnliche Dateien unter den Namen, die ITDoku selbst vergibt.
-    /// Liefert einen Hinweis, wenn eine Datei bleiben musste (gesperrt, schreibgeschützt); null: alles entfernt.
+    /// Remove side files of hidden devices; only ordinary files under the names that ITDoku assigns itself. Returns a note if a
+    /// file had to stay (locked, read-only); null: all removed.
     /// </summary>
     private static string? RemoveSideFiles(string runDirectory, IReadOnlyList<CollectorOutput> hidden)
     {
@@ -309,19 +318,20 @@ public static class ReportWriter
             }
         }
         return kept.Count == 0 ? null
-            : $"Nebendateien ausgeblendeter Geräte ließen sich nicht entfernen (geöffnet oder schreibgeschützt): {string.Join(", ", kept)}.";
+            : Tr($"Side files of hidden devices could not be removed (open or write-protected): {string.Join(", ", kept)}.");
     }
 
-    /// <summary>Pfade von Word- und HTML-Dokument eines Laufs (eine Stelle für das Schreiben und den Laufvergleich).</summary>
+    /// <summary>Paths of the Word and HTML document of a run (one place for writing and the run comparison).</summary>
     public static (string Word, string Html) MainFiles(string runDirectory, string customer, DateTimeOffset date)
     {
-        var baseName = $"IT-Dokumentation_{RunStore.SafeName(customer)}_{date.ToLocalTime():yyyy-MM-dd}";
+        using var language = RunInfo.UseLanguage(runDirectory);
+        var baseName = Tr($"IT-Documentation_{RunStore.SafeName(customer)}_{date.ToLocalTime():yyyy-MM-dd}");
         return (Path.Combine(runDirectory, baseName + ".docx"), Path.Combine(runDirectory, baseName + ".html"));
     }
 
     /// <summary>
-    /// Geschwärzte Gerätekonfigurationen (SSH-CLI) als Textdateien neben das Dokument. Sie stehen schon geschwärzt in den
-    /// Rohdaten; hier werden sie nur lesbar abgelegt. Dateinamen aus <see cref="DocumentBuilder.ConfigFileName"/>.
+    /// Redacted device configurations (SSH CLI) as text files next to the document. They are already redacted in the raw data;
+    /// here they are only stored in readable form. File names from <see cref="DocumentBuilder.ConfigFileName"/>.
     /// </summary>
     private static void WriteConfigs(string runDirectory, IReadOnlyList<CollectorOutput> outputs)
     {
@@ -331,7 +341,8 @@ public static class ReportWriter
         WriteTextFiles(Path.Combine(runDirectory, DocumentBuilder.ConfigFolder), configs);
     }
 
-    /// <summary>Geschwärzte Ausgaben der Speicher-CLIs als Textdateien neben das Dokument (stehen schon geschwärzt in den Rohdaten).</summary>
+    /// <summary>Redacted outputs of the storage CLIs as text files next to the document (already redacted in the raw
+    /// data).</summary>
     private static void WriteStorageOutputs(string runDirectory, IReadOnlyList<CollectorOutput> outputs)
     {
         var systems = outputs.Where(o => o.Collector == "storagecli" && o.Status != CollectStatus.Covered)
@@ -340,7 +351,7 @@ public static class ReportWriter
         WriteTextFiles(Path.Combine(runDirectory, DocumentBuilder.StorageOutputFolder), systems);
     }
 
-    /// <summary>Textdateien in einen Ordner; der Ordner entsteht nur, wenn es etwas zu schreiben gibt.</summary>
+    /// <summary>Text files into a folder; the folder is created only if there is something to write.</summary>
     private static void WriteTextFiles(string folder, IEnumerable<(string Name, string Text)> files)
     {
         var list = files.ToList();

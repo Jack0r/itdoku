@@ -6,8 +6,8 @@ using ItDoku.ViewModels;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// DNS-Server des Kunden im Assistenten: Vorschläge ohne DNS-Abfrage (DNS-Server des Rechners ersetzt), Übernehmen, Laufprüfung,
-/// Profil laden und speichern. Testdaten anonymisiert (ZZZ QA, 10.0.0.x).
+/// The customer's DNS servers in the wizard: suggestions without a DNS query (the machine's DNS servers replaced), apply, run
+/// check, load and save profile. Test data anonymized (ZZZ QA, 10.0.0.x).
 /// </summary>
 public sealed partial class WizardViewModelTests
 {
@@ -23,11 +23,12 @@ public sealed partial class WizardViewModelTests
         Assert.Equal(["10.0.0.1", "192.168.178.1"], vm.DnsSuggestions.Select(s => s.Address));
         Assert.All(vm.DnsSuggestions, s => Assert.Equal("DNS-Server dieses Rechners", s.Reason));
         Assert.False(vm.DnsSuggestions[0].HasProblem);
-        Assert.True(vm.DnsSuggestions[1].HasProblem); // außerhalb von 10.0.0.0/24
+        Assert.True(vm.DnsSuggestions[1].HasProblem); // outside 10.0.0.0/24
         Assert.Contains("Bereich ergänzen", vm.DnsSuggestions[1].Problem);
         Assert.Contains("Domänencontroller zuerst", vm.DnsSuggestStatus);
 
-        // Gegenprobe: ohne Server am Rechner, ohne Suche und ohne früheren Lauf keine Vorschläge, mit Hinweis.
+        // Counter-check: without a server on the machine, without discovery and without an earlier run no suggestions, with a
+        // hint.
         vm.LocalDnsServers = () => [];
         await vm.SuggestDnsServersCommand.ExecuteAsync(null);
         Assert.Empty(vm.DnsSuggestions);
@@ -60,12 +61,12 @@ public sealed partial class WizardViewModelTests
         var (vm, _, _) = CreateWith(new FileCustomerProfiles(), output);
         vm.LocalDnsServers = () => [];
         await vm.LoadProfileCommand.ExecuteAsync(null);
-        // Meldung mit Zustand: Der Test schlug im Volllauf einmal fehl und ließ sich nicht nachstellen.
+        // Message with state: the test once failed in the full run and could not be reproduced.
         Assert.True(vm.ProfileRuns.Count(r => r.Found) == 2, $"{vm.ProfileStatus} | "
             + string.Join("; ", vm.ProfileRuns.Select(r => $"{r.FullPath} found={r.Found} remote={r.Remote}")));
 
         await vm.SuggestDnsServersCommand.ExecuteAsync(null);
-        // Nur der jüngste Lauf: der DC des älteren steht nicht da.
+        // Only the most recent run: the older one's DC is not there.
         Assert.True(vm.DnsSuggestions.Select(s => s.Address).SequenceEqual(["10.0.0.20"]),
             $"{vm.DnsSuggestStatus} | " + string.Join(", ", vm.DnsSuggestions.Select(s => s.Address)));
     }
@@ -83,13 +84,13 @@ public sealed partial class WizardViewModelTests
         Assert.DoesNotContain(first, vm.DnsSuggestions);
         Assert.Single(vm.DnsSuggestions);
 
-        // Schon eingetragen: nicht doppelt. null: nichts.
+        // Already entered: not twice. null: nothing.
         vm.AddDnsServerCommand.Execute(first);
         Assert.Equal("10.0.0.3" + Environment.NewLine + "10.0.0.1", vm.DnsServersText);
         vm.AddDnsServerCommand.Execute(null);
         Assert.Single(vm.DnsSuggestions);
 
-        // Eingetragene werden beim nächsten Vorschlagen nicht wieder genannt.
+        // Entered ones are not named again at the next suggestion.
         await vm.SuggestDnsServersCommand.ExecuteAsync(null);
         Assert.Equal(["10.0.0.2"], vm.DnsSuggestions.Select(s => s.Address));
     }
@@ -102,7 +103,7 @@ public sealed partial class WizardViewModelTests
         async Task Suggest()
         {
             await vm.SuggestDnsServersCommand.ExecuteAsync(null);
-            Assert.Single(vm.DnsSuggestions); // Positivkontrolle vor jedem Wechsel
+            Assert.Single(vm.DnsSuggestions); // positive control before each switch
             Assert.NotEqual("", vm.DnsSuggestStatus);
         }
 
@@ -132,7 +133,7 @@ public sealed partial class WizardViewModelTests
         Assert.Contains("bitte als IP-Adresse", vm.Error);
         Assert.Equal(0, engine.Starts);
 
-        // Gegenprobe: IP im Bereich geht weiter und steht im Projekt des Laufs.
+        // Counter-check: an IP in range goes further and is in the run's project.
         vm.DnsServersText = "10.0.0.3" + Environment.NewLine + "10.0.0.2";
         await GoToTargets(vm);
         Assert.Equal(["10.0.0.3", "10.0.0.2"], engine.LastRun!.Project.DnsServers);
@@ -144,7 +145,7 @@ public sealed partial class WizardViewModelTests
         var profiles = new FakeProfiles();
         profiles.Put(FakeOutput, new CustomerProfile { Customer = "ZZZ QA Kunde", Ranges = ["10.0.0.0/24"], DnsServers = ["10.0.0.2", "10.0.0.3"] });
         var (vm, _, _) = CreateWith(profiles);
-        Assert.Equal("", vm.DnsServersText); // Gegenprobe: erst auf Knopfdruck
+        Assert.Equal("", vm.DnsServersText); // Counter-check: only on button press
         await vm.LoadProfileCommand.ExecuteAsync(null);
         Assert.Equal("10.0.0.2" + Environment.NewLine + "10.0.0.3", vm.DnsServersText);
         Assert.Contains("2 DNS-Server", vm.ProfileStatus);

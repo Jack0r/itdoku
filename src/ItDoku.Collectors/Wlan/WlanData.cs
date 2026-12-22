@@ -1,13 +1,14 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using ItDoku.Collectors.Firewall;
 using ItDoku.Collectors.NetCli;
 
 namespace ItDoku.Collectors.Wlan;
 
 /// <summary>
-/// Gemeinsames Datenmodell der WLAN-Controller-Leser: Jeder Hersteller füllt dieselben Listen, Dokument und Hinweise kennen nur
-/// dieses Format. Übernommen werden nur ausgewählte Felder, nie ganze Antworten: So gelangt keine Passphrase, kein
-/// RADIUS-Secret und kein Geräteschlüssel in die Rohdaten. Clients (Stationen) liest ITDoku gar nicht.
+/// Common data model of the WLAN controller readers: every vendor fills the same lists, document and notes only know this
+/// format. Only selected fields are taken over, never whole responses: so no passphrase, no RADIUS secret and no device key
+/// gets into the raw data. ITDoku does not read clients (stations) at all.
 /// </summary>
 internal sealed class WlanData
 {
@@ -19,13 +20,14 @@ internal sealed class WlanData
     public JsonArray Ssids { get; } = [];
     public JsonArray Networks { get; } = [];
     public JsonArray Radius { get; } = [];
-    /// <summary>Administratoren: nur Name und Rolle. null, wenn die API sie nicht liefert (dann kein „keine Administratoren“).</summary>
+    /// <summary>Administrators: name and role only. null if the API does not deliver them (then no "no
+    /// administrators").</summary>
     public JsonArray? Admins { get; set; }
 
     public IEnumerable<string> Truncated() =>
         new (string Name, JsonArray? List)[]
         {
-            ("Sites", Sites), ("Geräte", Devices), ("SSIDs", Ssids), ("Netze", Networks), ("RADIUS-Profile", Radius), ("Administratoren", Admins),
+            ("Sites", Sites), (Tr("Devices"), Devices), ("SSIDs", Ssids), (Tr("Networks"), Networks), (Tr("RADIUS profiles"), Radius), (Tr("Administrators"), Admins),
         }.Where(x => x.List?.Count >= MaxRows).Select(x => x.Name);
 
     public static void Add(JsonArray list, JsonObject row)
@@ -33,7 +35,7 @@ internal sealed class WlanData
         if (row.Count > 0 && list.Count < MaxRows) list.Add(row);
     }
 
-    /// <summary>Text aus dem Gerät, bereinigt (Steuerzeichen, Länge).</summary>
+    /// <summary>Text from the device, sanitized (control characters, length).</summary>
     public static void SetText(JsonObject o, string key, string? value)
     {
         if (NetCliParser.Text(value) is { } t) o[key] = t;
@@ -49,7 +51,7 @@ internal sealed class WlanData
         if (value is { } v) o[key] = v;
     }
 
-    /// <summary>VLAN als Zahl, wenn es eine ist, sonst als Text (z. B. ein Name oder eine Liste).</summary>
+    /// <summary>VLAN as a number if it is one, otherwise as text (e.g. a name or a list).</summary>
     public static void SetVlan(JsonObject row, string? vlan)
     {
         if (vlan is null) return;
@@ -59,7 +61,7 @@ internal sealed class WlanData
 
     public JsonObject ToJson(WlanPlatform platform, int port) => ToJson(platform.Id, platform.Vendor, platform.Family, port);
 
-    /// <summary>Auch für Controller, die nicht über ihre API gelesen werden (9800 über die SSH-CLI).</summary>
+    /// <summary>Also for controllers that are not read via their API (9800 via the SSH CLI).</summary>
     public JsonObject ToJson(string platformId, string vendor, string family, int port)
     {
         var o = new JsonObject
@@ -82,8 +84,8 @@ internal sealed class WlanData
 }
 
 /// <summary>
-/// Hinweise auf Auffälliges, nur aus dem gemeinsamen Modell: offene SSIDs, WEP, WPA(1)/TKIP, nicht verbundene Geräte und
-/// verfügbare Firmware-Updates. Reine Funktion, damit sie für jeden Hersteller gleich gilt.
+/// Notes on anything conspicuous, only from the common model: open SSIDs, WEP, WPA(1)/TKIP, disconnected devices and available
+/// firmware updates. Pure function so that it applies equally to every vendor.
 /// </summary>
 public static class WlanFindings
 {
@@ -94,23 +96,25 @@ public static class WlanFindings
         var findings = new List<string>();
         foreach (var s in Items(data["ssids"]).Where(s => Bool(s, "enabled") != false))
         {
-            var name = $"„{Str(s, "name") ?? "?"}“" + (Str(s, "site") is { } site ? $" (Site {site})" : "");
+            var name = FirewallFindings.Quoted(Str(s, "name") ?? "?") + (Str(s, "site") is { } site ? Tr($" (site {site})") : "");
             switch (Str(s, "securityClass"))
             {
                 case "open":
-                    findings.Add($"SSID {name} ist offen (ohne Verschlüsselung){(Bool(s, "guest") == true ? ", als Gastnetz eingerichtet" : "")}.");
+                    findings.Add(Tr($"SSID {name} is open (no encryption){(Bool(s, "guest") == true ? Tr(", set up as a guest network") : "")}."));
                     break;
                 case "wep":
-                    findings.Add($"SSID {name} verwendet WEP (gilt als gebrochen).");
+                    findings.Add(Tr($"SSID {name} uses WEP (considered broken)."));
                     break;
             }
-            if (Bool(s, "legacyWpa") == true) findings.Add($"SSID {name} erlaubt WPA (Version 1) bzw. TKIP (veraltet).");
+            if (Bool(s, "legacyWpa") == true) findings.Add(Tr($"SSID {name} allows WPA (version 1) or TKIP (outdated)."));
         }
         var devices = Items(data["devices"]).ToList();
         var offline = devices.Where(d => Bool(d, "connected") == false).ToList();
-        if (offline.Count > 0) findings.Add($"{Count(offline.Count, "Gerät ist", "Geräte sind")} nicht mit dem Controller verbunden: {Names(offline)}.");
+        if (offline.Count > 0) findings.Add(Tr($"{Count(offline.Count, Tr("device is"), Tr("devices are"))} not connected to the "
+                                               + $"controller: {Names(offline)}."));
         var updates = devices.Where(d => Bool(d, "updateAvailable") == true).ToList();
-        if (updates.Count > 0) findings.Add($"Für {Count(updates.Count, "Gerät", "Geräte")} meldet der Controller ein Firmware-Update: {Names(updates)}.");
+        if (updates.Count > 0) findings.Add(Tr($"The controller reports a firmware update for "
+                                               + $"{Count(updates.Count, Tr("Device"), Tr("Devices"))}: {Names(updates)}."));
         return new JsonArray(findings.Select(f => (JsonNode)JsonValue.Create(f)!).ToArray());
     }
 
@@ -122,7 +126,7 @@ public static class WlanFindings
 
     private static string Names(List<JsonObject> rows) =>
         string.Join(", ", rows.Take(MaxNames).Select(r => Str(r, "name") ?? Str(r, "mac") ?? "?"))
-        + (rows.Count > MaxNames ? $" und {rows.Count - MaxNames} weitere" : "");
+        + (rows.Count > MaxNames ? Tr($" and {rows.Count - MaxNames} more") : "");
 
     private static string Count(int n, string one, string many) => n == 1 ? $"1 {one}" : $"{n} {many}";
 }

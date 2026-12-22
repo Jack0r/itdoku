@@ -3,7 +3,7 @@ using ItDoku.Collectors.Engine;
 
 namespace ItDoku.ViewModels;
 
-/// <summary>Zeile der gespeicherten Zertifikate und Host-Schlüssel, mit Auswahl zum Vergessen.</summary>
+/// <summary>Row of the stored certificates and host keys, with a selection for forgetting.</summary>
 public sealed partial class KnownPeerItem(KnownPeer peer) : ObservableObject
 {
     public KnownPeer Peer { get; } = peer;

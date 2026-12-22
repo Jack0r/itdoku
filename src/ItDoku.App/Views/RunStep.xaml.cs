@@ -26,8 +26,8 @@ public partial class RunStep : UserControl
     private void OnEventsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
         if (e.Action != NotifyCollectionChangedAction.Add || e.NewItems is not { Count: > 0 } items) return;
-        // Nicht hier scrollen: Dieser Handler kann vor dem der Liste laufen; ScrollIntoView misst dann die Liste mit der
-        // neuen Anzahl, bevor sie vom neuen Eintrag weiß („ItemsControl ist nicht konsistent“, bei der Suche gesehen).
+        // Do not scroll here: this handler can run before the list's; ScrollIntoView then measures the list with the new count
+        // before it knows about the new entry ("ItemsControl is inconsistent", seen during discovery).
         var last = items[items.Count - 1];
         Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
         {

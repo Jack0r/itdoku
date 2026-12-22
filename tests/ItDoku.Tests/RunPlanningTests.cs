@@ -3,7 +3,7 @@ using ItDoku.Core.Model;
 
 namespace ItDoku.Tests;
 
-/// <summary>Gemeinsame Laufregeln von Oberfläche und Kommandozeile.</summary>
+/// <summary>Common run rules of UI and command line.</summary>
 public sealed class RunPlanningTests
 {
     private static ProjectDefinition Project(params string[] ranges) => new()
@@ -38,7 +38,7 @@ public sealed class RunPlanningTests
     {
         var project = Project();
         Assert.NotEmpty(RunPlanning.Validate(project, [name]));
-        Assert.Empty(project.Ranges); // nichts ergänzt
+        Assert.Empty(project.Ranges); // nothing added
     }
 
     [Fact]
@@ -46,7 +46,7 @@ public sealed class RunPlanningTests
     {
         Assert.NotEmpty(RunPlanning.Validate(Project(), ["localhost", "srv01"]));
         Assert.NotEmpty(RunPlanning.Validate(Project(), []));
-        // Gegenprobe: mit Bereich ist dieselbe Mischung in Ordnung
+        // Counter-check: with a range the same mixture is fine
         Assert.Empty(RunPlanning.Validate(Project("10.0.0.0/24"), ["localhost", "srv01"]));
     }
 
@@ -80,7 +80,7 @@ public sealed class RunPlanningTests
     }
 
     [Theory]
-    [InlineData(10, 80, 4, true)] // Standard
+    [InlineData(10, 80, 4, true)] // Default
     [InlineData(1, 10, 1, true)]
     [InlineData(240, 100, 15, true)]
     [InlineData(0, 80, 4, false)]
@@ -97,7 +97,7 @@ public sealed class RunPlanningTests
     }
 
     [Theory]
-    [InlineData(5, true)] // Standard
+    [InlineData(5, true)] // Default
     [InlineData(2, true)]
     [InlineData(1000, true)]
     [InlineData(1, false)]
@@ -114,7 +114,7 @@ public sealed class RunPlanningTests
     {
         var ups = new ProjectDefinition().Ups;
         Assert.Equal((10, 80, 4), (ups.RuntimeMinutes, ups.LoadPercent, ups.BatteryAgeYears));
-        // Netzwerkkarte: Uplink ab 5 MAC-Adressen (mit dem Nutzer abgestimmt).
+        // Network map: uplink from 5 MAC addresses (agreed with the owner).
         Assert.Equal(5, new ProjectDefinition().Map.UplinkMacs);
     }
 

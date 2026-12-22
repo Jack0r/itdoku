@@ -8,14 +8,14 @@ using ItDoku.Report;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Dokumente: Word muss gültiges OpenXML sein, und keines der Dokumente darf beim Öffnen
-/// etwas nachladen (externe Bilder, Skripte, verknüpfte Vorlagen) oder Gerätedaten als HTML ausführen.
+/// Documents: Word must be valid OpenXML, and none of the documents may load anything on opening (external images, scripts,
+/// linked templates) or execute device data as HTML.
 /// </summary>
 public sealed partial class ReportTests : IDisposable
 {
-    // Gerätedaten stammen vom Kunden und sind nicht vertrauenswürdig: Namen mit Markup und URLs.
+    // Device data come from the customer and are not trustworthy: names with markup and URLs.
     private const string Hostile = "<script>alert(1)</script><img src=\"http://198.51.100.7/x.png\">";
-    // Steuerzeichen und ein einzelnes Surrogat sind in XML ungültig und dürfen das Word-Dokument nicht beschädigen.
+    // Control characters and a lone surrogate are invalid in XML and must not damage the Word document.
     private const string ControlChars = "\u0001\u0008\uD800\uFFFE";
 
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "itdoku-test-" + Guid.NewGuid().ToString("N"));
@@ -36,7 +36,7 @@ public sealed partial class ReportTests : IDisposable
             {
                 ["os"] = new JsonObject { ["Caption"] = "Microsoft Windows Server 2022 Standard", ["BuildNumber"] = "20348", ["Version"] = "10.0.20348", ["ProductType"] = 3 },
                 ["computerSystem"] = new JsonObject { ["DNSHostName"] = "SRV-QA-01", ["Domain"] = "example.test", ["DomainRole"] = 3, ["Manufacturer"] = "Contoso", ["Model"] = "QA Server", ["NumberOfLogicalProcessors"] = 8, ["TotalPhysicalMemory"] = 34359738368 },
-                // Schlüssel wie im WindowsCollector (name/version/publisher)
+                // Keys as in WindowsCollector (name/version/publisher)
                 ["software"] = new JsonArray(new JsonObject { ["name"] = Hostile + ControlChars, ["version"] = "1.0", ["publisher"] = "https://198.51.100.7/" }),
                 ["services"] = new JsonArray(new JsonObject { ["Name"] = "svc", ["DisplayName"] = Hostile, ["State"] = "Stopped", ["StartMode"] = "Auto" }),
             },
@@ -55,7 +55,7 @@ public sealed partial class ReportTests : IDisposable
         Assert.DoesNotContain("<script", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("<img", html, StringComparison.OrdinalIgnoreCase);
         Assert.Empty(ExternalReference().Matches(html));
-        // Gegenprobe: die Daten sind da, nur maskiert
+        // Counter-check: the data are there, only escaped
         Assert.Contains("&lt;script&gt;", html, StringComparison.Ordinal);
         Assert.Contains("SRV-QA-01", html, StringComparison.Ordinal);
         Assert.Contains("Installierte Software", html, StringComparison.Ordinal);
@@ -77,14 +77,15 @@ public sealed partial class ReportTests : IDisposable
         Assert.DoesNotContain(parts.SelectMany(p => p.HyperlinkRelationships), h => h.IsExternal);
         Assert.Empty(doc.ExternalRelationships);
 
-        // Gegenprobe: der Inhalt ist wirklich im Dokument
+        // Counter-check: the content really is in the document
         var text = doc.MainDocumentPart!.Document!.InnerText;
         Assert.Contains("SRV-QA-01", text, StringComparison.Ordinal);
         Assert.Contains("Installierte Software", text, StringComparison.Ordinal);
-        Assert.Contains("<script>", text, StringComparison.Ordinal); // in Word nur Text, nicht ausführbar
+        Assert.Contains("<script>", text, StringComparison.Ordinal); // in Word only text, not executable
     }
 
-    /// <summary>SNMP-Gerät mit feindlichen Namen (sysName, Portbeschreibung, LLDP-Nachbar kommen ungeprüft vom Gerät).</summary>
+    /// <summary>SNMP device with hostile names (sysName, port description, LLDP neighbor come unchecked from the
+    /// device).</summary>
     private static DocumentModel SnmpDocument()
     {
         var output = new CollectorOutput { Collector = "snmp", Target = "192.0.2.30", Category = CollectorCategory.Network };
@@ -106,13 +107,13 @@ public sealed partial class ReportTests : IDisposable
     public void Snmp_chapter_with_hostile_device_names_stays_inert_in_html_and_valid_in_word()
     {
         var html = HtmlRenderer.Render(SnmpDocument());
-        // Der LLDP-Nachbar ergibt eine Netzwerkkarte mit dem eigenen Skript; außer diesem darf kein Skript entstehen.
+        // The LLDP neighbor yields a network map with its own script; apart from this no script may be created.
         Assert.Contains("<script>" + HtmlRenderer.MapScript + "</script>", html, StringComparison.Ordinal);
         Assert.DoesNotContain("<script", html.Replace("<script>" + HtmlRenderer.MapScript + "</script>", "", StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("<img", html, StringComparison.OrdinalIgnoreCase);
         Assert.Empty(ExternalReference().Matches(html));
-        // Gegenprobe: Kapitel und Daten sind da, nur maskiert.
-        Assert.Contains("Netzwerkgeräte (SNMP)", System.Net.WebUtility.HtmlDecode(html), StringComparison.Ordinal); // Umlaute als Entitäten
+        // Counter-check: chapter and data are there, only escaped.
+        Assert.Contains("Netzwerkgeräte (SNMP)", System.Net.WebUtility.HtmlDecode(html), StringComparison.Ordinal); // Umlauts as entities
         Assert.Contains("zzzqa-sw&lt;script&gt;", html, StringComparison.Ordinal);
 
         Directory.CreateDirectory(_dir);
@@ -131,7 +132,7 @@ public sealed partial class ReportTests : IDisposable
     [Fact]
     public void External_reference_check_detects_links()
     {
-        // Gegenprobe für das Suchmuster selbst
+        // Counter-check for the search pattern itself
         Assert.Single(ExternalReference().Matches("<img src=\"http://x/y.png\">"));
         Assert.Single(ExternalReference().Matches("<a href='//x/'>"));
         Assert.Single(ExternalReference().Matches("background:url(https://x/)"));

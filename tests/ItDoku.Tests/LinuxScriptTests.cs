@@ -4,7 +4,7 @@ using ItDoku.Transports.Ssh;
 
 namespace ItDoku.Tests;
 
-/// <summary>Das mitgelieferte Linux-Skript: nur lesende Befehle (Prüfer mit Gegenproben) und feste Prüfsumme.</summary>
+/// <summary>The bundled Linux script: only reading commands (checker with counter-checks) and a fixed checksum.</summary>
 public sealed class LinuxScriptTests
 {
     private static RemoteScript Script => RemoteScript.Load(CollectorsAssembly.Assembly, "Linux.sh");
@@ -66,7 +66,7 @@ public sealed class LinuxScriptTests
     [InlineData("systemctl stop ufw")]
     [InlineData("apt update")]
     [InlineData("apt-get upgrade")]
-    [InlineData("dnf check-update")] // ohne -C lädt dnf Metadaten
+    [InlineData("dnf check-update")] // without -C dnf downloads metadata
     [InlineData("dnf -C install x")]
     [InlineData("ip link set eth0 down")]
     [InlineData("ip route add default via 10.0.0.1")]
@@ -81,8 +81,8 @@ public sealed class LinuxScriptTests
     [InlineData("cat < /etc/shadow")]
     [InlineData("cat /etc/passwd <<EOF")]
     [InlineData("printf '%s' \"unclosed")]
-    [InlineData("sudo -n cat /etc/shadow")] // sudo nur über das feste $SUDO
-    // Lücken aus dem Review: feste Zuweisungen, export, Schleifenvariablen, Optionen, die schreiben oder weiter verbinden
+    [InlineData("sudo -n cat /etc/shadow")] // sudo only via the fixed $SUDO
+    // Gaps from the review: fixed assignments, export, loop variables, options that write or connect onward
     [InlineData("export SUDO=sudo")]
     [InlineData("export LD_PRELOAD")]
     [InlineData("for SUDO in rm; do $SUDO cat /etc/os-release; done")]
@@ -102,7 +102,7 @@ public sealed class LinuxScriptTests
     [InlineData("apt list -o Dir=/tmp")]
     [InlineData("cat /etc/shadow")]
     [InlineData("$SUDO cat /etc/shadow")]
-    [InlineData("$SUDO grep x /etc/shadow")] // grep ist frei, aber nicht mit sudo
-    [InlineData("$SUDO lvs")] // lvs nur mit den festen Argumenten
+    [InlineData("$SUDO grep x /etc/shadow")] // grep is allowed, but not with sudo
+    [InlineData("$SUDO lvs")] // lvs only with the fixed arguments
     public void Writing_or_unknown_commands_are_found(string line) => Assert.NotEmpty(ShellScriptSafety.Analyze(line));
 }

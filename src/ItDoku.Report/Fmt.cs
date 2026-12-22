@@ -4,20 +4,19 @@ using System.Text.Json.Nodes;
 namespace ItDoku.Report;
 
 /// <summary>
-/// Lesehilfen für Rohdaten (JSON) und deutsche Formatierung. Rohdaten stammen von Geräten und aus Dateien im Laufordner: Ein
-/// unerwarteter Typ (Liste statt Objekt, Text statt Zahl) oder ein Wert außerhalb des Bereichs ergibt hier „fehlt“, nie eine Ausnahme.
+/// Read helpers for raw data (JSON) and German formatting. Raw data comes from devices and from files in the run folder: an
+/// unexpected type (list instead of object, text instead of number) or an out-of-range value yields "missing" here, never an
+/// exception.
 /// </summary>
 internal static class Fmt
 {
-    public static readonly CultureInfo De = CultureInfo.GetCultureInfo("de-DE");
-
     /// <summary>
-    /// Teilobjekt; null, wenn es fehlt oder kein Objekt ist. Für Stellen, die aus „vorhanden“ auf einen Zustand schließen
-    /// (z. B. „SMB1 aus“): Ein Array oder Wert dort ist beschädigt und soll „nicht ermittelt“ ergeben, nicht „aus“.
+    /// Sub-object; null if it is missing or not an object. For places that infer a state from "present" (e.g. "SMB1 off"): an
+    /// array or value there is damaged and should yield "not determined", not "off".
     /// </summary>
     public static JsonObject? Obj(JsonNode? node, string key) => Field(node, key) as JsonObject;
 
-    /// <summary>Feld eines Objekts; null, wenn der Knoten kein Objekt ist (der Indexer von JsonNode würfe dann).</summary>
+    /// <summary>Field of an object; null if the node is not an object (the JsonNode indexer would throw then).</summary>
     public static JsonNode? Field(JsonNode? node, string key) => node is JsonObject o && o.TryGetPropertyValue(key, out var v) ? v : null;
 
     public static string? Str(JsonNode? node, string key) => Field(node, key) is JsonValue v ? v.ToString() : null;
@@ -26,12 +25,12 @@ internal static class Fmt
     {
         if (Field(node, key) is not JsonValue v) return null;
         if (v.TryGetValue<decimal>(out var d)) return d;
-        // double außerhalb des decimal-Bereichs (oder NaN/Unendlich) ließe die Umwandlung werfen.
+        // A double outside the decimal range (or NaN/infinity) would make the conversion throw.
         if (v.TryGetValue<double>(out var dbl)) return double.IsFinite(dbl) && Math.Abs(dbl) < 7.9e28 ? (decimal)dbl : null;
         return decimal.TryParse(v.ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out var p) ? p : null;
     }
 
-    /// <summary>Ganze Zahl im int-Bereich (z. B. Port- oder Schnittstellennummer); sonst null.</summary>
+    /// <summary>Integer within the int range (e.g. port or interface number); otherwise null.</summary>
     public static int? Int(JsonNode? node, string key) =>
         Num(node, key) is { } d && d == decimal.Truncate(d) && d is >= int.MinValue and <= int.MaxValue ? (int)d : null;
 
@@ -62,14 +61,15 @@ internal static class Fmt
             v /= 1024;
             i++;
         }
-        return v.ToString(i == 0 ? "0" : "0.#", De) + " " + units[i];
+        return v.ToString(i == 0 ? "0" : "0.#", Texts.Culture) + " " + units[i];
     }
 
-    public static string DateText(DateTimeOffset? d) => d is { } v ? Local(v).ToString("dd.MM.yyyy", De) : "";
+    public static string DateText(DateTimeOffset? d) => d is { } v ? Local(v).ToString(Texts.DateFormat, Texts.Culture) : "";
 
-    public static string DateTimeText(DateTimeOffset? d) => d is { } v ? Local(v).ToString("dd.MM.yyyy HH:mm", De) : "";
+    public static string DateTimeText(DateTimeOffset? d) => d is { } v ? Local(v).ToString(Texts.DateTimeFormat, Texts.Culture) : "";
 
-    /// <summary>Ortszeit; an den Rändern des Wertebereichs (Jahr 1 bzw. 9999) bleibt der Wert, wie er ist, statt zu werfen.</summary>
+    /// <summary>Local time; at the edges of the value range (year 1 or 9999) the value stays as it is instead of
+    /// throwing.</summary>
     private static DateTimeOffset Local(DateTimeOffset d)
     {
         try
@@ -87,7 +87,7 @@ internal static class Fmt
         if (part is null || whole is null or 0) return "";
         try
         {
-            return (part.Value / whole.Value).ToString("0 %", De);
+            return (part.Value / whole.Value).ToString(Texts.Current == Language.German ? "0 %" : "0%", Texts.Culture);
         }
         catch (OverflowException)
         {
@@ -95,9 +95,10 @@ internal static class Fmt
         }
     }
 
-    public static string YesNo(bool? b) => b switch { true => "ja", false => "nein", _ => "" };
+    public static string YesNo(bool? b) => b switch { true => Tr("yes"), false => Tr("no"), _ => "" };
 
-    /// <summary>Ausnahmen, die unerwartete Rohdaten auslösen können (falscher Knotentyp, Format, Überlauf), nicht Programmfehler.</summary>
+    /// <summary>Exceptions that unexpected raw data can trigger (wrong node type, format, overflow), not program
+    /// errors.</summary>
     public static bool IsDataProblem(Exception ex) =>
         ex is InvalidOperationException or FormatException or OverflowException or InvalidCastException or ArgumentException or KeyNotFoundException
         && ex is not ObjectDisposedException;

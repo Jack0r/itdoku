@@ -1,4 +1,4 @@
-# Build-Ausgaben
+# Build output
 bin/
 obj/
 publish/
@@ -9,12 +9,12 @@ _work/
 .vs/
 .idea/
 
-# Ergebnisse von Läufen: enthalten Kundendaten und gehören nie ins Repository
+# Results of runs: contain customer data and never belong in the repository
 /projects/
-/Ausgabe/
+/Output/
 *.itdoku/
 
-# Schlüssel, Zertifikate, Zugangsdaten
+# Keys, certificates, credentials
 *.pfx
 *.p12
 *.pem
@@ -23,5 +23,5 @@ _work/
 .env
 *.secret.json
 
-# Lokale Claude-Einstellungen
+# Local Claude settings
 .claude/settings.local.json

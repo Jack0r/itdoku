@@ -5,55 +5,58 @@ using ItDoku.Core.Model;
 namespace ItDoku.Collectors.Engine;
 
 /// <summary>
-/// Baut ein Zugangsprofil aus Angaben ohne Geheimnis (Formular, Kundenprofil, Tresor) und den Geheimnissen. Eine Stelle für
-/// Assistent und Befehlszeile: Pflichtfelder, Geheimnis-Regeln je Art und doppelte Namen gelten überall gleich.
+/// Builds a credential profile from details without a secret (form, customer profile, vault) and the secrets. One place for
+/// wizard and command line: required fields, secret rules per kind and duplicate names apply the same everywhere.
 /// </summary>
 public static class CredentialFactory
 {
-    /// <summary>Pflichtfelder und Geheimnisse je Art; Benutzer, Zweck und Schlüsseldatei prüft danach der Katalog.</summary>
-    /// <param name="existing">Schon vorhandene Profile dieses Laufs (doppelte Namen, doppelte Proxmox-Token).</param>
+    /// <summary>Required fields and secrets per kind; user, purpose and key file are checked afterwards by the
+    /// catalog.</summary>
+    /// <param name="existing">Profiles already present in this run (duplicate names, duplicate Proxmox tokens).</param>
     public static string? SecretProblem(CredentialKind kind, string name, string user, SecureString password, SecureString? privacy,
         IReadOnlyCollection<CredentialProfile> existing)
     {
         var duplicateName = existing.Any(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase))
-            ? $"Ein Profil '{name}' gibt es schon." + (kind == CredentialKind.SnmpCommunity ? " Bitte einen Profilnamen angeben." : "")
+            ? Tr($"A profile '{name}' already exists.{(kind == CredentialKind.SnmpCommunity ? Tr(" Enter a profile name.") : "")}")
             : null;
         switch (kind)
         {
             case CredentialKind.ApiToken:
-                return user.Length == 0 ? $"Token-ID fehlt (z. B. {ProxmoxTokens.Example})."
-                    : password.Length == 0 ? "Secret fehlt."
+                return user.Length == 0 ? Tr($"Token ID is missing (e.g. {ProxmoxTokens.Example}).")
+                    : password.Length == 0 ? Tr("Secret is missing.")
                     : !ProxmoxTokens.IsValidSecret(password) ? ProxmoxTokens.SecretProblem
                     : duplicateName
                     ?? ProxmoxTokens.DuplicateProblem(existing.Where(c => c.Kind == CredentialKind.ApiToken).Select(c => c.UserName), user);
             case CredentialKind.SnmpV3:
-                return user.Length == 0 ? "SNMPv3-Benutzer fehlt."
-                    : password.Length == 0 ? "Auth-Passphrase fehlt."
-                    : privacy is null || privacy.Length == 0 ? "Privacy-Passphrase fehlt."
+                return user.Length == 0 ? Tr("SNMPv3 user is missing.")
+                    : password.Length == 0 ? Tr("Auth passphrase is missing.")
+                    : privacy is null || privacy.Length == 0 ? Tr("Privacy passphrase is missing.")
                     : !SnmpProfiles.IsValidPassphrase(password) || !SnmpProfiles.IsValidPassphrase(privacy) ? SnmpProfiles.PassphraseProblem
                     : duplicateName;
             case CredentialKind.SshKey:
-                // Die Passphrase darf leer sein (Schlüssel ohne Passphrase); Datei und Zweck prüft der Katalog.
-                return user.Length == 0 ? "SSH-Benutzer fehlt." : duplicateName;
+                // The passphrase may be empty (key without passphrase); file and purpose are checked by the catalog.
+                return user.Length == 0 ? Tr("SSH user is missing.") : duplicateName;
             case CredentialKind.ApiKey:
-                return password.Length == 0 ? "API-Schlüssel fehlt."
-                    : duplicateName is not null ? duplicateName + " Bitte einen Profilnamen angeben."
+                return password.Length == 0 ? Tr("API key is missing.")
+                    : duplicateName is not null ? Tr($"{duplicateName} Enter a profile name.")
                     : null;
             case CredentialKind.SnmpCommunity:
-                return password.Length == 0 ? "Community fehlt."
-                    // Der Profilname steht in Protokoll, Rohdaten und Dokument.
-                    : CredentialProfile.SecretEquals(password, name) ? "Profilname ist gleich der Community. Bitte einen anderen Namen wählen."
+                return password.Length == 0 ? Tr("Community is missing.")
+                    // The profile name appears in log, raw data and document.
+                    : CredentialProfile.SecretEquals(password, name) ? Tr("The profile name is the same as the community. Choose a "
+                                                                         + "different name.")
                     : duplicateName;
             default:
-                return user.Length == 0 ? "Benutzername fehlt (z. B. FIRMA\\admin oder admin@firma.local)."
-                    : password.Length == 0 ? "Kennwort fehlt."
+                return user.Length == 0 ? Tr("User name is missing (e.g. COMPANY\\admin or admin@company.local).")
+                    : password.Length == 0 ? Tr("Password is missing.")
                     : duplicateName;
         }
     }
 
     /// <summary>
-    /// Profil zur Prüfung durch den Katalog, ohne eigene Geheimnisse: Nur bei Firewalls und WLAN-Controllern prüft der Katalog
-    /// Schlüssel bzw. Kennwort mit (wie beim Verbinden); dafür wird <paramref name="password"/> nur geliehen, nicht kopiert.
+    /// Profile for the check by the catalog, without secrets of its own: only for firewalls and Wi-Fi controllers does the
+    /// catalog also check key or password (as on connecting); for that, <paramref name="password"/> is only borrowed, not
+    /// copied.
     /// </summary>
     public static CredentialProfile Candidate(SavedCredential spec, SecureString password, IReadOnlySet<string>? restrictTo) => new()
     {
@@ -64,8 +67,8 @@ public static class CredentialFactory
     };
 
     /// <summary>
-    /// Das fertige Profil mit eigenen, schreibgeschützten Kopien der Geheimnisse; die übergebenen gibt der Aufrufer frei.
-    /// Das enable-Kennwort nur bei Netzwerkgeräten, die Privacy-Passphrase nur bei SNMPv3.
+    /// The finished profile with its own read-only copies of the secrets; the passed ones are released by the caller.
+    /// The enable password only for network devices, the privacy passphrase only for SNMPv3.
     /// </summary>
     public static CredentialProfile Build(SavedCredential spec, SecureString password, SecureString? privacy, SecureString? enable,
         IReadOnlySet<string>? restrictTo)
@@ -81,7 +84,7 @@ public static class CredentialFactory
         };
     }
 
-    /// <summary>Prüfen und bauen in einem (ohne Gerätebindung): Fehlertext oder null.</summary>
+    /// <summary>Check and build in one (without device binding): error text or null.</summary>
     public static string? TryCreate(SavedCredential spec, SecureString password, SecureString? privacy, SecureString? enable,
         IReadOnlyCollection<CredentialProfile> existing, out CredentialProfile? profile)
     {

@@ -14,11 +14,11 @@ using ItDoku.Transports.Http;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// NetApp E-Series und Lenovo DE über die eingebetteten SANtricity Web Services gegen einen nachgebauten Controller: Wächter (nur GET
-/// der Liste, Erkennung nur ohne Kennwort), Erkennung vor dem Kennwort (nur eingebettet, nicht der Proxy), Abbildung ins Modell mit
-/// Größen als Text, keine Geheimnisse in Daten, Hinweisen, Dokument und Audit, Ablehnung (401 sperrt, nach Annahme Abbruch), fehlende
-/// Rechte, „OK“ nur mit Beleg, Dubletten über beide Controller. Nicht lokal testbar: ein echtes System (Felder je Version, Rechte der
-/// Rolle monitor, Lenovo-Modellnamen, Verhalten bei SAML oder abgeschaltetem Basic).
+/// NetApp E-Series and Lenovo DE via the embedded SANtricity Web Services against a simulated controller: guard (only GETs from
+/// the list, detection only without password), detection before the password (embedded only, not the proxy), mapping into the
+/// model with sizes as text, no secrets in data, notes, document and audit, rejection (401 disables, abort after acceptance),
+/// missing permissions, "OK" only with evidence, duplicates across both controllers. Not testable locally: a real system
+/// (fields per version, permissions of the monitor role, Lenovo model names, behavior with SAML or Basic switched off).
 /// </summary>
 public sealed class SantricityTests
 {
@@ -67,7 +67,7 @@ public sealed class SantricityTests
 
     private static bool HasPassword(string raw) => raw.Contains("Authorization", StringComparison.OrdinalIgnoreCase);
 
-    // ---------- Wächter ----------
+    // ---------- Guard ----------
 
     private static string? Check(HttpMethod method, string pathAndQuery, bool password = true, HttpContent? content = null)
     {
@@ -85,7 +85,7 @@ public sealed class SantricityTests
         Assert.Equal(request, new Uri(new UriBuilder(Uri.UriSchemeHttps, "192.0.2.60", 8443).Uri, request).PathAndQuery);
         Assert.Null(Check(HttpMethod.Get, request));
         Assert.DoesNotContain("?", request, StringComparison.Ordinal);
-        // Gegenprobe: dieselbe Adresse mit POST, DELETE oder Inhalt nie.
+        // Counter-check: the same address with POST, DELETE or content never.
         Assert.NotNull(Check(HttpMethod.Post, request));
         Assert.NotNull(Check(HttpMethod.Delete, request));
         Assert.NotNull(Check(HttpMethod.Get, request, content: new StringContent("{}")));
@@ -97,7 +97,7 @@ public sealed class SantricityTests
         Assert.Null(Check(HttpMethod.Get, StorageApiPolicy.SantricityAbout, password: false));
         Assert.NotNull(Check(HttpMethod.Get, StorageApiPolicy.SantricityAbout, password: true));
         Assert.NotNull(Check(HttpMethod.Get, StorageApiPolicy.SantricityAbout + "?x=1", password: false));
-        // Gegenprobe: Die Lese-Anfragen gelten mit Kennwort.
+        // Counter-check: the read requests are valid with a password.
         Assert.Null(Check(HttpMethod.Get, StorageApiPolicy.SantricityVolumes, password: true));
         Assert.False(StorageApiPolicy.MethodAllowed(StorageApiKind.Santricity, HttpMethod.Post));
         Assert.False(StorageApiPolicy.MethodAllowed(StorageApiKind.Santricity, HttpMethod.Delete));
@@ -138,12 +138,12 @@ public sealed class SantricityTests
         Assert.Throws<ArgumentException>(() => new SafeSantricityApi(settings, Profile(password: "Kennwört"), "127.0.0.1", 8443));
         Assert.Throws<ReadOnlyViolationException>(() => new SafeSantricityApi(settings.ForDiscovery(TimeSpan.FromSeconds(3)), Profile(), "127.0.0.1", 8443));
         using var api = new SafeSantricityApi(settings, Profile(), "127.0.0.1", 8443);
-        // Ohne Erkennung nichts lesen; nichts außerhalb der Liste.
+        // Read nothing without detection; nothing outside the list.
         Assert.Throws<InvalidOperationException>(() => api.GetAsync(StorageApiPolicy.SantricitySystems, Ct).GetAwaiter().GetResult());
         Assert.Throws<ArgumentException>(() => api.GetAsync(StorageApiPolicy.SantricityAbout, Ct).GetAwaiter().GetResult());
     }
 
-    // ---------- Lesen ----------
+    // ---------- Reading ----------
 
     [Fact]
     public async Task Reads_a_system_into_the_storage_model()
@@ -162,10 +162,10 @@ public sealed class SantricityTests
         Assert.Equal("SANtricity Web Services 11.80.0000.0001 (eingebettet, Benutzer und Kennwort, nur GET)", Str(d, "api"));
         Assert.Equal(("zzzqa-de4000", "2806", SantricityFake.Serial, SantricityFake.Wwn, "11.80.0", "192.0.2.60, 192.0.2.61"),
             (Str(s, "name"), Str(s, "model"), Str(s, "serial"), Str(s, "wwn"), Str(s, "firmware"), Str(s, "managementIp")));
-        // Größen kommen als Text aus Ziffern: trotzdem gelesen.
+        // Sizes come as text of digits: still read.
         Assert.Equal(("5 TB in Pools, 3 TB frei", "optimal", "an", "nein", "1", "2 Snapshot-Gruppe(n)"),
             (Str(s, "capacity"), Str(s, "state"), Str(s, "autoSupport"), Str(s, "encryption"), Str(s, "hotSpares"), Str(s, "snapshots")));
-        // Beide Controller melden dieselben zwei Server: je Server genau einmal.
+        // Both controllers report the same two servers: each server exactly once.
         Assert.Equal(("192.0.2.53, 192.0.2.54", "192.0.2.123, 192.0.2.124"), (Str(s, "dnsServers"), Str(s, "ntpServers")));
         Assert.Equal("192.0.2.61, 2001:0db8:0000:0000:0000:0000:0000:0061",
             Str(d["interfaces"]!.AsArray().Single(i => Str(i, "name") == "Controller 2 wan0"), "ip"));
@@ -220,11 +220,11 @@ public sealed class SantricityTests
         var all = Everything(output, audit);
         foreach (var secret in SantricityFake.Secrets.Append(SantricityFake.Password).Append(SantricityFake.Basic()["Basic ".Length..]))
             Assert.DoesNotContain(secret, all, StringComparison.Ordinal);
-        // Gegenprobe: Die Lockvögel kamen tatsächlich an (außer dem Echo, das nur Fehlerantworten tragen).
+        // Counter-check: the decoys actually arrived (except the echo, which only error responses carry).
         var responses = string.Join("\n", fake.Responses);
         Assert.All(SantricityFake.Secrets.Where(x => x != "ZZZQA-echo-geheim"), x => Assert.Contains(x, responses, StringComparison.Ordinal));
 
-        // Ablauf: Erkennung ohne Kennwort, danach jede Anfrage der Liste genau einmal mit Basic, nichts sonst.
+        // Sequence: detection without password, then every request of the list exactly once with Basic, nothing else.
         var requests = fake.Requests.ToList();
         Assert.Equal(StorageApiPolicy.SantricityAbout, requests[0].Path);
         Assert.False(HasPassword(requests[0].Raw));
@@ -265,10 +265,10 @@ public sealed class SantricityTests
         Assert.Contains("Temperaturfühler: Temperatur kritisch", problems);
         Assert.Equal("sekundär", Str(Named(d, "replication", "name", "zzzqa-amg"), "role"));
         Assert.Equal(("RAID 1/10", "gemischt"), (Str(Named(d, "pools", "name", "zzzqa-mix"), "raid"), Str(Named(d, "pools", "name", "zzzqa-mix"), "media")));
-        // Höchstens 20 Ausfälle einzeln, der Rest gezählt.
+        // At most 20 failures individually, the rest counted.
         Assert.Equal(20, problems.Count(p => p == "Ausfall gemeldet: failedDrive"));
         Assert.Contains("… und 5 weitere Ausfälle", problems);
-        // Gegenprobe: Controller B (optimal) ist kein Problem.
+        // Counter-check: controller B (optimal) is not a problem.
         Assert.DoesNotContain(problems, p => p.StartsWith("Controller B", StringComparison.Ordinal));
     }
 
@@ -301,29 +301,29 @@ public sealed class SantricityTests
         Assert.Equal(CollectStatus.Ok, output.Status);
         Assert.Empty(output.Data["storageapi"]!["problems"]!.AsArray());
         Assert.Equal("OK", Str(output.Data["storageapi"]!["system"], "health"));
-        // Gegenprobe 1: Ausfälle nicht lesbar (Rolle) heißt kein „OK“.
+        // Counter-check 1: failures not readable (role) means no "OK".
         var (denied, error2, _) = await Collect(new SantricityFake { Override = key => key == "failures" ? SantricityFake.Error(403, "accessDenied") : Healthy(key) });
         Assert.Null(error2);
         Assert.Equal(CollectStatus.Partial, denied.Status);
         Assert.Contains("Ausfälle: keine Leserechte (HTTP 403, Code accessDenied; Rolle des Kontos prüfen)", denied.Warnings);
         Assert.Null(Str(denied.Data["storageapi"]!["system"], "health"));
-        // Gegenprobe 1b: Ausfälle als Objekt statt Liste sind kein Beleg.
+        // Counter-check 1b: failures as an object instead of a list are no evidence.
         var (odd, error4, _) = await Collect(new SantricityFake { Override = key => key == "failures" ? SantricityFake.Json(200, "{}") : Healthy(key) });
         Assert.Null(error4);
         Assert.Equal(CollectStatus.Partial, odd.Status);
         Assert.Contains("Ausfälle: Antwort ist keine Liste", odd.Warnings);
         Assert.Null(Str(odd.Data["storageapi"]!["system"], "health"));
-        // Gegenprobe 1c: Ausfälle gelesen und leer, aber ein anderer Abschnitt fehlt: kein „OK“.
+        // Counter-check 1c: failures read and empty, but another section is missing: no "OK".
         var (gap, error5, _) = await Collect(new SantricityFake { Override = key => key == "volumes" ? SantricityFake.Error(403, "accessDenied") : Healthy(key) });
         Assert.Null(error5);
         Assert.Equal(CollectStatus.Partial, gap.Status);
         Assert.Null(Str(gap.Data["storageapi"]!["system"], "health"));
-        // Gegenprobe 1d: ohne lesbaren Systemzustand kein „OK“ (ein Text mit Leerzeichen gilt nicht als Kennung).
+        // Counter-check 1d: without a readable system state no "OK" (a text with spaces does not count as an identifier).
         var (blank, error6, _) = await Collect(new SantricityFake { Override = Healthy, SystemStatus = "opti mal" });
         Assert.Null(error6);
         Assert.Equal(CollectStatus.Ok, blank.Status);
         Assert.Null(Str(blank.Data["storageapi"]!["system"], "health"));
-        // Gegenprobe 2: Zustand nicht „optimal“ ist ein Problem, auch ohne Ausfälle.
+        // Counter-check 2: a state other than "optimal" is a problem, even without failures.
         var (attention, error3, _) = await Collect(new SantricityFake { Override = Healthy, SystemStatus = "needsAttn" });
         Assert.Null(error3);
         Assert.Equal("Probleme gemeldet", Str(attention.Data["storageapi"]!["system"], "health"));
@@ -361,7 +361,7 @@ public sealed class SantricityTests
         Assert.False(Assert.IsType<AuthenticationFailedException>(error).TargetOnly);
         Assert.True(profile.IsDisabled);
         Assert.Equal(0, logins);
-        // Erkennung und genau ein Versuch (SANtricity sperrt nach mehreren Fehlversuchen für 10 Minuten).
+        // Detection and exactly one attempt (SANtricity locks for 10 minutes after several failed attempts).
         Assert.Equal(2, fake.Requests.Count);
         Assert.Null(output.Data["storageapi"]);
         Assert.DoesNotContain("ZZZQA-falsch", Everything(output, audit, error), StringComparison.Ordinal);
@@ -405,10 +405,11 @@ public sealed class SantricityTests
         Assert.Null(error);
         Assert.Equal(CollectStatus.Partial, output.Status);
         Assert.Contains(output.Errors.Concat(output.Warnings), w => w.Contains("HTTP 401 nach angenommener Anfrage", StringComparison.Ordinal));
-        // Der Abbruch kommt vom eigenen 401, nicht erst über die Sperre des Profils; danach bleiben die übrigen Abschnitte still.
+        // The abort comes from the own 401, not only via the disabling of the profile; after that the remaining sections stay
+        // silent.
         Assert.DoesNotContain(output.Errors.Concat(output.Warnings), w => w.Contains("anderen System", StringComparison.Ordinal));
         Assert.True(profile.IsDisabled);
-        // Nach dem ersten 401 keine Anfrage mehr; das Teilergebnis bleibt stehen.
+        // No further request after the first 401; the partial result remains.
         Assert.Equal(5, fake.Requests.Count);
         Assert.NotNull(output.Data["storageapi"]);
         Assert.NotEqual("OK", Str(output.Data["storageapi"]!["system"], "health"));
@@ -444,7 +445,7 @@ public sealed class SantricityTests
         Assert.Contains("Synchrone Spiegelung: " + problem, output.Warnings);
         Assert.DoesNotContain("ZZZQA-echo-geheim", Everything(output, audit), StringComparison.Ordinal);
         Assert.Equal(StorageApiPolicy.SantricityRequests.Count + 1, fake.Requests.Count);
-        // Gegenprobe: Ein Serverfehler oder kein JSON ist keine fehlende Version, sondern ein Abbruch des Abschnitts mit Fehler.
+        // Counter-check: a server error or non-JSON is not a missing version but an abort of the section with an error.
         foreach (var bad in new[] { SantricityFake.Json(500, ""), SantricityFake.Json(200, "<html>x</html>") })
         {
             var (broken, error2, _) = await Collect(new SantricityFake { Override = key => key == "remote-mirror-pairs" ? bad : null });
@@ -464,10 +465,10 @@ public sealed class SantricityTests
         Assert.Equal(1, accepted);
         Assert.False(profile.IsDisabled);
         Assert.Contains(output.Warnings, w => w.StartsWith("System: keine Leserechte", StringComparison.Ordinal));
-        // Gegenprobe: 404 auf die erste Anfrage passt nicht zu SANtricity und beendet den Auftrag.
+        // Counter-check: 404 on the first request does not fit SANtricity and ends the job.
         var (_, error2, _) = await Collect(new SantricityFake { Override = key => key == "systems" ? SantricityFake.Json(404, "") : null });
         Assert.IsType<IOException>(error2);
-        // Gegenprobe: Ein nackter 403 ohne SANtricity-Fehlerantwort ist keine Annahme.
+        // Counter-check: a bare 403 without a SANtricity error response is not an acceptance.
         var bare = 0;
         var (_, error3, _) = await Collect(new SantricityFake { Override = key => key == "systems" ? SantricityFake.Json(403, "<html>nein</html>") : null },
             loginAccepted: () => bare++);
@@ -478,7 +479,7 @@ public sealed class SantricityTests
     [Fact]
     public async Task Detection_and_password_go_to_the_same_address()
     {
-        // Ein Name wird einmal aufgelöst; beide Verbindungen gehen an diese Adresse (Host-Kopf zeigt sie).
+        // A name is resolved once; both connections go to this address (the Host header shows it).
         var fake = new SantricityFake();
         await using var server = TestHttpServer.ForRequests(fake.Respond, tls: true);
         var target = DeviceList.Apply([], [new NetworkDeviceEntry("localhost", $"{StorageApiPlatforms.LenovoDe}:{server.Port}")]).Single();
@@ -487,7 +488,7 @@ public sealed class SantricityTests
         await new StorageApiCollector().CollectAsync(ctx, Ct);
         Assert.True(fake.Requests.Count > 2);
         Assert.All(fake.Requests, r => Assert.Contains($"Host: 127.0.0.1:{server.Port}", r.Raw, StringComparison.OrdinalIgnoreCase));
-        // Gegenprobe: Der Name selbst taucht in keiner Anfrage auf.
+        // Counter-check: the name itself appears in no request.
         Assert.DoesNotContain(fake.Requests, r => r.Raw.Contains("localhost", StringComparison.OrdinalIgnoreCase));
     }
 
@@ -502,7 +503,7 @@ public sealed class SantricityTests
     {
         using var doc = JsonDocument.Parse($$"""{"v":"{{text}}"}""");
         Assert.Equal(expected, SantricityReader.Bytes(doc.RootElement, "v"));
-        // Gegenprobe: als Zahl ebenso.
+        // Counter-check: as a number likewise.
         using var number = JsonDocument.Parse("""{"v":42}""");
         Assert.Equal(42L, SantricityReader.Bytes(number.RootElement, "v"));
     }
@@ -517,13 +518,13 @@ public sealed class SantricityTests
         Assert.Null(e2);
         Assert.NotNull(first.Data["storageapi"]);
         Assert.Equal(CollectStatus.Covered, second.Status);
-        // Gegenprobe: eine andere WWN ist ein anderes System.
+        // Counter-check: a different WWN is a different system.
         var (third, e3, _) = await Collect(new SantricityFake { SystemWwn = "600A0980ZZZQA00000000000000000002" }, shared: shared);
         Assert.Null(e3);
         Assert.NotEqual(CollectStatus.Covered, third.Status);
     }
 
-    // ---------- Planung und Dokument ----------
+    // ---------- Planning and document ----------
 
     [Fact]
     public void Both_platform_ids_are_listed_with_port_8443()
@@ -537,7 +538,7 @@ public sealed class SantricityTests
             Assert.Equal(StorageApiKind.Santricity, StorageApiPlatforms.Listed(target)!.Value.Platform.Api);
             Assert.Contains(id, DeviceList.Ids);
         }
-        // Gegenprobe: nicht eingetragen heißt nicht gelesen.
+        // Counter-check: not entered means not read.
         Assert.False(collector.AppliesTo(new Target { Address = "192.0.2.60", Kind = TargetKind.Storage, OpenPorts = new SortedSet<int> { 8443 } }));
     }
 
@@ -559,7 +560,7 @@ public sealed class SantricityTests
         Assert.Contains("Ereignisprotokoll (MEL) liest ITDoku nicht", text, StringComparison.Ordinal);
         Assert.Contains("Wartung nötig", Translate("needsAttn"));
         Assert.Contains("newThing", Translate("newThing"));
-        // Gegenprobe: Der MEL-Hinweis steht nur bei SANtricity.
+        // Counter-check: the MEL note appears only for SANtricity.
         var (hpe, error2) = await HpeCollect();
         Assert.Null(error2);
         Assert.DoesNotContain("Ereignisprotokoll (MEL)", string.Join("\n", UniFiTests.Texts(DocumentBuilder.Build("ZZZ QA", [hpe], DateTimeOffset.Now).Sections)),

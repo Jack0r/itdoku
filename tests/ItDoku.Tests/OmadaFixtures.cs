@@ -6,10 +6,9 @@ using ItDoku.Tests.Support;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Nachgebauter Omada-Controller für die Tests: /api/info ohne Anmeldung, Token für Client-ID und Secret, API-Schlüssel als
-/// „Bearer“ und die Lesepfade der Open API. Antworten nach der Spezifikation „Omada Open API“ des Herstellers, anonymisiert.
-/// Die Antworten enthalten bewusst Geheimnisse (RADIUS-Secrets, WLAN-Kennwort, E-Mail), damit die Tests zeigen, dass keins
-/// davon übernommen wird.
+/// Simulated Omada controller for the tests: /api/info without logon, token for client ID and secret, API key as "Bearer" and
+/// the read paths of the Open API. Responses follow the vendor's "Omada Open API" specification, anonymized. The responses
+/// deliberately contain secrets (RADIUS secrets, Wi-Fi password, email) so the tests show that none of them is taken over.
 /// </summary>
 internal sealed partial class OmadaFake(string? version = "6.4.0.12")
 {
@@ -20,7 +19,7 @@ internal sealed partial class OmadaFake(string? version = "6.4.0.12")
     public const string Site = "aaaaaaaaaaaaaaaaaaaaaaa1";
     public const string WlanGroup = "bbbbbbbbbbbbbbbbbbbbbbb1";
 
-    /// <summary>Alle Geheimnisse in den Antworten; keins darf in Daten, Hinweisen, Dokument oder Audit auftauchen.</summary>
+    /// <summary>All secrets in the responses; none may appear in data, notes, document or audit.</summary>
     public static readonly string[] Secrets =
     [
         "ZZZQA-radius-geheim", "ZZZQA-acct-geheim", "ZZZQA-coa-geheim", "ZZZQA-builtin-geheim", "ZZZQA-geheim-WLAN", "zzzqa@example.invalid",
@@ -28,28 +27,29 @@ internal sealed partial class OmadaFake(string? version = "6.4.0.12")
 
     public ConcurrentQueue<(string Method, string Path, string Query, string Raw)> Requests { get; } = new();
 
-    /// <summary>/api/info antwortet nicht wie Omada (anderes Gerät oder ein Controller, der sie nicht beantwortet).</summary>
+    /// <summary>/api/info does not answer like Omada (a different device or a controller that does not answer it).</summary>
     public bool NoInfo { get; set; }
 
-    /// <summary>Älterer Controller: Pfade unter /openapi/v2 gibt es nicht.</summary>
+    /// <summary>Older controller: paths under /openapi/v2 do not exist.</summary>
     public bool NoV2 { get; set; }
 
-    /// <summary>Antwort auf jeden Pfad unter /openapi/v2 (anderes Fehlerbild als 404); null heißt die normale Antwort.</summary>
+    /// <summary>Response to every path under /openapi/v2 (failure mode other than 404); null means the normal
+    /// response.</summary>
     public string? V2Response { get; set; }
 
-    /// <summary>Gesamtzahl der Geräteliste falsch (zu groß): Jede Seite liefert ein Gerät, danach leere Seiten.</summary>
+    /// <summary>Wrong total in the device list (too large): each page returns one device, then empty pages.</summary>
     public bool LyingTotal { get; set; }
 
-    /// <summary>Die nächste Anfrage mit Token bzw. Schlüssel nach der Siteliste meldet „Token abgelaufen“.</summary>
+    /// <summary>The next request with token or key after the site list reports "token expired".</summary>
     public bool ExpireOnce { get; set; }
 
-    /// <summary>Eigene Antwort je Pfad (nach der Omada-ID, z. B. „sites“) und Abfrage; null heißt die normale Antwort.</summary>
+    /// <summary>Custom response per path (after the Omada ID, e.g. "sites") and query; null means the normal response.</summary>
     public Func<string, string, string?>? Override { get; set; }
 
     private int _tokens;
     private string Token => $"AT-zzzqa-token-{_tokens}";
 
-    /// <summary>Alle Antworten dieses Laufs (Gegenprobe: Die Geheimnisse waren wirklich darin).</summary>
+    /// <summary>All responses of this run (counter-check: the secrets really were in them).</summary>
     public ConcurrentQueue<string> Responses { get; } = new();
 
     public string Respond(string raw)
@@ -124,7 +124,7 @@ internal sealed partial class OmadaFake(string? version = "6.4.0.12")
             ("v2", $"sites/{Site}/wireless-network/ssids") => Page(Ssids),
             ("v1", $"sites/{Site}/wireless-network/wlans") => Ok("""[{"wlanId":"@Wlan@","id":"@Wlan@","name":"Default","primary":true,"site":"@Site@"}]"""),
             ("v1", $"sites/{Site}/wireless-network/wlans/{WlanGroup}/ssids") => Page(Ssids),
-            // Laut Spezifikation nur im Verfahren „Authorization Code“, nicht mit Client-ID und Secret.
+            // According to the specification only in the "Authorization Code" flow, not with client ID and secret.
             ("v1", "users") => keyAuth
                 ? Page("""{"id":"u1","type":0,"roleId":"r1","roleName":"Master Administrator","name":"zzzqa-admin","email":"zzzqa@example.invalid","allSite":true}""")
                 : TestHttpServer.Response(200, """{"errorCode":-44118,"msg":"This interface only supports the authorization code mode, not the client mode."}"""),
@@ -132,7 +132,7 @@ internal sealed partial class OmadaFake(string? version = "6.4.0.12")
         };
     }
 
-    // Die Liste enthält laut Spezifikation kein Kennwort; hier trotzdem, um die Feldauswahl zu prüfen.
+    // According to the specification the list contains no password; included here anyway to check the field selection.
     private static readonly string[] Ssids =
     [
         """{"id":"s1","ssidId":"s1","name":"ZZZQA Büro","description":true,"band":3,"guestNetEnable":false,"security":3,"broadcast":true,"vlanEnable":false,"pskSetting":{"securityKey":"ZZZQA-geheim-WLAN","versionPsk":2}}""",
@@ -146,7 +146,7 @@ internal sealed partial class OmadaFake(string? version = "6.4.0.12")
     private static string Page(params string[] items) =>
         Ok($"{{\"totalRows\":{items.Length},\"currentPage\":1,\"currentSize\":1000,\"data\":[{string.Join(",", items)}]}}");
 
-    /// <summary>Platzhalter @Name@ in den Antworten (statt Interpolation: JSON hat zu viele geschweifte Klammern).</summary>
+    /// <summary>Placeholders @Name@ in the responses (instead of interpolation: JSON has too many curly braces).</summary>
     private static string R(string json) => json.Replace("@Id@", Id).Replace("@Site@", Site).Replace("@Wlan@", WlanGroup);
 
     private string DevicesPage(string query)

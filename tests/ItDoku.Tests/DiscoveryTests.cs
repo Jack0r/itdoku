@@ -29,9 +29,9 @@ public class DiscoveryTests
                 new SyncProgress<Target>(live.Add));
             var t = Assert.Single(found);
             Assert.Contains(open, t.OpenPorts);
-            Assert.Same(t, Assert.Single(live)); // schon während der Suche gemeldet (der Assistent füllt damit die Liste)
+            Assert.Same(t, Assert.Single(live)); // already reported during discovery (the wizard uses this to fill the list)
 
-            // Gegenprobe: ohne offenen Port und ohne Ping wird nichts gefunden und nichts gemeldet
+            // Counter-check: without an open port and without ping nothing is found and nothing reported
             listener.Stop();
             live.Clear();
             var none = await Service(audit).DiscoverAsync([IpRange.Parse("127.0.0.1")], options, TestContext.Current.CancellationToken,
@@ -50,7 +50,7 @@ public class DiscoveryTests
     {
         var audit = new MemoryAuditSink();
         var options = new DiscoveryOptions { TcpPorts = [445], UsePing = true, ReverseDns = false };
-        // Bereich angefragt, aber Scope erlaubt nur 10.x: es darf keine Prüfung stattfinden
+        // Range requested, but the scope allows only 10.x: no probe may take place
         var found = await Service(audit, "10.0.0.0/8").DiscoverAsync([IpRange.Parse("127.0.0.0/30")], options, TestContext.Current.CancellationToken);
         Assert.Empty(found);
         Assert.Empty(audit.Entries);

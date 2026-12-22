@@ -13,11 +13,11 @@ using ItDoku.Transports.Http;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Synology DSM über die Web API gegen ein nachgebautes NAS: Wächter (API, Methode und Parameter je Aufruf, Anmelden nur per POST mit
-/// festem Inhalt, Sitzung nur in der Adresse und nur über HTTPS), Erkennung vor dem Kennwort, Versionen innerhalb der Spanne des
-/// Systems, Abbildung ins Modell, keine Geheimnisse in Daten, Hinweisen, Dokument und Audit, Ablehnung (Code 400 sperrt nach einem
-/// Versuch), zweiter Faktor, fehlende Rechte, beendete Sitzung, Abmelden, Dubletten. Nicht lokal testbar: ein echtes NAS (Felder der
-/// undokumentierten SYNO.Core-APIs, Rechte einer delegierten Rolle, Verhalten bei 2FA, Auto Block, DSM 6.2).
+/// Synology DSM via the Web API against a simulated NAS: guard (API, method and parameters per call, logon only via POST with
+/// fixed content, session only in the address and only over HTTPS), detection before the password, versions within the system's
+/// range, mapping into the model, no secrets in data, notes, document and audit, rejection (code 400 disables after one
+/// attempt), second factor, missing permissions, ended session, logoff, duplicates. Not testable locally: a real NAS (fields of
+/// the undocumented SYNO.Core APIs, permissions of a delegated role, behavior with 2FA, Auto Block, DSM 6.2).
 /// </summary>
 public sealed class SynologyTests
 {
@@ -66,7 +66,7 @@ public sealed class SynologyTests
 
     private static List<string> Problems(CollectorOutput output) => output.Data["storageapi"]!["problems"]!.AsArray().Select(p => p!.ToString()).ToList();
 
-    // ---------- Wächter ----------
+    // ---------- Guard ----------
 
     private const string Sid = SynologyFake.Sid;
 
@@ -87,11 +87,12 @@ public sealed class SynologyTests
         foreach (var version in new[] { 1, 2, 7, 12 })
         {
             var request = call.PathAndQuery(version, Sid);
-            // Die Adresse geht unverändert hinaus (keine zweite Lesart nach dem Kodieren).
+            // The address goes out unchanged (no second reading after encoding).
             Assert.Equal(request, new Uri(new UriBuilder(Uri.UriSchemeHttps, "192.0.2.70", 5001).Uri, request).PathAndQuery);
             Assert.Null(Check(HttpMethod.Get, request));
         }
-        // Gegenproben: andere Methode, ohne oder mit doppelter Sitzung, mit Inhalt, als POST, mit Basic, unverschlüsselt.
+        // Counter-checks: different method, without or with a duplicate session, with content, as POST, with Basic,
+        // unencrypted.
         var ok = call.PathAndQuery(1, Sid);
         Assert.NotNull(Check(HttpMethod.Get, ok.Replace("&method=" + call.Method, "&method=set", StringComparison.Ordinal)));
         Assert.NotNull(Check(HttpMethod.Get, ok[..ok.IndexOf("&_sid=", StringComparison.Ordinal)]));
@@ -133,7 +134,8 @@ public sealed class SynologyTests
         foreach (var version in new[] { 3, 6, 7 })
         {
             Assert.Null(Check(HttpMethod.Post, StorageApiPolicy.SynologyLoginPath(version), new SynologyLoginContent(profile)));
-            // Gegenproben: gleichlautender Inhalt anderer Herkunft, ohne Inhalt, als GET, mit Sitzung, mit Basic.
+            // Counter-checks: identically worded content of a different origin, without content, as GET, with session, with
+            // Basic.
             Assert.NotNull(Check(HttpMethod.Post, StorageApiPolicy.SynologyLoginPath(version),
                 new FormUrlEncodedContent([new("account", SynologyFake.User), new("passwd", SynologyFake.Password), new("format", "sid")])));
             Assert.NotNull(Check(HttpMethod.Post, StorageApiPolicy.SynologyLoginPath(version)));
@@ -144,7 +146,7 @@ public sealed class SynologyTests
         Assert.NotNull(Check(HttpMethod.Post, StorageApiPolicy.SynologyLoginPath(2), new SynologyLoginContent(profile)));
         Assert.NotNull(Check(HttpMethod.Post, StorageApiPolicy.SynologyLoginPath(8), new SynologyLoginContent(profile)));
         Assert.NotNull(Check(HttpMethod.Post, StorageApiPolicy.SynologyShares.PathAndQuery(1, Sid), new SynologyLoginContent(profile)));
-        // Erkennung nur ohne Sitzung; DELETE und PUT nie.
+        // Detection only without session; DELETE and PUT never.
         Assert.Null(Check(HttpMethod.Get, StorageApiPolicy.SynologyInfo));
         Assert.False(StorageApiPolicy.MethodAllowed(StorageApiKind.Synology, HttpMethod.Delete));
         Assert.False(StorageApiPolicy.MethodAllowed(StorageApiKind.Synology, HttpMethod.Put));
@@ -164,7 +166,7 @@ public sealed class SynologyTests
         Assert.Throws<ArgumentException>(() => api.GetAsync(new SynologyCall("SYNO.Core.Share", "list", "", 1), Ct).GetAwaiter().GetResult());
     }
 
-    // ---------- Lesen ----------
+    // ---------- Reading ----------
 
     [Fact]
     public async Task Reads_a_nas_into_the_storage_model()
@@ -184,9 +186,9 @@ public sealed class SynologyTests
             (Str(s, "name"), Str(s, "model"), Str(s, "serial"), Str(s, "firmware"), Str(s, "memory"), Str(s, "uptime")));
         Assert.Equal(("(GMT+01:00) Amsterdam, Berlin", "192.0.2.123", "192.0.2.53, 192.0.2.54", "192.0.2.1", "ZZZQA"),
             (Str(s, "timezone"), Str(s, "ntpServers"), Str(s, "dnsServers"), Str(s, "gateway"), Str(s, "workgroup")));
-        Assert.Equal(("SMB an, NFS aus, SSH an (Port 22), Telnet aus", "an, Profil zzzqa-profil password=<geschwärzt>", "für Administratoren", "an, 10 Versuche in 5 Minuten", "Risiko"),
+        Assert.Equal(("SMB an, NFS aus, SSH an (Port 22), Telnet aus", "an, Profil zzzqa-profil password=<redacted>", "für Administratoren", "an, 10 Versuche in 5 Minuten", "Risiko"),
             (Str(s, "services"), Str(s, "firewall"), Str(s, "twoFactor"), Str(s, "autoBlock"), Str(s, "securityAdvisor")));
-        // Nie „OK“: Lüfter, Netzteile und Temperaturen liest ITDoku hier nicht.
+        // Never "OK": ITDoku does not read fans, power supplies and temperatures here.
         Assert.Equal("Probleme gemeldet", Str(s, "health"));
 
         var pool = Named(d, "pools", "name", "reuse_1");
@@ -210,8 +212,8 @@ public sealed class SynologyTests
         Assert.Equal("4.1.0-3718", Str(Named(d, "packages", "name", "Hyper Backup"), "version"));
         Assert.Equal(("lan", "192.0.2.70, 2001:db8::70", "00:11:32:00:00:01"), (Str(Named(d, "interfaces", "name", "eth0"), "type"),
             Str(Named(d, "interfaces", "name", "eth0"), "ip"), Str(Named(d, "interfaces", "name", "eth0"), "mac")));
-        Assert.Equal(("data", "cloud_image", "backupable"), (Str(Named(d, "backups", "name", "zzzqa-cloud pw <geschwärzt>"), "type"),
-            Str(Named(d, "backups", "name", "zzzqa-cloud pw <geschwärzt>"), "target"), Str(Named(d, "backups", "name", "zzzqa-cloud pw <geschwärzt>"), "status")));
+        Assert.Equal(("data", "cloud_image", "backupable"), (Str(Named(d, "backups", "name", "zzzqa-cloud pw <redacted>"), "type"),
+            Str(Named(d, "backups", "name", "zzzqa-cloud pw <redacted>"), "target"), Str(Named(d, "backups", "name", "zzzqa-cloud pw <redacted>"), "status")));
 
         Assert.Equal(new[]
         {
@@ -219,14 +221,15 @@ public sealed class SynologyTests
             "Laufwerk 2: Schwelle für defekte Sektoren überschritten", "Speicherpool reuse_1: beeinträchtigt", "Sicherheitsberater: Risiko",
         }, Problems(output));
 
-        // Keine Geheimnisse, auch nicht Kennwort, Sitzung oder Schwärzungsrest; die Lockvögel kamen aber an.
+        // No secrets, not even password, session or redaction leftovers; but the decoys did arrive.
         var all = Everything(output, audit);
         foreach (var secret in SynologyFake.Secrets.Append(SynologyFake.Password).Append(SynologyFake.Sid))
             Assert.DoesNotContain(secret, all, StringComparison.Ordinal);
         var responses = string.Join("\n", fake.Responses);
         Assert.All(SynologyFake.Secrets.Where(x => x != "ZZZQA-echo-geheim"), x => Assert.Contains(x, responses, StringComparison.Ordinal));
 
-        // Ablauf: Erkennung ohne Sitzung, Anmeldung per POST (Kennwort nur im Inhalt), jeder Aufruf genau einmal, zuletzt Abmelden.
+        // Sequence: detection without session, logon via POST (password only in the content), every call exactly once, logoff
+        // last.
         var requests = fake.Requests.ToList();
         Assert.Equal(("GET", "SYNO.API.Info"), (requests[0].Method, requests[0].Api));
         Assert.DoesNotContain("_sid", requests[0].Query, StringComparison.Ordinal);
@@ -238,7 +241,7 @@ public sealed class SynologyTests
         Assert.All(requests.Skip(2), r => Assert.EndsWith("&_sid=" + Sid, r.Query, StringComparison.Ordinal));
         Assert.Equal(("GET", "SYNO.API.Auth"), (requests[^1].Method, requests[^1].Api));
         Assert.Contains("method=logout", requests[^1].Query, StringComparison.Ordinal);
-        // Versionen: bevorzugt, aber innerhalb der Spanne des Systems (SMB gibt es hier nur in Version 3).
+        // Versions: preferred, but within the system's range (SMB exists here only in version 3).
         Assert.Contains("version=3&", requests.Single(r => r.Api == "SYNO.Core.FileServ.SMB").Query, StringComparison.Ordinal);
         Assert.Contains("version=2&", requests.Single(r => r.Api == "SYNO.DSM.Info").Query, StringComparison.Ordinal);
         Assert.Contains("version=1&", requests.Single(r => r.Api == "SYNO.Core.System").Query, StringComparison.Ordinal);
@@ -294,7 +297,8 @@ public sealed class SynologyTests
         Assert.False(Assert.IsType<AuthenticationFailedException>(error).TargetOnly);
         Assert.True(profile.IsDisabled);
         Assert.Equal(0, logins);
-        // Erkennung und genau ein Versuch (Auto Block sperrt nach mehreren Fehlversuchen die Adresse); kein Abmelden ohne Sitzung.
+        // Detection and exactly one attempt (Auto Block blocks the address after several failed attempts); no logoff without
+        // session.
         Assert.Equal(2, fake.Requests.Count);
         Assert.Null(output.Data["storageapi"]);
         Assert.DoesNotContain("ZZZQA-falsch", Everything(output, audit, error), StringComparison.Ordinal);
@@ -353,7 +357,7 @@ public sealed class SynologyTests
         Assert.Equal(CollectStatus.Partial, output.Status);
         Assert.Equal(warning, Assert.Single(output.Warnings));
         Assert.Empty(output.Data["storageapi"]!["accounts"]!.AsArray());
-        // Gegenprobe: Die übrigen Abschnitte sind da.
+        // Counter-check: the other sections are there.
         Assert.NotEmpty(output.Data["storageapi"]!["shares"]!.AsArray());
         Assert.DoesNotContain("ZZZQA-echo-geheim", Everything(output, audit), StringComparison.Ordinal);
     }
@@ -385,7 +389,7 @@ public sealed class SynologyTests
         Assert.Null(error);
         Assert.Equal(CollectStatus.Partial, output.Status);
         Assert.Contains(output.Errors.Concat(output.Warnings), w => w.Contains($"Sitzung beendet (Code {code})", StringComparison.Ordinal));
-        // Nach dem Aufruf mit Fehler kein weiterer Leseaufruf, nur noch das Abmelden.
+        // After the call with an error no further read call, only the logoff.
         var requests = fake.Requests.ToList();
         var index = requests.FindIndex(r => r.Api == "SYNO.Core.Share");
         var rest = Assert.Single(requests.Skip(index + 1));
@@ -400,14 +404,14 @@ public sealed class SynologyTests
     [Fact]
     public async Task A_failure_while_reading_still_logs_out()
     {
-        // Ein Abbruch mitten im Lesen (Antwort nicht wie DSM): die Sitzung wird trotzdem beendet, als letzte Anfrage.
+        // An abort in the middle of reading (response not like DSM): the session is still ended, as the last request.
         var fake = new SynologyFake { Override = api => api == "SYNO.Core.Share" ? SynologyFake.Json("<html>Fehler</html>", 500) : null };
         var (output, error, _) = await Collect(fake);
         Assert.True(error is not null || output.Status == CollectStatus.Partial, $"{error} {output.Status}");
         var requests = fake.Requests.ToList();
         Assert.Contains(requests, r => r.Api == "SYNO.Core.Share");
         Assert.Equal(("SYNO.API.Auth", "logout"), (requests[^1].Api, Method(requests[^1].Query)));
-        // Gegenprobe: abgemeldet wird genau einmal, und erst nach dem Fehler.
+        // Counter-check: logout happens exactly once, and only after the error.
         Assert.Single(requests, r => Method(r.Query) == "logout");
     }
 
@@ -434,7 +438,7 @@ public sealed class SynologyTests
         Assert.Null(e2);
         Assert.NotNull(first.Data["storageapi"]);
         Assert.Equal(CollectStatus.Covered, second.Status);
-        // Gegenprobe: eine andere Seriennummer ist ein anderes NAS.
+        // Counter-check: a different serial number is a different NAS.
         var (third, e3, _) = await Collect(new SynologyFake { SystemSerial = "ZZZQA0921" }, shared: shared);
         Assert.Null(e3);
         Assert.NotEqual(CollectStatus.Covered, third.Status);
@@ -443,14 +447,14 @@ public sealed class SynologyTests
     [Fact]
     public async Task Detection_login_and_reading_go_to_the_same_address()
     {
-        // Ein Name wird einmal aufgelöst; alle Verbindungen gehen an diese Adresse (Host-Kopf zeigt sie).
+        // A name is resolved once; all connections go to that address (the Host header shows it).
         var fake = new SynologyFake();
         var (output, error, _) = await Collect(fake, address: "localhost");
         Assert.Null(error);
         Assert.NotNull(output.Data["storageapi"]);
         Assert.Contains(fake.Requests, r => r.Method == "POST");
         Assert.All(fake.Requests, r => Assert.Contains("Host: 127.0.0.1:", r.Raw, StringComparison.OrdinalIgnoreCase));
-        // Gegenprobe: Der Name selbst taucht in keiner Anfrage auf.
+        // Counter-check: the name itself appears in no request.
         Assert.DoesNotContain(fake.Requests, r => r.Raw.Contains("localhost", StringComparison.OrdinalIgnoreCase));
     }
 
@@ -464,7 +468,7 @@ public sealed class SynologyTests
         Assert.Null(SynologyReader.Bytes(doc.RootElement, "c"));
     }
 
-    // ---------- Planung und Dokument ----------
+    // ---------- Planning and document ----------
 
     [Fact]
     public void Platform_is_listed_with_port_5001()
@@ -475,16 +479,16 @@ public sealed class SynologyTests
         Assert.Equal((StorageApiPlatforms.SynologyDsm, 5001, StorageApiKind.Synology), (StorageApiPlatforms.Listed(target)!.Value.Platform.Id,
             StorageApiPlatforms.Listed(target)!.Value.Port, StorageApiPlatforms.Listed(target)!.Value.Platform.Api));
         Assert.Contains(StorageApiPlatforms.SynologyDsm, DeviceList.Ids);
-        // Gegenprobe: nicht eingetragen heißt nicht gelesen, auch wenn 5001 offen ist.
+        // Counter-check: not entered means not read, even if 5001 is open.
         Assert.False(collector.AppliesTo(new Target { Address = "192.0.2.70", Kind = TargetKind.Storage, OpenPorts = new SortedSet<int> { 5001 } }));
-        // Lüfter, Netzteile und Temperaturen kommen weiter über SNMP: derselbe Eintrag bleibt ein SNMP-Ziel.
+        // Fans, power supplies and temperatures still come via SNMP: the same entry remains an SNMP target.
         Assert.True(new ItDoku.Collectors.Snmp.SnmpCollector().AppliesTo(target));
     }
 
     [Fact]
     public async Task Http_401_after_login_stops_reading_without_locking()
     {
-        // 401 nach angenommener Anmeldung: Sitzung weg, kein neuer Versuch, Teilergebnis, Profil frei; abgemeldet wird trotzdem.
+        // 401 after an accepted logon: session gone, no new attempt, partial result, profile free; logout still happens.
         var fake = new SynologyFake { Override = api => api == "SYNO.Core.Share" ? SynologyFake.Json("{}", 401) : null };
         var logins = 0;
         var (output, error, _) = await Collect(fake, loginAccepted: () => logins++);
@@ -516,7 +520,7 @@ public sealed class SynologyTests
         Assert.Contains("Lüfter, Netzteile und Temperaturen liest ITDoku über SNMP", text, StringComparison.Ordinal);
         Assert.Contains("SMB an, NFS aus, SSH an (Port 22), Telnet aus", text, StringComparison.Ordinal);
         Assert.Contains("unbekannt_neu", SynologyReader.Translate("unbekannt_neu"));
-        // Gegenprobe: Der SNMP-Hinweis steht nur bei Synology.
+        // Counter-check: the SNMP note appears only for Synology.
         var (santricity, error2) = await OtherSystem();
         Assert.Null(error2);
         Assert.DoesNotContain("liest ITDoku über SNMP", string.Join("\n", UniFiTests.Texts(DocumentBuilder.Build("ZZZ QA", [santricity], DateTimeOffset.Now).Sections)),

@@ -4,31 +4,37 @@ using System.Text.Json;
 namespace ItDoku.Core.Model;
 
 /// <summary>
-/// Kundenprofil (kunde.json im Kundenordner neben den Laufordnern): was ein erneuter Lauf beim selben Kunden wieder braucht.
-/// Bewusst ohne Geheimnisse: Zugangsprofile nur mit Namen, Art und Benutzer, Kennwörter gibt der Techniker je Lauf neu ein.
-/// SNMP-Mitschnitt und sudo fehlen ebenfalls: Sie gelten nur für den Lauf, für den sie gewählt wurden.
+/// Customer profile (customer.json in the customer folder next to the run folders): what a repeat run at the same customer
+/// needs again.
+/// Deliberately without secrets: credential profiles only with name, kind and user, the technician enters passwords anew for
+/// each run.
+/// SNMP capture and sudo are missing too: they only apply to the run they were chosen for.
 /// </summary>
 public sealed class CustomerProfile
 {
-    public const string FileName = "kunde.json";
+    public const string FileName = "customer.json";
     /// <summary>
-    /// Aufbau der Datei; ein späteres ITDoku erkennt daran ältere Profile. Steigt mit jedem neuen Feld: Ein älteres ITDoku würde es
-    /// beim Zurückschreiben still verlieren und lehnt das Profil deshalb ab. 2: DNS-Server des Kunden.
+    /// Structure of the file; a later ITDoku recognizes older profiles by it. Increases with every new field: an older ITDoku
+    /// would silently lose it when writing back and therefore rejects the profile. 2: the customer's DNS servers.
+    /// 3: language.
     /// </summary>
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
 
     public int Version { get; set; } = CurrentVersion;
     public string Customer { get; set; } = "";
-    /// <summary>Zuletzt beim Laufstart gespeichert.</summary>
+    /// <summary>Last saved at the start of a run.</summary>
     public DateTimeOffset? Saved { get; set; }
+
+    /// <summary>Language of the runs: only runs in the same language can be compared.</summary>
+    public Language Language { get; set; } = Texts.Current;
 
     public List<string> Ranges { get; set; } = [];
     public List<string> Exclusions { get; set; } = [];
     public List<string> ManualTargets { get; set; } = [];
     public bool UseDiscovery { get; set; } = true;
-    /// <summary>Liste „Adresse=Plattform“ unter „Erweitert“.</summary>
+    /// <summary>List "address=platform" under "Advanced".</summary>
     public List<NetworkDeviceEntry> NetworkDevices { get; set; } = [];
-    /// <summary>DNS-Server des Kunden (IP-Adressen) für die Namen der Geräte; leer: Windows-Resolver wie bisher.</summary>
+    /// <summary>The customer's DNS servers (IP addresses) for the device names; empty: Windows resolver as before.</summary>
     public List<string> DnsServers { get; set; } = [];
 
     public int Parallelism { get; set; } = ProjectDefinition.DefaultParallelism;
@@ -37,25 +43,26 @@ public sealed class CustomerProfile
     public UpsThresholds Ups { get; set; } = new();
     public NetworkMapSettings Map { get; set; } = new();
 
-    /// <summary>Im Schritt Geräte in der Zeile gewählte Plattformen (Vorschlag für den nächsten Lauf).</summary>
+    /// <summary>Platforms chosen in the row in the Devices step (suggestion for the next run).</summary>
     public List<NetworkDeviceEntry> DevicePlatforms { get; set; } = [];
-    /// <summary>Im letzten Lauf abgewählte Adressen (Vorschlag: wieder abgewählt).</summary>
+    /// <summary>Addresses deselected in the last run (suggestion: deselected again).</summary>
     public List<string> Deselected { get; set; } = [];
-    /// <summary>Alle Adressen der Geräteliste des letzten Laufs; was danach dazukommt, markiert der Assistent als neu.</summary>
+    /// <summary>All addresses of the last run's device list; what is added afterwards is marked as new by the wizard.</summary>
     public List<string> KnownTargets { get; set; } = [];
 
-    /// <summary>Zugangsprofile ohne Kennwort, Schlüssel oder Community: Vorlagen für den nächsten Lauf.</summary>
+    /// <summary>Credential profiles without password, key or community: templates for the next run.</summary>
     public List<SavedCredential> Credentials { get; set; } = [];
 
-    /// <summary>Bekannte Läufe; Einträge verschwinden nur, wenn der Techniker sie aus der Liste nimmt.</summary>
+    /// <summary>Known runs; entries only disappear when the technician removes them from the list.</summary>
     public List<RunEntry> Runs { get; set; } = [];
-    /// <summary>Weitere Ablageorte (z. B. Archiv), in denen „Automatisch suchen“ nach verschobenen Läufen sucht.</summary>
+    /// <summary>Further storage locations (e.g. archive) where "Search automatically" looks for moved runs.</summary>
     public List<string> RunLocations { get; set; } = [];
 
     public string ToJson() => JsonSerializer.Serialize(this, RunStore.Json);
 }
 
-/// <summary>Zugangsprofil ohne Geheimnis (Allowlist der Felder, nie das <see cref="CredentialProfile"/> selbst).</summary>
+/// <summary>Credential profile without secret (allow list of the fields, never the <see cref="CredentialProfile"/>
+/// itself).</summary>
 public sealed record SavedCredential(
     string Name,
     CredentialKind Kind,
@@ -70,30 +77,33 @@ public sealed record SavedCredential(
         new(p.Name, p.Kind, p.UserName, p.Purpose, p.SnmpAuth, p.SnmpPriv, p.KeyFile, p.RestrictTo?.Order(StringComparer.OrdinalIgnoreCase).ToList());
 }
 
-/// <summary>Ein Lauf des Kunden. <see cref="Path"/> relativ zum Kundenordner, wenn der Lauf darin liegt, sonst vollständig.</summary>
+/// <summary>A run of the customer. <see cref="Path"/> relative to the customer folder if the run is inside it, otherwise
+/// complete.</summary>
 public sealed record RunEntry(Guid? RunId, DateTimeOffset Started, string Path);
 
-/// <summary>Lesen und Schreiben von kunde.json; jede Änderung liest die Datei frisch und schreibt sie als Ganzes neu.</summary>
+/// <summary>Reading and writing customer.json; every change reads the file fresh and writes it anew as a whole.</summary>
 public static class CustomerProfiles
 {
     private static readonly Lock WriteLock = new();
 
     public static string PathIn(string customerDirectory) => Path.Combine(customerDirectory, CustomerProfile.FileName);
 
-    /// <summary>Profil des Kunden; null, wenn es keins gibt. Eine unlesbare oder fremde Datei ist ein Fehler (IOException).</summary>
+    /// <summary>Profile of the customer; null if there is none. An unreadable or foreign file is an error
+    /// (IOException).</summary>
     public static CustomerProfile? Load(string outputRoot, string customer)
     {
         var dir = RunStore.CustomerDirectory(outputRoot, customer);
-        // Ein Kundenordner als Verknüpfung kann auf eine Freigabe zeigen: schon File.Exists darin wäre eine Anmeldung dort.
-        if (LocalPaths.IsLink(dir)) throw new IOException($"{dir} ist eine Verknüpfung: Kundenprofil nicht gelesen.");
+        // A customer folder that is a link may point to a share: even File.Exists inside it would be a logon there.
+        if (LocalPaths.IsLink(dir)) throw new IOException(Tr($"{dir} is a link: customer profile not read."));
         var path = PathIn(dir);
         var profile = Read(path);
         if (profile is not null && !SameCustomer(profile.Customer, customer))
-            throw new IOException($"{path} gehört zum Kunden „{profile.Customer}“ (gleicher Ordnername).");
+            throw new IOException(Tr($"{path} belongs to the customer \"{profile.Customer}\" (same folder name)."));
         return profile;
     }
 
-    /// <summary>Kunden mit Profil im Ausgabeordner (Ordner mit kunde.json); unlesbare werden übergangen.</summary>
+    /// <summary>Customers with a profile in the output folder (folders with customer.json); unreadable ones are
+    /// skipped.</summary>
     public static IReadOnlyList<string> Customers(string outputRoot)
     {
         if (string.IsNullOrWhiteSpace(outputRoot) || !Directory.Exists(outputRoot)) return [];
@@ -108,7 +118,7 @@ public static class CustomerProfiles
                 }
                 catch (IOException)
                 {
-                    // Eine beschädigte Datei darf die Liste der übrigen Kunden nicht verhindern.
+                    // A damaged file must not prevent the list of the other customers.
                 }
             }
         }
@@ -120,9 +130,9 @@ public static class CustomerProfiles
     }
 
     /// <summary>
-    /// Liest das Profil frisch, wendet <paramref name="change"/> an und schreibt es (über eine Zwischendatei) zurück.
-    /// Liefert den Stand vor der Änderung (null bei neuem Profil). Eine unlesbare Datei wird nie überschrieben, sonst gingen
-    /// die Einträge der Laufliste still verloren.
+    /// Reads the profile fresh, applies <paramref name="change"/> and writes it back (via a temporary file).
+    /// Returns the state before the change (null for a new profile). An unreadable file is never overwritten, otherwise the
+    /// entries of the run list would be silently lost.
     /// </summary>
     public static CustomerProfile? Update(string outputRoot, string customer, Action<CustomerProfile> change)
     {
@@ -131,10 +141,10 @@ public static class CustomerProfiles
         lock (WriteLock)
         {
             var before = Load(outputRoot, customer);
-            // Mit einer neueren ITDoku-Version gespeichert: Unbekannte Felder gingen beim Zurückschreiben verloren.
+            // Saved with a newer ITDoku version: unknown fields would be lost when writing back.
             if (before is { Version: > CustomerProfile.CurrentVersion })
-                throw new IOException($"{path} stammt von einer neueren ITDoku-Version (Aufbau {before.Version}): nicht überschrieben.");
-            // Eigene Kopie: before bleibt der Stand vor der Änderung.
+                throw new IOException(Tr($"{path} comes from a newer ITDoku version (schema {before.Version}): not overwritten."));
+            // Separate copy: before remains the state before the change.
             var profile = (before is null ? null : Read(path)) ?? new CustomerProfile { Customer = customer };
             change(profile);
             profile.Customer = before?.Customer ?? customer;
@@ -147,11 +157,12 @@ public static class CustomerProfiles
     }
 
     /// <summary>
-    /// Übernimmt die Angaben eines eben gestarteten Laufs ins Profil (Assistent und Befehlszeile, innerhalb von <see cref="Update"/>):
-    /// alles aus <paramref name="now"/>, bekannte Adressen bleiben bekannt, der Lauf kommt vorn in die Laufliste.
+    /// Takes the details of a just started run into the profile (wizard and command line, within <see cref="Update"/>):
+    /// everything from <paramref name="now"/>, known addresses remain known, the run goes to the front of the run list.
     /// </summary>
     public static void RecordRun(CustomerProfile p, CustomerProfile now, Guid runId, DateTimeOffset started, string customerDirectory, string runDirectory)
     {
+        p.Language = now.Language;
         p.Ranges = now.Ranges;
         p.Exclusions = now.Exclusions;
         p.ManualTargets = now.ManualTargets;
@@ -165,7 +176,7 @@ public static class CustomerProfiles
         p.Map = now.Map;
         p.DevicePlatforms = now.DevicePlatforms;
         p.Deselected = now.Deselected;
-        // Bekannt bleibt bekannt: Ein Lauf mit kleinerer Auswahl soll beim nächsten Mal nicht alles als neu zeigen.
+        // Known stays known: a run with a smaller selection should not show everything as new next time.
         p.KnownTargets = p.KnownTargets.Union(now.KnownTargets, StringComparer.OrdinalIgnoreCase).ToList();
         p.Credentials = now.Credentials;
         var runs = RunLocator.WithFolderRuns(p.Runs, customerDirectory, now.Customer)
@@ -178,25 +189,25 @@ public static class CustomerProfiles
     private static CustomerProfile? Read(string path)
     {
         if (!File.Exists(path)) return null;
-        if (LocalPaths.IsLink(path)) throw new IOException($"{path} ist eine Verknüpfung: nicht gelesen.");
+        if (LocalPaths.IsLink(path)) throw new IOException(Tr($"{path} is a link: not read."));
         try
         {
             var profile = JsonSerializer.Deserialize<CustomerProfile>(File.ReadAllText(path), RunStore.Json)
-                          ?? throw new IOException($"{path} ist leer.");
+                          ?? throw new IOException(Tr($"{path} is empty."));
             Normalize(profile);
             return profile;
         }
         catch (JsonException ex)
         {
-            throw new IOException($"{path} ist nicht lesbar ({ex.Message}). Die Datei bleibt unverändert; bitte prüfen oder umbenennen.", ex);
+            throw new IOException(Tr($"{path} is not readable ({ex.Message}). The file remains unchanged; check or rename it."), ex);
         }
         catch (UnauthorizedAccessException ex)
         {
-            throw new IOException($"{path}: kein Zugriff ({ex.Message}).", ex);
+            throw new IOException(Tr($"{path}: no access ({ex.Message})."), ex);
         }
     }
 
-    /// <summary>Von Hand bearbeitete Dateien können null-Listen enthalten.</summary>
+    /// <summary>Files edited by hand may contain null lists.</summary>
     private static void Normalize(CustomerProfile p)
     {
         p.Customer ??= "";
@@ -220,7 +231,7 @@ public static class CustomerProfiles
     internal static bool SameCustomer(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
 }
 
-/// <summary>Hinweis beim Laufstart, was sich am Kundenprofil geändert hat.</summary>
+/// <summary>Message at the start of a run about what has changed in the customer profile.</summary>
 public static class ProfileChanges
 {
     public static IReadOnlyList<string> Changed(CustomerProfile before, CustomerProfile now)
@@ -230,26 +241,27 @@ public static class ProfileChanges
         {
             if (JsonSerializer.Serialize(a, RunStore.Json) != JsonSerializer.Serialize(b, RunStore.Json)) changed.Add(label);
         }
-        Check("Zielbereiche", before.Ranges, now.Ranges);
-        Check("Ausnahmen", before.Exclusions, now.Exclusions);
-        Check("Systeme von Hand", before.ManualTargets, now.ManualTargets);
-        Check("Suche", before.UseDiscovery, now.UseDiscovery);
-        Check("Liste der Netzwerkgeräte", before.NetworkDevices, now.NetworkDevices);
-        Check("DNS-Server", before.DnsServers, now.DnsServers);
-        Check("Einstellungen", Settings(before), Settings(now));
-        Check("Plattformen", Sorted(before.DevicePlatforms), Sorted(now.DevicePlatforms));
-        Check("abgewählte Geräte", Sorted(before.Deselected), Sorted(now.Deselected));
-        Check("Zugangsprofile", before.Credentials, now.Credentials);
+        Check(Tr("Language"), before.Language, now.Language);
+        Check(Tr("Target ranges"), before.Ranges, now.Ranges);
+        Check(Tr("Exclusions"), before.Exclusions, now.Exclusions);
+        Check(Tr("Manually added systems"), before.ManualTargets, now.ManualTargets);
+        Check(Tr("Device discovery"), before.UseDiscovery, now.UseDiscovery);
+        Check(Tr("Network device list"), before.NetworkDevices, now.NetworkDevices);
+        Check(Tr("DNS server"), before.DnsServers, now.DnsServers);
+        Check(Tr("Settings"), Settings(before), Settings(now));
+        Check(Tr("Platforms"), Sorted(before.DevicePlatforms), Sorted(now.DevicePlatforms));
+        Check(Tr("deselected devices"), Sorted(before.Deselected), Sorted(now.Deselected));
+        Check(Tr("Credential profiles"), before.Credentials, now.Credentials);
         return changed;
     }
 
     public static string Describe(CustomerProfile? before, CustomerProfile now)
     {
-        if (before is null) return "Kundenprofil angelegt (ohne Kennwörter), Lauf eingetragen.";
+        if (before is null) return Tr("Customer profile created (without passwords), run recorded.");
         var changed = Changed(before, now);
         return changed.Count == 0
-            ? "Kundenprofil unverändert, Lauf eingetragen."
-            : $"Kundenprofil aktualisiert ({string.Join(", ", changed)}), Lauf eingetragen.";
+            ? Tr("Customer profile unchanged, run recorded.")
+            : Tr($"Customer profile updated ({string.Join(", ", changed)}), run recorded.");
     }
 
     private static object Settings(CustomerProfile p) =>

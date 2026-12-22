@@ -9,23 +9,23 @@ using ItDoku.Transports.Snmp;
 namespace ItDoku.Collectors.Snmp;
 
 /// <summary>
-/// Liest ein Netzwerkgerät über Standard-MIBs. Ergebnis unter „snmp“: Systemdaten, Module (ENTITY-MIB), Ports (IF-MIB)
-/// mit VLANs (Q-BRIDGE), LAG, PoE, Nachbarn (LLDP, CDP) und Anzahl gelernter MAC-Adressen, dazu IP-Adressen, ARP-,
-/// MAC- und Routentabelle (begrenzt; für die Netzwerkkarte) sowie Spanning Tree (Root-Bridge, nicht weiterleitende Ports). Jede Tabelle ist ein eigener Schritt: Was ein Gerät nicht
-/// kennt oder nicht freigibt, fehlt, der Rest bleibt.
+/// Reads a network device via standard MIBs. Result under "snmp": system data, modules (ENTITY-MIB), ports (IF-MIB) with VLANs
+/// (Q-BRIDGE), LAG, PoE, neighbors (LLDP, CDP) and number of learned MAC addresses, plus IP addresses, ARP, MAC and routing
+/// table (limited; for the network map) and Spanning Tree (root bridge, non-forwarding ports). Each table is its own step: what
+/// a device does not know or does not release is missing, the rest is kept.
 /// </summary>
 internal static class SnmpReader
 {
     /// <summary>
-    /// Zeitlimit je Anfrage (mit einem zweiten Versuch). Kurz, weil viele gefundene Systeme gar kein SNMP haben und
-    /// UDP keine Ablehnung kennt: Jedes solche Ziel kostet je Profil 2 × dieses Limit.
+    /// Timeout per request (with a second attempt). Short, because many discovered systems have no SNMP at all and UDP knows no
+    /// rejection: each such target costs 2 × this limit per profile.
     /// </summary>
     internal static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(3);
 
-    /// <summary>Schlüssel, unter dem der Auftrag, der ein Gerät gelesen hat, sich für weitere Adressen desselben Geräts nennt.</summary>
+    /// <summary>Key under which the job that read a device names itself to further addresses of the same device.</summary>
     internal const string ReadByKey = "snmp.readBy";
 
-    // Obergrenzen gegen sehr große oder fehlerhafte Agenten; ein Stack mit 8 × 52 Ports liegt weit darunter.
+    // Upper limits against very large or faulty agents; a stack with 8 × 52 ports is far below.
     internal const int MaxPorts = 4096;
     internal const int MaxEntities = 500;
     internal const int MaxVlans = 4094;
@@ -34,7 +34,7 @@ internal static class SnmpReader
     internal const int MaxRoutes = 5000;
     internal const int MaxNeighbors = 2000;
     internal const int MaxAddresses = 2000;
-    /// <summary>Werte je Walk einer Tabellenspalte, die je Gerät nur einmal vorkommt (ENTITY-Klassen).</summary>
+    /// <summary>Values per walk of a table column that occurs only once per device (ENTITY classes).</summary>
     private const int MaxEntityRows = 20_000;
 
     private const string SysDescr = "1.3.6.1.2.1.1.1.0";
@@ -62,7 +62,8 @@ internal static class SnmpReader
     private const string Cdp = "1.3.6.1.4.1.9.9.23.1.2.1.1";
     private const string IpAddrIfIndex = "1.3.6.1.2.1.4.20.1.2";
     private const string IpAddrMask = "1.3.6.1.2.1.4.20.1.3";
-    /// <summary>ipForwarding.0: 1 = Gerät routet, 2 = nicht (logische Ansicht: Router oder nur mehrere Verwaltungsadressen).</summary>
+    /// <summary>ipForwarding.0: 1 = device routes, 2 = does not (logical view: router or just several management
+    /// addresses).</summary>
     private const string IpForwarding = "1.3.6.1.2.1.4.1.0";
     private const string ArpPhys = "1.3.6.1.2.1.4.22.1.2";
     private const string ArpType = "1.3.6.1.2.1.4.22.1.4";
@@ -75,12 +76,12 @@ internal static class SnmpReader
     public static async Task ReadAsync(CollectContext ctx, CredentialProfile credential, int port, TimeSpan timeout, CancellationToken ct)
     {
         var v3 = credential.Kind == CredentialKind.SnmpV3;
-        // Mitschnitt: alles, was diese Verbindung liest; übernommen nur, wenn dieser Auftrag das Gerät gelesen hat.
+        // Capture: everything this connection reads; taken over only if this job has read the device.
         var recorded = ctx.SnmpCapture is null ? null : new List<SnmpValue>();
         var snmp = await SafeSnmp.CreateAsync(ctx.Transport.WithTimeout(timeout), ctx.Target.Address, credential, ct, port,
             recorded is null ? null : v => { lock (recorded) recorded.Add(v); }).ConfigureAwait(false);
 
-        ctx.Step(v3 ? "Anmelden (SNMPv3)" : "Anfragen (SNMPv2c)");
+        ctx.Step(v3 ? Tr("Log on (SNMPv3)") : Tr("Request (SNMPv2c)"));
         IReadOnlyList<SnmpValue> sys;
         try
         {
@@ -88,31 +89,32 @@ internal static class SnmpReader
         }
         catch (SnmpNoResponseException ex)
         {
-            // UDP kennt keine Ablehnung: Keine Antwort heißt kein SNMP, Port gefiltert oder (v2c) falsche Community. Gilt nur
-            // für dieses Gerät; der Runner versucht das nächste Profil, ohne es für den Lauf zu sperren.
+            // UDP knows no rejection: no response means no SNMP, port filtered or (v2c) wrong community. Applies only to this
+            // device; the runner tries the next profile without disabling it for the run.
             throw new AuthenticationFailedException(
-                $"{ctx.Target.Address}: {SnmpTexts.NoAnswer} mit Profil „{credential.Name}“ "
-                + (v3 ? "(kein SNMP oder Port gefiltert)" : "(kein SNMP, Port gefiltert oder Community falsch)"), ex, targetOnly: true);
+                Tr($"{ctx.Target.Address}: {SnmpTexts.NoAnswer} with profile \"{credential.Name}\" "
+                   + $"{(v3 ? Tr("(no SNMP or port filtered)") : Tr("(no SNMP, port filtered or wrong community)"))}"), ex, targetOnly: true);
         }
-        // Kein MarkAuthenticated: Bei v2c beweist eine Antwort nichts über das Gerät.
+        // No MarkAuthenticated: with v2c a response proves nothing about the device.
         ctx.MarkLoginAccepted();
 
         var byOid = new Dictionary<string, SnmpValue>(StringComparer.Ordinal);
         foreach (var v in sys.Where(v => !v.IsMissing)) byOid.TryAdd(v.Oid, v);
         var bridgeMac = Mac(byOid.GetValueOrDefault(BridgeAddress)?.Raw);
-        // Mehrere Adressen desselben Geräts (Router, Layer-3-Switch) nur einmal: Erkennung an der Bridge-MAC, die je Gerät
-        // eindeutig ist. Ohne sie (Router, Access Points) je Adresse, damit nicht zwei Geräte mit Werksnamen verschmelzen.
+        // Several addresses of the same device (router, layer 3 switch) only once: identified by the bridge MAC, which is
+        // unique per device. Without it (routers, access points) per address, so that two devices with factory names are not
+        // merged.
         var key = bridgeMac is not null ? $"snmp:mac:{bridgeMac}" : $"snmp:addr:{ctx.Target.Address}";
 
-        // Für die SSH-CLI: welche Plattform hier antwortet (je Adresse, auch wenn eine andere Adresse das Gerät liest).
+        // For the SSH CLI: which platform answers here (per address, even if another address reads the device).
         if (NetCli.NetPlatforms.FromSnmp(Text(byOid.GetValueOrDefault(SysObjectId)), Text(byOid.GetValueOrDefault(SysDescr))) is { } platform)
             ctx.Publish(NetCli.NetPlatforms.SnmpPublishedKey, $"{ctx.Target.Address.Trim()}|{platform}");
         else if (StorageCli.StoragePlatforms.FromSnmp(Text(byOid.GetValueOrDefault(SysObjectId)), Text(byOid.GetValueOrDefault(SysDescr))) is { } storage)
             ctx.Publish(StorageCli.StoragePlatforms.SnmpPublishedKey, $"{ctx.Target.Address.Trim()}|{storage}");
-        // Firewalls nur als Hinweis: Ihr API-Schlüssel geht nie an ein Gerät, das nur SNMP für eine Firewall hält.
+        // Firewalls only as a hint: their API key never goes to a device that only SNMP takes for a firewall.
         if (Firewall.FirewallPlatforms.FromSnmp(Text(byOid.GetValueOrDefault(SysObjectId)), Text(byOid.GetValueOrDefault(SysDescr))) is { } firewall)
         {
-            // Für Linux: ein erkanntes Firewall-Gerät bekommt kein Linux-Profil (wie Netzwerkgeräte und Speichersysteme).
+            // For Linux: a detected firewall device gets no Linux profile (like network devices and storage systems).
             ctx.Publish(Firewall.FirewallPlatforms.SnmpPublishedKey, $"{ctx.Target.Address.Trim()}|{firewall.Id}");
             if (Firewall.FirewallPlatforms.Listed(ctx.Target) is null && Firewall.FirewallCollector.Reads(firewall))
                 ctx.Output.Warnings.Add(Firewall.FirewallPlatforms.ListHint(firewall, ctx.Target.Address.Trim()));
@@ -122,7 +124,7 @@ internal static class SnmpReader
         var read = await ctx.OnceAsync(key, async () =>
         {
             ctx.Output.Data["snmp"] = raw;
-            // Ersetzen: Wird ein Versuch verworfen und liest danach eine andere Adresse, soll diese genannt werden.
+            // Replace: if an attempt is discarded and another address reads afterwards, that one should be named.
             ctx.Publish(ReadByKey, key, replace: true);
             var objectId = Text(byOid.GetValueOrDefault(SysObjectId));
             raw["version"] = v3 ? "v3" : "v2c";
@@ -137,103 +139,102 @@ internal static class SnmpReader
                 ["vendor"] = SnmpVendors.FromObjectId(objectId),
                 ["bridgeMac"] = bridgeMac,
             };
-            if (byOid.Count == 0) Warn(ctx, "Systemdaten nicht lesbar (Leserechte des SNMP-Zugangs prüfen)");
+            if (byOid.Count == 0) Warn(ctx, Tr("System data not readable (check the read permissions of the SNMP access)"));
             IReadOnlyList<string> upsMibs = [];
-            await ctx.SectionAsync("USV erkennen", async () => upsMibs = await UpsReader.ProbeAsync(snmp, objectId, ct).ConfigureAwait(false))
+            await ctx.SectionAsync(Tr("Detect UPS"), async () => upsMibs = await UpsReader.ProbeAsync(snmp, objectId, ct).ConfigureAwait(false))
                 .ConfigureAwait(false);
             string? vendorTree = null;
             try
             {
                 if (upsMibs.Count > 0)
                 {
-                    // USV: Bridge-, VLAN-, MAC- und Routentabellen hat eine USV-Netzwerkkarte nicht oder nur ohne Aussage.
+                    // UPS: a UPS network card has no bridge, VLAN, MAC and routing tables, or only meaningless ones.
                     raw["class"] = "ups";
                     await UpsReader.ReadAsync(ctx, snmp, raw, upsMibs, ct).ConfigureAwait(false);
                 }
                 else
                     await ReadAllAsync(ctx, snmp, raw, ct).ConfigureAwait(false);
-                // Zuletzt, wenn alles Übrige gelesen ist: Was hier scheitert, kostet nur den Mitschnitt.
+                // Last, when everything else has been read: whatever fails here costs only the capture.
                 if (ctx.SnmpCapture?.Mode == SnmpCaptureMode.VendorTree)
                     vendorTree = await WalkVendorTreeAsync(ctx, snmp, objectId, Text(byOid.GetValueOrDefault(SysDescr)), ct).ConfigureAwait(false);
                 return true;
             }
             finally
             {
-                // Auch bei Zeitlimit oder Fehler: Was gelesen ist, gehört in den Mitschnitt.
+                // Also on timeout or error: what has been read belongs in the capture.
                 if (recorded is not null)
                 {
                     SnmpValue[] values;
                     lock (recorded) values = [.. recorded];
                     ctx.SnmpCapture!.Commit(new CapturedDevice(key, ctx.Target.Address, ctx.Target.HostName, values,
-                        ctx.SnmpCapture.Mode == SnmpCaptureMode.VendorTree ? vendorTree ?? "nicht abgeschlossen (Abbruch oder Zeitlimit des Auftrags)" : null));
+                        ctx.SnmpCapture.Mode == SnmpCaptureMode.VendorTree ? vendorTree ?? Tr("not completed (cancellation or time limit of the job)") : null));
                 }
             }
         }).ConfigureAwait(false);
 
         if (!read)
         {
-            var reader = ctx.Published(ReadByKey).GetValueOrDefault(key) ?? "eine andere Adresse";
+            var reader = ctx.Published(ReadByKey).GetValueOrDefault(key) ?? Tr("another address");
             ctx.Output.Data.Clear();
             ctx.Output.Status = CollectStatus.Covered;
-            ctx.Output.Warnings.Add($"Wird über {reader} dokumentiert (gleiches Gerät, Bridge-MAC {bridgeMac})");
+            ctx.Output.Warnings.Add(Tr($"Documented via {reader} (same device, bridge MAC {bridgeMac})"));
         }
     }
 
     /// <summary>
-    /// Höchstdauer des Walks durch den Herstellerbaum. Er läuft zuletzt und muss vor dem Zeitlimit des Auftrags enden,
-    /// sonst gälte die ganze Abfrage als gescheitert.
+    /// Maximum duration of the walk through the vendor subtree. It runs last and must end before the job's timeout, otherwise
+    /// the whole query would count as failed.
     /// </summary>
     internal static readonly TimeSpan VendorWalkBudget = TimeSpan.FromMinutes(3);
 
-    /// <summary>Herstellerbaum für den Mitschnitt; liefert, was in der Übersicht des Mitschnitts steht; Abbrüche und Gerätefehler werfen nicht.</summary>
+    /// <summary>Vendor subtree for the capture; returns what appears in the capture's overview; cancellations and device errors
+    /// do not throw.</summary>
     private static async Task<string> WalkVendorTreeAsync(CollectContext ctx, SafeSnmp snmp, string? objectId, string? description, CancellationToken ct)
     {
         var root = VendorRoot(objectId);
-        if (root is null) return "nicht gelesen: keine Herstellerkennung (sysObjectID)";
-        if (SafeSnmp.VendorWalkRefusal(root) is { } reason) return $"nicht gelesen ({root}): {reason}";
-        // WLAN-Controller von Cisco (AireOS, Catalyst 9800) bedienen unter 1.3.6.1.4.1.9 viele CISCO-LWAPP-MIBs (AAA, Clients,
-        // Mesh, Local-Auth), deren Schlüsselspalten nicht recherchiert und damit nicht gesperrt sind.
+        if (root is null) return Tr("not read: no vendor identifier (sysObjectID)");
+        if (SafeSnmp.VendorWalkRefusal(root) is { } reason) return Tr($"not read ({root}): {reason}");
+        // Cisco WLAN controllers (AireOS, Catalyst 9800) serve many CISCO-LWAPP MIBs under 1.3.6.1.4.1.9 (AAA, clients, mesh,
+        // local auth) whose key columns have not been researched and are therefore not blocked.
         if (Wlan.AireOsReader.IsController(objectId) || NetCli.NetPlatforms.FromSnmp(objectId, description) == NetCli.NetPlatforms.Cisco9800Cli)
-            return $"nicht gelesen ({root}): Cisco WLAN-Controller (Schlüssel und Clients in weiteren CISCO-LWAPP-MIBs nicht gesperrt)";
-        ctx.Step("Herstellerbaum mitschneiden");
+            return Tr($"not read ({root}): Cisco WLAN controller (keys and clients in further CISCO-LWAPP MIBs not blocked)");
+        ctx.Step(Tr("Capture vendor tree"));
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(VendorWalkBudget);
         try
         {
             var walk = await snmp.WalkVendorTreeAsync(root, budget.Token).ConfigureAwait(false);
-            return $"gelesen ({root}): {walk.Values.Count} Werte"
-                   + (walk.Truncated ? $", nach {SafeSnmp.VendorWalkMaxValues} Werten gekürzt" : "")
-                   + (walk.SkippedDenied > 0 ? $", {walk.SkippedDenied} gesperrte Bereiche übersprungen" : "");
+            return Tr($"read ({root}): {walk.Values.Count} values{(walk.Truncated ? Tr($", truncated after {SafeSnmp.VendorWalkMaxValues} values") : "")}{(walk.SkippedDenied > 0 ? Tr($", {walk.SkippedDenied} blocked areas skipped") : "")}");
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return $"abgebrochen ({root}): nach {VendorWalkBudget.TotalMinutes:0} Minuten, Gelesenes enthalten";
+            return Tr($"canceled ({root}): after {VendorWalkBudget.TotalMinutes:0} minutes, data read so far included");
         }
         catch (OperationCanceledException)
         {
-            // Zeitlimit des Auftrags oder Abbruch des Laufs: Alles Übrige ist gelesen, der Auftrag soll daran nicht scheitern.
-            return $"abgebrochen ({root}): Zeitlimit des Auftrags oder Abbruch des Laufs, Gelesenes enthalten";
+            // Job timeout or cancellation of the run: everything else has been read, the job should not fail because of this.
+            return Tr($"canceled ({root}): time limit of the job or run canceled, data read so far included");
         }
         catch (AuthenticationFailedException)
         {
-            return $"abgebrochen ({root}): Anmeldung abgelehnt, Gelesenes enthalten";
+            return Tr($"canceled ({root}): logon rejected, data read so far included");
         }
         catch (SnmpNoResponseException)
         {
-            return $"abgebrochen ({root}): Gerät antwortet nicht mehr, Gelesenes enthalten";
+            return Tr($"canceled ({root}): device no longer responds, data read so far included");
         }
         catch (SnmpErrorException)
         {
-            return $"abgebrochen ({root}): Gerät meldet einen Fehler, Gelesenes enthalten";
+            return Tr($"canceled ({root}): device reports an error, data read so far included");
         }
         catch (ReadOnlyViolationException ex)
         {
-            // Die Transport-Schicht hat abgelehnt, bevor etwas gesendet wurde (Mitschnitt nicht für den Lauf freigegeben).
-            return $"nicht gelesen ({root}): {ex.Message}";
+            // The transport layer refused before anything was sent (capture not approved for the run).
+            return Tr($"not read ({root}): {ex.Message}");
         }
     }
 
-    /// <summary>1.3.6.1.4.1.&lt;Nummer&gt; aus sysObjectID, sonst null.</summary>
+    /// <summary>1.3.6.1.4.1.&lt;number&gt; from sysObjectID, otherwise null.</summary>
     internal static string? VendorRoot(string? objectId)
     {
         const string prefix = "1.3.6.1.4.1.";
@@ -247,7 +248,7 @@ internal static class SnmpReader
         var ports = new SortedDictionary<int, JsonObject>();
         var bridge = new Dictionary<int, int>();
 
-        // Verstummt das Gerät mitten im Lesen, kostete jede weitere Tabelle zwei Zeitlimits: dann die übrigen auslassen.
+        // If the device goes silent in the middle of reading, every further table would cost two timeouts: then skip the rest.
         var silent = false;
         async Task Part(string step, Func<Task> action)
         {
@@ -266,41 +267,41 @@ internal static class SnmpReader
             }).ConfigureAwait(false);
         }
 
-        await Part("Module lesen", () => ReadEntitiesAsync(ctx, snmp, raw, ct)).ConfigureAwait(false);
-        await Part("Ports lesen", () => ReadPortsAsync(ctx, snmp, ports, ct)).ConfigureAwait(false);
-        await Part("Bridge-Ports lesen", async () =>
+        await Part(Tr("Read modules"), () => ReadEntitiesAsync(ctx, snmp, raw, ct)).ConfigureAwait(false);
+        await Part(Tr("Read ports"), () => ReadPortsAsync(ctx, snmp, ports, ct)).ConfigureAwait(false);
+        await Part(Tr("Read bridge ports"), async () =>
         {
-            foreach (var (idx, v) in await ColumnAsync(ctx, snmp, BasePortIfIndex, MaxPorts, "Bridge-Ports", ct).ConfigureAwait(false))
+            foreach (var (idx, v) in await ColumnAsync(ctx, snmp, BasePortIfIndex, MaxPorts, Tr("Bridge ports"), ct).ConfigureAwait(false))
                 if (int.TryParse(idx, NumberStyles.None, CultureInfo.InvariantCulture, out var bp) && Int(v) is { } ifIndex)
                     bridge[bp] = ifIndex;
         }).ConfigureAwait(false);
-        await Part("VLANs lesen", () => ReadVlansAsync(ctx, snmp, raw, ports, bridge, ct)).ConfigureAwait(false);
-        await Part("Link-Aggregation lesen", () => ReadLagsAsync(ctx, snmp, ports, ct)).ConfigureAwait(false);
-        await Part("Spanning Tree lesen", () => ReadStpAsync(ctx, snmp, raw, ports, bridge, ct)).ConfigureAwait(false);
-        await Part("MAC-Tabelle lesen", () => ReadFdbAsync(ctx, snmp, raw, ports, bridge, ct)).ConfigureAwait(false);
+        await Part(Tr("Read VLANs"), () => ReadVlansAsync(ctx, snmp, raw, ports, bridge, ct)).ConfigureAwait(false);
+        await Part(Tr("Read link aggregation"), () => ReadLagsAsync(ctx, snmp, ports, ct)).ConfigureAwait(false);
+        await Part(Tr("Read spanning tree"), () => ReadStpAsync(ctx, snmp, raw, ports, bridge, ct)).ConfigureAwait(false);
+        await Part(Tr("Read MAC table"), () => ReadFdbAsync(ctx, snmp, raw, ports, bridge, ct)).ConfigureAwait(false);
         var neighbors = new JsonArray();
-        await Part("LLDP-Nachbarn lesen", () => ReadLldpAsync(ctx, snmp, neighbors, ports, bridge, ct)).ConfigureAwait(false);
-        await Part("CDP-Nachbarn lesen", () => ReadCdpAsync(ctx, snmp, neighbors, ports, ct)).ConfigureAwait(false);
+        await Part(Tr("Read LLDP neighbors"), () => ReadLldpAsync(ctx, snmp, neighbors, ports, bridge, ct)).ConfigureAwait(false);
+        await Part(Tr("Read CDP neighbors"), () => ReadCdpAsync(ctx, snmp, neighbors, ports, ct)).ConfigureAwait(false);
         raw["neighbors"] = neighbors;
-        await Part("PoE lesen", () => ReadPoeAsync(ctx, snmp, raw, ports, bridge, ct)).ConfigureAwait(false);
-        await Part("IP-Adressen lesen", () => ReadAddressesAsync(ctx, snmp, raw, ct)).ConfigureAwait(false);
-        await Part("ARP-Tabelle lesen", () => ReadArpAsync(ctx, snmp, raw, ct)).ConfigureAwait(false);
-        await Part("Routen lesen", () => ReadRoutesAsync(ctx, snmp, raw, ct)).ConfigureAwait(false);
-        // Zuletzt: Ein Agent, der das Objekt nicht kennt und schweigt, kostet so nur diesen einen Wert.
-        await Part("Routing-Status lesen", () => ReadForwardingAsync(snmp, raw, ct)).ConfigureAwait(false);
+        await Part(Tr("Read PoE"), () => ReadPoeAsync(ctx, snmp, raw, ports, bridge, ct)).ConfigureAwait(false);
+        await Part(Tr("Read IP addresses"), () => ReadAddressesAsync(ctx, snmp, raw, ct)).ConfigureAwait(false);
+        await Part(Tr("Read ARP table"), () => ReadArpAsync(ctx, snmp, raw, ct)).ConfigureAwait(false);
+        await Part(Tr("Read routes"), () => ReadRoutesAsync(ctx, snmp, raw, ct)).ConfigureAwait(false);
+        // Last: an agent that does not know the object and stays silent costs only this one value this way.
+        await Part(Tr("Read routing status"), () => ReadForwardingAsync(snmp, raw, ct)).ConfigureAwait(false);
         raw["ports"] = new JsonArray(ports.Values.Select(p => (JsonNode)p).ToArray());
-        // Schwelle des Projekts für die Netzwerkkarte (siehe NetworkMapSettings); das Dokument rechnet damit.
+        // Project threshold for the network map (see NetworkMapSettings); the document calculates with it.
         raw["uplinkMacs"] = ctx.Map.UplinkMacs;
 
-        // Zuletzt: Herstellerprofil (braucht die ENTITY- und Port-Indizes von oben). Ohne Profil bleibt es bei den
-        // Standard-MIBs; das Dokument nennt das.
-        await Part("Geräteprofil lesen", async () =>
+        // Last: vendor profile (needs the ENTITY and port indexes from above). Without a profile only the standard MIBs are
+        // used; the document says so.
+        await Part(Tr("Read device profile"), async () =>
         {
             var objectId = raw["system"]?["objectId"]?.GetValue<string>();
             if (await ProfileReader.SelectAsync(snmp, objectId, ct).ConfigureAwait(false) is { } profile)
             {
-                // Klasse gleich nach der Auswahl: Verstummt das Gerät beim Lesen, steht das NAS trotzdem im
-                // Speicherkapitel (mit dem, was gelesen ist, und den Hinweisen zur Abfrage).
+                // Class right after selection: if the device goes silent while reading, the NAS still appears in the storage
+                // chapter (with what has been read and the hints on the query).
                 if (profile.Class == "storage") raw["class"] = "storage";
                 await ProfileReader.ReadAsync(ctx, snmp, profile, raw, ct).ConfigureAwait(false);
                 if (profile.Class == "storage") await HostStorageReader.ReadAsync(snmp, raw, ctx.Output.Warnings, ct).ConfigureAwait(false);
@@ -308,19 +309,19 @@ internal static class SnmpReader
             else
                 raw["profileMissing"] = true;
         }).ConfigureAwait(false);
-        // Cisco AireOS-Controller: zusätzlich ins WLAN-Kapitel (gemeinsames WLAN-Modell).
+        // Cisco AireOS controller: additionally in the WLAN chapter (common WLAN model).
         if (Wlan.AireOsReader.IsController(raw["system"]?["objectId"]?.GetValue<string>()) && raw["system"] is JsonObject system)
-            await Part("WLAN-Controller lesen", async () =>
+            await Part(Tr("Read WLAN controller"), async () =>
                 {
                     if (await Wlan.AireOsReader.ReadAsync(snmp, system, ctx.Output.Warnings, ct).ConfigureAwait(false) is { } wlan)
                         ctx.Output.Data["wlan"] = wlan;
                 }).ConfigureAwait(false);
-        // Nur Zwischenwert fürs Profil; auch wenn das Gerät vorher verstummt ist, nicht in die Rohdaten.
+        // Only an intermediate value for the profile; even if the device went silent before, not into the raw data.
         raw.Remove("entityIndexes");
-        // Hat das Profil nichts geliefert, ist es kein bestätigtes Speichersystem.
+        // If the profile delivered nothing, it is not a confirmed storage system.
         if (raw["profile"] is null && (string?)raw["class"] == "storage") raw.Remove("class");
 
-        if (silent) Warn(ctx, "Gerät antwortet nicht mehr: übrige Teile nicht gelesen");
+        if (silent) Warn(ctx, Tr("Device no longer responds: remaining parts not read"));
     }
 
     // ---------- ENTITY-MIB ----------
@@ -330,22 +331,22 @@ internal static class SnmpReader
         [3] = "chassis", [6] = "powerSupply", [7] = "fan", [9] = "module", [11] = "stack",
     };
 
-    /// <summary>entPhysicalClass, deren Indizes Herstellerprofile im Modus entity abfragen (3 chassis … 12 cpu).</summary>
+    /// <summary>entPhysicalClass values whose indexes vendor profiles query in entity mode (3 chassis … 12 cpu).</summary>
     private static readonly int[] ProfileEntityClasses = [3, 6, 7, 8, 9, 11, 12];
 
     private static async Task ReadEntitiesAsync(CollectContext ctx, SafeSnmp snmp, JsonObject raw, CancellationToken ct)
     {
         var classes = await ColumnAsync(ctx, snmp, EntPhysical + ".5", MaxEntityRows, "Module", ct).ConfigureAwait(false);
-        // Ports und Sensoren nicht: Die Ports kommen aus der IF-MIB, Sensoren sind kein Inventar.
+        // Not ports and sensors: the ports come from the IF-MIB, sensors are not inventory.
         var wanted = classes
             .Select(kv => (Index: kv.Key, Class: Int(kv.Value)))
             .Where(e => e.Class is { } c && EntityClasses.ContainsKey(c))
             .ToList();
-        if (wanted.Count > MaxEntities) Warn(ctx, $"Mehr als {MaxEntities} Module: nur die ersten {MaxEntities} übernommen");
-        // Indizes von Chassis, Netzteilen, Lüftern, Sensoren, Modulen, Stacks und CPUs: Herstellerprofile lesen ihre
-        // Sensor- und Netzteiltabellen per GET an genau diesen Indizes statt per Walk im Herstellerbaum. Ports und
-        // Steckplätze nicht (bei großen Stacks Hunderte, ohne Werte in den Profiltabellen). Nur Zwischenwert: nach dem
-        // Profil wieder entfernt.
+        if (wanted.Count > MaxEntities) Warn(ctx, Tr($"More than {MaxEntities} modules: only the first {MaxEntities} included"));
+        // Indexes of chassis, power supplies, fans, sensors, modules, stacks and CPUs: vendor profiles read their sensor and
+        // power supply tables by GET at exactly these indexes instead of walking the vendor tree. Not ports and slots
+        // (hundreds on large stacks, without values in the profile tables). Intermediate value only: removed again after the
+        // profile.
         raw["entityIndexes"] = new JsonArray(classes
             .Where(kv => Int(kv.Value) is { } c && ProfileEntityClasses.Contains(c)
                          && int.TryParse(kv.Key, NumberStyles.None, CultureInfo.InvariantCulture, out _))
@@ -355,7 +356,7 @@ internal static class SnmpReader
         foreach (var (index, cls) in wanted.Take(MaxEntities))
         {
             ct.ThrowIfCancellationRequested();
-            // Je Eintrag eine GET-Anfrage mit allen Feldern: weniger Anfragen als ganze Spalten über alle Sensoren.
+            // One GET request per entry with all fields: fewer requests than whole columns across all sensors.
             string Col(int c) => $"{EntPhysical}.{c}.{index}";
             var values = new Dictionary<string, SnmpValue>(StringComparer.Ordinal);
             foreach (var v in await snmp.GetAsync([Col(2), Col(7), Col(8), Col(9), Col(10), Col(11), Col(13)], ct).ConfigureAwait(false))
@@ -420,7 +421,7 @@ internal static class SnmpReader
     private static async Task ReadVlansAsync(CollectContext ctx, SafeSnmp snmp, JsonObject raw, SortedDictionary<int, JsonObject> ports,
         Dictionary<int, int> bridge, CancellationToken ct)
     {
-        // Statische Tabelle (konfiguriert, Index = VLAN-ID); manche Geräte füllen nur die aktuelle (Index Zeitmarke.VLAN-ID).
+        // Static table (configured, index = VLAN ID); some devices only fill the current one (index time mark.VLAN ID).
         var names = await ColumnAsync(ctx, snmp, VlanStatic + ".1", MaxVlans, "VLANs", ct).ConfigureAwait(false);
         var egress = await ColumnAsync(ctx, snmp, VlanStatic + ".2", MaxVlans, "VLANs", ct).ConfigureAwait(false);
         var untagged = await ColumnAsync(ctx, snmp, VlanStatic + ".4", MaxVlans, "VLANs", ct).ConfigureAwait(false);
@@ -458,13 +459,14 @@ internal static class SnmpReader
         }
         raw["vlans"] = new JsonArray(vlans.Values.Select(v => (JsonNode)v).ToArray());
 
-        foreach (var (idx, v) in await ColumnAsync(ctx, snmp, Pvid, MaxPorts, "Port-VLANs", ct).ConfigureAwait(false))
+        foreach (var (idx, v) in await ColumnAsync(ctx, snmp, Pvid, MaxPorts, Tr("Port VLANs"), ct).ConfigureAwait(false))
             if (int.TryParse(idx, NumberStyles.None, CultureInfo.InvariantCulture, out var bp) && bridge.TryGetValue(bp, out var ifIndex)
                 && ports.TryGetValue(ifIndex, out var port) && Int(v) is { } pvid)
                 port["pvid"] = pvid;
     }
 
-    /// <summary>Q-BRIDGE-Portliste: Byte 0, höchstes Bit = Bridge-Port 1. Mehr als 512 Byte (4096 Ports) sieht die MIB nicht vor.</summary>
+    /// <summary>Q-BRIDGE port list: byte 0, highest bit = bridge port 1. The MIB does not provide for more than 512 bytes (4096
+    /// ports).</summary>
     internal static IEnumerable<int> BridgePorts(byte[]? bitmap)
     {
         if (bitmap is null || bitmap.Length > 512) yield break;
@@ -478,9 +480,9 @@ internal static class SnmpReader
 
     private static async Task ReadLagsAsync(CollectContext ctx, SafeSnmp snmp, SortedDictionary<int, JsonObject> ports, CancellationToken ct)
     {
-        foreach (var (idx, v) in await ColumnAsync(ctx, snmp, LagAttachedAgg, MaxPorts, "Link-Aggregation", ct).ConfigureAwait(false))
+        foreach (var (idx, v) in await ColumnAsync(ctx, snmp, LagAttachedAgg, MaxPorts, Tr("Link aggregation"), ct).ConfigureAwait(false))
         {
-            // Wert = ifIndex der Aggregation; 0 oder der eigene Index heißt „in keiner Aggregation“.
+            // Value = ifIndex of the aggregation; 0 or the port's own index means "in no aggregation".
             if (!int.TryParse(idx, NumberStyles.None, CultureInfo.InvariantCulture, out var member) || Int(v) is not { } agg
                 || agg == 0 || agg == member || !ports.TryGetValue(member, out var port))
                 continue;
@@ -496,23 +498,23 @@ internal static class SnmpReader
     private static async Task ReadStpAsync(CollectContext ctx, SafeSnmp snmp, JsonObject raw, SortedDictionary<int, JsonObject> ports,
         Dictionary<int, int> bridge, CancellationToken ct)
     {
-        // dot1dStpPriority, dot1dStpDesignatedRoot, dot1dStpRootCost, dot1dStpRootPort. Nur die Instanz der BRIDGE-MIB:
-        // Per-VLAN-Instanzen (Cisco PVST+, über Community-Index) und MSTP-Instanzen liest das nicht.
+        // dot1dStpPriority, dot1dStpDesignatedRoot, dot1dStpRootCost, dot1dStpRootPort. Only the BRIDGE-MIB instance: this
+        // does not read per-VLAN instances (Cisco PVST+, via community index) or MSTP instances.
         var values = new Dictionary<string, SnmpValue>(StringComparer.Ordinal);
         foreach (var v in await snmp.GetAsync([$"{Stp}.2.0", $"{Stp}.5.0", $"{Stp}.6.0", $"{Stp}.7.0"], ct).ConfigureAwait(false))
             if (!v.IsMissing) values.TryAdd(v.Oid, v);
-        // BridgeId: 2 Byte Priorität, 6 Byte MAC. Ohne sie läuft kein STP (oder der Agent kennt es nicht).
+        // BridgeId: 2 bytes priority, 6 bytes MAC. Without it no STP is running (or the agent does not know it).
         if (values.GetValueOrDefault($"{Stp}.5.0")?.Raw is not { Length: 8 } root) return;
         var rootMac = Mac(root[2..]);
         var rootPort = Int(values.GetValueOrDefault($"{Stp}.7.0"));
-        var states = await ColumnAsync(ctx, snmp, $"{Stp}.15.1.3", MaxPorts, "STP-Ports", ct).ConfigureAwait(false);
-        // Global abgeschaltetes STP: Viele Switches melden trotzdem eine Root-Bridge (sich selbst) und Root-Port 0, aber jeden
-        // Port als „disabled“. Dann ist das Gerät keine Root-Bridge und es gibt nichts zu melden.
+        var states = await ColumnAsync(ctx, snmp, $"{Stp}.15.1.3", MaxPorts, Tr("STP ports"), ct).ConfigureAwait(false);
+        // STP disabled globally: many switches still report a root bridge (themselves) and root port 0, but every port as
+        // "disabled". Then the device is not a root bridge and there is nothing to report.
         if (states.Count > 0 && states.Values.All(v => State(StpStates, v) == "disabled")) return;
         var blocked = 0;
         foreach (var (idx, v) in states)
         {
-            // Weiterleitend und abgeschaltet sind der Normalfall; nur das andere ist für die Karte eine Aussage.
+            // Forwarding and disabled are the normal case; only the others say something for the map.
             if (State(StpStates, v) is not ("blocking" or "listening" or "learning" or "broken") || !int.TryParse(idx, NumberStyles.None,
                     CultureInfo.InvariantCulture, out var bp) || !bridge.TryGetValue(bp, out var ifIndex) || !ports.TryGetValue(ifIndex, out var port))
                 continue;
@@ -525,25 +527,25 @@ internal static class SnmpReader
             ["rootBridge"] = rootMac,
             ["rootPriority"] = (root[0] << 8) | root[1],
             ["rootCost"] = Int(values.GetValueOrDefault($"{Stp}.6.0")),
-            // Root-Port 0: Dieses Gerät ist selbst die Root-Bridge.
+            // Root port 0: this device is itself the root bridge.
             ["isRoot"] = rootPort == 0 || rootMac is not null && rootMac == (string?)raw["system"]?["bridgeMac"],
             ["rootPortIfIndex"] = rootPort is > 0 && bridge.TryGetValue(rootPort.Value, out var rp) ? rp : null,
             ["blockedPorts"] = blocked,
         };
     }
 
-    // ---------- BRIDGE-MIB / Q-BRIDGE-MIB: MAC-Tabelle ----------
+    // ---------- BRIDGE-MIB / Q-BRIDGE-MIB: MAC table ----------
 
     private static async Task ReadFdbAsync(CollectContext ctx, SafeSnmp snmp, JsonObject raw, SortedDictionary<int, JsonObject> ports,
         Dictionary<int, int> bridge, CancellationToken ct)
     {
-        // Q-BRIDGE: Index FDB-ID.MAC (bei getrennten Tabellen je VLAN meist die VLAN-ID, bei einer gemeinsamen 0 oder 1;
-        // daher „fdbId“, nicht „vlan“); sonst die alte BRIDGE-MIB: Index MAC.
-        var entries = await ColumnAsync(ctx, snmp, QFdbPort, MaxMacs, "MAC-Tabelle", ct).ConfigureAwait(false);
+        // Q-BRIDGE: index FDB ID.MAC (with separate tables per VLAN usually the VLAN ID, with a shared one 0 or 1; hence
+        // "fdbId", not "vlan"); otherwise the old BRIDGE-MIB: index MAC.
+        var entries = await ColumnAsync(ctx, snmp, QFdbPort, MaxMacs, Tr("MAC table"), ct).ConfigureAwait(false);
         var withFdbId = true;
         if (entries.Count == 0)
         {
-            entries = await ColumnAsync(ctx, snmp, FdbPort, MaxMacs, "MAC-Tabelle", ct).ConfigureAwait(false);
+            entries = await ColumnAsync(ctx, snmp, FdbPort, MaxMacs, Tr("MAC table"), ct).ConfigureAwait(false);
             withFdbId = false;
         }
         var list = new JsonArray();
@@ -567,21 +569,21 @@ internal static class SnmpReader
     private static async Task ReadLldpAsync(CollectContext ctx, SafeSnmp snmp, JsonArray neighbors, SortedDictionary<int, JsonObject> ports,
         Dictionary<int, int> bridge, CancellationToken ct)
     {
-        var chassisType = await ColumnAsync(ctx, snmp, LldpRem + ".4", MaxNeighbors, "LLDP-Nachbarn", ct).ConfigureAwait(false);
+        var chassisType = await ColumnAsync(ctx, snmp, LldpRem + ".4", MaxNeighbors, Tr("LLDP neighbors"), ct).ConfigureAwait(false);
         if (chassisType.Count == 0) return;
-        var chassis = await ColumnAsync(ctx, snmp, LldpRem + ".5", MaxNeighbors, "LLDP-Nachbarn", ct).ConfigureAwait(false);
-        var portType = await ColumnAsync(ctx, snmp, LldpRem + ".6", MaxNeighbors, "LLDP-Nachbarn", ct).ConfigureAwait(false);
-        var portId = await ColumnAsync(ctx, snmp, LldpRem + ".7", MaxNeighbors, "LLDP-Nachbarn", ct).ConfigureAwait(false);
-        var portDesc = await ColumnAsync(ctx, snmp, LldpRem + ".8", MaxNeighbors, "LLDP-Nachbarn", ct).ConfigureAwait(false);
-        var sysName = await ColumnAsync(ctx, snmp, LldpRem + ".9", MaxNeighbors, "LLDP-Nachbarn", ct).ConfigureAwait(false);
-        var sysDesc = await ColumnAsync(ctx, snmp, LldpRem + ".10", MaxNeighbors, "LLDP-Nachbarn", ct).ConfigureAwait(false);
-        var locPortId = await ColumnAsync(ctx, snmp, LldpLocPort + ".3", MaxPorts, "LLDP-Ports", ct).ConfigureAwait(false);
-        var locPortDesc = await ColumnAsync(ctx, snmp, LldpLocPort + ".4", MaxPorts, "LLDP-Ports", ct).ConfigureAwait(false);
-        // Verwaltungsadressen stehen im Index: Zeitmarke.lokaler Port.Nachbar.Adresstyp.Länge.Adressbytes.
+        var chassis = await ColumnAsync(ctx, snmp, LldpRem + ".5", MaxNeighbors, Tr("LLDP neighbors"), ct).ConfigureAwait(false);
+        var portType = await ColumnAsync(ctx, snmp, LldpRem + ".6", MaxNeighbors, Tr("LLDP neighbors"), ct).ConfigureAwait(false);
+        var portId = await ColumnAsync(ctx, snmp, LldpRem + ".7", MaxNeighbors, Tr("LLDP neighbors"), ct).ConfigureAwait(false);
+        var portDesc = await ColumnAsync(ctx, snmp, LldpRem + ".8", MaxNeighbors, Tr("LLDP neighbors"), ct).ConfigureAwait(false);
+        var sysName = await ColumnAsync(ctx, snmp, LldpRem + ".9", MaxNeighbors, Tr("LLDP neighbors"), ct).ConfigureAwait(false);
+        var sysDesc = await ColumnAsync(ctx, snmp, LldpRem + ".10", MaxNeighbors, Tr("LLDP neighbors"), ct).ConfigureAwait(false);
+        var locPortId = await ColumnAsync(ctx, snmp, LldpLocPort + ".3", MaxPorts, Tr("LLDP ports"), ct).ConfigureAwait(false);
+        var locPortDesc = await ColumnAsync(ctx, snmp, LldpLocPort + ".4", MaxPorts, Tr("LLDP ports"), ct).ConfigureAwait(false);
+        // Management addresses are in the index: time mark.local port.neighbor.address type.length.address bytes.
         var addresses = new Dictionary<string, string>();
-        foreach (var idx in (await ColumnAsync(ctx, snmp, LldpRemManAddrIfSubtype, MaxNeighbors, "LLDP-Adressen", ct).ConfigureAwait(false)).Keys)
+        foreach (var idx in (await ColumnAsync(ctx, snmp, LldpRemManAddrIfSubtype, MaxNeighbors, Tr("LLDP addresses"), ct).ConfigureAwait(false)).Keys)
         {
-            // Mit Längenbyte vor der Adresse (MIB) oder, bei manchen Agenten, ohne.
+            // With a length byte before the address (MIB) or, with some agents, without.
             if (Numbers(idx) is { Length: 9 } p && p[3] == 1 && p[4] == 4)
                 addresses.TryAdd($"{p[1]}.{p[2]}", $"{p[5]}.{p[6]}.{p[7]}.{p[8]}");
             else if (Numbers(idx) is { Length: 8 } q && q[3] == 1)
@@ -590,7 +592,7 @@ internal static class SnmpReader
 
         foreach (var idx in chassisType.Keys)
         {
-            // Index Zeitmarke.lokaler Port.Nachbar
+            // Index time mark.local port.neighbor
             if (Numbers(idx) is not { Length: 3 } p) continue;
             var local = p[1].ToString(CultureInfo.InvariantCulture);
             var ifIndex = LldpLocalIfIndex(p[1], Text(locPortId.GetValueOrDefault(local)), Text(locPortDesc.GetValueOrDefault(local)), ports, bridge);
@@ -602,9 +604,9 @@ internal static class SnmpReader
                 ["ifIndex"] = ifIndex,
                 ["localPort"] = ifIndex is { } i && ports.TryGetValue(i, out var lp) ? lp["name"]?.GetValue<string>() : Text(locPortDesc.GetValueOrDefault(local)),
                 ["name"] = Text(sysName.GetValueOrDefault(idx)),
-                // Untertyp 4 (Chassis) bzw. 3 (Port): MAC-Adresse als Bytes.
+                // Subtype 4 (chassis) or 3 (port): MAC address as bytes.
                 ["chassisId"] = Int(chassisType[idx]) == 4 ? Mac(chassisValue?.Raw) : Text(chassisValue),
-                // Ist die Port-ID eine MAC, sagt die Beschreibung mehr; sonst ist die ID meist der Portname.
+                // If the port ID is a MAC, the description says more; otherwise the ID is usually the port name.
                 ["port"] = Int(portType.GetValueOrDefault(idx)) == 3
                     ? Text(portDesc.GetValueOrDefault(idx)) ?? Mac(portValue?.Raw)
                     : Text(portValue) ?? Text(portDesc.GetValueOrDefault(idx)),
@@ -615,8 +617,8 @@ internal static class SnmpReader
     }
 
     /// <summary>
-    /// Lokaler LLDP-Port zu ifIndex: zuerst über den Namen (Port-ID oder -Beschreibung gleich ifName/ifDescr), sonst
-    /// über die Bridge-Port-Nummer, die die LLDP-MIB dafür vorsieht.
+    /// Local LLDP port to ifIndex: first by name (port ID or description equals ifName/ifDescr), otherwise by the bridge port
+    /// number that the LLDP-MIB provides for this.
     /// </summary>
     private static int? LldpLocalIfIndex(int localPort, string? id, string? desc, SortedDictionary<int, JsonObject> ports, Dictionary<int, int> bridge)
     {
@@ -635,15 +637,15 @@ internal static class SnmpReader
 
     private static async Task ReadCdpAsync(CollectContext ctx, SafeSnmp snmp, JsonArray neighbors, SortedDictionary<int, JsonObject> ports, CancellationToken ct)
     {
-        var deviceId = await ColumnAsync(ctx, snmp, Cdp + ".6", MaxNeighbors, "CDP-Nachbarn", ct).ConfigureAwait(false);
+        var deviceId = await ColumnAsync(ctx, snmp, Cdp + ".6", MaxNeighbors, Tr("CDP neighbors"), ct).ConfigureAwait(false);
         if (deviceId.Count == 0) return;
-        var addressType = await ColumnAsync(ctx, snmp, Cdp + ".3", MaxNeighbors, "CDP-Nachbarn", ct).ConfigureAwait(false);
-        var address = await ColumnAsync(ctx, snmp, Cdp + ".4", MaxNeighbors, "CDP-Nachbarn", ct).ConfigureAwait(false);
-        var devicePort = await ColumnAsync(ctx, snmp, Cdp + ".7", MaxNeighbors, "CDP-Nachbarn", ct).ConfigureAwait(false);
-        var platform = await ColumnAsync(ctx, snmp, Cdp + ".8", MaxNeighbors, "CDP-Nachbarn", ct).ConfigureAwait(false);
+        var addressType = await ColumnAsync(ctx, snmp, Cdp + ".3", MaxNeighbors, Tr("CDP neighbors"), ct).ConfigureAwait(false);
+        var address = await ColumnAsync(ctx, snmp, Cdp + ".4", MaxNeighbors, Tr("CDP neighbors"), ct).ConfigureAwait(false);
+        var devicePort = await ColumnAsync(ctx, snmp, Cdp + ".7", MaxNeighbors, Tr("CDP neighbors"), ct).ConfigureAwait(false);
+        var platform = await ColumnAsync(ctx, snmp, Cdp + ".8", MaxNeighbors, Tr("CDP neighbors"), ct).ConfigureAwait(false);
         foreach (var (idx, v) in deviceId)
         {
-            // Index ifIndex.Nachbar
+            // Index ifIndex.neighbor
             if (Numbers(idx) is not { Length: 2 } p) continue;
             int? ifIndex = ports.ContainsKey(p[0]) ? p[0] : null;
             var addr = Int(addressType.GetValueOrDefault(idx)) == 1 && address.GetValueOrDefault(idx)?.Raw is { Length: 4 } b
@@ -682,7 +684,7 @@ internal static class SnmpReader
         var status = await ColumnAsync(ctx, snmp, PoePort + ".6", MaxPorts, "PoE", ct).ConfigureAwait(false);
         if (status.Count == 0) return;
         var cls = await ColumnAsync(ctx, snmp, PoePort + ".10", MaxPorts, "PoE", ct).ConfigureAwait(false);
-        // Index Gruppe.Port. Eine Zuordnung zum ifIndex sieht die MIB nicht vor; üblich ist bei einer Gruppe Port = Bridge-Port.
+        // Index group.port. The MIB provides no mapping to ifIndex; with one group, port = bridge port is usual.
         var groups = status.Keys.Select(k => Numbers(k)?.FirstOrDefault()).Distinct().Count();
         var list = new JsonArray();
         foreach (var (idx, v) in status)
@@ -690,7 +692,7 @@ internal static class SnmpReader
             if (Numbers(idx) is not { Length: 2 } p) continue;
             int? ifIndex = groups == 1 && bridge.TryGetValue(p[1], out var i) && ports.ContainsKey(i) ? i : null;
             var state = State(PoeStates, v);
-            // pethPsePortPowerClassifications: 1–5 = Klasse 0–4.
+            // pethPsePortPowerClassifications: 1–5 = class 0–4.
             var poeClass = Int(cls.GetValueOrDefault(idx)) is { } c and >= 1 and <= 5 ? c - 1 : (int?)null;
             list.Add(new JsonObject { ["group"] = p[0], ["port"] = p[1], ["ifIndex"] = ifIndex, ["status"] = state, ["class"] = poeClass });
             if (ifIndex is { } known)
@@ -701,8 +703,8 @@ internal static class SnmpReader
         }
         raw["poePorts"] = list;
 
-        // In Einzelschritten: Dahinter liegt kaum noch etwas in mib-2, ein Überhang von 19 Objekten reichte bis in den
-        // Herstellerbaum (Net-SNMP 2021 …). So ist es genau ein Objekt, meist die nächste Spalte derselben Tabelle.
+        // In single steps: there is hardly anything left after this in mib-2, an overshoot of 19 objects reached into the
+        // vendor tree (Net-SNMP 2021 …). This way it is exactly one object, usually the next column of the same table.
         var power = await ColumnAsync(ctx, snmp, PoeMain + ".2", 64, "PoE", ct, singleSteps: true).ConfigureAwait(false);
         var used = await ColumnAsync(ctx, snmp, PoeMain + ".4", 64, "PoE", ct, singleSteps: true).ConfigureAwait(false);
         raw["poeBudget"] = new JsonArray(power.Select(kv => (JsonNode)new JsonObject
@@ -717,8 +719,8 @@ internal static class SnmpReader
 
     private static async Task ReadAddressesAsync(CollectContext ctx, SafeSnmp snmp, JsonObject raw, CancellationToken ct)
     {
-        var ifIndex = await ColumnAsync(ctx, snmp, IpAddrIfIndex, MaxAddresses, "IP-Adressen", ct).ConfigureAwait(false);
-        var mask = await ColumnAsync(ctx, snmp, IpAddrMask, MaxAddresses, "IP-Adressen", ct).ConfigureAwait(false);
+        var ifIndex = await ColumnAsync(ctx, snmp, IpAddrIfIndex, MaxAddresses, Tr("IP addresses"), ct).ConfigureAwait(false);
+        var mask = await ColumnAsync(ctx, snmp, IpAddrMask, MaxAddresses, Tr("IP addresses"), ct).ConfigureAwait(false);
         raw["addresses"] = new JsonArray(ifIndex.Where(kv => Numbers(kv.Key) is { Length: 4 }).Select(kv => (JsonNode)new JsonObject
         {
             ["address"] = kv.Key,
@@ -727,7 +729,7 @@ internal static class SnmpReader
         }).ToArray());
     }
 
-    /// <summary>ipForwarding.0; alte Agenten antworten auf unbekannte Objekte mit einem Fehler: dann bleibt es unbekannt.</summary>
+    /// <summary>ipForwarding.0; old agents answer unknown objects with an error: then it stays unknown.</summary>
     private static async Task ReadForwardingAsync(SafeSnmp snmp, JsonObject raw, CancellationToken ct)
     {
         try
@@ -743,10 +745,10 @@ internal static class SnmpReader
     private static async Task ReadArpAsync(CollectContext ctx, SafeSnmp snmp, JsonObject raw, CancellationToken ct)
     {
         var list = new JsonArray();
-        var types = await ColumnAsync(ctx, snmp, ArpType, MaxArp, "ARP-Tabelle", ct).ConfigureAwait(false);
-        foreach (var (idx, v) in await ColumnAsync(ctx, snmp, ArpPhys, MaxArp, "ARP-Tabelle", ct).ConfigureAwait(false))
+        var types = await ColumnAsync(ctx, snmp, ArpType, MaxArp, Tr("ARP table"), ct).ConfigureAwait(false);
+        foreach (var (idx, v) in await ColumnAsync(ctx, snmp, ArpPhys, MaxArp, Tr("ARP table"), ct).ConfigureAwait(false))
         {
-            // Index ifIndex.IPv4; Typ 2 = ungültig (gelöscht, noch nicht aufgeräumt).
+            // Index ifIndex.IPv4; type 2 = invalid (deleted, not yet cleaned up).
             if (Numbers(idx) is not { Length: 5 } p || Mac(v.Raw) is not { } mac || Int(types.GetValueOrDefault(idx)) == 2) continue;
             list.Add(new JsonObject { ["ip"] = $"{p[1]}.{p[2]}.{p[3]}.{p[4]}", ["mac"] = mac, ["ifIndex"] = p[0] });
         }
@@ -761,13 +763,13 @@ internal static class SnmpReader
     private static async Task ReadRoutesAsync(CollectContext ctx, SafeSnmp snmp, JsonObject raw, CancellationToken ct)
     {
         var list = new JsonArray();
-        var cidr = await ColumnAsync(ctx, snmp, CidrRouteIfIndex, MaxRoutes, "Routen", ct).ConfigureAwait(false);
+        var cidr = await ColumnAsync(ctx, snmp, CidrRouteIfIndex, MaxRoutes, Tr("Routes"), ct).ConfigureAwait(false);
         if (cidr.Count > 0)
         {
-            var proto = await ColumnAsync(ctx, snmp, CidrRouteProto, MaxRoutes, "Routen", ct).ConfigureAwait(false);
+            var proto = await ColumnAsync(ctx, snmp, CidrRouteProto, MaxRoutes, Tr("Routes"), ct).ConfigureAwait(false);
             foreach (var (idx, v) in cidr)
             {
-                // Index Ziel(4).Maske(4).TOS.Nächster Hop(4)
+                // Index destination(4).mask(4).TOS.next hop(4)
                 if (Numbers(idx) is not { Length: 13 } p) continue;
                 list.Add(Route($"{p[0]}.{p[1]}.{p[2]}.{p[3]}", $"{p[4]}.{p[5]}.{p[6]}.{p[7]}", $"{p[9]}.{p[10]}.{p[11]}.{p[12]}", Int(v),
                     Int(proto.GetValueOrDefault(idx))));
@@ -775,11 +777,11 @@ internal static class SnmpReader
         }
         else
         {
-            // Alte Tabelle (RFC 1213): Index = Ziel, je eine Route je Ziel.
-            var ifIndex = await ColumnAsync(ctx, snmp, RouteTable + ".2", MaxRoutes, "Routen", ct).ConfigureAwait(false);
-            var nextHop = await ColumnAsync(ctx, snmp, RouteTable + ".7", MaxRoutes, "Routen", ct).ConfigureAwait(false);
-            var proto = await ColumnAsync(ctx, snmp, RouteTable + ".9", MaxRoutes, "Routen", ct).ConfigureAwait(false);
-            var mask = await ColumnAsync(ctx, snmp, RouteTable + ".11", MaxRoutes, "Routen", ct).ConfigureAwait(false);
+            // Old table (RFC 1213): index = destination, one route per destination.
+            var ifIndex = await ColumnAsync(ctx, snmp, RouteTable + ".2", MaxRoutes, Tr("Routes"), ct).ConfigureAwait(false);
+            var nextHop = await ColumnAsync(ctx, snmp, RouteTable + ".7", MaxRoutes, Tr("Routes"), ct).ConfigureAwait(false);
+            var proto = await ColumnAsync(ctx, snmp, RouteTable + ".9", MaxRoutes, Tr("Routes"), ct).ConfigureAwait(false);
+            var mask = await ColumnAsync(ctx, snmp, RouteTable + ".11", MaxRoutes, Tr("Routes"), ct).ConfigureAwait(false);
             foreach (var (idx, v) in ifIndex)
                 if (Numbers(idx) is { Length: 4 })
                     list.Add(Route(idx, Text(mask.GetValueOrDefault(idx)), Text(nextHop.GetValueOrDefault(idx)), Int(v), Int(proto.GetValueOrDefault(idx))));
@@ -796,14 +798,14 @@ internal static class SnmpReader
         ["protocol"] = proto is { } n ? RouteProtocols.GetValueOrDefault(n, n.ToString(CultureInfo.InvariantCulture)) : null,
     };
 
-    // ---------- Hilfen ----------
+    // ---------- Helpers ----------
 
-    /// <summary>Liest eine Tabellenspalte; Schlüssel ist der Index hinter der Spalten-OID. Gekürzt mit Hinweis.</summary>
+    /// <summary>Reads a table column; the key is the index after the column OID. Truncated with a hint.</summary>
     private static async Task<Dictionary<string, SnmpValue>> ColumnAsync(CollectContext ctx, SafeSnmp snmp, string column, int max, string what,
         CancellationToken ct, bool singleSteps = false)
     {
         var walk = await snmp.WalkAsync(column, ct, max, singleSteps).ConfigureAwait(false);
-        if (walk.Truncated) Warn(ctx, $"{what}: mehr als {max} Einträge, gekürzt");
+        if (walk.Truncated) Warn(ctx, Tr($"{what}: more than {max} entries, truncated"));
         var result = new Dictionary<string, SnmpValue>(StringComparer.Ordinal);
         foreach (var v in walk.Values)
             if (!v.IsMissing && v.Oid.StartsWith(column + ".", StringComparison.Ordinal))
@@ -811,7 +813,7 @@ internal static class SnmpReader
         return result;
     }
 
-    /// <summary>Aktuelle VLAN-Tabelle: Index Zeitmarke.VLAN-ID auf die VLAN-ID kürzen.</summary>
+    /// <summary>Current VLAN table: shorten the index time mark.VLAN ID to the VLAN ID.</summary>
     private static Dictionary<string, SnmpValue> LastIndex(Dictionary<string, SnmpValue> values)
     {
         var result = new Dictionary<string, SnmpValue>(StringComparer.Ordinal);
@@ -839,19 +841,20 @@ internal static class SnmpReader
     private static string? State(string[] names, SnmpValue? v) =>
         Int(v) is { } n ? (n > 0 && n < names.Length ? names[n] : n.ToString(CultureInfo.InvariantCulture)) : null;
 
-    /// <summary>Text aus dem Gerät: Steuerzeichen raus, eine Zeile, gekürzt; leer = null.</summary>
+    /// <summary>Text from the device: control characters removed, one line, truncated; empty = null.</summary>
     internal static string? Text(SnmpValue? v)
     {
         if (v is null || v.IsMissing) return null;
         var sb = new StringBuilder(v.Value.Length);
         foreach (var ch in v.Value)
-            // Auch unsichtbare Formatzeichen (Bidi-Steuerung, Nullbreite): Sie könnten Namen im Dokument verfälscht zeigen.
+            // Invisible format characters too (bidi control, zero width): they could show names in the document in a falsified
+            // way.
             sb.Append(char.IsControl(ch) || char.GetUnicodeCategory(ch) == UnicodeCategory.Format ? ' ' : ch);
         var text = string.Join(' ', sb.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries));
         return text.Length == 0 ? null : CollectorText.Shorten(text);
     }
 
-    /// <summary>MAC als „AA:BB:CC:DD:EE:FF“; nur bei genau sechs Bytes und nicht alles null.</summary>
+    /// <summary>MAC as "AA:BB:CC:DD:EE:FF"; only with exactly six bytes and not all zero.</summary>
     internal static string? Mac(byte[]? raw) =>
         raw is { Length: 6 } && raw.Any(b => b != 0) ? string.Join(':', raw.Select(b => b.ToString("X2", CultureInfo.InvariantCulture))) : null;
 

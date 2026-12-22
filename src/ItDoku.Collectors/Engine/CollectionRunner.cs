@@ -8,7 +8,7 @@ using ItDoku.Transports;
 
 namespace ItDoku.Collectors.Engine;
 
-/// <summary>Ein Auftrag: Collector + Ziel + in Frage kommende Zugangsprofile (in Reihenfolge).</summary>
+/// <summary>A job: collector + target + eligible credential profiles (in order).</summary>
 public sealed record CollectJob(Target Target, ICollector Collector, IReadOnlyList<CredentialProfile?> Credentials);
 
 public sealed class RunOptions
@@ -17,16 +17,15 @@ public sealed class RunOptions
     public TimeSpan CollectorTimeout { get; init; } = TimeSpan.FromMinutes(ProjectDefinition.DefaultCollectorTimeoutMinutes);
     public UpsThresholds Ups { get; init; } = new();
     public NetworkMapSettings Map { get; init; } = new();
-    /// <summary>SNMP-Mitschnitt; null = keiner (Standard).</summary>
+    /// <summary>SNMP capture; null = none (default).</summary>
     public Snmp.SnmpCaptureStore? SnmpCapture { get; init; }
-    /// <summary>Linux: sudo -n für die Lesebefehle des Skripts (siehe <see cref="ProjectDefinition.LinuxSudo"/>).</summary>
+    /// <summary>Linux: sudo -n for the read commands of the script (see <see cref="ProjectDefinition.LinuxSudo"/>).</summary>
     public bool LinuxSudo { get; init; }
 }
 
 /// <summary>
-/// Führt Aufträge parallel aus, meldet Fortschritt, speichert Rohdaten und schützt vor
-/// Kontosperren: Ein Profil, dessen Anmeldung einmal scheitert, wird für den Rest des
-/// Laufs nicht mehr verwendet.
+/// Runs jobs in parallel, reports progress, stores raw data and protects against account lockouts: a profile whose logon fails
+/// once is no longer used for the rest of the run.
 /// </summary>
 public sealed class CollectionRunner(TransportSettings transport, RunStore store, IProgress<RunEvent> progress, RunOptions options)
 {
@@ -34,38 +33,40 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
     private readonly ConcurrentDictionary<Guid, ProfileGate> _profileGates = new();
 
     /// <summary>
-    /// Ein noch nie erfolgreich verwendetes Profil wird nur von einem Auftrag zur Zeit benutzt,
-    /// bis zur ersten erfolgreichen Anmeldung. Sonst erzeugen parallele Aufträge mit einem falschen
-    /// Kennwort viele Fehlversuche, bevor die Sperre greift, und das Konto beim Kunden wird gesperrt.
+    /// A profile that has never been used successfully is used by only one job at a time, until the first successful logon.
+    /// Otherwise parallel jobs with a wrong password produce many failed attempts before the block takes effect, and the
+    /// account at the customer gets locked.
     /// </summary>
     private sealed class ProfileGate
     {
         public SemaphoreSlim Lock { get; } = new(1, 1);
         public volatile bool Verified;
-        /// <summary>„Zugriff verweigert“ in Folge, ohne Erfolg dazwischen.</summary>
+        /// <summary>"Access denied" in a row, without a success in between.</summary>
         public int DeniedStreak;
-        /// <summary>Ablehnungen durch Geräte mit eigenen Konten (BMC) je Collector, ohne Erfolg dieses Collectors dazwischen.</summary>
+        /// <summary>Rejections by devices with their own accounts (BMC) per collector, without a success of this collector in
+        /// between.</summary>
         public ConcurrentDictionary<string, int> DeviceRejections { get; } = new(StringComparer.Ordinal);
     }
 
     /// <summary>
-    /// Ein Gerät mit eigenen Konten, das ein Profil ablehnt, sperrt es nur für sich. Ein unqualifizierter Name kann
-    /// aber an einem BMC mit Verzeichnisanbindung doch ein Domänenkonto sein: Nach so vielen Ablehnungen an
-    /// verschiedenen Geräten in Folge wird das Profil für den Lauf gesperrt. Sicherheitsparameter, keine Einstellung.
+    /// A device with its own accounts that rejects a profile disables it only for itself. An unqualified name can however be a
+    /// domain account on a BMC with directory integration: after this many rejections on different devices in a row the profile
+    /// is disabled for the run. Security parameter, not a setting.
     /// </summary>
     internal const int MaxDeviceRejections = 3;
 
-    /// <summary>So viele abgelehnte Profile je Gerät, danach keine weiteren Versuche dort (BMCs sperren oft die Quelladresse).</summary>
+    /// <summary>This many rejected profiles per device, then no further attempts there (BMCs often block the source
+    /// address).</summary>
     internal const int MaxRejectedProfilesPerDevice = 3;
 
     /// <summary>
-    /// Code 5 kann bei NTLM/DCOM auch ein falsches Kennwort sein und zählt dann am DC als Fehlversuch.
-    /// Deshalb sperrt auch ein bestätigtes Profil nach so vielen Code-5-Fehlern in Folge.
-    /// Sicherheitsparameter unter üblichen Sperrschwellen (5–10), bewusst keine Einstellung.
+    /// With NTLM/DCOM, code 5 can also be a wrong password and then counts as a failed attempt on the DC.
+    /// So even a confirmed profile is disabled after this many code 5 errors in a row.
+    /// Security parameter below usual lockout thresholds (5–10), deliberately not a setting.
     /// </summary>
     internal const int MaxAccessDeniedStreak = 3;
 
-    /// <summary>Hält die Profilsperre eines Versuchs; Freigabe genau einmal (nach Anmeldung oder am Ende).</summary>
+    /// <summary>Holds the profile lock of an attempt; released exactly once (after logon or at the end).</summary>
     private sealed class GateLease(ProfileGate gate)
     {
         private int _released;
@@ -90,7 +91,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
         foreach (var group in jobs.GroupBy(j => j.Collector.Name, StringComparer.OrdinalIgnoreCase))
             shared.Expect(group.Key, group.Count());
         using var slots = new SemaphoreSlim(Math.Max(1, options.Parallelism));
-        Report(RunEventLevel.Info, $"{total} Abfragen auf {jobs.Select(j => j.Target.Address).Distinct().Count()} Systemen gestartet");
+        Report(RunEventLevel.Info, Tr($"{total} queries started on {jobs.Select(j => j.Target.Address).Distinct().Count()} systems"));
 
         var tasks = jobs.Select(async (job, index) =>
         {
@@ -109,7 +110,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
 
         var failed = results.Count(r => r.Status == CollectStatus.Failed);
         var skipped = results.Count(r => r.Status == CollectStatus.Skipped);
-        Report(failed + skipped > 0 ? RunEventLevel.Warning : RunEventLevel.Success, "Fertig: " + CollectSummary.Text(results));
+        Report(failed + skipped > 0 ? RunEventLevel.Warning : RunEventLevel.Success, Tr($"Done: {CollectSummary.Text(results)}"));
         return results;
     }
 
@@ -126,20 +127,20 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             AccessGuide = AccessNeeds.GuideKey(collector.Name, target),
         };
         var candidates = job.Credentials.Count == 0 ? [null] : job.Credentials;
-        // Hinweise, die über Profilwechsel hinweg gelten (übersprungene oder abgelehnte Profile).
-        // Warnungen eines verworfenen Versuchs (z. B. "Rückfall auf DCOM") gehören nicht dazu.
+        // Notes that apply across profile changes (skipped or rejected profiles).
+        // Warnings of a discarded attempt (e.g. "fallback to DCOM") are not among them.
         var carried = new List<string>();
         var attempted = false;
         var rejectedHere = 0;
         CollectContext? previous = null;
 
-        // Vor jeder Anmeldung: auf andere Aufträge warten (ohne Parallel-Platz, sonst warteten alle aufeinander)
-        // und fragen, ob das Ziel schon anderweitig gelesen wurde.
+        // Before every logon: wait for other jobs (without a parallel slot, otherwise all would wait for each other)
+        // and ask whether the target has already been read otherwise.
         if (collector.RunsAfter is { } before)
         {
             var wait = shared.WaitForAsync(before, ct);
             if (!wait.IsCompleted)
-                Report(RunEventLevel.Step, $"wartet, bis alle Abfragen „{before}“ fertig sind", target.DisplayName, collector.Name);
+                Report(RunEventLevel.Step, Tr($"waiting until all \"{before}\" queries have finished"), target.DisplayName, collector.Name);
             slots.Release();
             try
             {
@@ -150,7 +151,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
                 await slots.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             }
         }
-        // Dauer erst ab hier: Die Wartezeit auf andere Aufträge gehört nicht zu dieser Abfrage.
+        // Duration only from here: the waiting time for other jobs does not belong to this query.
         var sw = Stopwatch.StartNew();
         var covered = collector.SkipReason(target, shared);
         if (covered is not null)
@@ -159,7 +160,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             candidates = [];
         }
 
-        // Meldungen aller Ablehnungen nur an diesem Gerät (die Fehlerliste hält nur die des letzten Versuchs).
+        // Messages of all rejections on this device only (the error list keeps only those of the last attempt).
         var rejections = new List<string>();
         var tried = new List<string>();
         foreach (var credential in candidates)
@@ -174,7 +175,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             }
 
             attempted = true;
-            // Die Daten des vorigen Versuchs werden gleich verworfen; was er für den ganzen Lauf gelesen hatte, muss neu gelesen werden.
+            // The data of the previous attempt is about to be discarded; what it had read for the whole run must be read again.
             previous?.ReleaseShared();
             output.CredentialProfile = credential?.Name;
             output.Status = CollectStatus.Ok;
@@ -187,16 +188,16 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(options.CollectorTimeout);
             var profileGate = credential is null ? null : _profileGates.GetOrAdd(credential.Id, _ => new ProfileGate());
-            // Bestätigt wird ein Profil nur, wenn der Collector eine echte Anmeldung meldet
-            // (ein Lauf gegen den eigenen Rechner prüft das Kennwort nicht).
+            // A profile is only confirmed if the collector reports a real logon
+            // (a run against the own machine does not check the password).
             Action? authenticated = profileGate is null ? null : () =>
             {
                 Volatile.Write(ref profileGate.DeniedStreak, 0);
                 if (lease is not null) lease.MarkVerified();
                 else profileGate.Verified = true;
             };
-            // Wartet der Auftrag auf einen anderen (z. B. Domänendaten von einem anderen DC), belegt er weder
-            // einen Parallel-Platz noch verbraucht er sein Zeitlimit; gewartet wird bis zum Abbruch des Laufs.
+            // If the job waits for another one (e.g. domain data from another DC), it neither occupies
+            // a parallel slot nor uses up its time limit; it waits until the run is canceled.
             var active = Stopwatch.StartNew();
             var sharedWait = new SharedWait(
                 () =>
@@ -213,8 +214,8 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
                     timeout.CancelAfter(rest > TimeSpan.Zero ? rest : TimeSpan.Zero);
                 },
                 ct);
-            // Anmeldung angenommen (ungeprüfter Kanal): Sperre frei für die nächste Anmeldung, und die Ablehnungen
-            // „in Folge“ beginnen neu, wie nach einem Erfolg, sonst zählten Ablehnungen über diesen Erfolg hinweg.
+            // Logon accepted (unverified channel): lock free for the next logon, and the rejections
+            // "in a row" start over, as after a success, otherwise rejections would be counted across this success.
             Action loginAccepted = () =>
             {
                 profileGate?.DeviceRejections.TryRemove(collector.Name, out _);
@@ -241,58 +242,60 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
                                                            && (!CountsRejectionsAcrossDevices(credential.Kind)
                                                                || profileGate.DeviceRejections.AddOrUpdate(collector.Name, 1, (_, n) => n + 1) < MaxDeviceRejections))
             {
-                // API-Token und SNMP ohne Zähler über Geräte hinweg (siehe CountsRejectionsAcrossDevices); jedes Gerät sieht
-                // weiter höchstens einen Versuch je Profil.
-                // Gerät mit eigenen Konten (BMC) kennt das Profil nicht: Nur hier gilt es als falsch, das nächste wird
-                // versucht. Jedes Gerät sieht so höchstens einen Fehlversuch je Profil; Domänenkonten kommen nie hierher.
+                // API tokens and SNMP without a counter across devices (see CountsRejectionsAcrossDevices); each device still
+                // sees
+                // at most one attempt per profile.
+                // A device with its own accounts (BMC) does not know the profile: only here does it count as wrong, the next
+                // one is
+                // tried. Each device thus sees at most one failed attempt per profile; domain accounts never get here.
                 output.Status = CollectStatus.Failed;
                 output.Problem = ex.AccessDenied ? CollectProblem.AccessDenied : CollectProblem.Rejected;
                 output.Errors.Add(ex.Message);
                 rejections.Add(ex.Message);
                 tried.Add(credential.Name);
-                carried.Add($"Profil '{credential.Name}' an diesem Gerät abgelehnt");
+                carried.Add(Tr($"Profile '{credential.Name}' rejected on this device"));
                 if (++rejectedHere >= MaxRejectedProfilesPerDevice)
                 {
-                    carried.Add($"Nach {rejectedHere} abgelehnten Profilen keine weiteren Versuche an diesem Gerät");
+                    carried.Add(Tr($"No further attempts on this device after {rejectedHere} rejected profiles"));
                     break;
                 }
             }
             catch (AuthenticationFailedException ex) when (credential is not null && ex.TargetOnly)
             {
-                // Grenze erreicht (oder ein Domänenkonto, das gar nicht hierher gehört): wie eine echte Ablehnung sperren.
+                // Limit reached (or a domain account that does not belong here at all): disable as for a real rejection.
                 var reason = IsDomainAccount(credential)
-                    ? $"Anmeldung an {target.DisplayName} abgelehnt"
-                    : $"an {MaxDeviceRejections} Geräten in Folge abgelehnt";
+                    ? Tr($"Logon to {target.DisplayName} rejected")
+                    : Tr($"rejected on {MaxDeviceRejections} devices in a row");
                 credential.Disable(reason);
                 output.Status = CollectStatus.Failed;
                 output.Problem = ex.AccessDenied ? CollectProblem.AccessDenied : CollectProblem.Rejected;
                 output.Errors.Add(ex.Message);
                 rejections.Add(ex.Message);
-                carried.Add($"Profil '{credential.Name}' {reason} – für diesen Lauf gesperrt");
-                Report(RunEventLevel.Warning, $"Profil '{credential.Name}' {reason} – für diesen Lauf gesperrt", target.DisplayName, collector.Name);
+                carried.Add(Tr($"Profile '{credential.Name}': {reason} – disabled for this run"));
+                Report(RunEventLevel.Warning, Tr($"Profile '{credential.Name}': {reason} – disabled for this run"), target.DisplayName, collector.Name);
             }
             catch (AuthenticationFailedException ex) when (credential is not null && profileGate is { Verified: true }
                                                            && ex.AccessDenied && IsDomainAccount(credential)
                                                            && Interlocked.Increment(ref profileGate.DeniedStreak) < MaxAccessDeniedStreak)
             {
-                // Bestätigtes Domänenkonto, auf diesem System ohne Rechte: nicht sperren, hier das nächste Profil versuchen.
+                // Confirmed domain account without permissions on this system: do not disable, try the next profile here.
                 output.Status = CollectStatus.Failed;
                 output.Problem = CollectProblem.AccessDenied;
                 output.Errors.Add(ex.Message);
-                carried.Add($"Profil '{credential.Name}': Zugriff verweigert");
+                carried.Add(Tr($"Profile '{credential.Name}': access denied"));
             }
             catch (AuthenticationFailedException ex) when (credential is not null)
             {
-                // Sofort sperren: weitere Versuche mit diesem Profil könnten das Konto beim Kunden sperren.
-                credential.Disable($"Anmeldung an {target.DisplayName} abgelehnt");
+                // Disable at once: further attempts with this profile could lock the account at the customer.
+                credential.Disable(Tr($"Logon to {target.DisplayName} rejected"));
                 output.Status = CollectStatus.Failed;
                 output.Problem = ex.AccessDenied ? CollectProblem.AccessDenied : CollectProblem.Rejected;
                 output.Errors.Add(ex.Message);
-                carried.Add($"Profil '{credential.Name}' abgelehnt");
-                Report(RunEventLevel.Warning, $"Anmeldung mit '{credential.Name}' abgelehnt – Profil für diesen Lauf gesperrt", target.DisplayName, collector.Name);
+                carried.Add(Tr($"Profile '{credential.Name}' rejected"));
+                Report(RunEventLevel.Warning, Tr($"Logon with '{credential.Name}' rejected – profile disabled for this run"), target.DisplayName, collector.Name);
                 if (collector.StopAfterRejection)
                 {
-                    carried.Add("Nach einer Ablehnung keine weiteren Profile an diesem System");
+                    carried.Add(Tr("No further profiles on this system after a rejection"));
                     break;
                 }
             }
@@ -300,15 +303,15 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             {
                 output.Status = CollectStatus.Failed;
                 output.Problem = CollectProblem.TimeLimit;
-                output.Errors.Add($"Zeitlimit von {options.CollectorTimeout.TotalMinutes:0.#} Minuten überschritten");
+                output.Errors.Add(Tr($"Time limit of {options.CollectorTimeout.TotalMinutes:0.#} minutes exceeded"));
                 break;
             }
             catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
             {
-                // Zeitüberschreitung einer einzelnen Verbindung, nicht das Zeitlimit des Auftrags.
+                // Timeout of a single connection, not the job's time limit.
                 output.Status = CollectStatus.Failed;
                 output.Problem = CollectProblem.Unreachable;
-                output.Errors.Add("Zeitüberschreitung: " + ex.Message);
+                output.Errors.Add(Tr($"Timeout: {ex.Message}"));
                 break;
             }
             catch (ScopeViolationException ex)
@@ -319,7 +322,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             }
             catch (IdentityChangedException ex)
             {
-                // Kein Anmeldefehler (das Profil bleibt nutzbar) und kein weiteres Profil: Jedes ginge an denselben Gegenüber.
+                // Not a logon error (the profile stays usable) and no further profile: each would go to the same remote end.
                 output.Status = CollectStatus.Failed;
                 output.Problem = CollectProblem.IdentityChanged;
                 output.Errors.Add(ex.Message);
@@ -327,23 +330,23 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             }
             catch (ProfileNotSuitableException ex) when (credential is not null)
             {
-                // Hier unbrauchbar, aber nicht abgelehnt: nächstes Profil, das Profil bleibt überall nutzbar.
+                // Unusable here but not rejected: next profile, the profile stays usable everywhere.
                 output.Status = CollectStatus.Failed;
                 output.Problem = CollectProblem.NotSuitable;
                 output.Errors.Add(ex.Message);
-                carried.Add($"Profil '{credential.Name}' passt hier nicht: {ex.Message}");
+                carried.Add(Tr($"Profile '{credential.Name}' does not fit here: {ex.Message}"));
             }
             catch (ReadOnlyViolationException ex)
             {
-                // Programmierfehler in einem Collector: blockiert und deutlich gemeldet.
+                // Programming error in a collector: blocked and clearly reported.
                 output.Status = CollectStatus.Failed;
-                output.Errors.Add("Blockiert (nur lesen): " + ex.Message);
+                output.Errors.Add(Tr($"Blocked (read-only): {ex.Message}"));
                 break;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 output.Status = CollectStatus.Failed;
-                // Keine Verbindung (Port zu, Gerät aus): Behebung „Erreichbarkeit prüfen“; sonst ohne Fehlerart.
+                // No connection (port closed, device off): remedy "check reachability"; otherwise without an error kind.
                 output.Problem = ex.IsConnectionFailure() ? CollectProblem.Unreachable : null;
                 output.Errors.Add(ex.Message);
                 break;
@@ -357,7 +360,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
         if (!attempted)
         {
             output.Status = covered is null ? CollectStatus.Skipped : CollectStatus.Covered;
-            // Alle Profile waren schon im Lauf gesperrt (nach Ablehnungen): die Behebung der Ablehnung zeigen.
+            // All profiles were already disabled in the run (after rejections): show the remedy for the rejection.
             if (covered is null && job.Credentials.Count > 0 && job.Credentials.All(c => c is not null && c.IsDisabled))
                 output.Problem = CollectProblem.Rejected;
             output.Warnings.Clear();
@@ -365,17 +368,17 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
         }
         else if (output.Status == CollectStatus.Failed)
         {
-            // Hinweise des letzten gescheiterten Versuchs (z. B. „keine weiteren Versuche an diesem Gerät“) gehören dazu.
+            // Notes of the last failed attempt (e.g. "no further attempts on this device") belong to it.
             foreach (var note in carried.Where(n => !output.Warnings.Contains(n))) output.Warnings.Add(note);
-            // Nur wenn auch der letzte Versuch eine solche Ablehnung war (kein anderer Fehler danach).
+            // Only if the last attempt was also such a rejection (no other error after it).
             if (output.Errors.All(rejections.Contains) && collector.IsAbsent(rejections))
             {
-                // „abgelehnt“ stimmte hier nicht: Es hat niemand geantwortet.
-                // Ohne Fehlerart: Viele Systeme haben schlicht kein SNMP, eine Behebung wäre dort falsch.
+                // "rejected" was not true here: nobody answered.
+                // Without an error kind: many systems simply have no SNMP, a remedy would be wrong there.
                 output.Status = CollectStatus.Skipped;
                 output.Problem = null;
                 output.Warnings.Clear();
-                output.Warnings.Add($"Keine Antwort (versucht: {string.Join(", ", tried)})");
+                output.Warnings.Add(Tr($"No response (tried: {string.Join(", ", tried)})"));
             }
         }
 
@@ -386,31 +389,31 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
         {
-            // Ein nicht schreibbares Ergebnis darf den Lauf nicht abbrechen; der Bericht entsteht aus den übrigen.
-            output.Errors.Add("Rohdaten konnten nicht gespeichert werden: " + ex.Message);
+            // A result that cannot be written must not abort the run; the report is built from the others.
+            output.Errors.Add(Tr($"Raw data could not be saved: {ex.Message}"));
             output.Status = CollectStatus.Failed;
         }
 
         var done = Interlocked.Increment(ref _completed);
         var (level, text) = output.Status switch
         {
-            CollectStatus.Ok => (RunEventLevel.Success, $"fertig ({sw.Elapsed.TotalSeconds:0.0} s)"),
-            CollectStatus.Partial => (RunEventLevel.Warning, $"fertig mit {output.Warnings.Count} Hinweisen"),
-            CollectStatus.Skipped => (RunEventLevel.Warning, "übersprungen: " + string.Join("; ", output.Warnings)),
+            CollectStatus.Ok => (RunEventLevel.Success, Tr($"done ({sw.Elapsed.TotalSeconds:0.0} s)")),
+            CollectStatus.Partial => (RunEventLevel.Warning, Tr($"done with {output.Warnings.Count} notes")),
+            CollectStatus.Skipped => (RunEventLevel.Warning, Tr($"skipped: {string.Join("; ", output.Warnings)}")),
             CollectStatus.Covered => (RunEventLevel.Info, string.Join("; ", output.Warnings)),
-            _ => (RunEventLevel.Error, "fehlgeschlagen: " + string.Join("; ", output.Errors)),
+            _ => (RunEventLevel.Error, Tr($"failed: {string.Join("; ", output.Errors)}")),
         };
         Report(level, text, target.DisplayName, collector.Name, done, total);
         return output;
     }
 
     /// <summary>
-    /// DOMÄNE\Benutzer oder UPN. Bei lokalen oder unqualifizierten Konten ist auf jedem Zielsystem ein
-    /// anderes Konto gemeint; eine Anmeldung an einem System bestätigt dort nichts.
+    /// DOMAIN\user or UPN. With local or unqualified accounts a different account is meant on every target system; a logon on
+    /// one system confirms nothing there.
     /// </summary>
     internal static bool IsDomainAccount(CredentialProfile credential)
     {
-        // Ein Proxmox-Token „benutzer@realm!name“ oder ein SNMPv3-Benutzer mit @ ist kein Konto, das an einem DC Fehlversuche zählt.
+        // A Proxmox token "user@realm!name" or an SNMPv3 user with @ is not an account that counts failed attempts on a DC.
         if (credential.Kind is CredentialKind.ApiToken or CredentialKind.SnmpCommunity or CredentialKind.SnmpV3) return false;
         var user = credential.UserName ?? "";
         if (user.Contains('@', StringComparison.Ordinal)) return true;
@@ -418,23 +421,23 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
     }
 
     /// <summary>
-    /// Ob Ablehnungen an mehreren Geräten in Folge das Profil für den Lauf sperren (Schutz vor Kontosperren bei BMCs und
-    /// ESXi). Nicht bei API-Tokens (gilt nur im eigenen Proxmox-Cluster) und SNMP: Eine Community oder ein v3-Benutzer
-    /// gehört dem Gerät, viele Systeme haben gar kein SNMP (keine Antwort gilt wie eine Ablehnung), und SNMP kennt keine
-    /// Kontosperre.
+    /// Whether rejections on several devices in a row disable the profile for the run (protection against account lockouts on
+    /// BMCs and ESXi). Not for API tokens (only valid in their own Proxmox cluster) and SNMP: a community or a v3 user belongs
+    /// to the device, many systems have no SNMP at all (no response counts like a rejection), and SNMP knows no account
+    /// lockout.
     /// </summary>
     internal static bool CountsRejectionsAcrossDevices(CredentialKind kind) =>
         kind is not (CredentialKind.ApiToken or CredentialKind.SnmpCommunity or CredentialKind.SnmpV3);
 
     /// <summary>
-    /// Ob ein noch nicht bestätigtes Profil nur an einem Gerät zur Zeit versucht wird (Schutz vor Kontosperren). Nicht bei
-    /// SNMP: keine Kontosperre, und eine Antwort bestätigt bei v2c nichts; nacheinander kostete jedes stumme System im
-    /// Bereich zwei Zeitlimits, bevor das nächste drankommt.
+    /// Whether a not yet confirmed profile is tried on only one device at a time (protection against account lockouts). Not for
+    /// SNMP: no account lockout, and with v2c a response confirms nothing; one after another, every silent system in the range
+    /// would cost two time limits before the next one gets its turn.
     /// </summary>
     internal static bool TriedOneAtATime(CredentialKind kind) =>
         kind is not (CredentialKind.SnmpCommunity or CredentialKind.SnmpV3);
 
-    /// <summary>„.\Name“ oder „localhost\Name“: ausdrücklich ein lokales Windows-Konto, gehört nicht an ein BMC.</summary>
+    /// <summary>".\name" or "localhost\name": explicitly a local Windows account, does not belong on a BMC.</summary>
     internal static bool IsWindowsLocalAccount(CredentialProfile credential) =>
         Prefix(credential.UserName ?? "") is { } prefix && IsLocalPrefix(prefix);
 
@@ -449,14 +452,14 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
     private static bool SkipDisabled(CredentialProfile? credential, List<string> carried)
     {
         if (credential is not { IsDisabled: true }) return false;
-        var note = $"Profil '{credential.Name}' übersprungen: {credential.DisabledReason}";
+        var note = Tr($"Profile '{credential.Name}' skipped: {credential.DisabledReason}");
         if (!carried.Contains(note)) carried.Add(note);
         return true;
     }
 
     /// <summary>
-    /// Holt die Profilsperre, solange das Profil unbestätigt ist. Während des Wartens wird der
-    /// Parallel-Platz freigegeben, damit Aufträge mit anderen Profilen nicht ausgehungert werden.
+    /// Takes the profile lock while the profile is unconfirmed. While waiting, the parallel slot is released so that jobs with
+    /// other profiles are not starved.
     /// </summary>
     private async Task<GateLease?> AcquireProfileAsync(CredentialProfile? credential, SemaphoreSlim slots, CancellationToken ct)
     {
@@ -472,7 +475,7 @@ public sealed class CollectionRunner(TransportSettings transport, RunStore store
             }
             finally
             {
-                // Platz zurückholen (auch bei Abbruch, damit das Release im Aufrufer stimmt).
+                // Get the slot back (also on cancel, so that the release in the caller is correct).
                 await slots.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             }
         }

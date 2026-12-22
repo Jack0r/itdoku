@@ -5,7 +5,8 @@ using ItDoku.Core.Model;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// DNS-Server des Kunden in Profil, Lauf aus dem Profil, Laufprüfung und Befehlszeile. Testdaten anonymisiert (ZZZ QA, 10.0.0.x).
+/// The customer's DNS servers in the profile, run from the profile, run validation and command line. Test data anonymized (ZZZ
+/// QA, 10.0.0.x).
 /// </summary>
 public sealed class DnsProjectTests : IDisposable
 {
@@ -22,17 +23,17 @@ public sealed class DnsProjectTests : IDisposable
     private string Output => Path.Combine(_dir, "Ausgabe");
     private string ProfilePath => CustomerProfiles.PathIn(RunStore.CustomerDirectory(Output, Customer));
 
-    // ---------- Kundenprofil ----------
+    // ---------- Customer profile ----------
 
     [Fact]
     public void Dns_servers_round_trip_in_the_profile()
     {
         CustomerProfiles.Update(Output, Customer, p => p.DnsServers = ["10.0.0.3", "10.0.0.2"]);
         var loaded = CustomerProfiles.Load(Output, Customer)!;
-        Assert.Equal(["10.0.0.3", "10.0.0.2"], loaded.DnsServers); // Reihenfolge = Reihenfolge der Abfrage
-        Assert.Equal(2, CustomerProfile.CurrentVersion);
+        Assert.Equal(["10.0.0.3", "10.0.0.2"], loaded.DnsServers); // Order = order of querying
+        Assert.Equal(3, CustomerProfile.CurrentVersion);
         Assert.Equal(CustomerProfile.CurrentVersion, loaded.Version);
-        // Gegenprobe: Ein Profil ohne Angabe hat keine.
+        // Counter-check: a profile without the setting has none.
         CustomerProfiles.Update(Output, Customer, p => p.DnsServers = []);
         Assert.Empty(CustomerProfiles.Load(Output, Customer)!.DnsServers);
     }
@@ -56,8 +57,8 @@ public sealed class DnsProjectTests : IDisposable
         Assert.Empty(v1.DnsServers);
         CustomerProfiles.Update(Output, Customer, p => p.DnsServers = ["10.0.0.2"]);
         var updated = CustomerProfiles.Load(Output, Customer)!;
-        Assert.Equal(2, updated.Version);
-        Assert.Equal(["10.0.0.0/24"], updated.Ranges); // nichts verloren
+        Assert.Equal(3, updated.Version);
+        Assert.Equal(["10.0.0.0/24"], updated.Ranges); // nothing lost
         Assert.Equal(["10.0.0.2"], updated.DnsServers);
 
         var newer = $"{{ \"Version\": {CustomerProfile.CurrentVersion + 1}, \"Customer\": \"ZZZ QA Kunde\", \"DnsServers\": [ \"10.0.0.9\" ] }}";
@@ -76,13 +77,13 @@ public sealed class DnsProjectTests : IDisposable
         CustomerProfiles.RecordRun(p, new CustomerProfile { Customer = Customer, DnsServers = ["10.0.0.2"] }, Guid.NewGuid(),
             new DateTimeOffset(2026, 7, 20, 9, 0, 0, TimeSpan.FromHours(2)), customerDir, runDir);
         Assert.Equal(["10.0.0.2"], p.DnsServers);
-        // Gegenprobe: Ein Lauf ohne DNS-Server leert die Liste (der Techniker hat sie entfernt).
+        // Counter-check: a run without DNS servers empties the list (the technician removed them).
         CustomerProfiles.RecordRun(p, new CustomerProfile { Customer = Customer }, Guid.NewGuid(),
             new DateTimeOffset(2026, 7, 21, 9, 0, 0, TimeSpan.FromHours(2)), customerDir, runDir);
         Assert.Empty(p.DnsServers);
     }
 
-    // ---------- Lauf aus dem Profil ----------
+    // ---------- Run from the profile ----------
 
     private static CustomerProfile Profile() => new() { Customer = Customer, Ranges = ["10.0.0.0/24"], DnsServers = ["10.0.0.2", "10.0.0.3"] };
 
@@ -96,7 +97,7 @@ public sealed class DnsProjectTests : IDisposable
     {
         Assert.Equal(["10.0.0.2", "10.0.0.3"], ProfileRun.Project(Profile(), Cli(), new ProfileOverrides()).DnsServers);
         Assert.Equal(["10.0.0.4"], ProfileRun.Project(Profile(), Cli("10.0.0.4"), new ProfileOverrides()).DnsServers);
-        // Eigene Liste: Das Profil des Aufrufers bleibt unverändert.
+        // Own list: the caller's profile remains unchanged.
         var profile = Profile();
         ProfileRun.Project(profile, Cli(), new ProfileOverrides()).DnsServers.Add("10.0.0.99");
         Assert.Equal(["10.0.0.2", "10.0.0.3"], profile.DnsServers);
@@ -113,7 +114,7 @@ public sealed class DnsProjectTests : IDisposable
         Assert.Equal(["10.0.0.2", "10.0.0.3"], unchanged.DnsServers);
     }
 
-    // ---------- Laufprüfung ----------
+    // ---------- Run validation ----------
 
     private static ProjectDefinition Project(params string[] dns) => new()
     {
@@ -149,7 +150,7 @@ public sealed class DnsProjectTests : IDisposable
     [Fact]
     public void Validate_checks_dns_only_with_readable_ranges()
     {
-        // Mit kaputtem Bereich nur dessen Meldung; die DNS-Prüfung käme ohne Bereich zu falschen Gründen.
+        // With a broken range only its message; the DNS check would give wrong reasons without a range.
         var p = Project("dc01.example.invalid");
         p.Ranges.Add("kein-bereich");
         var errors = RunPlanning.Validate(p, []);
@@ -160,11 +161,11 @@ public sealed class DnsProjectTests : IDisposable
     [Fact]
     public void Validate_skips_dns_for_a_pure_rvtools_import()
     {
-        // Reiner Import fragt kein DNS: Ein unpassender Eintrag soll ihn nicht verhindern.
+        // A pure import asks no DNS: an unsuitable entry should not prevent it.
         var import = Project("zzzqa-dc01.example.invalid");
         import.RvToolsFiles = [@"X:\ZZZQA\rvtools.xlsx"];
         Assert.DoesNotContain(RunPlanning.Validate(import, []), e => e.Contains("DNS-Server", StringComparison.Ordinal));
-        // Gegenprobe: mit Zielen ist es kein reiner Import mehr.
+        // Counter-check: with targets it is no longer a pure import.
         var withTargets = Project("zzzqa-dc01.example.invalid");
         withTargets.RvToolsFiles = [@"X:\ZZZQA\rvtools.xlsx"];
         Assert.Contains(RunPlanning.Validate(withTargets, ["10.0.0.5"]), e => e.Contains("DNS-Server", StringComparison.Ordinal));
@@ -176,13 +177,13 @@ public sealed class DnsProjectTests : IDisposable
         var before = Profile();
         var now = Profile();
         Assert.DoesNotContain("DNS-Server", ProfileChanges.Changed(before, now));
-        now.DnsServers = ["10.0.0.3", "10.0.0.2"]; // nur die Reihenfolge: ändert die Abfrage
+        now.DnsServers = ["10.0.0.3", "10.0.0.2"]; // only the order: changes the querying
         Assert.Equal(["DNS-Server"], ProfileChanges.Changed(before, now));
         now.DnsServers = [];
         Assert.Equal(["DNS-Server"], ProfileChanges.Changed(before, now));
     }
 
-    // ---------- Befehlszeile (am Quelltext, die Tests referenzieren das CLI-Projekt nicht) ----------
+    // ---------- Command line (against the source code, the tests do not reference the CLI project) ----------
 
     [Fact]
     public void Cli_run_accepts_dns_and_puts_it_into_the_project()
@@ -193,9 +194,10 @@ public sealed class DnsProjectTests : IDisposable
         var source = File.ReadAllText(Path.Combine(dir.FullName, "src", "ItDoku.Cli", "CliMain.cs"));
         var allowed = Regex.Match(source, "\\[\"run\"\\] = \\[(.*?)\\]").Groups[1].Value;
         Assert.Contains("\"dns\"", allowed);
-        Assert.Contains("\"range\"", allowed); // Gegenprobe: die Liste ist wirklich gefunden
+        Assert.Contains("\"range\"", allowed); // Counter-check: the list was really found
         Assert.Contains("DnsServers = o.Many(\"dns\")", source);
-        Assert.Contains("--dns <IP>", source); // in der Hilfe genannt
+        foreach (var language in new[] { "en", "de" }) // mentioned in the help
+            Assert.Contains("--dns <IP>", File.ReadAllText(Path.Combine(dir.FullName, "src", "ItDoku.Cli", "Help", language + ".txt")));
         Assert.DoesNotContain("\"dns\"", Regex.Match(source, "\\[\"report\"\\] = \\[(.*?)\\]").Groups[1].Value);
     }
 }

@@ -7,17 +7,17 @@
     <ProjectReference Include="..\ItDoku.Transports\ItDoku.Transports.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <!-- RVTools-Import (xlsx lesen); dasselbe Paket wie für die Word-Ausgabe -->
+    <!-- RVTools import (reading xlsx); the same package as for the Word output -->
     <PackageReference Include="DocumentFormat.OpenXml" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="ItDoku.Tests" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Remote-Skripte werden eingebettet und vor der Ausführung per SHA256 geprüft -->
+    <!-- Remote scripts are embedded and verified by SHA256 before execution -->
     <EmbeddedResource Include="Scripts\**\*.ps1" />
     <EmbeddedResource Include="Scripts\**\*.sh" />
-    <!-- SNMP-Geräteprofile je Hersteller (nur lesende Objekte; Freigabe zusätzlich in SafeSnmp) -->
+    <!-- SNMP device profiles per vendor (read-only objects; additionally allowed in SafeSnmp) -->
     <EmbeddedResource Include="Snmp\Profiles\*.json" />
   </ItemGroup>
 </Project>

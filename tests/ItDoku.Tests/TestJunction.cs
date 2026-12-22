@@ -1,16 +1,16 @@
 namespace ItDoku.Tests;
 
-/// <summary>Legt eine Junction an (braucht anders als ein symbolischer Link keine Rechte).</summary>
+/// <summary>Creates a junction (unlike a symbolic link, needs no permissions).</summary>
 internal static class TestJunction
 {
     public static void Create(string link, string target) => Mklink("/J", link, target);
 
-    /// <summary>Hardlink auf eine Datei desselben Laufwerks (braucht ebenfalls keine Rechte).</summary>
+    /// <summary>Hard link to a file on the same drive (also needs no permissions).</summary>
     public static void HardLink(string link, string target) => Mklink("/H", link, target);
 
     /// <summary>
-    /// Symbolischer Link auf eine Datei. Ohne Entwicklermodus oder Adminrechte nicht möglich: dann sichtbar übersprungen statt
-    /// still grün.
+    /// Symbolic link to a file. Not possible without developer mode or admin rights: then visibly skipped instead of
+    /// silently green.
     /// </summary>
     public static void SymbolicLinkOrSkip(string link, string target)
     {

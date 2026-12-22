@@ -1,9 +1,9 @@
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Anonymisierte Antworten einer FortiGate (FortiOS 7.2, Form nach der REST-API-Referenz, nicht von einem echten Gerät
-/// mitgeschnitten). Geheimnisse (PSK, Kennwort-Hash, Community, Kennwort im Kommentar) sind absichtlich enthalten: Die Tests
-/// prüfen, dass keines davon in Rohdaten oder Dokument gelangt.
+/// Anonymized responses of a FortiGate (FortiOS 7.2, shape according to the REST API reference, not captured from a real
+/// device). Secrets (PSK, password hash, community, password in a comment) are deliberately included: the tests check that none
+/// of them gets into raw data or document.
 /// </summary>
 internal static class FortiGateFixtures
 {

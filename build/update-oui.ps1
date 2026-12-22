@@ -1,30 +1,30 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  Aktualisiert die eingebaute Herstellerliste für MAC-Adressen (src/ItDoku.Core/Net/mac-vendors.tsv).
+  Updates the built-in vendor list for MAC addresses (src/ItDoku.Core/Net/mac-vendors.tsv).
 .DESCRIPTION
-  Nur auf dem Entwicklungsrechner ausführen: Lädt die drei öffentlichen Listen der IEEE Registration Authority
-  (MA-L 24 Bit, MA-M 28 Bit, MA-S und IAB 36 Bit) in einen eigenen, leeren Ordner unter %TEMP%, liest sie als CSV und
-  schreibt eine kompakte, sortierte Liste "Präfix<TAB>Hersteller". Das Programm selbst lädt nie etwas aus dem Internet;
-  es liest nur die eingebaute Liste. Der Download-Ordner wird danach gelöscht.
+  Run on the development machine only: downloads the public lists of the IEEE Registration Authority
+  (MA-L 24-bit, MA-M 28-bit, MA-S and IAB 36-bit) into its own empty folder under %TEMP%, reads them as CSV and
+  writes a compact, sorted list "prefix<TAB>vendor". The program itself never downloads anything from the internet;
+  it only reads the built-in list. The download folder is deleted afterwards.
 #>
 param(
     [string]$Output = (Join-Path $PSScriptRoot '..\src\ItDoku.Core\Net\mac-vendors.tsv')
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-# Windows PowerShell 5.1 spricht ohne diese Zeile auf älteren Systemen kein TLS 1.2.
+# Without this line, Windows PowerShell 5.1 does not speak TLS 1.2 on older systems.
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 $sources = @(
     @{ Name = 'oui.csv';   Url = 'https://standards-oui.ieee.org/oui/oui.csv' },
     @{ Name = 'mam.csv';   Url = 'https://standards-oui.ieee.org/oui28/mam.csv' },
     @{ Name = 'oui36.csv'; Url = 'https://standards-oui.ieee.org/oui36/oui36.csv' },
-    # Alte IAB-Blöcke (36 Bit, z. B. 00-50-C2): sonst bleibt bei vielen Industrie- und Embedded-Geräten der Hersteller leer.
+    # Old IAB blocks (36-bit, e.g. 00-50-C2): otherwise the vendor stays empty for many industrial and embedded devices.
     @{ Name = 'iab.csv';   Url = 'https://standards-oui.ieee.org/iab/iab.csv' }
 )
 
-# Heruntergeladene Dateien sind fremde Daten: eigener, leerer Ordner, nur als CSV gelesen, nie ausgeführt.
+# Downloaded files are foreign data: own empty folder, only read as CSV, never executed.
 $work = Join-Path ([IO.Path]::GetTempPath()) ('itdoku-oui-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
@@ -35,21 +35,22 @@ try {
         foreach ($row in (Import-Csv -Path $file -Encoding UTF8)) {
             $prefix = ($row.Assignment -replace '[^0-9A-Fa-f]', '').ToUpperInvariant()
             if ($prefix.Length -notin 6, 7, 9) { continue }
-            # Steuerzeichen und doppelte Leerzeichen entfernen, Länge begrenzen (die Liste ist fremder Text).
+            # Remove control characters and double spaces, limit the length (the list is foreign text).
             $name = ($row.'Organization Name' -replace '[\p{C}]', ' ' -replace '\s+', ' ').Trim()
             if ($name.Length -eq 0) { continue }
             if ($name.Length -gt 80) { $name = $name.Substring(0, 80).Trim() }
             $vendors[$prefix] = $name
         }
     }
-    if ($vendors.Count -lt 30000) { throw "Nur $($vendors.Count) Einträge gelesen: Listen unvollständig?" }
+    if ($vendors.Count -lt 30000) { throw "Only $($vendors.Count) entries read: lists incomplete?" }
 
     $lines = $vendors.GetEnumerator() | Sort-Object { $_.Key } | ForEach-Object { "$($_.Key)`t$($_.Value)" }
-    $header = "# Quelle: IEEE Registration Authority (MA-L, MA-M, MA-S, IAB), Stand $(Get-Date -Format 'yyyy-MM-dd'). Erzeugt mit build/update-oui.ps1."
+    # "as of <date>": MacVendors.cs reads the list date with exactly this pattern.
+    $header = "# Source: IEEE Registration Authority (MA-L, MA-M, MA-S, IAB), as of $(Get-Date -Format 'yyyy-MM-dd'). Generated with build/update-oui.ps1."
     $text = ((@($header) + $lines) -join "`n") + "`n"
     New-Item -ItemType Directory -Force -Path (Split-Path $Output) | Out-Null
     [IO.File]::WriteAllText($Output, $text, (New-Object Text.UTF8Encoding($false)))
-    Write-Host "$($vendors.Count) Präfixe nach $Output geschrieben."
+    Write-Host "Wrote $($vendors.Count) prefixes to $Output."
 }
 finally {
     Remove-Item -Recurse -Force $work

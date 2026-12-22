@@ -5,10 +5,10 @@ using ItDoku.Transports.Snmp;
 namespace ItDoku.Collectors.Snmp;
 
 /// <summary>
-/// Schreibt Werte im snmprec-Format des SNMP-Simulators snmpsim: je Zeile „OID|Typ|Wert“, Typ als BER-Kennung (2 Integer32,
-/// 4 Octet-String, 6 OID, 64 IpAddress, 65 Counter32, 66 Gauge32, 67 TimeTicks, 70 Counter64), nicht lesbare Octet-Strings
-/// hexadezimal („4x“). snmpsim verlangt nach OID sortierte Zeilen ohne doppelte OID; Kommentare sind nicht dokumentiert
-/// und stehen deshalb nicht in der Datei.
+/// Writes values in the snmprec format of the SNMP simulator snmpsim: one "OID|type|value" per line, type as BER tag (2
+/// Integer32, 4 Octet String, 6 OID, 64 IpAddress, 65 Counter32, 66 Gauge32, 67 TimeTicks, 70 Counter64), unreadable octet
+/// strings in hexadecimal ("4x"). snmpsim requires lines sorted by OID without duplicate OIDs; comments are not documented and
+/// are therefore not in the file.
 /// </summary>
 internal static class Snmprec
 {
@@ -25,12 +25,13 @@ internal static class Snmprec
         ["Counter64"] = 70,
     };
 
-    /// <summary>Ob ein Wert dieses Typs geschrieben werden kann (Opaque und Unbekanntes nicht: der Wert liegt nur als Text vor).</summary>
+    /// <summary>Whether a value of this type can be written (Opaque and unknown types cannot: the value exists only as
+    /// text).</summary>
     public static bool IsSupported(string type) => Tags.ContainsKey(type);
 
     public static string Write(IEnumerable<SnmpValue> values)
     {
-        // Numerisch sortiert (1.3.6.1.2.1.2 vor 1.3.6.1.2.1.10), bei doppelter OID gilt der letzte Wert.
+        // Sorted numerically (1.3.6.1.2.1.2 before 1.3.6.1.2.1.10); for a duplicate OID the last value wins.
         var byOid = new Dictionary<string, SnmpValue>(StringComparer.Ordinal);
         foreach (var v in values)
             if (IsSupported(v.Type)) byOid[v.Oid] = v;
@@ -48,7 +49,8 @@ internal static class Snmprec
         return IsPlain(bytes) ? "4|" + Encoding.ASCII.GetString(bytes) : "4x|" + Convert.ToHexStringLower(bytes);
     }
 
-    /// <summary>Klartext nur für druckbares ASCII ohne Trennzeichen und ohne Leerzeichen am Rand (snmpsim könnte sie kürzen).</summary>
+    /// <summary>Plain text only for printable ASCII without separators and without leading or trailing spaces (snmpsim could
+    /// strip them).</summary>
     private static bool IsPlain(byte[] bytes) =>
         bytes.All(b => b is >= 0x20 and <= 0x7E && b != (byte)'|')
         && (bytes.Length == 0 || (bytes[0] != (byte)' ' && bytes[^1] != (byte)' '));

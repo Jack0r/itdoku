@@ -10,39 +10,40 @@ using static ItDoku.Collectors.Wlan.WlanJson;
 namespace ItDoku.Collectors.Wlan;
 
 /// <summary>
-/// TP-Link Omada (Open API) ins gemeinsame Modell: Controller, Sites, Geräte, SSIDs (nur die Liste), LAN-Netze, RADIUS-Profile
-/// und, wo die Open API sie herausgibt, Administratoren. Die RADIUS-Liste enthält die Secrets (radiusPwd, accountingServerPwd,
-/// coaPassword, builtInServerSecret), die Benutzerliste E-Mail-Adressen: übernommen werden nur benannte Felder. Antwortformate
-/// nach der Spezifikation „Omada Open API“ des Herstellers; an einem echten Controller ist nichts geprüft.
+/// TP-Link Omada (Open API) into the common model: controller, sites, devices, SSIDs (the list only), LAN networks, RADIUS
+/// profiles and, where the Open API gives them out, administrators. The RADIUS list contains the secrets (radiusPwd,
+/// accountingServerPwd, coaPassword, builtInServerSecret), the user list email addresses: only named fields are taken over.
+/// Response formats per the vendor's "Omada Open API" specification; nothing has been verified on a real controller.
 /// </summary>
 internal static class OmadaReader
 {
     public static async Task ReadAsync(CollectContext ctx, SafeOmadaApi api, WlanData data, CancellationToken ct)
     {
-        ctx.Step("Omada-ID und Version lesen (ohne Zugangsdaten)");
+        ctx.Step(Tr("Read Omada ID and version (without credentials)"));
         await api.DetectAsync(ct).ConfigureAwait(false);
         if (api.ProbedControllerId is { } probed && !string.Equals(probed, api.ControllerId, StringComparison.Ordinal))
-            ctx.Output.Warnings.Add($"Omada: Die eingetragene Omada-ID {api.ControllerId} weicht von der des Controllers ({probed}) ab; "
-                                    + "verwendet wird die eingetragene. Den Eintrag in der Geräteliste prüfen.");
+            ctx.Output.Warnings.Add(Tr($"Omada: the entered Omada ID {api.ControllerId} differs from that of the controller ({probed}); "
+                                       + $"the entered one is used. Check the entry in the device list."));
         SetText(data.System, "controller", "Omada Controller");
         SetText(data.System, "version", api.Version);
-        SetText(data.System, "api", api.UsesClientCredentials ? "Open API (Client-ID und Secret)" : "Open API (API-Schlüssel)");
+        SetText(data.System, "api", api.UsesClientCredentials ? Tr("Open API (client ID and secret)") : Tr("Open API (API key)"));
 
-        ctx.Step(api.UsesClientCredentials ? "Token anfordern" : "API-Schlüssel setzen");
+        ctx.Step(api.UsesClientCredentials ? Tr("Request token") : Tr("Set API key"));
         await api.AuthorizeAsync(ct).ConfigureAwait(false);
 
-        // Erste Leseanfrage außerhalb eines Abschnitts: Eine Ablehnung beendet den Auftrag.
-        ctx.Step("Sites lesen");
-        // Ohne Siteliste lässt sich nichts lesen: Ein anderes Profil (z. B. mit mehr Rechten) darf es versuchen.
+        // First read request outside a section: a rejection ends the job.
+        ctx.Step(Tr("Read Omada sites"));
+        // Without the site list nothing can be read: another profile (e.g. with more permissions) may try.
         var siteList = await List(api, "v1", "sites", "Sites", ctx, ct).ConfigureAwait(false)
-                       ?? throw new ProfileNotSuitableException("Omada: Siteliste nicht lesbar (keine Rechte für Sites; Rolle bzw. Recht des API-Zugangs prüfen)");
+                       ?? throw new ProfileNotSuitableException(Tr("Omada: site list not readable (no permissions for sites; check "
+                                                                   + "the role or permission of the API access)"));
         ctx.MarkLoginAccepted();
         var sites = new List<(string Id, string Name)>();
         foreach (var s in siteList)
         {
             if (Text(s, "siteId") is not { } id) continue;
-            // Kennungen gehen in Pfade: eine andere Form als erwartet fällt sofort auf, statt still zu fehlen.
-            if (!WlanApiPolicy.IsOmadaId(id)) throw new IOException($"Omada: Site-Kennung in unerwarteter Form ({Clean(id)})");
+            // IDs go into paths: a form other than expected is noticed immediately instead of silently missing.
+            if (!WlanApiPolicy.IsOmadaId(id)) throw new IOException(Tr($"Omada: site identifier in unexpected form ({Clean(id)})"));
             var name = Clean(Text(s, "name")) ?? id;
             sites.Add((id, name));
             var row = new JsonObject();
@@ -51,7 +52,7 @@ internal static class OmadaReader
             Add(data.Sites, row);
         }
 
-        await ctx.SectionAsync("Controller lesen", async () =>
+        await ctx.SectionAsync(Tr("Read controller"), async () =>
         {
             if (await api.GetAsync("v1", "system/setting/controller-status", ct).ConfigureAwait(false) is not { ValueKind: JsonValueKind.Object } c) return;
             SetText(data.System, "hostname", Text(c, "name"));
@@ -63,25 +64,25 @@ internal static class OmadaReader
         var unknownSecurity = new SortedSet<long>();
         foreach (var (siteId, site) in sites)
         {
-            await ctx.SectionAsync($"Geräte lesen (Site {site})", async () =>
+            await ctx.SectionAsync(Tr($"Read devices (site {site})"), async () =>
             {
-                if (await List(api, "v1", $"sites/{siteId}/devices", "Geräte", ctx, ct).ConfigureAwait(false) is not { } list)
+                if (await List(api, "v1", $"sites/{siteId}/devices", Tr("Devices"), ctx, ct).ConfigureAwait(false) is not { } list)
                 {
-                    missing.Add("Geräte");
+                    missing.Add(Tr("Devices"));
                     return;
                 }
                 foreach (var d in list) Add(data.Devices, Device(site, d));
             }).ConfigureAwait(false);
 
             var vlanNames = new Dictionary<long, string>();
-            await ctx.SectionAsync($"Netze lesen (Site {site})", async () =>
+            await ctx.SectionAsync(Tr($"Read networks (site {site})"), async () =>
             {
-                // v2 ab neueren Controllern, v1 (veraltet) für ältere.
-                var list = await V2OrNull(() => List(api, "v2", $"sites/{siteId}/lan-networks", "Netze", ctx, ct)).ConfigureAwait(false)
-                           ?? await List(api, "v1", $"sites/{siteId}/lan-networks", "Netze", ctx, ct).ConfigureAwait(false);
+                // v2 on newer controllers, v1 (deprecated) for older ones.
+                var list = await V2OrNull(() => List(api, "v2", $"sites/{siteId}/lan-networks", Tr("Networks"), ctx, ct)).ConfigureAwait(false)
+                           ?? await List(api, "v1", $"sites/{siteId}/lan-networks", Tr("Networks"), ctx, ct).ConfigureAwait(false);
                 if (list is null)
                 {
-                    missing.Add("Netze");
+                    missing.Add(Tr("Networks"));
                     return;
                 }
                 foreach (var n in list)
@@ -92,21 +93,21 @@ internal static class OmadaReader
                 }
             }).ConfigureAwait(false);
 
-            await ctx.SectionAsync($"RADIUS-Profile lesen (Site {site})", async () =>
+            await ctx.SectionAsync(Tr($"Read RADIUS profiles (site {site})"), async () =>
             {
                 var result = await api.GetAsync("v1", $"sites/{siteId}/profiles/radius", ct).ConfigureAwait(false);
                 if (result is { ValueKind: JsonValueKind.Null }) return;
                 if (result is not { ValueKind: JsonValueKind.Array } list)
                 {
-                    missing.Add("RADIUS-Profile");
+                    missing.Add(Tr("RADIUS profiles"));
                     return;
                 }
                 foreach (var r in list.EnumerateArray()) Add(data.Radius, Radius(site, r));
             }).ConfigureAwait(false);
 
-            await ctx.SectionAsync($"SSIDs lesen (Site {site})", async () =>
+            await ctx.SectionAsync(Tr($"Read SSIDs (site {site})"), async () =>
             {
-                // Nur Listen: Die Einzelansicht enthält das WLAN-Kennwort und steht nicht auf der Freigabeliste.
+                // Lists only: the single view contains the WLAN password and is not on the allow list.
                 var list = await V2OrNull(() => List(api, "v2", $"sites/{siteId}/wireless-network/ssids", "SSIDs", ctx, ct)).ConfigureAwait(false);
                 if (list is null)
                 {
@@ -122,18 +123,18 @@ internal static class OmadaReader
             }).ConfigureAwait(false);
         }
 
-        await ctx.SectionAsync("Administratoren lesen", async () =>
+        await ctx.SectionAsync(Tr("Read administrators"), async () =>
         {
-            if (await List(api, "v1", "users", "Administratoren", ctx, ct).ConfigureAwait(false) is not { } users)
+            if (await List(api, "v1", "users", Tr("Administrators"), ctx, ct).ConfigureAwait(false) is not { } users)
             {
                 ctx.Output.Warnings.Add(api.UsesClientCredentials
-                    ? "Administratoren: gibt die Open API mit diesem Zugang nicht heraus (laut Hersteller nur im Verfahren "
-                      + "„Authorization Code“, nicht mit Client-ID und Secret)."
-                    : "Administratoren: nicht lesbar (der API-Schlüssel hat keine Rechte für Administratoren).");
+                    ? Tr("Administrators: the Open API does not provide them with this access (according to the vendor only in the "
+                         + "\"Authorization Code\" flow, not with client ID and secret).")
+                    : Tr("Administrators: not readable (the API key has no permissions for administrators)."));
                 return;
             }
             data.Admins = [];
-            // Nur Name und Rolle: Die Liste enthält auch E-Mail-Adressen und Site-Rechte.
+            // Name and role only: the list also contains email addresses and site permissions.
             foreach (var u in users)
             {
                 var row = new JsonObject();
@@ -144,29 +145,31 @@ internal static class OmadaReader
         }).ConfigureAwait(false);
 
         if (missing.Count > 0)
-            ctx.Output.Warnings.Add($"{string.Join(", ", missing.Distinct())}: nicht lesbar (keine Rechte für diesen Bereich oder nicht vorhanden); "
-                                    + "der API-Zugang braucht Leserechte für Geräte und Site-Einstellungen aller Sites.");
+            ctx.Output.Warnings.Add(Tr($"{string.Join(", ", missing.Distinct())}: not readable (no permissions for this area or not "
+                                       + $"present); the API access needs read permissions for devices and site settings of all sites."));
         if (unknownSecurity.Count > 0)
-            ctx.Output.Warnings.Add($"SSIDs: unbekannte Sicherheitsart (Typ {string.Join(", ", unknownSecurity.Select(s => s.ToString(CultureInfo.InvariantCulture)))}); "
-                                    + "möglicherweise veraltet (z. B. WEP), in der Oberfläche des Controllers prüfen.");
+            ctx.Output.Warnings.Add(Tr($"SSIDs: unknown security type (type "
+                                       + $"{string.Join(", ", unknownSecurity.Select(s => s.ToString(CultureInfo.InvariantCulture)))}); "
+                                       + $"possibly outdated (e.g. WEP), check in the controller's interface."));
         if (data.Ssids.OfType<JsonObject>().Any(s => s["securityClass"]?.GetValue<string>() is "personal" or "enterprise"))
-            ctx.Output.Warnings.Add("SSIDs: WPA-Version und Verschlüsselung (WPA/TKIP) nennt Omada nur in der Einzelansicht, die auch das WLAN-Kennwort enthält; "
-                                    + "ITDoku liest sie nicht, ein Hinweis auf veraltetes WPA fehlt daher.");
+            ctx.Output.Warnings.Add(Tr("SSIDs: Omada gives the WPA version and encryption (WPA/TKIP) only in the detail view, which "
+                                       + "also contains the WLAN password; ITDoku does not read it, so there is no note about outdated "
+                                       + "WPA."));
     }
 
     private static async Task<IReadOnlyList<JsonElement>?> List(SafeOmadaApi api, string version, string path, string label, CollectContext ctx, CancellationToken ct)
     {
         if (await api.ListAsync(version, path, ct).ConfigureAwait(false) is not { } result) return null;
         if (result.Truncated)
-            ctx.Output.Warnings.Add($"{label}: Liste nicht vollständig (mehr als {SafeOmadaApi.MaxPages * WlanApiPolicy.OmadaPageLimit} Einträge oder Folgeseite fehlt), "
-                                    + $"nur die ersten {result.Items.Count} übernommen");
+            ctx.Output.Warnings.Add(Tr($"{label}: list not complete (more than {SafeOmadaApi.MaxPages * WlanApiPolicy.OmadaPageLimit} "
+                                       + $"entries or next page missing), only the first {result.Items.Count} included"));
         return result.Items;
     }
 
-    /// <summary>Höchstzahl der WLAN-Gruppen je Site (je Gruppe eine Anfrage).</summary>
+    /// <summary>Maximum number of WLAN groups per site (one request per group).</summary>
     public const int MaxWlanGroups = 100;
 
-    /// <summary>v2-Liste; null, wenn der Controller sie nicht kennt oder anders antwortet (dann v1).</summary>
+    /// <summary>v2 list; null if the controller does not know it or answers differently (then v1).</summary>
     private static async Task<IReadOnlyList<JsonElement>?> V2OrNull(Func<Task<IReadOnlyList<JsonElement>?>> read)
     {
         try
@@ -180,8 +183,8 @@ internal static class OmadaReader
     }
 
     /// <summary>
-    /// Ältere Controller: SSIDs je WLAN-Gruppe (heute „AP-Gruppe“). Complete ist false, wenn die Gruppen oder die SSIDs einer
-    /// Gruppe nicht lesbar sind (mehr als <see cref="MaxWlanGroups"/> Gruppen: eigener Hinweis).
+    /// Older controllers: SSIDs per WLAN group (today "AP group"). Complete is false if the groups or the SSIDs of a group are
+    /// not readable (more than <see cref="MaxWlanGroups"/> groups: separate note).
     /// </summary>
     private static async Task<(IReadOnlyList<JsonElement>? Items, bool Complete)> LegacySsids(SafeOmadaApi api, string siteId, CollectContext ctx, CancellationToken ct)
     {
@@ -194,12 +197,12 @@ internal static class OmadaReader
         foreach (var g in array.EnumerateArray())
         {
             if ((Text(g, "id") ?? Text(g, "wlanId")) is not { } wlanId) continue;
-            if (!WlanApiPolicy.IsOmadaId(wlanId)) throw new IOException($"Omada: WLAN-Gruppen-Kennung in unerwarteter Form ({Clean(wlanId)})");
+            if (!WlanApiPolicy.IsOmadaId(wlanId)) throw new IOException(Tr($"Omada: WLAN group identifier in unexpected form ({Clean(wlanId)})"));
             if (!wlanIds.Contains(wlanId, StringComparer.Ordinal)) wlanIds.Add(wlanId);
         }
         var complete = true;
         if (wlanIds.Count > MaxWlanGroups)
-            ctx.Output.Warnings.Add($"SSIDs: mehr als {MaxWlanGroups} WLAN-Gruppen, nur die ersten {MaxWlanGroups} gelesen");
+            ctx.Output.Warnings.Add(Tr($"SSIDs: more than {MaxWlanGroups} WLAN groups, only the first {MaxWlanGroups} read"));
         foreach (var wlanId in wlanIds.Take(MaxWlanGroups))
         {
             if (await List(api, "v1", $"sites/{siteId}/wireless-network/wlans/{wlanId}/ssids", "SSIDs", ctx, ct).ConfigureAwait(false) is not { } list)
@@ -217,10 +220,10 @@ internal static class OmadaReader
 
     private static string ControllerKind(long? type, string? model) => type switch
     {
-        0 => "Omada Software-Controller (Windows)",
-        1 => "Omada Software-Controller (Linux)",
+        0 => Tr("Omada software controller (Windows)"),
+        1 => Tr("Omada software controller (Linux)"),
         10 or 11 or 13 => $"Omada Hardware-Controller {Clean(model) ?? (type == 10 ? "OC200" : type == 11 ? "OC300" : "OC400")}",
-        12 => "Omada-Controller im Router ER7212PC",
+        12 => Tr("Omada controller in the ER7212PC router"),
         20 => "Omada Cloud-Based Controller",
         _ => "Omada Controller" + (Clean(model) is { } m ? $" {m}" : ""),
     };
@@ -238,10 +241,10 @@ internal static class OmadaReader
         var status = Number(d, "status");
         SetText(row, "state", status switch
         {
-            0 => "getrennt", 1 => "verbunden", 2 => "wartet auf Übernahme", 3 => "Heartbeat verpasst", 4 => "isoliert",
-            { } s => $"Zustand {s.ToString(CultureInfo.InvariantCulture)}", null => null,
+            0 => Tr("disconnected"), 1 => Tr("connected"), 2 => Tr("waiting for adoption"), 3 => Tr("missed heartbeat"), 4 => Tr("isolated"),
+            { } s => Tr($"status {s.ToString(CultureInfo.InvariantCulture)}"), null => null,
         });
-        // „Wartet auf Übernahme“ und „isoliert“ sind kein Ausfall: dort kein Hinweis auf ein getrenntes Gerät.
+        // "Pending adoption" and "isolated" are not an outage: no note about a disconnected device there.
         SetBool(row, "connected", status switch { 1 => true, 0 or 3 => false, _ => null });
         return row;
     }
@@ -254,12 +257,13 @@ internal static class OmadaReader
         if (Number(n, "vlanType") == 1) SetText(row, "vlan", Text(n, "vlans"));
         else SetNumber(row, "vlan", Number(n, "vlan"));
         SetText(row, "subnet", Text(n, "gatewaySubnet"));
-        SetText(row, "purpose", Number(n, "purpose") switch { 0 => "nur VLAN (ohne Gateway-Schnittstelle)", 1 => "Gateway-Schnittstelle", _ => null });
+        SetText(row, "purpose", Number(n, "purpose") switch { 0 => Tr("VLAN only (without gateway interface)"), 1 => Tr("Gateway interface"), _ => null });
         if (Prop(n, "dhcpSettingsVO") is { } dhcp) SetBool(row, "dhcp", Bool(dhcp, "enable"));
         return row;
     }
 
-    /// <summary>Name und je Server nur Adresse und Port; die Secrets stehen in denselben Objekten und werden nie übernommen.</summary>
+    /// <summary>Name and per server only address and port; the secrets are in the same objects and are never taken
+    /// over.</summary>
     private static JsonObject Radius(string site, JsonElement r)
     {
         var row = new JsonObject();
@@ -267,7 +271,7 @@ internal static class OmadaReader
         SetText(row, "name", Text(r, "name"));
         if (Bool(r, "builtInServer") == true)
         {
-            row["servers"] = new JsonArray(JsonValue.Create("eingebauter RADIUS-Server des Controllers"));
+            row["servers"] = new JsonArray(JsonValue.Create(Tr("built-in RADIUS server of the controller")));
             return row;
         }
         static JsonArray? Servers(JsonElement r, string list, string ip, string port)
@@ -288,13 +292,13 @@ internal static class OmadaReader
         var row = new JsonObject();
         SetText(row, "site", site);
         SetText(row, "name", Text(w, "name"));
-        // Laut Spezifikation steht der Schalter der Liste in „description“ (Wahrheitswert); „ssidEnable“ heißt er sonst.
+        // Per the specification the list's flag is in "description" (boolean); otherwise it is called "ssidEnable".
         SetBool(row, "enabled", Bool(w, "ssidEnable") ?? Bool(w, "description"));
         var security = Number(w, "security");
         SetText(row, "security", security switch
         {
-            0 => "offen", 2 => "WPA-Enterprise", 3 => "WPA-Personal", 4 => "PPSK (ohne RADIUS)", 5 => "PPSK mit RADIUS",
-            { } s => $"Typ {s.ToString(CultureInfo.InvariantCulture)}", null => null,
+            0 => Tr("open"), 2 => "WPA-Enterprise", 3 => "WPA-Personal", 4 => Tr("PPSK (without RADIUS)"), 5 => Tr("PPSK with RADIUS"),
+            { } s => Tr($"Type {s.ToString(CultureInfo.InvariantCulture)}"), null => null,
         });
         SetText(row, "securityClass", security switch { 0 => "open", 2 or 5 => "enterprise", 3 or 4 => "personal", _ => null });
         if (Bool(w, "vlanEnable") == true && Number(w, "vlanId") is { } vlan)
@@ -304,7 +308,7 @@ internal static class OmadaReader
         }
         if (Number(w, "band") is { } band)
         {
-            var bands = new[] { (1L, "2,4 GHz"), (2L, "5 GHz"), (4L, "6 GHz") }.Where(b => (band & b.Item1) != 0).Select(b => (JsonNode)JsonValue.Create(b.Item2)!).ToArray();
+            var bands = new[] { (1L, Tr("2.4 GHz")), (2L, "5 GHz"), (4L, "6 GHz") }.Where(b => (band & b.Item1) != 0).Select(b => (JsonNode)JsonValue.Create(b.Item2)!).ToArray();
             if (bands.Length > 0) row["bands"] = new JsonArray(bands);
         }
         if (Bool(w, "broadcast") is { } broadcast) SetBool(row, "hidden", !broadcast);

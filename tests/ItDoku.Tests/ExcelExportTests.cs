@@ -7,7 +7,7 @@ using ItDoku.Report;
 
 namespace ItDoku.Tests;
 
-/// <summary>Excel-Export: gültige Datei, zusammengeführte Tabellen, Zahlen nur wo eindeutig, nie Formeln.</summary>
+/// <summary>Excel export: valid file, merged tables, numbers only where unambiguous, never formulas.</summary>
 public sealed partial class ExcelExportTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "itdoku-excel-" + Guid.NewGuid().ToString("N"));
@@ -48,7 +48,7 @@ public sealed partial class ExcelExportTests : IDisposable
         Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
         var cells = xlsx.WorkbookPart!.WorksheetParts.SelectMany(p => p.Worksheet!.Descendants<Cell>()).ToList();
         Assert.DoesNotContain(cells, c => c.CellFormula is not null);
-        // Gegenprobe: Der Wert steht als Text da.
+        // Counter-check: the value is there as text.
         Assert.Contains(cells, c => c.InnerText.Contains("=cmd|", StringComparison.Ordinal));
         Assert.Null(xlsx.PackageProperties.Creator);
     }

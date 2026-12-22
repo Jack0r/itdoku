@@ -7,10 +7,10 @@ using ItDoku.Core.Model;
 namespace ItDoku.Collectors.Linux;
 
 /// <summary>
-/// Wertet die Ausgabe von Scripts/Linux.sh aus (Abschnitte „@@itdoku &lt;name&gt;“). Rein, ohne Netzwerk: Text und Zeitpunkt
-/// hinein, JSON heraus. Übernommen werden nur bekannte Felder, jeder Text ohne Steuerzeichen und gekürzt, damit ein
-/// fremder Server nichts Unerwartetes ins Dokument bringt. Cron: nur Zeitplan und Programm, nie die Argumente
-/// (dort stehen gelegentlich Kennwörter).
+/// Evaluates the output of Scripts/Linux.sh (sections "@@itdoku &lt;name&gt;"). Pure, without network: text and timestamp in,
+/// JSON out. Only known fields are taken over, every text without control characters and truncated, so that a foreign server
+/// cannot put anything unexpected into the document. Cron: only schedule and program, never the arguments (they occasionally
+/// contain passwords).
 /// </summary>
 internal static partial class LinuxParser
 {
@@ -18,8 +18,8 @@ internal static partial class LinuxParser
     private const int MaxText = 300;
 
     /// <summary>
-    /// Höchstens so viele Zeilen je Abschnitt (das Skript begrenzt mit head -n höchstens auf 1000): Ein fremder Server, der das
-    /// Skript nicht ausführt, bringt so keine Millionen Einträge ins Dokument.
+    /// At most this many lines per section (the script limits with head -n to 1000 at most): a foreign server that does not
+    /// execute the script cannot put millions of entries into the document this way.
     /// </summary>
     internal const int MaxLinesPerSection = 1000;
 
@@ -37,7 +37,7 @@ internal static partial class LinuxParser
 
         var result = new JsonObject
         {
-            ["sudo"] = meta.GetValueOrDefault("sudo") == "an",
+            ["sudo"] = meta.GetValueOrDefault("sudo") == "on",
             ["root"] = meta.GetValueOrDefault("uid") == "0",
             ["os"] = OsInfo(os, s.GetValueOrDefault("uname")),
             ["host"] = HostInfo(s, dmi, now),
@@ -55,15 +55,15 @@ internal static partial class LinuxParser
             {
                 ["manager"] = pkg.ContainsKey("dpkg") ? "dpkg" : pkg.ContainsKey("rpm") ? "rpm" : pkg.ContainsKey("apk") ? "apk" : null,
                 ["count"] = Int(pkg.GetValueOrDefault("dpkg") ?? pkg.GetValueOrDefault("rpm") ?? pkg.GetValueOrDefault("apk")),
-                ["rebootRequired"] = pkg.GetValueOrDefault("reboot-required") == "ja" ? true : null,
+                ["rebootRequired"] = pkg.GetValueOrDefault("reboot-required") == "yes" ? true : null,
                 ["updates"] = Updates(s),
             },
             ["firewall"] = Firewall(kv("firewall"), s.GetValueOrDefault("firewall-rules")),
             ["security"] = new JsonObject
             {
                 ["selinux"] = Clean(sec.GetValueOrDefault("selinux")),
-                // Ohne Leserecht (RHEL: 0600) sind die sshd-Werte unbekannt, nicht „Standard“.
-                ["sshdConfigReadable"] = sec.GetValueOrDefault("sshd_config") != "unlesbar",
+                // Without read permission (RHEL: 0600) the sshd values are unknown, not "default".
+                ["sshdConfigReadable"] = sec.GetValueOrDefault("sshd_config") != "unreadable",
                 ["apparmor"] = sec.GetValueOrDefault("apparmor") switch { "Y" => true, "N" => false, _ => null },
                 ["permitRootLogin"] = SshdOption(s.GetValueOrDefault("security"), "PermitRootLogin"),
                 ["passwordAuthentication"] = SshdOption(s.GetValueOrDefault("security"), "PasswordAuthentication"),
@@ -78,7 +78,7 @@ internal static partial class LinuxParser
         return result;
     }
 
-    // ---------- Abschnitte ----------
+    // ---------- Sections ----------
 
     internal static Dictionary<string, List<string>> Sections(string output)
     {
@@ -89,7 +89,7 @@ internal static partial class LinuxParser
             if (line.StartsWith(Marker, StringComparison.Ordinal))
             {
                 var name = line[Marker.Length..].Trim();
-                // Ein Abschnitt zählt nur einmal: Die Ausgabe eines Befehls kann keinen zweiten „meta“ nachschieben.
+                // A section counts only once: a command's output cannot slip in a second "meta".
                 current = sections.TryAdd(name, []) ? sections[name] : null;
                 continue;
             }
@@ -136,9 +136,9 @@ internal static partial class LinuxParser
         var zoneinfo = tz?.IndexOf("zoneinfo/", StringComparison.Ordinal) ?? -1;
         var virt = s.GetValueOrDefault("virt")?.FirstOrDefault()?.Trim();
         if (virt is "") virt = null;
-        // Ohne systemd-detect-virt (kein systemd) nach Hersteller und Modell wie bei Windows; sonst bleibt es unbekannt.
+        // Without systemd-detect-virt (no systemd), by manufacturer and model as for Windows; otherwise it remains unknown.
         if (virt is null && VirtualHardware.IsVirtual(dmi.GetValueOrDefault("sys_vendor"), dmi.GetValueOrDefault("product_name")))
-            virt = dmi.GetValueOrDefault("product_name") ?? "virtuell";
+            virt = dmi.GetValueOrDefault("product_name") ?? Tr("virtual");
         return new JsonObject
         {
             ["hostname"] = Clean(names.ElementAtOrDefault(0)),
@@ -146,7 +146,7 @@ internal static partial class LinuxParser
             ["bootTime"] = boot?.ToString("o", CultureInfo.InvariantCulture),
             ["timezone"] = zoneinfo >= 0 ? Clean(tz![(zoneinfo + "zoneinfo/".Length)..]) : Clean(sync.GetValueOrDefault("Timezone")),
             ["ntpSynchronized"] = sync.GetValueOrDefault("NTPSynchronized") switch { "yes" => true, "no" => false, _ => null },
-            // physical: true nur bei ausdrücklichem „none“, null wenn unbekannt (dann weder „physisch“ noch „virtuell“).
+            // physical: true only for an explicit "none", null if unknown (then neither "physical" nor "virtual").
             ["virtualization"] = virt is null or "none" ? null : Clean(virt),
             ["physical"] = virt switch { "none" => true, null => null, _ => false },
         };
@@ -295,7 +295,7 @@ internal static partial class LinuxParser
         {
             if (AddressLine().Match(line) is not { Success: true } m) continue;
             var scope = m.Groups["scope"].Value;
-            // Loopback und Link-lokales IPv6 (fe80::) tragen nichts zur Dokumentation bei.
+            // Loopback and link-local IPv6 (fe80::) contribute nothing to the documentation.
             if (scope is "host" || m.Groups["family"].Value == "inet6" && scope == "link") continue;
             if (!byName.TryGetValue(m.Groups["name"].Value.TrimEnd('\\'), out var o)) continue;
             ((JsonArray)o["addresses"]!).Add((JsonNode?)Clean(m.Groups["cidr"].Value));
@@ -357,7 +357,7 @@ internal static partial class LinuxParser
             var arr = new JsonArray();
             foreach (var line in s.GetValueOrDefault(section) ?? [])
             {
-                // Manche systemd-Versionen setzen ein Zeichen (●, unter LC_ALL=C „*“) vor fehlgeschlagene Units.
+                // Some systemd versions put a character (●, "*" under LC_ALL=C) before failed units.
                 var f = line.Split(' ', StringSplitOptions.RemoveEmptyEntries).SkipWhile(x => !x.Contains('.', StringComparison.Ordinal)).ToArray();
                 if (f.Length == 0) continue;
                 arr.Add(withDescription && f.Length > 4
@@ -391,8 +391,8 @@ internal static partial class LinuxParser
         string[] carry = [];
         foreach (var line in s.GetValueOrDefault("updates-dnf") ?? [])
         {
-            // Bis zur Liste veralteter Pakete; Zeilen „name.arch version repo“. Lange Namen bricht dnf um: Der Rest steht
-            // dann auf der nächsten Zeile.
+            // Up to the list of obsolete packages; lines "name.arch version repo". dnf wraps long names: the rest is then on
+            // the next line.
             if (line.StartsWith("Obsoleting", StringComparison.Ordinal)) break;
             var f = carry.Concat(line.Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToArray();
             carry = f.Length < 3 ? f : [];
@@ -413,7 +413,7 @@ internal static partial class LinuxParser
         ["rules"] = new JsonArray((rules ?? []).Take(200).Select(r => (JsonNode?)Clean(r)).ToArray()),
     };
 
-    /// <summary>Erste Angabe gilt (wie bei sshd); Match-Blöcke sind nicht berücksichtigt.</summary>
+    /// <summary>The first entry applies (as with sshd); Match blocks are not considered.</summary>
     private static string? SshdOption(List<string>? lines, string option) =>
         (lines ?? []).Select(l => l.Trim().Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries))
             .FirstOrDefault(f => f.Length >= 2 && f[0].Equals(option, StringComparison.OrdinalIgnoreCase)) is { } hit ? Clean(hit[1]) : null;
@@ -427,13 +427,13 @@ internal static partial class LinuxParser
             if (tab <= 0) continue;
             var file = line[..tab];
             var f = line[(tab + 1)..].Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
-            // Systemweite Crontabs: fünf Zeitfelder (oder @daily …), dann Benutzer, dann Befehl.
+            // System-wide crontabs: five time fields (or @daily …), then user, then command.
             var (schedule, rest) = f.Length > 0 && f[0].StartsWith('@') ? (f[0], f[1..]) : f.Length >= 5 ? (string.Join(' ', f[..5]), f[5..]) : ("", Array.Empty<string>());
             if (rest.Length < 2) continue;
             list.Add(new JsonObject
             {
                 ["source"] = Clean(file), ["schedule"] = Clean(schedule), ["user"] = Clean(rest[0]),
-                // Nur das Programm: Argumente können Kennwörter enthalten (mysqldump -p…); siehe CronProgram.
+                // Program only: arguments can contain passwords (mysqldump -p…); see CronProgram.
                 ["program"] = CronProgram(rest[1]),
             });
         }
@@ -446,14 +446,14 @@ internal static partial class LinuxParser
             {
                 ["source"] = Clean(dir), ["schedule"] = dir[(dir.LastIndexOf('.') + 1)..] switch
                 {
-                    "hourly" => "stündlich", "daily" => "täglich", "weekly" => "wöchentlich", "monthly" => "monatlich", var x => Clean(x),
+                    "hourly" => Tr("hourly"), "daily" => Tr("daily"), "weekly" => Tr("weekly"), "monthly" => "monatlich", var x => Clean(x),
                 },
                 ["user"] = "root", ["program"] = Clean(line[(tab + 1)..]),
             });
         }
         foreach (var name in users ?? [])
             if (!name.EndsWith(':') && !name.Contains('/', StringComparison.Ordinal) && name.Trim().Length > 0)
-                list.Add(new JsonObject { ["source"] = "Crontab des Benutzers", ["schedule"] = "", ["user"] = Clean(name.Trim()), ["program"] = "" });
+                list.Add(new JsonObject { ["source"] = Tr("User crontab"), ["schedule"] = "", ["user"] = Clean(name.Trim()), ["program"] = "" });
         return list;
     }
 
@@ -461,15 +461,15 @@ internal static partial class LinuxParser
     private static partial Regex ProgramName();
 
     /// <summary>
-    /// Das erste Wort des Befehls, nur wenn es wie ein Programm aussieht. „PGPASSWORD=…“ (Umgebung vor dem Befehl), „-p…“
-    /// (Zeile ohne Benutzerfeld, das Programm stand dann im Benutzerfeld) und alles nach „%“ (stdin des Befehls) werden nie
-    /// übernommen.
+    /// The first word of the command, only if it looks like a program. "PGPASSWORD=…" (environment before the command), "-p…"
+    /// (line without a user field, so the program was in the user field) and everything after "%" (stdin of the command) are
+    /// never taken over.
     /// </summary>
     internal static string CronProgram(string word)
     {
         var percent = word.IndexOf('%', StringComparison.Ordinal);
         if (percent >= 0) word = word[..percent];
-        return word.Length > 0 && !word.StartsWith('-') && ProgramName().IsMatch(word) ? Clean(word)! : "(nicht übernommen)";
+        return word.Length > 0 && !word.StartsWith('-') && ProgramName().IsMatch(word) ? Clean(word)! : Tr("(not included)");
     }
 
     private static JsonArray Timers(List<string>? lines)
@@ -495,7 +495,7 @@ internal static partial class LinuxParser
             var f = line.Split(':');
             if (f.Length != 4 || !int.TryParse(f[1], CultureInfo.InvariantCulture, out var uid)) continue;
             var shell = f[3].Trim();
-            // Nur Konten, mit denen man sich anmelden kann.
+            // Only accounts that can log on.
             if (shell.Length == 0 || NoLoginShells.Contains(shell[(shell.LastIndexOf('/') + 1)..])) continue;
             list.Add(new JsonObject { ["name"] = Clean(f[0]), ["uid"] = uid, ["home"] = Clean(f[2]), ["shell"] = Clean(shell) });
         }
@@ -548,21 +548,21 @@ internal static partial class LinuxParser
                 "chassis.name" => "name", "chassis.mac" => "chassisMac", "chassis.mgmt-ip" => "managementIp", "chassis.descr" => "description",
                 "port.ifname" or "port.local" or "port.mac" => "port", _ => "portDescription",
             };
-            // Erste Angabe je Feld (lldpd nennt port.ifname vor port.local).
+            // The first entry per field (lldpd lists port.ifname before port.local).
             if (o[key] is null) o[key] = Clean(m.Groups["value"].Value);
         }
         return new JsonArray(byIf.Values.Cast<JsonNode?>().ToArray());
     }
 
-    // ---------- Hilfen ----------
+    // ---------- Helpers ----------
 
     private static int? Int(string? s) => int.TryParse(s?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : null;
 
-    /// <summary>Ohne Steuerzeichen, gekürzt; leer wird null.</summary>
+    /// <summary>Without control characters, truncated; empty becomes null.</summary>
     internal static string? Clean(string? s)
     {
         if (s is null) return null;
-        // Auch Formatzeichen (Richtungswechsel U+202E, Null-Breite): Sie könnten Namen im Dokument optisch verfälschen.
+        // Format characters too (direction override U+202E, zero width): they could visually distort names in the document.
         var t = new string(s.Where(c => !char.IsControl(c) && CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.Format).ToArray()).Trim();
         t = TextLimit.Shorten(t, MaxText);
         return t.Length == 0 ? null : t;

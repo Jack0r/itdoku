@@ -3,8 +3,8 @@ using System.Text.Json;
 namespace ItDoku.Core;
 
 /// <summary>
-/// Ein Eintrag im Audit-Log: welche Abfrage gegen welches Ziel lief und mit welchem Ausgang.
-/// Enthält nie Kennwörter. Dient dem Kunden als Nachweis, dass nur gelesen wurde.
+/// An entry in the audit log: which query ran against which target and with what result.
+/// Never contains passwords. Serves the customer as proof that data was only read.
 /// </summary>
 public sealed record AuditEntry(
     DateTimeOffset Time,
@@ -25,7 +25,7 @@ public static class AuditExtensions
         sink.Record(new AuditEntry(DateTimeOffset.Now, target, transport, operation, outcome, detail));
 }
 
-/// <summary>Schreibt das Audit-Log als JSON Lines (eine Zeile je Eintrag), threadsicher.</summary>
+/// <summary>Writes the audit log as JSON Lines (one line per entry), thread-safe.</summary>
 public sealed class JsonlAuditSink : IAuditSink, IDisposable
 {
     private readonly StreamWriter _writer;
@@ -63,7 +63,7 @@ public sealed class MemoryAuditSink : IAuditSink
     }
 }
 
-/// <summary>Leitet Einträge an mehrere Ziele weiter (z. B. Datei und Oberfläche).</summary>
+/// <summary>Forwards entries to several targets (e.g. file and user interface).</summary>
 public sealed class CompositeAuditSink(params IAuditSink[] sinks) : IAuditSink
 {
     public void Record(AuditEntry entry)

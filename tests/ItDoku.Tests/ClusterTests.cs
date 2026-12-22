@@ -11,14 +11,14 @@ using static ItDoku.Tests.WindowsDetailsTests;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Failover-Cluster mit Beispieldaten (anonymisiert, „ZZZ QA“). Einen echten Cluster gibt es auf dem
-/// Entwicklungsrechner nicht; die Attrappe prüft jede Abfrage wie SafeCim.
+/// Failover cluster with sample data (anonymized, "ZZZ QA"). There is no real cluster on the
+/// development machine; the fake checks every query like SafeCim.
 /// </summary>
 public sealed class ClusterTests
 {
     private const string Ns = @"root\MSCluster";
 
-    /// <summary>Zwei Knoten (einer angehalten), zwei VM-Rollen (eine fehlgeschlagen), zwei CSVs (eines fast voll), ein Zeuge.</summary>
+    /// <summary>Two nodes (one paused), two VM roles (one failed), two CSVs (one almost full), one witness.</summary>
     private static FakeCim Cluster(string name = "zzzqa-clu")
     {
         var cim = new FakeCim();
@@ -74,27 +74,27 @@ public sealed class ClusterTests
         var volumes = c["volumes"]!.AsArray();
         var csv1 = volumes.Single(v => (string?)v!["path"] == @"C:\ClusterStorage\Volume1")!;
         Assert.True((bool?)csv1["sharedVolume"]);
-        Assert.Equal(1024m * 1024 * 1024 * 1024, (decimal?)csv1["sizeBytes"]); // 1 TB aus Megabyte
+        Assert.Equal(1024m * 1024 * 1024 * 1024, (decimal?)csv1["sizeBytes"]); // 1 TB from megabytes
         Assert.Equal("ZZZQA-HV01", (string?)csv1["ownerNode"]);
         Assert.Equal("ZZZQA-HV02", (string?)volumes.Single(v => (string?)v!["path"] == @"C:\ClusterStorage\Volume2")!["ownerNode"]);
-        // Gegenprobe: Ein gewöhnlicher Clusterdatenträger ist kein CSV und hat keinen CSV-Besitzer.
+        // Counter-check: an ordinary cluster disk is not a CSV and has no CSV owner.
         var quorum = volumes.Single(v => (string?)v!["path"] == "Q:")!;
         Assert.False((bool?)quorum["sharedVolume"]);
         Assert.Null(quorum["ownerNode"]);
-        // Nur ausgewählte Felder: kein Sicherheitsdeskriptor in den Rohdaten.
+        // Only selected fields: no security descriptor in the raw data.
         Assert.DoesNotContain("SecurityDescriptor", c.ToJsonString(), StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
     public void Private_resource_properties_are_never_queried()
     {
-        // Private Eigenschaften enthalten z. B. Zugangsdaten eines Cloud-Zeugen: Ressourcen nur mit benannten Spalten.
+        // Private properties contain e.g. credentials of a cloud witness: resources only with named columns.
         var cim = Cluster();
         Read(cim);
         var resourceQuery = Assert.Single(cim.Queries, q => q.Wql.Contains("FROM MSCluster_Resource ", StringComparison.Ordinal) || q.Wql.EndsWith("FROM MSCluster_Resource", StringComparison.Ordinal));
         Assert.DoesNotContain("*", resourceQuery.Wql, StringComparison.Ordinal);
         Assert.DoesNotContain("Private", resourceQuery.Wql, StringComparison.OrdinalIgnoreCase);
-        // Gegenprobe: Die Erkennung oben findet die Abfrage überhaupt (andere Klassen nutzen SELECT *).
+        // Counter-check: the detection above finds the query at all (other classes use SELECT *).
         Assert.Contains(cim.Queries, q => q.Wql == "SELECT * FROM MSCluster_Node");
     }
 
@@ -115,12 +115,12 @@ public sealed class ClusterTests
         Assert.Equal("zzzqa-clu", (string?)second.Data["clusterName"]);
         Assert.DoesNotContain(cim2.Queries, q => q.Wql.Contains("MSCluster_Node", StringComparison.Ordinal));
 
-        // Derselbe Cluster in anderer Schreibweise ist derselbe.
+        // The same cluster in a different spelling is the same.
         var third = Output("zzzqa-hv03");
         await WindowsCollector.ReadDetailsAsync(Context(third, shared), Cluster("ZZZQA-CLU"), productType: 3, DateTimeOffset.Now);
         Assert.Null(third.Data["cluster"]);
 
-        // Gegenprobe: ein anderer Cluster im selben Lauf wird eigens gelesen.
+        // Counter-check: a different cluster in the same run is read separately.
         var other = Output("zzzqa-hv11");
         await WindowsCollector.ReadDetailsAsync(Context(other, shared), Cluster("zzzqa-clu2"), productType: 3, DateTimeOffset.Now);
         Assert.NotNull(other.Data["cluster"]);
@@ -145,7 +145,7 @@ public sealed class ClusterTests
     [Fact]
     public async Task Failing_part_costs_only_that_part_and_is_not_read_again()
     {
-        // Eine Teilabfrage (z. B. eine Klasse, die eine Windows-Version anders kennt) soll nicht das ganze Kapitel kosten.
+        // A partial query (e.g. a class that one Windows version knows differently) should not cost the whole chapter.
         var shared = new RunShared();
         var first = Output("zzzqa-hv01");
         var cim = Cluster();
@@ -158,7 +158,7 @@ public sealed class ClusterTests
         Assert.Null(c["volumes"]);
         Assert.Single(first.Warnings, w => w.StartsWith("Cluster-Datenträger lesen: Ungültige Klasse", StringComparison.Ordinal));
         Assert.Equal(CollectStatus.Partial, first.Status);
-        // Der Kern ist gelesen: Ein weiterer Knoten liest nicht erneut (sonst je Knoten derselbe Hinweis).
+        // The core is read: another node does not read again (otherwise the same note per node).
         var second = Output("zzzqa-hv02");
         await WindowsCollector.ReadDetailsAsync(Context(second, shared), Cluster(), productType: 3, DateTimeOffset.Now);
         Assert.Null(second.Data["cluster"]);
@@ -167,7 +167,7 @@ public sealed class ClusterTests
     [Fact]
     public void Csv_is_found_by_its_reported_path_without_mount_points()
     {
-        // CSV, dessen Partition nur den GUID-Pfad meldet: Abgleich mit dem Pfad aus MSCluster_ClusterSharedVolume.
+        // CSV whose partition reports only the GUID path: matching with the path from MSCluster_ClusterSharedVolume.
         var cim = Cluster();
         cim.Answers.RemoveAll(a => a.Class is "MSCluster_ClusterSharedVolume" or "MSCluster_DiskPartition");
         cim.Answer(Ns, "MSCluster_ClusterSharedVolume", Row(("Name", "Cluster Disk 1"), ("VolumeName", @"\\?\Volume{bbbb}\")));
@@ -178,7 +178,7 @@ public sealed class ClusterTests
         var csv = volumes.Single(v => (string?)v!["label"] == "CSV1")!;
         Assert.True((bool?)csv["sharedVolume"]);
         Assert.Equal("ZZZQA-HV01", (string?)csv["ownerNode"]);
-        // Gegenprobe: der andere GUID-Pfad ist kein CSV.
+        // Counter-check: the other GUID path is not a CSV.
         Assert.False((bool?)volumes.Single(v => (string?)v!["label"] == "Daten")!["sharedVolume"]);
     }
 
@@ -191,7 +191,7 @@ public sealed class ClusterTests
         Assert.Null(output.Data["clusterName"]);
         Assert.DoesNotContain(cim.Queries, q => q.Ns == Ns);
         Assert.DoesNotContain(output.Warnings, w => w.Contains("Cluster", StringComparison.Ordinal));
-        // Gegenprobe: mit Namespace wird gelesen.
+        // Counter-check: with namespace it is read.
         var clustered = Output("zzzqa-hv01");
         var withCluster = Cluster();
         await WindowsCollector.ReadDetailsAsync(Context(clustered), withCluster, productType: 3, DateTimeOffset.Now);
@@ -228,7 +228,7 @@ public sealed class ClusterTests
         Assert.Contains(texts, t => t.StartsWith(@"Weniger als 10 % frei: C:\ClusterStorage\Volume2.", StringComparison.Ordinal) && t.EndsWith("Volle CSVs halten VMs an.", StringComparison.Ordinal));
         Assert.DoesNotContain(texts, t => t.Contains(@"Volume1.", StringComparison.Ordinal));
         Assert.Contains("Cluster und Clients", texts);
-        // Kernrollen stehen nicht in der Rollentabelle.
+        // Core roles are not in the role table.
         Assert.DoesNotContain("Cluster Group", texts);
     }
 
@@ -237,7 +237,7 @@ public sealed class ClusterTests
     {
         var cim = Cluster();
         cim.Answers.RemoveAll(a => a.Class is "MSCluster_ResourceGroup" or "MSCluster_DiskPartition");
-        // „Available Storage“ ohne IsCore (so liefern es manche Versionen): am Typ 2 erkannt.
+        // "Available Storage" without IsCore (that is how some versions deliver it): recognized by type 2.
         cim.Answer(Ns, "MSCluster_ResourceGroup",
             Row(("Name", "Available Storage"), ("GroupType", 2u), ("OwnerNode", "ZZZQA-HV01"), ("State", 1)),
             Row(("Name", "ZZZQA-VM-DC"), ("GroupType", 111u), ("OwnerNode", "ZZZQA-HV01"), ("State", 0), ("IsCore", false)));
@@ -245,7 +245,7 @@ public sealed class ClusterTests
         var texts = ClusterTexts(Node("zzzqa-hv01", "zzzqa-clu", Read(cim)));
         Assert.DoesNotContain("Available Storage", texts);
         Assert.DoesNotContain(texts, t => t.StartsWith("Rollen nicht online", StringComparison.Ordinal));
-        Assert.Contains("ZZZQA-VM-DC", texts); // Gegenprobe: echte Rolle bleibt
+        Assert.Contains("ZZZQA-VM-DC", texts); // Counter-check: a real role remains
         Assert.Contains("Weniger als 10 % frei: Q:.", texts);
     }
 

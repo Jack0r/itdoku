@@ -5,8 +5,8 @@ using ItDoku.Core.Model;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Profile, die im Assistenten nur für markierte Geräte gelten (<see cref="CredentialProfile.RestrictTo"/>): Sie gehen nur an
-/// diese Adressen, schränken nie aus (Art und Zweck gelten weiter) und ersetzen am markierten Gerät die allgemeinen Profile.
+/// Profiles that in the wizard apply only to marked devices (<see cref="CredentialProfile.RestrictTo"/>): they go only to these
+/// addresses, never widen anything (kind and purpose still apply) and replace the general profiles on the marked device.
 /// </summary>
 public sealed class ProfileRestrictionTests
 {
@@ -38,9 +38,9 @@ public sealed class ProfileRestrictionTests
         var jobs = CollectorCatalog.Plan([a, b], [onlyA]);
 
         Assert.Equal([onlyA], WindowsCredentials(jobs, a));
-        // Gegenprobe: Am anderen Server nicht, dort das angemeldete Konto wie ohne Profil.
+        // Counter-check: not on the other server, there the signed-in account as without a profile.
         Assert.Equal([null], WindowsCredentials(jobs, b));
-        // Positivkontrolle: Ohne Einschränkung ginge dasselbe Profil an beide.
+        // Positive control: without the restriction the same profile would go to both.
         var unrestricted = Profile("alle", CredentialPurpose.Windows);
         var both = CollectorCatalog.Plan([a, b], [unrestricted]);
         Assert.Equal([unrestricted], WindowsCredentials(both, a));
@@ -61,10 +61,10 @@ public sealed class ProfileRestrictionTests
     public void Restriction_never_widens_purpose_or_kind()
     {
         var bmc = Bmc("192.0.2.20");
-        // Ein Windows-Profil, auf das BMC eingeschränkt: geht trotzdem nicht ans BMC.
+        // A Windows profile restricted to the BMC: still does not go to the BMC.
         var windowsAtBmc = Profile("w", CredentialPurpose.Windows, "192.0.2.20");
         Assert.DoesNotContain(CollectorCatalog.Plan([bmc], [windowsAtBmc]), j => j.Collector.Name == "redfish");
-        // Positivkontrolle: Ein lokales BMC-Konto mit derselben Einschränkung geht hin.
+        // Positive control: a local BMC account with the same restriction does go there.
         var root = new CredentialProfile
         {
             Name = "root", Kind = CredentialKind.UserPassword, UserName = "root", Secret = CredentialProfile.ToSecure("x"),
@@ -83,17 +83,17 @@ public sealed class ProfileRestrictionTests
 
         var jobs = CollectorCatalog.Plan([special, normal], [general, exception]);
 
-        // Am markierten Gerät nur die Ausnahme: Das allgemeine Kennwort soll dort nicht abgelehnt werden und das Profil sperren.
+        // On the marked device only the exception: the general password should not be rejected there and disable the profile.
         Assert.Equal([exception], WindowsCredentials(jobs, special));
-        // Positivkontrolle: Am übrigen Gerät weiter das allgemeine Profil.
+        // Positive control: on the other device still the general profile.
         Assert.Equal([general], WindowsCredentials(jobs, normal));
     }
 
     [Fact]
     public void Exception_for_one_collector_leaves_other_collectors_alone()
     {
-        // Ein Domänencontroller-Server: Windows und AD lesen dasselbe Ziel. Eine Ausnahme nur für SSH (Linux-Zweck) passt dort
-        // gar nicht und darf das allgemeine Windows-Profil nicht verdrängen.
+        // A domain controller server: Windows and AD read the same target. An exception only for SSH (Linux purpose) does not
+        // fit there at all and must not displace the general Windows profile.
         var server = Server("192.0.2.40");
         var general = Profile("allgemein", CredentialPurpose.Windows);
         var sshOnly = Profile("linux", CredentialPurpose.Linux, "192.0.2.40");

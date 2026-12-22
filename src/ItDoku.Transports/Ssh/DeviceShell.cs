@@ -5,23 +5,24 @@ using ItDoku.Core;
 namespace ItDoku.Transports.Ssh;
 
 /// <summary>
-/// Interaktive Geräte-Shell (Switches, Router) nur lesend. Viele Geräte haben keinen brauchbaren Exec-Kanal, blättern
-/// seitenweise oder wechseln die Rechtestufe nur in derselben Sitzung (enable). Deshalb eine Shell, aber eng geführt:
-/// - jede gesendete Befehlszeile geht durch die Freigabeliste des Geräteprofils (<see cref="SshCommandPolicy"/>),
-/// - außer Befehlen sendet die Shell nur: ein Leerzeichen auf „weiter“-Abfragen (Pager, „Press any key“) und genau
-///   einmal das enable-Kennwort auf eine Kennwortabfrage nach „enable“,
-/// - ein Prompt im Konfigurationsmodus („(config…“, „(conf-if…“, Comware „[name]“) bricht sofort ab.
-/// Arbeitet auf einem beliebigen Datenstrom, damit Tests ein Gerät nachspielen können.
+/// Interactive device shell (switches, routers), read-only. Many devices have no usable exec channel, page their output or
+/// change the privilege level only within the same session (enable). Hence one shell, but tightly controlled:
+/// - every command line sent goes through the allow list of the device profile (<see cref="SshCommandPolicy"/>),
+/// - apart from commands the shell sends only: a space in reply to "continue" prompts (pager, "Press any key") and exactly once
+/// the enable password in reply to a password prompt after "enable",
+/// - a prompt in configuration mode ("(config…", "(conf-if…", Comware "[name]") aborts immediately.
+/// Works on any data stream so that tests can replay a device.
 /// </summary>
 public sealed partial class DeviceShell : IDisposable
 {
-    /// <summary>Obergrenze je Befehl (eine große running-config hat wenige MB).</summary>
+    /// <summary>Upper limit per command (a large running-config has a few MB).</summary>
     internal int MaxOutputChars { get; init; } = 16 * 1024 * 1024;
-    /// <summary>Obergrenze für Blätter-Abfragen je Befehl: Ein Gerät, das endlos „--More--“ zeigt, hält den Lauf nicht auf.</summary>
+    /// <summary>Upper limit for pager prompts per command: a device that shows "--More--" endlessly does not hold up the
+    /// run.</summary>
     internal int MaxPagerAnswers { get; init; } = 5000;
-    /// <summary>Obergrenze für eine Zeile ohne Zeilenumbruch: Ein Gerät, das nie „\n“ sendet, füllt nicht den Speicher.</summary>
+    /// <summary>Upper limit for a line without line break: a device that never sends "\n" does not fill the memory.</summary>
     internal int MaxPendingChars { get; init; } = 1024 * 1024;
-    /// <summary>Wie lange nach einem möglichen Prompt keine weiteren Daten kommen dürfen, bevor er beim Anmelden gilt.</summary>
+    /// <summary>How long no further data may arrive after a possible prompt before it counts during logon.</summary>
     internal TimeSpan SettleTime { get; init; } = TimeSpan.FromMilliseconds(400);
 
     private readonly Stream _stream;
@@ -29,22 +30,23 @@ public sealed partial class DeviceShell : IDisposable
     private readonly IReadOnlyList<Regex> _allowed;
     private readonly TimeSpan _timeout;
     private readonly IDisposable? _owner;
-    /// <summary>Prompt-Muster der Plattform (z. B. MSA „#“, ETERNUS „CLI&gt;“); null: Switch-Prompts „name#“, „name&gt;“, „&lt;name&gt;“.</summary>
+    /// <summary>Prompt pattern of the platform (e.g. MSA "#", ETERNUS "CLI&gt;"); null: switch prompts "name#", "name&gt;",
+    /// "&lt;name&gt;".</summary>
     private readonly Regex? _promptPattern;
     private readonly byte[] _buffer = new byte[65536];
     private readonly Decoder _decoder = new UTF8Encoding(false).GetDecoder();
     private readonly StringBuilder _text = new();
-    /// <summary>Angefangene Steuerfolge am Ende eines Blocks; wird mit dem nächsten Block bereinigt.</summary>
+    /// <summary>Started control sequence at the end of a block; cleaned up with the next block.</summary>
     private string _carry = "";
     private Task<int>? _pendingRead;
     private bool _closed;
 
     public string Host { get; }
 
-    /// <summary>Zuletzt gesehener Prompt ohne Leerraum am Ende, z. B. „sw01#“ oder „&lt;HPE&gt;“.</summary>
+    /// <summary>Last seen prompt without trailing whitespace, e.g. "sw01#" or "&lt;HPE&gt;".</summary>
     public string Prompt { get; private set; } = "";
 
-    /// <summary>Prompt endet auf „#“: privilegierte Stufe (Cisco, Aruba, Dell); bei Comware ohne Bedeutung.</summary>
+    /// <summary>Prompt ends with "#": privileged level (Cisco, Aruba, Dell); meaningless with Comware.</summary>
     public bool Privileged => Prompt.EndsWith('#');
 
     internal DeviceShell(Stream stream, IAuditSink audit, string host, IReadOnlyList<Regex> allowed, TimeSpan timeout, IDisposable? owner = null,
@@ -59,7 +61,7 @@ public sealed partial class DeviceShell : IDisposable
         _owner = owner;
     }
 
-    /// <summary>Wartet auf den ersten Prompt; beantwortet dabei „Press any key“ (ProCurve) mit einem Leerzeichen.</summary>
+    /// <summary>Waits for the first prompt; answers "Press any key" (ProCurve) with a space meanwhile.</summary>
     public async Task StartAsync(CancellationToken ct)
     {
         var answers = 0;
@@ -71,7 +73,7 @@ public sealed partial class DeviceShell : IDisposable
             var last = LastLine();
             if (IsContinuePrompt(last))
             {
-                if (++answers > 3) throw Abort("Gerät fragt wiederholt nach einer Taste");
+                if (++answers > 3) throw Abort(Tr("Device repeatedly asks for a keypress"));
                 Consume();
                 await SendRawAsync(" ", ct).ConfigureAwait(false);
                 continue;
@@ -82,31 +84,32 @@ public sealed partial class DeviceShell : IDisposable
                 {
                     SetPrompt(LastLine());
                     Consume();
-                    _audit.Record(Host, "SSH", "Geräte-Shell", "ok", $"Prompt {Prompt}");
+                    _audit.Record(Host, "SSH", Tr("Device shell"), "ok", $"Prompt {Prompt}");
                     return;
                 }
-                // Es kam noch etwas (Banner-Zeile oder nur unsichtbare Steuerfolgen): Puffer neu prüfen, ohne erneut zu warten.
+                // Something still arrived (banner line or only invisible control sequences): check the buffer again without
+                // waiting again.
                 needRead = false;
             }
-            if (_text.Length > 64 * 1024) throw Abort("kein Prompt nach der Anmeldung erkannt");
+            if (_text.Length > 64 * 1024) throw Abort(Tr("no prompt detected after logon"));
         }
     }
 
     /// <summary>
-    /// Wechselt mit „enable“ in die privilegierte Stufe (Cisco IOS). Das Kennwort geht genau einmal hinaus und nur auf eine
-    /// Kennwortabfrage. Fragt das Gerät nach einem Benutzernamen, erneut nach dem Kennwort oder meldet einen Fehler, bleibt es
-    /// bei der bisherigen Stufe; der Aufrufer muss die Sitzung dann schließen (die Abfrage steht noch offen).
+    /// Switches to the privileged level with "enable" (Cisco IOS). The password goes out exactly once and only in reply to a
+    /// password prompt. If the device asks for a user name, asks for the password again or reports an error, the previous level
+    /// remains; the caller must then close the session (the prompt is still open).
     /// </summary>
-    /// <returns>true, wenn der Prompt danach auf „#“ endet.</returns>
+    /// <returns>true if the prompt ends with "#" afterwards.</returns>
     public async Task<bool> EnableAsync(Func<string> secret, CancellationToken ct)
     {
         if (Privileged) return true;
         if (!Prompt.EndsWith('>') || Prompt.StartsWith('<')) return false;
-        // Nur druckbares ASCII: Ein Zeilenumbruch im Kennwort schickte den Rest als ungeprüfte Befehlszeile,
-        // Umlaute kämen als „?“ an (sicherer Fehlversuch, womöglich Sperre).
+        // Printable ASCII only: a line break in the password would send the rest as an unchecked command line, umlauts would
+        // arrive as "?" (certain failed attempt, possibly a lockout).
         if (!IsSendableSecret(secret()))
         {
-            _audit.Record(Host, "SSH", "enable", "nicht gesendet", "enable-Kennwort enthält Zeichen außerhalb von ASCII");
+            _audit.Record(Host, "SSH", "enable", Tr("not sent"), Tr("enable password contains non-ASCII characters"));
             return false;
         }
         await SendRawAsync("enable\r", ct).ConfigureAwait(false);
@@ -121,15 +124,15 @@ public sealed partial class DeviceShell : IDisposable
                 SetPrompt(last);
                 Consume();
                 var ok = Privileged;
-                _audit.Record(Host, "SSH", "enable", ok ? "ok" : "abgelehnt");
+                _audit.Record(Host, "SSH", "enable", ok ? "ok" : Tr("rejected"));
                 return ok;
             }
             if (EnablePasswordPrompt().IsMatch(last))
             {
                 if (sent)
                 {
-                    // Zweite Abfrage: Das Kennwort war falsch. Nicht noch einmal senden (Sperre, Alarm).
-                    _audit.Record(Host, "SSH", "enable", "abgelehnt");
+                    // Second prompt: the password was wrong. Do not send it again (lockout, alarm).
+                    _audit.Record(Host, "SSH", "enable", Tr("rejected"));
                     return false;
                 }
                 Consume();
@@ -139,17 +142,17 @@ public sealed partial class DeviceShell : IDisposable
             }
             if (UserNamePrompt().IsMatch(last))
             {
-                _audit.Record(Host, "SSH", "enable", "abgelehnt", "Gerät fragt nach Benutzername");
+                _audit.Record(Host, "SSH", "enable", Tr("rejected"), Tr("Device asks for a username"));
                 return false;
             }
         }
-        throw Abort("Zeitlimit bei enable");
+        throw Abort(Tr("Timeout during enable"));
     }
 
-    /// <summary>Ob ein Kennwort so hinausgehen kann: nicht leer, nur druckbares ASCII (0x20–0x7E).</summary>
+    /// <summary>Whether a password can be sent like this: not empty, printable ASCII only (0x20–0x7E).</summary>
     public static bool IsSendableSecret(string? secret) => !string.IsNullOrEmpty(secret) && secret.All(c => c is >= ' ' and <= '~');
 
-    /// <summary>Führt einen freigegebenen Befehl aus und liefert seine Ausgabe ohne Echo und Prompt.</summary>
+    /// <summary>Runs an allowed command and returns its output without echo and prompt.</summary>
     public async Task<string> RunAsync(string command, CancellationToken ct)
     {
         string checkedCommand;
@@ -159,10 +162,10 @@ public sealed partial class DeviceShell : IDisposable
         }
         catch (ReadOnlyViolationException ex)
         {
-            _audit.Record(Host, "SSH", "(abgelehnter Befehl)", "blockiert", ex.Message);
+            _audit.Record(Host, "SSH", Tr("(rejected command)"), Tr("blocked"), ex.Message);
             throw;
         }
-        if (Prompt.Length == 0) throw new InvalidOperationException("Geräte-Shell nicht gestartet");
+        if (Prompt.Length == 0) throw new InvalidOperationException(Tr("Device shell not started"));
         Consume();
         await SendRawAsync(checkedCommand + "\r", ct, audit: false).ConfigureAwait(false);
         var output = new StringBuilder();
@@ -170,39 +173,41 @@ public sealed partial class DeviceShell : IDisposable
         var needRead = true;
         while (true)
         {
-            // Das Zeitlimit gilt für Stille (in ReadMoreAsync), nicht für lange Ausgaben.
+            // The time limit applies to silence (in ReadMoreAsync), not to long output.
             if (needRead) await ReadMoreAsync(ct).ConfigureAwait(false);
             needRead = true;
-            // Vollständige Zeilen übernehmen; die letzte (unvollständige) bleibt für die Prompt-Erkennung stehen.
+            // Take over complete lines; the last (incomplete) one stays for prompt detection.
             var lastBreak = LastIndexOf(_text, '\n');
             if (lastBreak >= 0)
             {
                 output.Append(_text, 0, lastBreak + 1);
                 _text.Remove(0, lastBreak + 1);
-                if (output.Length > MaxOutputChars) throw Abort($"Ausgabe von „{checkedCommand}“ größer als {MaxOutputChars:N0} Zeichen");
+                if (output.Length > MaxOutputChars) throw Abort(Tr($"Output of \"{checkedCommand}\" larger than {MaxOutputChars:N0} "
+                                                                   + $"characters"));
             }
             var trimmed = _text.ToString().TrimEnd();
             if (IsContinuePrompt(trimmed))
             {
-                if (++answers > MaxPagerAnswers) throw Abort($"zu viele Seiten bei „{checkedCommand}“");
+                if (++answers > MaxPagerAnswers) throw Abort(Tr($"too many pages for \"{checkedCommand}\""));
                 _text.Clear();
                 await SendRawAsync(" ", ct, audit: false).ConfigureAwait(false);
                 continue;
             }
             if (ConfigPrompt(trimmed))
             {
-                // Eine Ausgabezeile wie „[Info]“ kann genau an einer Blockgrenze enden: Nur ein Prompt, nach dem das Gerät schweigt, zählt.
+                // An output line such as "[Info]" can end exactly at a block boundary: only a prompt after which the device is
+                // silent counts.
                 if (await MoreDataWithinAsync(SettleTime, ct).ConfigureAwait(false))
                 {
                     needRead = false;
                     continue;
                 }
-                throw Abort($"Gerät meldet Konfigurationsmodus ({Shown(trimmed)})");
+                throw Abort(Tr($"Device reports configuration mode ({Shown(trimmed)})"));
             }
             if (trimmed == Prompt)
             {
-                // Ein Plattform-Prompt wie „#“ (MSA) kann auch eine Ausgabezeile sein, die genau an einer Blockgrenze endet:
-                // Er zählt erst, wenn das Gerät danach schweigt.
+                // A platform prompt such as "#" (MSA) can also be an output line that ends exactly at a block boundary: it
+                // counts only if the device is silent afterwards.
                 if (_promptPattern is not null && await MoreDataWithinAsync(SettleTime, ct).ConfigureAwait(false))
                 {
                     needRead = false;
@@ -215,11 +220,11 @@ public sealed partial class DeviceShell : IDisposable
         }
     }
 
-    // ---------- Erkennung ----------
+    // ---------- Detection ----------
 
     /// <summary>
-    /// Prompt nach der Anmeldung: „name&gt;“, „name#“ (Cisco, Aruba, Dell) oder „&lt;name&gt;“ (Comware). Beginnt mit Buchstabe
-    /// oder Ziffer, ohne Leerzeichen; so zählen Zierzeilen eines Banners („#####“) nicht.
+    /// Prompt after logon: "name&gt;", "name#" (Cisco, Aruba, Dell) or "&lt;name&gt;" (Comware). Starts with a letter or digit,
+    /// without spaces; so decorative lines of a banner ("#####") do not count.
     /// </summary>
     [GeneratedRegex(@"^(?:[A-Za-z0-9][\w.\-/:@~()]{0,63}[>#]|<[A-Za-z0-9][\w.\-/:@~]{0,63}>)$", RegexOptions.CultureInvariant)]
     private static partial Regex PromptPattern();
@@ -231,8 +236,8 @@ public sealed partial class DeviceShell : IDisposable
     private static partial Regex UserNamePrompt();
 
     /// <summary>
-    /// Pager und Tastenabfragen am Zeilenanfang: Cisco/Dell „--More--“, Comware „---- More ----“, ProCurve „-- MORE --, next
-    /// page…“. Verankert, damit „--more--“ mitten in einer Beschreibung kein Leerzeichen auslöst und keine Zeile verwirft.
+    /// Pager and key prompts at the start of a line: Cisco/Dell "--More--", Comware "---- More ----", ProCurve "-- MORE --,
+    /// next page…". Anchored so that "--more--" in the middle of a description triggers no space and discards no line.
     /// </summary>
     [GeneratedRegex(@"^\s*(?:-{2,}\s*more\s*-{2,}.*|press any key to continue.*)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ContinuePattern();
@@ -240,9 +245,9 @@ public sealed partial class DeviceShell : IDisposable
     internal static bool IsContinuePrompt(string line) => line.Length < 200 && ContinuePattern().IsMatch(line);
 
     /// <summary>
-    /// Konfigurationsmodus: ein Prompt mit Klammer („sw01(config)#“, „sw01(config-if)#“, Dell „OS10(conf-if-eth1/1/1)#“,
-    /// Cisco „(dhcp-config)#“, ProCurve „HP-2920(eth-1)#“) oder Comware/Huawei-Systemansicht „[HPE]“, „[~HUAWEI]“.
-    /// Im Ausführungsmodus hat keine der Plattformen eine Klammer im Prompt.
+    /// Configuration mode: a prompt with parentheses ("sw01(config)#", "sw01(config-if)#", Dell "OS10(conf-if-eth1/1/1)#",
+    /// Cisco "(dhcp-config)#", ProCurve "HP-2920(eth-1)#") or Comware/Huawei system view "[HPE]", "[~HUAWEI]". In execution
+    /// mode none of the platforms has parentheses in the prompt.
     /// </summary>
     internal static bool ConfigPrompt(string line) =>
         line.Length <= 80 && (ParenthesisPrompt().IsMatch(line) || ComwareSystemView().IsMatch(line));
@@ -253,28 +258,28 @@ public sealed partial class DeviceShell : IDisposable
     [GeneratedRegex(@"^\[[^\]\s]{1,78}\]$", RegexOptions.CultureInvariant)]
     private static partial Regex ComwareSystemView();
 
-    /// <summary>Geräte-Text in Meldungen kurz halten: Er landet ungeschwärzt in Audit-Log und Hinweisen.</summary>
+    /// <summary>Keep device text in messages short: it ends up unredacted in the audit log and notes.</summary>
     private static string Shown(string text) => TextLimit.Shorten(text, 40);
 
-    /// <summary>Ein Prompt desselben Geräts (gleicher Name, andere Stufe), z. B. nach enable „sw01#“ statt „sw01&gt;“.</summary>
+    /// <summary>A prompt of the same device (same name, other level), e.g. after enable "sw01#" instead of "sw01&gt;".</summary>
     private bool IsPrompt(string line)
     {
-        if (ConfigPrompt(line)) throw Abort("Gerät meldet Konfigurationsmodus");
+        if (ConfigPrompt(line)) throw Abort(Tr("Device reports configuration mode"));
         if (!PromptPattern().IsMatch(line)) return false;
         return PromptName(line) == PromptName(Prompt);
     }
 
-    /// <summary>Gerätename aus einem Prompt: „sw01#“, „sw01&gt;“ und „&lt;sw01&gt;“ ergeben „sw01“.</summary>
+    /// <summary>Device name from a prompt: "sw01#", "sw01&gt;" and "&lt;sw01&gt;" give "sw01".</summary>
     public static string PromptName(string prompt) => prompt.Trim().TrimEnd('>', '#').TrimStart('<');
 
     private void SetPrompt(string line)
     {
         var p = line.TrimEnd();
-        if (ConfigPrompt(p)) throw Abort($"Gerät meldet Konfigurationsmodus ({Shown(p)})");
+        if (ConfigPrompt(p)) throw Abort(Tr($"Device reports configuration mode ({Shown(p)})"));
         Prompt = p;
     }
 
-    /// <summary>Echo der Befehlszeile (erste Zeile, die auf den Befehl endet) entfernen.</summary>
+    /// <summary>Remove the echo of the command line (first line ending with the command).</summary>
     internal static string StripEcho(string output, string command)
     {
         var lines = output.Split('\n');
@@ -283,9 +288,9 @@ public sealed partial class DeviceShell : IDisposable
         return string.Join('\n', lines[start..]).TrimEnd('\n') + (lines.Length > start ? "\n" : "");
     }
 
-    // ---------- Lesen und Schreiben ----------
+    // ---------- Reading and writing ----------
 
-    /// <summary>Letzte (noch unvollständige) Zeile des Puffers.</summary>
+    /// <summary>Last (still incomplete) line of the buffer.</summary>
     private string LastLine()
     {
         var i = LastIndexOf(_text, '\n');
@@ -301,23 +306,23 @@ public sealed partial class DeviceShell : IDisposable
 
     private void Consume() => _text.Clear();
 
-    /// <summary>Liest den nächsten Block (wartet höchstens das Zeitlimit) und hängt ihn bereinigt an.</summary>
+    /// <summary>Reads the next block (waits at most the time limit) and appends it cleaned.</summary>
     private async Task ReadMoreAsync(CancellationToken ct)
     {
-        if (!await WaitForDataAsync(_timeout, ct).ConfigureAwait(false)) throw Abort("Zeitlimit: Gerät antwortet nicht");
+        if (!await WaitForDataAsync(_timeout, ct).ConfigureAwait(false)) throw Abort(Tr("Timeout: device does not respond"));
         _pendingRead = null;
         var n = await _pendingReadDone!.ConfigureAwait(false);
         _pendingReadDone = null;
         if (n <= 0)
         {
             _closed = true;
-            throw Abort("Gerät hat die Sitzung beendet");
+            throw Abort(Tr("Device ended the session"));
         }
         var chars = new char[_decoder.GetCharCount(_buffer, 0, n)];
         _decoder.GetChars(_buffer, 0, n, chars, 0);
         var chunk = _carry + new string(chars);
         _carry = "";
-        // Eine am Blockende abgeschnittene Steuerfolge zurückhalten, sonst bliebe „[24;1H“ als Text stehen.
+        // Hold back a control sequence cut off at the block end, otherwise "[24;1H" would remain as text.
         var esc = chunk.LastIndexOf('\x1B');
         if (esc >= 0 && IncompleteSequence().IsMatch(chunk[esc..]))
         {
@@ -325,17 +330,18 @@ public sealed partial class DeviceShell : IDisposable
             chunk = chunk[..esc];
         }
         AppendClean(_text, chunk);
-        if (_text.Length > MaxPendingChars) throw Abort("Gerät sendet Text ohne Zeilenende");
+        if (_text.Length > MaxPendingChars) throw Abort(Tr("Device sends text without a line ending"));
     }
 
     private Task<int>? _pendingReadDone;
 
-    /// <summary>Wartet höchstens <paramref name="wait"/> auf den laufenden (oder einen neuen) Lesevorgang.</summary>
-    /// <returns>true, wenn Daten (oder das Ende der Sitzung) da sind; der Vorgang liegt dann in <see cref="_pendingReadDone"/>.</returns>
+    /// <summary>Waits at most <paramref name="wait"/> for the running (or a new) read operation.</summary>
+    /// <returns>true if data (or the end of the session) is there; the operation is then in <see
+    /// cref="_pendingReadDone"/>.</returns>
     private async Task<bool> WaitForDataAsync(TimeSpan wait, CancellationToken ct)
     {
         var read = _pendingRead ??= ReadOnceAsync();
-        // Den Wartezeit-Timer nach dem Lesen abbrechen: Sonst liefe bei vielen kleinen Blöcken je Block ein Timer weiter.
+        // Cancel the wait timer after reading: otherwise with many small blocks a timer would keep running per block.
         using var delay = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var done = await Task.WhenAny(read, Task.Delay(wait, delay.Token)).ConfigureAwait(false);
         delay.Cancel();
@@ -345,7 +351,7 @@ public sealed partial class DeviceShell : IDisposable
         return true;
     }
 
-    /// <summary>Ob innerhalb der Zeit weitere Daten kommen (dann war der vermeintliche Prompt Teil eines Banners).</summary>
+    /// <summary>Whether further data arrives within the time (then the supposed prompt was part of a banner).</summary>
     private async Task<bool> MoreDataWithinAsync(TimeSpan wait, CancellationToken ct)
     {
         if (!await WaitForDataAsync(wait, ct).ConfigureAwait(false)) return false;
@@ -353,19 +359,20 @@ public sealed partial class DeviceShell : IDisposable
         return true;
     }
 
-    // Eigener Task: SSH.NET liest blockierend; ein Zeitlimit beendet das Warten, die Sitzung schließt der Aufrufer.
+    // Separate task: SSH.NET reads blocking; a time limit ends the waiting, the caller closes the session.
     private Task<int> ReadOnceAsync() => Task.Run(() => _stream.Read(_buffer, 0, _buffer.Length));
 
     private async Task SendRawAsync(string text, CancellationToken ct, bool audit = false)
     {
-        if (_closed) throw Abort("Sitzung ist geschlossen");
+        if (_closed) throw Abort(Tr("Session is closed"));
         var bytes = Encoding.ASCII.GetBytes(text);
         await _stream.WriteAsync(bytes, ct).ConfigureAwait(false);
         await _stream.FlushAsync(ct).ConfigureAwait(false);
-        if (audit) _audit.Record(Host, "SSH", text.Trim(), "gesendet");
+        if (audit) _audit.Record(Host, "SSH", text.Trim(), Tr("sent"));
     }
 
-    /// <summary>Terminal-Steuerfolgen (Farben, Cursor, Zeilenlöschen) und Steuerzeichen außer Zeilenumbruch und Tab entfernen.</summary>
+    /// <summary>Remove terminal control sequences (colors, cursor, line erasing) and control characters except line break and
+    /// tab.</summary>
     internal static string Clean(string raw)
     {
         var sb = new StringBuilder(raw.Length);
@@ -374,8 +381,8 @@ public sealed partial class DeviceShell : IDisposable
     }
 
     /// <summary>
-    /// Hängt bereinigten Text an. Rücktaste und „Cursor nach links“ (ESC[nD, Comware löscht so „---- More ----“) löschen
-    /// Zeichen der aktuellen Zeile, auch solche aus einem früheren Block; andere Steuerfolgen fallen weg.
+    /// Appends cleaned text. Backspace and "cursor left" (ESC[nD, Comware erases "---- More ----" this way) delete characters
+    /// of the current line, including those from an earlier block; other control sequences are dropped.
     /// </summary>
     private static void AppendClean(StringBuilder sb, string raw)
     {
@@ -406,24 +413,24 @@ public sealed partial class DeviceShell : IDisposable
         for (var i = 0; i < count && sb.Length > 0 && sb[^1] != '\n'; i++) sb.Length--;
     }
 
-    /// <summary>CSI (mit „Cursor nach links“ als eigener Gruppe), OSC (Fenstertitel) und kurze ESC-Folgen.</summary>
+    /// <summary>CSI (with "cursor left" as a separate group), OSC (window title) and short ESC sequences.</summary>
     [GeneratedRegex(@"\x1B(?:\[(?<left>(?<n>[0-9]*)D)|\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1B]*(?:\x07|\x1B\\)|[()][A-Za-z0-9]|[=>78DEMc])", RegexOptions.CultureInvariant)]
     private static partial Regex AnsiSequence();
 
-    /// <summary>Anfang einer Steuerfolge, deren Rest noch fehlt (am Ende eines Blocks).</summary>
+    /// <summary>Start of a control sequence whose rest is still missing (at the end of a block).</summary>
     [GeneratedRegex(@"^\x1B(?:\[[0-9;?]*[ -/]*|\][^\x07\x1B]{0,200}|[()])?$", RegexOptions.CultureInvariant)]
     private static partial Regex IncompleteSequence();
 
     private InvalidOperationException Abort(string reason)
     {
-        _audit.Record(Host, "SSH", "Geräte-Shell", "abgebrochen", reason);
+        _audit.Record(Host, "SSH", Tr("Device shell"), Tr("aborted"), reason);
         return new InvalidOperationException($"{Host}: {reason}");
     }
 
     public void Dispose()
     {
         _closed = true;
-        // Der blockierende Lesevorgang endet mit dem Schließen des Datenstroms; seine Ausnahme ist erwartet.
+        // The blocking read ends when the data stream is closed; its exception is expected.
         _pendingRead?.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
         _stream.Dispose();
         _owner?.Dispose();

@@ -4,7 +4,8 @@ using System.Text.Json.Nodes;
 
 namespace ItDoku.Collectors.Wlan;
 
-/// <summary>Lesehilfen für die JSON-Antworten der Controller: nur Werte der erwarteten Art, sonst null (nie eine Ausnahme).</summary>
+/// <summary>Read helpers for the controllers' JSON responses: only values of the expected kind, otherwise null (never an
+/// exception).</summary>
 internal static class WlanJson
 {
     public static JsonElement? Prop(JsonElement e, string name) =>
@@ -16,7 +17,7 @@ internal static class WlanJson
 
     public static string? Text(JsonNode? o, string name) => o?[name] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 
-    /// <summary>Text eines Felds in einem Teil, der fehlen darf (null, wenn der Teil oder das Feld fehlt).</summary>
+    /// <summary>Text of a field in a part that may be missing (null if the part or the field is missing).</summary>
     public static string? Text(JsonElement? e, string name) => e is { } x ? Text(x, name) : null;
 
     public static bool? Bool(JsonElement e, string name) => Prop(e, name) switch

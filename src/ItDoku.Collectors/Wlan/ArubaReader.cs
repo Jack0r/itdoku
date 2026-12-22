@@ -9,11 +9,11 @@ using static ItDoku.Collectors.Wlan.WlanData;
 namespace ItDoku.Collectors.Wlan;
 
 /// <summary>
-/// HPE Aruba ins gemeinsame Modell, nur über Show-Befehle der Freigabeliste. AOS 8 (Mobility Conductor bzw. Controller):
-/// Version, Controller, APs aus der AP-Datenbank, SSIDs, VLANs, RADIUS-Server und Verwaltungskonten (nur Name und Rolle).
-/// Instant (virtueller Controller): Version, APs und Netze (SSIDs); RADIUS-Server, VLANs und Konten gibt die REST-API von
-/// Instant nur mit der Konfiguration heraus, die ITDoku nicht liest. Übernommen werden nur benannte Spalten (Kennwort- und
-/// Schlüsselspalten nie). Spaltennamen nach den Handbüchern und verbreiteten Clients; an einem echten Gerät ist nichts geprüft.
+/// HPE Aruba into the common model, only via show commands of the allow list. AOS 8 (Mobility Conductor or controller):
+/// version, controllers, APs from the AP database, SSIDs, VLANs, RADIUS servers and management accounts (name and role only).
+/// Instant (virtual controller): version, APs and networks (SSIDs); the Instant REST API only gives out RADIUS servers, VLANs
+/// and accounts together with the configuration, which ITDoku does not read. Only named columns are taken over (password and
+/// key columns never). Column names per the manuals and common clients; nothing has been verified on a real device.
 /// </summary>
 internal static partial class ArubaReader
 {
@@ -22,8 +22,8 @@ internal static partial class ArubaReader
     public static async Task ReadAos8Async(CollectContext ctx, SafeArubaOs8Api api, WlanData data, CancellationToken ct)
     {
         SetText(data.System, "controller", "ArubaOS 8 (Mobility Controller)");
-        SetText(data.System, "api", "REST-API (Benutzer und Kennwort, nur Show-Befehle)");
-        ctx.Step("Anmelden");
+        SetText(data.System, "api", Tr("REST API (user and password, show commands only)"));
+        ctx.Step(Tr("Log on"));
         await api.LoginAsync(ct).ConfigureAwait(false);
         ctx.MarkLoginAccepted();
         try
@@ -36,7 +36,7 @@ internal static partial class ArubaReader
                 return result;
             }
 
-            await ctx.SectionAsync("Version lesen", async () =>
+            await ctx.SectionAsync(Tr("Read version"), async () =>
             {
                 if (await Show("show version", "Version").ConfigureAwait(false) is not { } r) return;
                 var (version, model) = Version(ArubaTables.Aos8Lines(r));
@@ -44,13 +44,13 @@ internal static partial class ArubaReader
                 if (model is not null) SetText(data.System, "controller", $"ArubaOS 8 (Mobility Controller {model})");
             }).ConfigureAwait(false);
 
-            await ctx.SectionAsync("Hostname lesen", async () =>
+            await ctx.SectionAsync(Tr("Read hostname"), async () =>
             {
                 if (await Show("show hostname", "Hostname").ConfigureAwait(false) is not { } r) return;
                 SetText(data.System, "hostname", ArubaTables.Aos8Lines(r).Select(l => HostnameLine().Match(l)).FirstOrDefault(m => m.Success)?.Groups[1].Value);
             }).ConfigureAwait(false);
 
-            await ctx.SectionAsync("Controller lesen", async () =>
+            await ctx.SectionAsync(Tr("Read controller"), async () =>
             {
                 if (await Show("show switches", "Controller").ConfigureAwait(false) is not { } r) return;
                 foreach (var s in Need(r, "show switches", "IP Address", "Name"))
@@ -68,7 +68,7 @@ internal static partial class ArubaReader
                 }
             }).ConfigureAwait(false);
 
-            await ctx.SectionAsync("Access Points lesen", async () =>
+            await ctx.SectionAsync(Tr("Read access points"), async () =>
             {
                 if (await Show("show ap database long", "Access Points").ConfigureAwait(false) is not { } r) return;
                 var groups = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -84,7 +84,7 @@ internal static partial class ArubaReader
                     SetText(row, "serial", a["Serial #|Serial"]);
                     var status = a["Status"];
                     SetText(row, "state", status);
-                    // „Up 3d:4h:5m:6s“ bzw. „Down“
+                    // "Up 3d:4h:5m:6s" or "Down"
                     SetBool(row, "connected", status?.Split(' ')[0].ToLowerInvariant() switch { "up" => true, "down" => false, _ => null });
                     Add(data.Devices, row);
                     if (a["Group"] is { } g) groups.Add(g);
@@ -93,12 +93,12 @@ internal static partial class ArubaReader
                 {
                     var site = new JsonObject();
                     SetText(site, "name", g);
-                    SetText(site, "reference", "AP-Gruppe");
+                    SetText(site, "reference", Tr("AP group"));
                     Add(data.Sites, site);
                 }
             }).ConfigureAwait(false);
 
-            await ctx.SectionAsync("SSIDs lesen", async () =>
+            await ctx.SectionAsync(Tr("Read SSIDs"), async () =>
             {
                 if (await Show("show ap essid", "SSIDs").ConfigureAwait(false) is not { } r) return;
                 foreach (var e in Need(r, "show ap essid", "ESSID"))
@@ -115,7 +115,7 @@ internal static partial class ArubaReader
                 }
             }).ConfigureAwait(false);
 
-            await ctx.SectionAsync("VLANs lesen", async () =>
+            await ctx.SectionAsync(Tr("Read VLANs"), async () =>
             {
                 if (await Show("show vlan", "VLANs").ConfigureAwait(false) is not { } r) return;
                 foreach (var v in Need(r, "show vlan", "VLAN|VLAN ID"))
@@ -128,9 +128,9 @@ internal static partial class ArubaReader
                 }
             }).ConfigureAwait(false);
 
-            await ctx.SectionAsync("RADIUS-Server lesen", async () =>
+            await ctx.SectionAsync(Tr("Read RADIUS servers"), async () =>
             {
-                if (await Show("show aaa authentication-server radius", "RADIUS-Server").ConfigureAwait(false) is not { } r) return;
+                if (await Show("show aaa authentication-server radius", Tr("RADIUS server")).ConfigureAwait(false) is not { } r) return;
                 foreach (var s in Need(r, "show aaa authentication-server radius", "Name"))
                 {
                     var row = new JsonObject();
@@ -142,11 +142,11 @@ internal static partial class ArubaReader
                 }
             }).ConfigureAwait(false);
 
-            await ctx.SectionAsync("Verwaltungskonten lesen", async () =>
+            await ctx.SectionAsync(Tr("Read management accounts"), async () =>
             {
-                if (await Show("show mgmt-user", "Verwaltungskonten").ConfigureAwait(false) is not { } r) return;
+                if (await Show("show mgmt-user", Tr("Management accounts")).ConfigureAwait(false) is not { } r) return;
                 var admins = new JsonArray();
-                // Nur Name und Rolle: die Kennwortspalte (PASSWD) wird nie gelesen.
+                // Name and role only: the password column (PASSWD) is never read.
                 foreach (var u in Need(r, "show mgmt-user", "USER|Username", "ROLE"))
                 {
                     var row = new JsonObject();
@@ -158,7 +158,8 @@ internal static partial class ArubaReader
             }).ConfigureAwait(false);
 
             if (missing.Count > 0)
-                ctx.Output.Warnings.Add($"Aruba: {string.Join(", ", missing)} nicht lesbar (Konto ohne Rechte für diese Show-Befehle?)");
+                ctx.Output.Warnings.Add(Tr($"Aruba: {string.Join(", ", missing)} not readable (account without permissions for these "
+                                           + $"show commands?)"));
         }
         finally
         {
@@ -166,19 +167,21 @@ internal static partial class ArubaReader
         }
     }
 
-    /// <summary>Tabelle mit diesen Spalten; fehlt sie, ist das Format unbekannt (Meldung im Abschnitt statt stiller Lücke).</summary>
+    /// <summary>Table with these columns; if it is missing, the format is unknown (message in the section instead of a silent
+    /// gap).</summary>
     private static List<ArubaTables.Row> Need(JsonElement root, string command, params string[] columns) =>
-        ArubaTables.Aos8(root, columns) ?? throw new IOException($"Aruba: {command}: keine Tabelle mit den Spalten {string.Join(", ", columns)} (unbekanntes Format)");
+        ArubaTables.Aos8(root, columns) ?? throw new IOException(Tr($"Aruba: {command}: no table with the columns "
+                                                                    + $"{string.Join(", ", columns)} (unknown format)"));
 
     // ---------- Instant ----------
 
     public static async Task ReadInstantAsync(CollectContext ctx, SafeArubaInstantApi api, WlanData data, CancellationToken ct)
     {
-        SetText(data.System, "controller", "Aruba Instant (virtueller Controller)");
-        SetText(data.System, "api", "REST-API (Benutzer und Kennwort, nur Show-Befehle)");
-        ctx.Step("REST-API erkennen (ohne Zugangsdaten)");
+        SetText(data.System, "controller", Tr("Aruba Instant (virtual controller)"));
+        SetText(data.System, "api", Tr("REST API (user and password, show commands only)"));
+        ctx.Step(Tr("Detect REST API (without credentials)"));
         await api.DetectAsync(ct).ConfigureAwait(false);
-        ctx.Step("Anmelden");
+        ctx.Step(Tr("Log on"));
         await api.LoginAsync(ct).ConfigureAwait(false);
         ctx.MarkLoginAccepted();
         try
@@ -193,12 +196,13 @@ internal static partial class ArubaReader
                     return null;
                 }
                 var (rows, bad) = ArubaTables.Instant(output, columns)
-                                  ?? throw new IOException($"Aruba Instant: {command}: keine Tabelle mit den Spalten {string.Join(", ", columns)} (unbekanntes Format)");
+                                  ?? throw new IOException(Tr($"Aruba Instant: {command}: no table with the columns "
+                                                              + $"{string.Join(", ", columns)} (unknown format)"));
                 unreadable += bad;
                 return rows;
             }
 
-            await ctx.SectionAsync("Version lesen", async () =>
+            await ctx.SectionAsync(Tr("Read version"), async () =>
             {
                 if (await api.ShowAsync("show version", ct).ConfigureAwait(false) is not { } output)
                 {
@@ -207,17 +211,17 @@ internal static partial class ArubaReader
                 }
                 var (version, model) = Version(output.Split('\n'));
                 SetText(data.System, "version", version);
-                if (model is not null) SetText(data.System, "controller", $"Aruba Instant (virtueller Controller, AP {model})");
+                if (model is not null) SetText(data.System, "controller", Tr($"Aruba Instant (virtual controller, AP {model})"));
             }).ConfigureAwait(false);
 
-            await ctx.SectionAsync("Access Points lesen", async () =>
+            await ctx.SectionAsync(Tr("Read access points"), async () =>
             {
                 foreach (var a in await Table("show aps", "Access Points", "Name", "IP Address").ConfigureAwait(false) ?? [])
                 {
                     var row = new JsonObject();
                     SetText(row, "name", a["Name"]);
                     var ip = a["IP Address"];
-                    // Ein Stern hinter der Adresse kennzeichnet den Conductor-AP (virtueller Controller).
+                    // An asterisk after the address marks the conductor AP (virtual controller).
                     var conductor = ip?.EndsWith('*') == true;
                     SetText(row, "ip", ip?.TrimEnd('*'));
                     SetText(row, "type", conductor ? "Access Point (Conductor)" : "Access Point");
@@ -228,9 +232,9 @@ internal static partial class ArubaReader
                 }
             }).ConfigureAwait(false);
 
-            await ctx.SectionAsync("Netze (SSIDs) lesen", async () =>
+            await ctx.SectionAsync(Tr("Read networks (SSIDs)"), async () =>
             {
-                foreach (var n in await Table("show network", "Netze (SSIDs)", "ESSID").ConfigureAwait(false) ?? [])
+                foreach (var n in await Table("show network", Tr("Networks (SSIDs)"), "ESSID").ConfigureAwait(false) ?? [])
                 {
                     var row = new JsonObject();
                     SetText(row, "name", n["ESSID"]);
@@ -249,9 +253,11 @@ internal static partial class ArubaReader
                 }
             }).ConfigureAwait(false);
 
-            if (missing.Count > 0) ctx.Output.Warnings.Add($"Aruba Instant: {string.Join(", ", missing)} nicht lesbar (Befehl am Controller unbekannt oder Konto ohne Rechte)");
+            if (missing.Count > 0) ctx.Output.Warnings.Add(Tr($"Aruba Instant: {string.Join(", ", missing)} not readable (command "
+                                                              + $"unknown on the controller or account without permissions)"));
             if (unreadable > 0)
-                ctx.Output.Warnings.Add($"Aruba Instant: {unreadable.ToString(CultureInfo.InvariantCulture)} Tabellenzeile(n) nicht lesbar (Spalten verschoben), nicht übernommen");
+                ctx.Output.Warnings.Add(Tr($"Aruba Instant: {unreadable.ToString(CultureInfo.InvariantCulture)} table row(s) not "
+                                           + $"readable (columns shifted), not included"));
         }
         finally
         {
@@ -259,9 +265,9 @@ internal static partial class ArubaReader
         }
     }
 
-    // ---------- gemeinsam ----------
+    // ---------- common ----------
 
-    /// <summary>Version und Modell aus show version („ArubaOS (MODEL: 7010), Version 8.10.0.7“).</summary>
+    /// <summary>Version and model from show version ("ArubaOS (MODEL: 7010), Version 8.10.0.7").</summary>
     internal static (string? Version, string? Model) Version(IEnumerable<string> lines)
     {
         string? version = null, model = null;
@@ -274,8 +280,9 @@ internal static partial class ArubaReader
     }
 
     /// <summary>
-    /// Einordnung der Verschlüsselung aus den Angaben der CLI (z. B. „wpa2-psk-aes“, „wpa3-sae-aes“, „opensystem“, „static-wep“,
-    /// „enhanced-open“, „wpa2-aes“ mit 802.1X). WPA (Version 1) bzw. TKIP gilt als veraltet; nicht Erkanntes bleibt ohne Einordnung.
+    /// Classification of the encryption from the CLI's details (e.g. "wpa2-psk-aes", "wpa3-sae-aes", "opensystem",
+    /// "static-wep", "enhanced-open", "wpa2-aes" with 802.1X). WPA (version 1) or TKIP counts as deprecated; anything not
+    /// recognized stays unclassified.
     /// </summary>
     internal static (string? Class, bool? LegacyWpa) Security(params string?[] parts)
     {
@@ -304,7 +311,7 @@ internal static partial class ArubaReader
     [GeneratedRegex(@"^\s*Hostname is (\S{1,64})\s*$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex HostnameLine();
 
-    /// <summary>„225(indoor)“ → „225“.</summary>
+    /// <summary>"225(indoor)" → "225".</summary>
     [GeneratedRegex(@"\s*\([^)]*\)\s*$", RegexOptions.CultureInvariant)]
     private static partial Regex ModelSuffix();
 
@@ -317,7 +324,7 @@ internal static partial class ArubaReader
     [GeneratedRegex(@"wpa|802\.1x|dot1x|eap", RegexOptions.CultureInvariant)]
     private static partial Regex EnterpriseWord();
 
-    /// <summary>„wpa-…“ ohne Ziffer (WPA Version 1), nicht „wpa2-“/„wpa3-“.</summary>
+    /// <summary>"wpa-…" without a digit (WPA version 1), not "wpa2-"/"wpa3-".</summary>
     [GeneratedRegex(@"(?:^|[^a-z0-9])wpa-", RegexOptions.CultureInvariant)]
     private static partial Regex WpaOne();
 }

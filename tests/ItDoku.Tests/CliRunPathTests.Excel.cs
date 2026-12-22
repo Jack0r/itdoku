@@ -1,12 +1,14 @@
+using ItDoku.Core;
 using ItDoku.Report;
 
 namespace ItDoku.Tests;
 
-/// <summary><c>--excel ja|nein</c> bei <c>report</c> und <c>run</c>: über die gebaute itdoku-cli.exe (wie die Pfadtests).</summary>
+/// <summary><c>--excel yes|no</c> for <c>report</c> and <c>run</c>: via the built itdoku-cli.exe (like the path
+/// tests).</summary>
 public sealed partial class CliRunPathTests
 {
-    // Ohne Umlaut: Die Konsole der CLI schreibt umgeleitet in der OEM-Codepage.
-    private const string ExcelRejected = "--excel: erlaubt sind ja, nein";
+    // Without umlaut: the console of the CLI writes in the OEM code page when redirected.
+    private const string ExcelRejected = "--excel: allowed values are yes, no";
 
     private static string[] Workbooks(string dir) => Directory.Exists(dir) ? Directory.GetFiles(dir, "*.xlsx", SearchOption.AllDirectories) : [];
 
@@ -25,21 +27,22 @@ public sealed partial class CliRunPathTests
     public void Report_writes_excel_only_with_excel_ja_and_keeps_it_afterwards()
     {
         var run = NewRun(Earlier);
+        using var language = Texts.Use(Language.English); // the program runs in its default language
         var excel = ReportWriter.ExcelFile(run, "ZZZ QA Kunde", Earlier);
 
-        var (exit, stdout, err) = Run("report", "--run", run, "--excel", "nein");
+        var (exit, stdout, err) = Run("report", "--run", run, "--excel", "no");
         Assert.True(exit == 0, err);
         Assert.NotEmpty(Documents(run));
         Assert.Empty(Workbooks(run));
         Assert.DoesNotContain("Excel: ", stdout, StringComparison.Ordinal);
 
-        (exit, stdout, err) = Run("report", "--run", run, "--excel", "ja");
+        (exit, stdout, err) = Run("report", "--run", run, "--excel", "yes");
         Assert.True(exit == 0, err);
         Assert.True(File.Exists(excel), excel);
         Assert.Contains("Excel: ", stdout, StringComparison.Ordinal);
         Assert.Contains(Path.GetFileName(excel), stdout, StringComparison.Ordinal);
 
-        // Ohne --excel: die vorhandene wird mitgeschrieben und genannt.
+        // Without --excel: the existing one is written as well and named.
         File.SetLastWriteTimeUtc(excel, new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
         (exit, stdout, err) = Run("report", "--run", run);
         Assert.True(exit == 0, err);
@@ -56,8 +59,8 @@ public sealed partial class CliRunPathTests
         Assert.Contains(ExcelRejected, err, StringComparison.Ordinal);
         Assert.False(Directory.Exists(output) && Directory.EnumerateFileSystemEntries(output).Any(), "im Ausgabeordner ist etwas entstanden");
 
-        // Positivkontrolle: „ja“ besteht die Prüfung; der Lauf scheitert erst am fehlenden Kunden.
-        (exit, _, err) = Run("run", "--output", output, "--excel", "ja");
+        // Positive control: "yes" passes the check; the run only fails on the missing customer.
+        (exit, _, err) = Run("run", "--output", output, "--excel", "yes");
         Assert.Equal(1, exit);
         Assert.DoesNotContain("--excel", err, StringComparison.Ordinal);
         Assert.Contains("--customer", err, StringComparison.Ordinal);
@@ -70,20 +73,20 @@ public sealed partial class CliRunPathTests
 
         var (exit, stdout, err) = Run("compare", "--run", run, "--old", old);
         Assert.True(exit == 0, err);
-        Assert.NotEmpty(Directory.GetFiles(run, "Aenderungen_*.docx"));
+        Assert.NotEmpty(Directory.GetFiles(run, "Changes_*.docx"));
         Assert.Empty(Workbooks(run));
         Assert.DoesNotContain("Excel: ", stdout, StringComparison.Ordinal);
 
-        (exit, stdout, err) = Run("compare", "--run", run, "--old", old, "--excel", "ja");
+        (exit, stdout, err) = Run("compare", "--run", run, "--old", old, "--excel", "yes");
         Assert.True(exit == 0, err);
-        var excel = Assert.Single(Directory.GetFiles(run, "Aenderungen_*.xlsx"));
+        var excel = Assert.Single(Directory.GetFiles(run, "Changes_*.xlsx"));
         Assert.Contains("Excel: ", stdout, StringComparison.Ordinal);
         Assert.Contains(Path.GetFileName(excel), stdout, StringComparison.Ordinal);
         Assert.Empty(Directory.GetFiles(old, "*.xlsx"));
 
-        // --excel nein: Die vorhandene wird trotzdem mitgeschrieben und genannt.
+        // --excel no: the existing one is written anyway and named.
         File.SetLastWriteTimeUtc(excel, new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
-        (exit, stdout, err) = Run("compare", "--run", run, "--old", old, "--excel", "nein");
+        (exit, stdout, err) = Run("compare", "--run", run, "--old", old, "--excel", "no");
         Assert.True(exit == 0, err);
         Assert.Contains("Excel: ", stdout, StringComparison.Ordinal);
         Assert.True(File.GetLastWriteTimeUtc(excel).Year > 2020);
@@ -99,12 +102,23 @@ public sealed partial class CliRunPathTests
         var (exit, _, err) = Run("compare", "--run", run, "--old", old, "--excel", "vielleicht");
         Assert.Equal(1, exit);
         Assert.Contains(ExcelRejected, err, StringComparison.Ordinal);
-        Assert.Empty(Directory.GetFiles(run, "Aenderungen_*"));
+        Assert.Empty(Directory.GetFiles(run, "Changes_*"));
         Assert.Equal(before, Directory.GetFiles(_dir, "*", SearchOption.AllDirectories).Order());
 
-        // Positivkontrolle: dasselbe mit „ja“ schreibt den Bericht.
-        (exit, _, err) = Run("compare", "--run", run, "--old", old, "--excel", "ja");
+        // Positive control: the same with "yes" writes the report.
+        (exit, _, err) = Run("compare", "--run", run, "--old", old, "--excel", "yes");
         Assert.True(exit == 0, err);
-        Assert.NotEmpty(Directory.GetFiles(run, "Aenderungen_*.xlsx"));
+        Assert.NotEmpty(Directory.GetFiles(run, "Changes_*.xlsx"));
+    }
+
+    [Theory]
+    [InlineData("de", "--run <Laufordner> fehlt")]
+    [InlineData("en", "--run <run folder> is missing")]
+    [InlineData("fr", "--lang: allowed values are en, de")]
+    public void Messages_are_in_the_chosen_language(string language, string expected)
+    {
+        var (exit, _, err) = Run("report", "--lang", language);
+        Assert.NotEqual(0, exit);
+        Assert.Contains(expected, err, StringComparison.Ordinal);
     }
 }

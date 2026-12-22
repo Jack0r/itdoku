@@ -11,16 +11,18 @@ using ItDoku.Transports.Probe;
 
 namespace ItDoku.ViewModels;
 
-/// <summary>DNS-Server des Kunden im Schritt Projekt: Eingabe und Vorschläge, ohne dafür eine DNS-Abfrage zu senden.</summary>
+/// <summary>The customer's DNS servers in the Project step: input and suggestions, without sending a DNS query for
+/// that.</summary>
 public sealed partial class WizardViewModel
 {
-    /// <summary>Eine IP-Adresse je Zeile; die Reihenfolge ist die Reihenfolge der Abfrage. Leer: Windows-Resolver wie bisher.</summary>
+    /// <summary>One IP address per line; the order is the query order. Empty: Windows resolver as before.</summary>
     [ObservableProperty] public partial string DnsServersText { get; set; } = "";
 
     public ObservableCollection<DnsSuggestionItem> DnsSuggestions { get; } = [];
     [ObservableProperty] public partial string DnsSuggestStatus { get; set; } = "";
 
-    /// <summary>Private DNS-Server dieses Rechners; in Tests ersetzbar (sonst hinge das Ergebnis vom Testrechner ab).</summary>
+    /// <summary>Private DNS servers of this computer; replaceable in tests (otherwise the result would depend on the test
+    /// machine).</summary>
     internal Func<IReadOnlyList<IPAddress>> LocalDnsServers { get; set; } = SafeDns.PrivateDnsServers;
 
     [RelayCommand]
@@ -36,7 +38,8 @@ public sealed partial class WizardViewModel
         {
             scope = null;
         }
-        // Geräte der Suche dieses Laufs, sonst die des jüngsten vorhandenen Laufs dieses Kunden (dort stehen DCs mit Ports).
+        // Devices from this run's discovery, otherwise those of this customer's most recent existing run (DCs with ports are
+        // there).
         var current = Targets.Select(t => t.Target).ToList();
         var lastRun = ProfileRuns.Where(r => r.Found && !r.Remote).OrderByDescending(r => r.Entry.Started).FirstOrDefault()?.FullPath;
         var listed = RunPlanning.SplitList(DnsServersText);
@@ -53,15 +56,17 @@ public sealed partial class WizardViewModel
         }
         catch (Exception ex) when (IsFileProblem(ex))
         {
-            DnsSuggestStatus = "Keine Vorschläge: " + ex.Message;
+            DnsSuggestStatus = Tr($"No suggestions: {ex.Message}");
             return;
         }
         DnsSuggestions.Clear();
         foreach (var s in found) DnsSuggestions.Add(new DnsSuggestionItem(s));
-        DnsSuggestStatus = found.Count > 0 ? "Vorschläge ohne DNS-Abfrage, Domänencontroller zuerst. Übernehmen trägt den Server unten ein."
+        DnsSuggestStatus = found.Count > 0 ? Tr("Suggestions without a DNS query, domain controllers first. Apply enters the server "
+                                                + "below.")
             : current.Count == 0 && lastRun is null
-                ? "Keine Vorschläge. Nach einer Gerätesuche oder mit einem früheren Lauf dieses Kunden findet ITDoku Domänencontroller und andere DNS-Server."
-                : "Keine weiteren Vorschläge.";
+                ? Tr("No suggestions. After a device discovery or with an earlier run for this customer, ITDoku finds domain "
+                     + "controllers and other DNS servers.")
+                : Tr("No further suggestions.");
     }
 
     [RelayCommand]

@@ -9,10 +9,10 @@ using System.Text;
 namespace ItDoku.Tests.Support;
 
 /// <summary>
-/// Minimaler HTTP-Server auf 127.0.0.1 für Transport-Tests. Zählt Verbindungen und
-/// merkt sich die Anfragezeilen. Antwortet mit einer festen Antwort je Anfrage.
-/// Auch als "Proxy" nutzbar: Ein Proxy würde Anfragen der Form "GET http://..." erhalten.
-/// Mit <c>tls: true</c> HTTPS mit selbstsigniertem Zertifikat (wie bei Geräten und Veeam üblich).
+/// Minimal HTTP server on 127.0.0.1 for transport tests. Counts connections and remembers the request lines. Answers with a
+/// fixed response per request.
+/// Also usable as a "proxy": a proxy would receive requests of the form "GET http://...".
+/// With <c>tls: true</c> HTTPS with a self-signed certificate (as usual with devices and Veeam).
 /// </summary>
 public sealed class TestHttpServer : IAsyncDisposable
 {
@@ -23,18 +23,18 @@ public sealed class TestHttpServer : IAsyncDisposable
     private readonly Func<string, string>? _respondToRequest;
     private X509Certificate2? _certificate;
     private RSA? _key;
-    /// <summary>Ersetzte Zertifikate und Schlüssel: erst am Ende freigeben, eine laufende Verbindung kann sie noch nutzen.</summary>
+    /// <summary>Replaced certificates and keys: released only at the end, a running connection may still use them.</summary>
     private readonly List<IDisposable> _retired = [];
     private int _connections;
 
     public ConcurrentQueue<string> RequestLines { get; } = new();
-    /// <summary>Ganze Anfragen (Kopf und Rumpf), z. B. um einen Anmelde-POST zu prüfen.</summary>
+    /// <summary>Whole requests (headers and body), e.g. to check a logon POST.</summary>
     public ConcurrentQueue<string> Requests { get; } = new();
     public int Connections => Volatile.Read(ref _connections);
     public int Port { get; }
     public Uri BaseUri => new($"{(_certificate is null ? "http" : "https")}://127.0.0.1:{Port}/");
 
-    /// <summary>Server, dessen Antwort von der ganzen Anfrage (Kopf und Rumpf) abhängt, z. B. für SOAP.</summary>
+    /// <summary>Server whose response depends on the whole request (headers and body), e.g. for SOAP.</summary>
     public static TestHttpServer ForRequests(Func<string, string> respond, bool tls = false) => new(null, tls, respond);
 
     public TestHttpServer(Func<string, string>? respond = null, bool tls = false) : this(respond, tls, null) { }
@@ -59,12 +59,12 @@ public sealed class TestHttpServer : IAsyncDisposable
         return sb.ToString();
     }
 
-    /// <summary>Aktuelles Zertifikat des Servers (für die Erwartung an den gespeicherten Fingerabdruck).</summary>
+    /// <summary>Current certificate of the server (for the expectation of the stored fingerprint).</summary>
     public X509Certificate2 Certificate => _certificate ?? throw new InvalidOperationException("Server ohne TLS");
 
     /// <summary>
-    /// Zertifikat wechseln wie nach einem Reset oder Firmware-Update: mit neuem Schlüssel (<paramref name="sameKey"/> false)
-    /// oder neu ausgestellt mit demselben Schlüssel. Gilt ab der nächsten Verbindung.
+    /// Replace the certificate as after a reset or firmware update: with a new key (<paramref name="sameKey"/> false) or
+    /// reissued with the same key. Applies from the next connection.
     /// </summary>
     public void ReplaceCertificate(bool sameKey)
     {
@@ -77,9 +77,10 @@ public sealed class TestHttpServer : IAsyncDisposable
     {
         var key = existing ?? RSA.Create(2048);
         var request = new CertificateRequest("CN=127.0.0.1", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        // Laufzeit leicht verschieden: Ein neu ausgestelltes Zertifikat mit gleichem Schlüssel ist sicher ein anderes (Fingerabdruck).
+        // Validity period slightly different: a reissued certificate with the same key is then certainly a different one
+        // (fingerprint).
         using var cert = request.CreateSelfSigned(DateTimeOffset.Now.AddDays(-1), DateTimeOffset.Now.AddDays(1).AddSeconds(Random.Shared.Next(1, 1000)));
-        // SChannel braucht einen gespeicherten Schlüssel; ein flüchtiger reicht nicht.
+        // SChannel needs a stored key; an ephemeral one is not enough.
         return (key, X509CertificateLoader.LoadPkcs12(cert.Export(X509ContentType.Pfx), null));
     }
 

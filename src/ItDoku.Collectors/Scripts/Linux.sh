@@ -1,9 +1,9 @@
-# ITDoku Linux-Collector (Etappe 4a). Nur lesend, POSIX-sh, per "sh -s" übertragen; nichts wird geschrieben.
-# Aufruf: sh -s            nur was das Konto selbst lesen darf
-#         sh -s -- sudo    zusätzlich "sudo -n" für die mit $SUDO markierten Lesebefehle (je Lauf gewählt)
-# Jeder Abschnitt beginnt mit "@@itdoku <name>"; ITDoku wertet nur bekannte Abschnitte aus. Fehler werden
-# verschluckt (fehlende Befehle, fehlende Rechte), Ausgaben sind begrenzt (head). Änderungen an diesem Skript
-# ändern seine Prüfsumme: Sie steht fest im LinuxCollector und muss bewusst nachgezogen werden.
+# ITDoku Linux collector. Read-only, POSIX sh, sent through "sh -s"; nothing is written.
+# Usage: sh -s            only what the account itself may read
+#        sh -s -- sudo    also "sudo -n" for the read commands marked with $SUDO (chosen per run)
+# Each section starts with "@@itdoku <name>"; ITDoku only evaluates known sections. Errors are swallowed
+# (missing commands, missing rights), output is limited (head). Changing this script changes its checksum:
+# it is pinned in LinuxCollector and has to be updated deliberately.
 
 LC_ALL=C
 export LC_ALL
@@ -11,7 +11,7 @@ PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 SUDO=
 if [ "$1" = sudo ]; then SUDO="sudo -n"; fi
-# PRIV: Abschnitte, die root-Rechte brauchen, laufen mit sudo oder bei Anmeldung als root.
+# PRIV: sections that need root rights run with sudo or when signed in as root.
 PRIV=
 if [ -n "$SUDO" ] || [ "$(id -u 2>/dev/null)" = 0 ]; then PRIV=1; fi
 
@@ -19,7 +19,7 @@ sec() { printf '\n@@itdoku %s\n' "$1"; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
 sec meta
-printf 'version=1\nsudo=%s\nuid=%s\n' "${SUDO:+an}" "$(id -u 2>/dev/null)"
+printf 'version=1\nsudo=%s\nuid=%s\n' "${SUDO:+on}" "$(id -u 2>/dev/null)"
 
 sec os-release
 cat /etc/os-release 2>/dev/null | head -n 50
@@ -99,10 +99,10 @@ sec packages
 if have dpkg-query; then printf 'dpkg=%s\n' "$(dpkg-query -W -f='.\n' 2>/dev/null | wc -l)"; fi
 if have rpm; then printf 'rpm=%s\n' "$(rpm -qa 2>/dev/null | wc -l)"; fi
 if have apk; then printf 'apk=%s\n' "$(apk info 2>/dev/null | wc -l)"; fi
-if [ -f /var/run/reboot-required ]; then printf 'reboot-required=ja\n'; fi
+if [ -f /var/run/reboot-required ]; then printf 'reboot-required=yes\n'; fi
 
-# Ausstehende Updates nur aus dem vorhandenen Paket-Cache, nie aktualisieren: apt liest ihn ohne Root. dnf/yum
-# legen ohne Root einen eigenen Cache an (Spur), daher nur mit sudo und -C (nur Cache).
+# Pending updates only from the existing package cache, never refresh it: apt reads it without root. dnf/yum
+# create their own cache without root (a trace), hence only with sudo and -C (cache only).
 sec updates-apt
 if have apt; then apt list --upgradable 2>/dev/null | head -n 1000; fi
 
@@ -122,12 +122,12 @@ if [ -n "$PRIV" ] && have firewall-cmd; then $SUDO firewall-cmd --list-all 2>/de
 sec security
 if have getenforce; then printf 'selinux=%s\n' "$(getenforce 2>/dev/null)"; fi
 printf 'apparmor=%s\n' "$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null)"
-if [ ! -r /etc/ssh/sshd_config ]; then printf 'sshd_config=unlesbar\n'; fi
-# Drop-ins zuerst: Sie stehen per Include am Anfang der sshd_config, und bei sshd gilt die erste Angabe.
+if [ ! -r /etc/ssh/sshd_config ]; then printf 'sshd_config=unreadable\n'; fi
+# Drop-ins first: they are included at the top of sshd_config, and sshd uses the first value.
 grep -Eih '^[[:space:]]*(PermitRootLogin|PasswordAuthentication)[[:space:]]' /etc/ssh/sshd_config.d/*.conf /etc/ssh/sshd_config 2>/dev/null | head -n 20
 
-# Cron: nur Zeitfelder, Benutzer und das erste Wort des Befehls verlassen den Server; Argumente können Kennwörter
-# enthalten und werden gar nicht erst ausgegeben.
+# Cron: only the time fields, the user and the first word of the command leave the server; arguments may contain
+# passwords and are not even printed.
 sec cron
 for f in /etc/crontab /etc/cron.d/*; do
   if [ -f "$f" ] && [ -r "$f" ]; then
@@ -141,10 +141,10 @@ for d in /etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly; do
 done
 
 sec cron-users
-# -p markiert Ordner (Debian: atjobs, crontabs unter /var/spool/cron), die keine Benutzer sind.
+# -p marks folders (Debian: atjobs, crontabs below /var/spool/cron) that are not users.
 if [ -n "$PRIV" ]; then $SUDO ls -1p /var/spool/cron/crontabs /var/spool/cron/tabs /var/spool/cron 2>/dev/null | head -n 200; fi
 
-# Lokale Benutzer ohne Kommentarfeld (Klarnamen) und ohne Kennwort-Hashes (stehen in /etc/shadow, wird nicht gelesen).
+# Local users without the comment field (real names) and without password hashes (in /etc/shadow, which is not read).
 sec users
 awk -F: '{ print $1 ":" $3 ":" $6 ":" $7 }' /etc/passwd 2>/dev/null | head -n 1000
 
@@ -153,9 +153,9 @@ for g in sudo wheel admin; do
   if have getent; then getent group "$g" 2>/dev/null; else grep "^$g:" /etc/group 2>/dev/null; fi
 done
 
-# Container: Docker nur, wenn der Dienst schon läuft (über die Socket-Aktivierung würde der Zugriff ihn sonst starten,
-# samt Containern mit Neustart-Regel) und docker keine Hülle für podman ist; ohne eigene Konfiguration (DOCKER_CONFIG
-# zeigt ins Leere). podman legt ohne Root eigenen Speicher im Profil an, daher nur mit sudo.
+# Containers: Docker only if the service is already running (through socket activation the access would otherwise start
+# it, including containers with a restart policy) and docker is not a wrapper for podman; without its own configuration
+# (DOCKER_CONFIG points nowhere). Without root, podman creates its own storage in the profile, hence only with sudo.
 sec containers
 if have docker && [ "$(systemctl is-active docker 2>/dev/null)" = active ] && { ! have podman || ! grep -qs podman "$(command -v docker)"; }; then
   DOCKER_CONFIG=/nonexistent/itdoku $SUDO docker ps -a --format '{{.Names}}|{{.Image}}|{{.Status}}' 2>/dev/null | head -n 500 | awk '{ print "docker\t" $0 }'

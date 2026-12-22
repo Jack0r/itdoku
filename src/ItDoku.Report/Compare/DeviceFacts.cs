@@ -8,38 +8,41 @@ using static ItDoku.Report.Fmt;
 namespace ItDoku.Report.Compare;
 
 /// <summary>
-/// Ein Gerät eines Laufs mit allem, woran es sich wiedererkennen lässt, und seinen Versionsangaben. Mehrere Quellen
-/// (Gerät aus der Suche, Windows über CIM, derselbe Server über sein BMC) werden zu einem Gerät zusammengeführt.
+/// A device of a run with everything by which it can be recognized again, and its version details. Several sources
+/// (device from discovery, Windows via CIM, the same server via its BMC) are merged into one device.
 /// </summary>
 internal sealed class Device
 {
     public SortedSet<string> Addresses { get; } = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>
-    /// Ziele (Adresse oder Name wie in targets.json), aus denen die Teile stammen, auch Loopback: führt Suchziel und eigene
-    /// Abfragen innerhalb eines Laufs zusammen. Nie zum Wiedererkennen über Läufe hinweg (127.0.0.1 ist überall gleich).
+    /// Targets (address or name as in targets.json) the parts come from, including loopback: merges the discovery target and own
+    /// queries within a run. Never used for recognizing across runs (127.0.0.1 is the same everywhere).
     /// </summary>
     public SortedSet<string> Origins { get; } = new(StringComparer.OrdinalIgnoreCase);
     public SortedSet<string> Serials { get; } = new(StringComparer.OrdinalIgnoreCase);
     public SortedSet<string> Macs { get; } = new(StringComparer.OrdinalIgnoreCase);
-    /// <summary>Namen zum Wiedererkennen: vom Gerät selbst gemeldet oder aus DNS/NetBIOS, nie Modellbezeichnungen oder Adressen.</summary>
+    /// <summary>Names for recognizing: reported by the device itself or from DNS/NetBIOS, never model names or
+    /// addresses.</summary>
     public SortedSet<string> Names { get; } = new(StringComparer.OrdinalIgnoreCase);
-    /// <summary>Angabe → Quelle (Collector) → Werte. Verglichen werden nur Quellen, die in beiden Läufen gelesen wurden.</summary>
+    /// <summary>Attribute → source (collector) → values. Only sources read in both runs are compared.</summary>
     public SortedDictionary<string, SortedDictionary<string, SortedSet<string>>> Attributes { get; } = new(StringComparer.Ordinal);
-    /// <summary>Abfragen, die dieses Gerät gemeldet haben („collector|ziel“).</summary>
+    /// <summary>Queries that reported this device ("collector|target").</summary>
     public SortedSet<string> Reporters { get; } = new(StringComparer.OrdinalIgnoreCase);
-    /// <summary>Abfragen, die ihre Liste (Hosts, Server, Knoten) vollständig gelesen haben; nur dann ist ein fehlender Eintrag „nicht mehr gefunden“.</summary>
+    /// <summary>Queries that read their list (hosts, servers, nodes) completely; only then is a missing entry "no longer
+    /// found".</summary>
     public SortedSet<string> CompleteReporters { get; } = new(StringComparer.OrdinalIgnoreCase);
-    /// <summary>Anzeigename (Rang klein = verlässlicher, siehe <see cref="DeviceFacts"/>).</summary>
+    /// <summary>Display name (lower rank = more reliable, see <see cref="DeviceFacts"/>).</summary>
     public (int Rank, string Name)? Title { get; set; }
-    /// <summary>Adresse der Quelle mit dem besten Namen; Adressänderungen werden nur hieran gemessen (ein zusätzliches BMC ist keine Änderung).</summary>
+    /// <summary>Address of the source with the best name; address changes are measured against this only (an additional BMC is
+    /// not a change).</summary>
     public (int Rank, string Address)? Primary { get; set; }
     public string? Kind { get; set; }
-    /// <summary>Mindestens eine Abfrage hat Daten geliefert.</summary>
+    /// <summary>At least one query has delivered data.</summary>
     public bool Read { get; set; }
-    /// <summary>Gefunden, aber nicht gelesen: erste Meldung der Abfragen.</summary>
+    /// <summary>Found, but not read: first message of the queries.</summary>
     public string? Problem { get; set; }
 
-    public string DisplayName => Title?.Name ?? Names.FirstOrDefault() ?? Addresses.Order(AddressSort.Comparer).FirstOrDefault() ?? "Gerät";
+    public string DisplayName => Title?.Name ?? Names.FirstOrDefault() ?? Addresses.Order(AddressSort.Comparer).FirstOrDefault() ?? Tr("Device");
 
     public string AddressText => string.Join(", ", Addresses.Order(AddressSort.Comparer));
 
@@ -51,7 +54,7 @@ internal sealed class Device
         set.Add(value.Trim());
     }
 
-    /// <param name="match">false: nur Anzeige (z. B. Modell „Contoso QA Server“, das viele Geräte gemeinsam haben).</param>
+    /// <param name="match">false: display only (e.g. model "Contoso QA Server", which many devices share).</param>
     public void Name(string? name, int rank, bool match = true)
     {
         if (string.IsNullOrWhiteSpace(name)) return;
@@ -82,22 +85,22 @@ internal sealed class Device
 }
 
 /// <summary>
-/// Bildet die Geräteliste eines Laufs aus targets.json und den Rohdaten. Namensränge: 1 Betriebssystem, 2 Gerät über seine
-/// API/CLI, 3 Host in einer Liste (vCenter, Proxmox, Redfish), 4 SNMP-sysName, 5 DNS-Name der Abfrage, 6 Modell (nur Anzeige),
-/// 9 Name aus der Suche.
+/// Builds the device list of a run from targets.json and the raw data. Name ranks: 1 operating system, 2 device via its
+/// API/CLI, 3 host in a list (vCenter, Proxmox, Redfish), 4 SNMP sysName, 5 DNS name of the query, 6 model (display only),
+/// 9 name from discovery.
 /// </summary>
 internal static class DeviceFacts
 {
     internal const int DeviceReportedRank = 4;
 
-    /// <summary>Platzhalter, die Hersteller statt einer Seriennummer eintragen; sie würden fremde Geräte zusammenführen.</summary>
+    /// <summary>Placeholders that vendors enter instead of a serial number; they would merge unrelated devices.</summary>
     private static readonly string[] PlaceholderSerials =
     [
         "to be filled", "o.e.m", "default string", "system serial number", "chassis serial number", "not specified", "not available",
         "not applicable", "none", "n/a", "0123456789", "123456789", "unknown", "invalid", "serial", "empty",
     ];
 
-    /// <summary>Werkseinstellungen statt eines echten Namens; als Merkmal würden sie fremde Geräte zusammenführen.</summary>
+    /// <summary>Factory defaults instead of a real name; as an attribute they would merge unrelated devices.</summary>
     private static readonly HashSet<string> GenericNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "localhost", "localhost.localdomain", "switch", "router", "system", "server", "default", "firewall", "ap", "unknown", "none",
@@ -115,7 +118,7 @@ internal static class DeviceFacts
 
     internal static bool IsAddress(string text) => IPAddress.TryParse(text, out _);
 
-    /// <summary>Loopback- und Link-Local-Adressen kommen auf vielen Geräten gleich vor (Proxmox meldet oft 127.0.1.1).</summary>
+    /// <summary>Loopback and link-local addresses occur identically on many devices (Proxmox often reports 127.0.1.1).</summary>
     internal static bool UsableAddress(string? address)
     {
         if (string.IsNullOrWhiteSpace(address)) return false;
@@ -125,7 +128,7 @@ internal static class DeviceFacts
         return !(b.Length == 4 && b[0] == 169 && b[1] == 254);
     }
 
-    /// <summary>MAC nur als 12 Hex-Zeichen (Schreibweisen der Geräte unterscheiden sich).</summary>
+    /// <summary>MAC only as 12 hex characters (the devices' notations differ).</summary>
     internal static string? NormalizeMac(string? mac)
     {
         if (mac is null) return null;
@@ -144,8 +147,8 @@ internal static class DeviceFacts
             d.Name(t.HostName, 9);
             d.Name(t.Fingerprint(TargetFacts.NetBiosName), 9);
             if (NormalizeMac(TargetFacts.MacOf(t)) is { } mac) d.Macs.Add(mac);
-            // Abgewählt: gefunden, aber bewusst nicht gelesen. Im Vergleich „nicht vergleichbar“, nie „entfernt“.
-            if (t.Excluded) d.Problem = "im Assistenten abgewählt";
+            // Deselected: found, but deliberately not read. In the comparison "not comparable", never "removed".
+            if (t.Excluded) d.Problem = Tr("deselected in the wizard");
             parts.Add(d);
         }
         foreach (var o in outputs) parts.AddRange(FromOutput(o));
@@ -153,9 +156,10 @@ internal static class DeviceFacts
     }
 
     /// <summary>
-    /// Hat eine Abfrage ihre Daten geliefert? Fehlgeschlagene Abfragen können einen halb gefüllten Knoten hinterlassen. Nur ein
-    /// Objekt zählt: Ein Array oder Wert an dieser Stelle (beschädigte Rohdaten) gilt als nicht gelesen, statt die Redaktion und
-    /// damit das ganze Dokument scheitern zu lassen.
+    /// Has a query delivered its data? Failed queries can leave behind a half-filled node. Only an
+    /// object counts: an array or value at this place (damaged raw data) counts as not read, instead of letting the document
+    /// edits and
+    /// thereby the whole document fail.
     /// </summary>
     private static bool Delivered(CollectorOutput o) =>
         o.Status is CollectStatus.Ok or CollectStatus.Partial
@@ -166,11 +170,11 @@ internal static class DeviceFacts
             _ => o.Data[o.Collector] is JsonObject,
         });
 
-    /// <summary>Liste vollständig: Abfrage ohne Fehler und Hinweise, Liste vorhanden und nicht gekürzt.</summary>
+    /// <summary>List complete: query without errors and warnings, list present and not truncated.</summary>
     private static bool Complete(CollectorOutput o, JsonNode? node, string list) =>
         o.Status == CollectStatus.Ok && Field(node, list) is JsonArray && Bool(node, "truncated") != true;
 
-    /// <summary>Geräte einer Abfrage; nicht gelesene Abfragen liefern ein Gerät mit Adresse und Meldung.</summary>
+    /// <summary>Devices of a query; queries that were not read deliver a device with address and message.</summary>
     private static IEnumerable<Device> FromOutput(CollectorOutput o)
     {
         var reporter = $"{o.Collector}|{o.Target}";
@@ -189,19 +193,19 @@ internal static class DeviceFacts
             if (Complete(o, node, list)) d.CompleteReporters.Add(reporter);
             return d;
         }
-        // Rang 1–5 mit Adresse dieser Abfrage: maßgeblich für Adressänderungen.
+        // Rank 1–5 with the address of this query: decisive for address changes.
         void Primary(Device d, int rank)
         {
             if (UsableAddress(o.Target)) d.Primary = (rank, o.Target);
         }
 
-        // „Covered“: ein anderer Auftrag dokumentiert das Gerät (z. B. ESXi über vCenter); es gilt als gelesen, Angaben kommen von dort.
+        // "Covered": another job documents the device (e.g. ESXi via vCenter); it counts as read, details come from there.
         if (o.Status == CollectStatus.Covered)
         {
             yield return Own();
             yield break;
         }
-        // Unlesbare Rohdatei: Ihr „Ziel“ ist nur der Ordnername, kein Gerät; das Gerät selbst steht in targets.json.
+        // Unreadable raw file: its "target" is only the folder name, not a device; the device itself is in targets.json.
         if (o.Errors.Any(e => e.StartsWith(RunStore.UnreadableRaw, StringComparison.Ordinal))) yield break;
         if (!Delivered(o))
         {
@@ -225,10 +229,10 @@ internal static class DeviceFacts
                 d.Name(Str(cs, "DNSHostName") ?? Str(cs, "Name"), 1);
                 d.Name(o.HostName, 5);
                 Primary(d, 1);
-                d.Attribute("Betriebssystem", c, Str(os, "Caption"));
+                d.Attribute(Tr("Operating system"), c, Str(os, "Caption"));
                 d.Attribute("Build", c, Str(os, "BuildNumber"));
                 d.Attribute("BIOS", c, Str(bios, "SMBIOSBIOSVersion"));
-                d.Attribute("Modell", c, $"{Str(cs, "Manufacturer")} {Str(cs, "Model")}".Trim());
+                d.Attribute(Tr("Model"), c, $"{Str(cs, "Manufacturer")} {Str(cs, "Model")}".Trim());
                 if (UsableSerial(Str(bios, "SerialNumber"))) d.Serials.Add(Str(bios, "SerialNumber")!.Trim());
                 yield return d;
                 break;
@@ -237,13 +241,14 @@ internal static class DeviceFacts
             {
                 var systems = Rows(node, "systems").ToList();
                 var bmcFirmware = Str(Rows(node, "managers").FirstOrDefault(), "firmwareVersion");
-                // Ein BMC mit mehreren Servern (Blade-Gehäuse): jeder Server ein eigenes Gerät, das BMC selbst nur mit Firmware.
+                // A BMC with several servers (blade enclosure): each server is its own device, the BMC itself only with
+                // firmware.
                 if (systems.Count != 1)
                 {
                     var bmc = Own();
                     bmc.Name(o.HostName, 5);
                     Primary(bmc, 5);
-                    bmc.Attribute("BMC-Firmware", c, bmcFirmware);
+                    bmc.Attribute(Tr("BMC firmware"), c, bmcFirmware);
                     yield return bmc;
                 }
                 foreach (var sys in systems)
@@ -253,11 +258,11 @@ internal static class DeviceFacts
                     {
                         if (UsableAddress(o.Target)) d.Addresses.Add(o.Target);
                         if (!string.IsNullOrWhiteSpace(o.Target)) d.Origins.Add(o.Target);
-                        d.Attribute("BMC-Firmware", c, bmcFirmware);
+                        d.Attribute(Tr("BMC firmware"), c, bmcFirmware);
                     }
                     d.Name(Str(sys, "hostName"), 3);
                     d.Name(DocumentBuilder.SystemTitle(sys), 6, match: false);
-                    d.Attribute("Modell", c, DocumentBuilder.SystemTitle(sys));
+                    d.Attribute(Tr("Model"), c, DocumentBuilder.SystemTitle(sys));
                     d.Attribute("BIOS", c, Str(sys, "biosVersion"));
                     foreach (var serial in new[] { Str(sys, "serviceTag"), Str(sys, "serialNumber") })
                         if (UsableSerial(serial)) d.Serials.Add(serial!.Trim());
@@ -284,7 +289,7 @@ internal static class DeviceFacts
                 d.Name(Str(sys, "hostname") ?? Str(sys, "name"), 2);
                 d.Name(o.HostName, 5);
                 Primary(d, 2);
-                d.Attribute("Modell", c, Str(sys, "model"));
+                d.Attribute(Tr("Model"), c, Str(sys, "model"));
                 d.Attribute(c is "storagecli" or "storageapi" ? "Firmware" : "Software", c, Str(sys, "version") ?? Str(sys, "firmware"));
                 if (UsableSerial(Str(sys, "serial"))) d.Serials.Add(Str(sys, "serial")!.Trim());
                 if (NormalizeMac(Str(sys, "baseMac")) is { } mac) d.Macs.Add(mac);
@@ -301,7 +306,7 @@ internal static class DeviceFacts
                 d.Name(Str(Field(node, "system"), "name"), 4);
                 d.Name(o.HostName, 5);
                 Primary(d, 4);
-                d.Attribute("Modell", c, Str(ups, "model") ?? Str(profile, "model") ?? Str(first, "model"));
+                d.Attribute(Tr("Model"), c, Str(ups, "model") ?? Str(profile, "model") ?? Str(first, "model"));
                 d.Attribute(ups is null ? "Software" : "Firmware", c, Str(ups, "firmware") ?? Str(profile, "firmware") ?? Str(first, "software") ?? Str(first, "firmware"));
                 foreach (var serial in new[] { Str(ups, "serial"), Str(profile, "serial") }.Concat(chassis.Select(x => Str(x, "serial"))))
                     if (UsableSerial(serial)) d.Serials.Add(serial!.Trim());
@@ -314,17 +319,18 @@ internal static class DeviceFacts
                 var about = Field(node, "about");
                 d.Name(o.HostName, 5);
                 Primary(d, 5);
-                d.Attribute(Str(about, "apiType") == "HostAgent" ? "ESXi-Version" : "vCenter-Version", c, VersionBuild(about));
+                d.Attribute(Str(about, "apiType") == "HostAgent" ? Tr("ESXi version") : Tr("vCenter version"), c, VersionBuild(about));
                 yield return d;
-                // Hosts eines vCenter: eigene Geräte, wiedererkannt über Seriennummer oder Namen (ist der Name eine IP, über die Adresse).
+                // Hosts of a vCenter: separate devices, recognized by serial number or name (if the name is an IP, by the
+                // address).
                 foreach (var h in Rows(node, "hosts"))
                 {
                     var host = Inner(node, "hosts");
                     host.Kind = "Hypervisor";
                     if (Str(h, "name") is { } name && IsAddress(name) && UsableAddress(name)) host.Addresses.Add(name);
                     host.Name(Str(h, "name"), 3);
-                    host.Attribute("ESXi-Version", c, VersionBuild(h));
-                    host.Attribute("Modell", c, $"{Str(h, "vendor")} {Str(h, "model")}".Trim());
+                    host.Attribute(Tr("ESXi version"), c, VersionBuild(h));
+                    host.Attribute(Tr("Model"), c, $"{Str(h, "vendor")} {Str(h, "model")}".Trim());
                     var serial = Str(h, "serviceTag") ?? Str(h, "serialNumber");
                     if (UsableSerial(serial)) host.Serials.Add(serial!.Trim());
                     yield return host;
@@ -336,7 +342,7 @@ internal static class DeviceFacts
                 var d = Own();
                 d.Name(o.HostName, 5);
                 Primary(d, 5);
-                d.Attribute("Proxmox-Version", c, Str(Field(node, "about"), "version"));
+                d.Attribute(Tr("Proxmox version"), c, Str(Field(node, "about"), "version"));
                 yield return d;
                 foreach (var n in Rows(node, "nodes"))
                 {
@@ -344,14 +350,14 @@ internal static class DeviceFacts
                     pve.Kind = "Hypervisor";
                     if (UsableAddress(Str(n, "ip"))) pve.Addresses.Add(Str(n, "ip")!);
                     pve.Name(Str(n, "name"), 3);
-                    pve.Attribute("Proxmox-Version", c, Str(n, "pveVersion"));
+                    pve.Attribute(Tr("Proxmox version"), c, Str(n, "pveVersion"));
                     pve.Attribute("Kernel", c, Str(n, "kernel"));
                     yield return pve;
                 }
                 break;
             }
             default:
-                // Übrige Bereiche (AD, Veeam, RVTools …): Gerät gilt als gelesen, Versionen kommen von seinen anderen Abfragen.
+                // Other areas (AD, Veeam, RVTools …): the device counts as read, versions come from its other queries.
                 yield return Own();
                 break;
         }
@@ -361,12 +367,12 @@ internal static class DeviceFacts
         Str(node, "version") is { } v ? (Str(node, "build") is { } b ? $"{v} (Build {b})" : v) : null;
 
     /// <summary>
-    /// Führt Teile zusammen, die dieselbe Adresse, MAC, Seriennummer oder denselben vollständigen Namen (mit Domäne) haben.
-    /// Eine gemeinsame Seriennummer führt nicht zusammen, wenn beide Teile verschiedene eigene Namen melden (kopierte VMs).
+    /// Merges parts that have the same address, MAC, serial number or the same full name (with domain).
+    /// A shared serial number does not merge if both parts report different names of their own (cloned VMs).
     /// </summary>
     private static List<Device> Merge(List<Device> parts)
     {
-        // Union-Find iterativ und nach Größe: auch bei vielen Teilen keine tiefe Rekursion.
+        // Union-find iteratively and by size: no deep recursion even with many parts.
         var parent = Enumerable.Range(0, parts.Count).ToArray();
         var size = Enumerable.Repeat(1, parts.Count).ToArray();
         var strongNames = parts.Select(p => p.Title is { Rank: <= 2 } t ? new HashSet<string>([t.Name], StringComparer.OrdinalIgnoreCase) : []).ToArray();
@@ -413,7 +419,7 @@ internal static class DeviceFacts
         }).ToList();
     }
 
-    /// <summary>Liegt eine Adresse im Suchbereich eines Laufs (Bereiche minus Ausnahmen)? null: Suchbereich unbekannt.</summary>
+    /// <summary>Is an address within the search range of a run (ranges minus exclusions)? null: search range unknown.</summary>
     internal static bool? InScope(string address, RunSide side)
     {
         if (side.Ranges is null) return null;

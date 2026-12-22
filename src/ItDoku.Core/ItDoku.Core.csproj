@@ -3,7 +3,9 @@
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Herstellerliste der IEEE (build/update-oui.ps1): nur aus der Programmdatei gelesen, nie als Datei abgelegt. -->
+    <!-- IEEE vendor list (build/update-oui.ps1): only read from the program file, never stored as a file. -->
     <EmbeddedResource Include="Net\mac-vendors.tsv" LogicalName="ItDoku.Core.mac-vendors.tsv" />
+    <!-- Translations; the key is the English text in the code (see Texts.cs). -->
+    <EmbeddedResource Include="Languages\*.json" LogicalName="ItDoku.Core.Languages.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

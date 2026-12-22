@@ -5,9 +5,9 @@ using System.Reflection.PortableExecutable;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Collectors dürfen Netzwerk, SSH, SNMP, CIM, PowerShell, Registry und Prozesse nur über
-/// ItDoku.Transports nutzen. Sonst könnte ein Collector die Read-only- und Zielbereich-Prüfung umgehen.
-/// Nicht statisch prüfbar (Restrisiko, im Review beachten): UNC-Pfade über System.IO.
+/// Collectors may use network, SSH, SNMP, CIM, PowerShell, registry and processes only via
+/// ItDoku.Transports. Otherwise a collector could bypass the read-only and target range check.
+/// Not statically checkable (residual risk, watch for in review): UNC paths via System.IO.
 /// </summary>
 public class ArchitectureTests
 {
@@ -26,7 +26,7 @@ public class ArchitectureTests
         "System.Reflection.Assembly.LoadFrom", "System.Runtime.InteropServices.Marshal",
     ];
 
-    // Aus System.Net sind nur reine Datentypen erlaubt (keine WebRequest/WebClient/Dns).
+    // From System.Net only pure data types are allowed (no WebRequest/WebClient/Dns).
     private static readonly string[] AllowedSystemNetTypes = ["IPAddress", "HttpStatusCode", "WebUtility", "IPEndPoint"];
 
     internal static IReadOnlyList<string> ForbiddenReferences(Assembly assembly)
@@ -46,7 +46,7 @@ public class ArchitectureTests
                 || ns == "System.Net" && !AllowedSystemNetTypes.Contains(name))
                 hits.Add(full);
         }
-        // P/Invoke steht nicht als Typverweis in den Metadaten, sondern als Import an der Methode.
+        // P/Invoke is not a type reference in the metadata but an import on the method.
         foreach (var mh in md.MethodDefinitions)
         {
             var m = md.GetMethodDefinition(mh);
@@ -64,8 +64,8 @@ public class ArchitectureTests
     }
 
     /// <summary>
-    /// ICimReader ist öffentlich, damit Leser mit Beispieldaten testbar sind. Eine eigene Umsetzung in den
-    /// Collectors würde die Prüfungen von SafeCim (nur SELECT, gesperrte Klassen, Registry-Sperren) umgehen.
+    /// ICimReader is public so that readers can be tested with sample data. A custom implementation in the
+    /// collectors would bypass the checks of SafeCim (SELECT only, blocked classes, registry blocks).
     /// </summary>
     [Fact]
     public void Only_the_transport_implements_cim_reader()
@@ -78,7 +78,8 @@ public class ArchitectureTests
         Assert.Equal([typeof(ItDoku.Transports.Windows.SafeCim)], implementations);
     }
 
-    /// <summary>Wie bei CIM: Eine eigene Umsetzung von ILdapReader würde Attribut- und Filtersperren von SafeLdap umgehen.</summary>
+    /// <summary>As with CIM: a custom implementation of ILdapReader would bypass the attribute and filter blocks of
+    /// SafeLdap.</summary>
     [Fact]
     public void Only_the_transport_implements_ldap_reader()
     {
@@ -93,7 +94,7 @@ public class ArchitectureTests
     [Fact]
     public void ViewModels_use_no_network_libraries_directly()
     {
-        // Die Oberfläche geht nur über die Engine; Prozessstart (Explorer) liegt bewusst in der App, nicht hier.
+        // The UI goes only through the engine; process start (Explorer) is deliberately in the app, not here.
         var viewModels = typeof(ItDoku.ViewModels.WizardViewModel).Assembly;
         Assert.Empty(ForbiddenReferences(viewModels));
     }
@@ -101,7 +102,7 @@ public class ArchitectureTests
     [Fact]
     public void Check_detects_direct_usage()
     {
-        // Gegenprobe: In der Transport-Schicht sind diese Bibliotheken natürlich referenziert.
+        // Counter-check: in the transport layer these libraries are of course referenced.
         var transports = typeof(ItDoku.Transports.TransportSettings).Assembly;
         var hits = ForbiddenReferences(transports);
         Assert.Contains(hits, h => h.StartsWith("System.Net.Http", StringComparison.Ordinal));

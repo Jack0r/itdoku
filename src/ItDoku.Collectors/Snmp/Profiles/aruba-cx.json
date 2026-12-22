@@ -1,8 +1,8 @@
 {
-  // HPE Aruba ArubaOS-CX (6000/6300/8xxx). Modell, Seriennummer und Version aus ENTITY-MIB (Index 1 oder 101001).
-  // Die Chassis-Tabellen haben zusammengesetzte Indizes und werden gewalkt; Anker ist arubaWiredVsfv2OperStatus
-  // (…3.15.1.1.1), dazwischen liegen nur CIPT, MSTP und mDNS. CPU/Speicher (SystemInfo, Text-Index, kein Anker): nicht gelesen.
-  // Gesperrt: AAA, Port-Zugang (Clients, Benutzer), MAC-Meldungen, Konfiguration, Port-Security, Image-Verwaltung.
+  // HPE Aruba ArubaOS-CX (6000/6300/8xxx). Model, serial number and version from ENTITY-MIB (index 1 or 101001).
+  // The chassis tables have composite indexes and are walked; the anchor is arubaWiredVsfv2OperStatus
+  // (…3.15.1.1.1), only CIPT, MSTP and mDNS lie in between. CPU/memory (SystemInfo, text index, no anchor): not read.
+  // Blocked: AAA, port access (clients, users), MAC notifications, configuration, port security, image management.
   "vendor": "HPE Aruba",
   "family": "ArubaOS-CX",
   "mib": "ARUBAWIRED-TEMPSENSOR-MIB, ARUBAWIRED-FAN-MIB, ARUBAWIRED-POWERSUPPLY-MIB, ARUBAWIRED-VSFv2-MIB",
@@ -10,70 +10,70 @@
   "class": "network",
   "match": { "objectIds": [ "1.3.6.1.4.1.47196.4.1.1.1" ] },
   "values": [
-    { "label": "VSF-Zustand", "oid": "1.3.6.1.4.1.47196.4.1.1.3.15.1.1.1.0", "object": "arubaWiredVsfv2OperStatus" }
+    { "label": "VSF state", "oid": "1.3.6.1.4.1.47196.4.1.1.3.15.1.1.1.0", "object": "arubaWiredVsfv2OperStatus" }
   ],
   "tables": [
     {
-      "title": "Netzteile",
+      "title": "Power supplies",
       "entry": "1.3.6.1.4.1.47196.4.1.1.3.11.2.1.1",
       "object": "arubaWiredPowerSupplyEntry",
       "read": "walk",
       "anchor": "1.3.6.1.4.1.47196.4.1.1.3.15.1.1.1.0",
       "columns": [
-        { "column": 3, "label": "Netzteil", "object": "arubaWiredPSUName" },
-        { "column": 5, "label": "Modell", "object": "arubaWiredPSUProductName" },
-        { "column": 6, "label": "Seriennummer", "object": "arubaWiredPSUSerialNumber" },
-        { "column": 11, "label": "Zustand", "object": "arubaWiredPSUStateEnum",
-          "states": { "1": "ok", "2": "fehlt", "3": "Eingang gestört", "4": "Ausgang gestört", "5": "PoE gestört", "6": "dauerhaft gestört", "7": "Alarm", "8": "unbekannt", "9": "nicht unterstützt", "10": "Warnung", "11": "startet", "12": "leer", "13": "Luftstrom gestört", "14": "Redundanz gestört", "15": "gemischte Eingänge", "16": "Überspannung", "17": "Unterspannung" },
+        { "column": 3, "label": "Power supply", "object": "arubaWiredPSUName" },
+        { "column": 5, "label": "Model", "object": "arubaWiredPSUProductName" },
+        { "column": 6, "label": "Serial number", "object": "arubaWiredPSUSerialNumber" },
+        { "column": 11, "label": "State", "object": "arubaWiredPSUStateEnum",
+          "states": { "1": "ok", "2": "missing", "3": "Input faulty", "4": "Output faulty", "5": "PoE faulty", "6": "permanently faulty", "7": "Alarm", "8": "unknown", "9": "not supported", "10": "Warning", "11": "starting", "12": "empty", "13": "Airflow faulty", "14": "Redundancy faulty", "15": "mixed inputs", "16": "Overvoltage", "17": "Undervoltage" },
           "problems": [ "2", "3", "4", "5", "6", "7", "10", "13", "14", "15", "16", "17" ] }
       ]
     },
     {
-      "title": "Temperatursensoren",
+      "title": "Temperature sensors",
       "entry": "1.3.6.1.4.1.47196.4.1.1.3.11.3.1.1",
       "object": "arubaWiredTempSensorEntry",
       "read": "walk",
       "anchor": "1.3.6.1.4.1.47196.4.1.1.3.15.1.1.1.0",
       "columns": [
         { "column": 5, "label": "Sensor", "object": "arubaWiredTempSensorName" },
-        { "column": 6, "label": "Zustand", "object": "arubaWiredTempSensorState" },
-        { "column": 7, "label": "Temperatur", "object": "arubaWiredTempSensorTemperature", "scale": 0.001, "unit": "°C" }
+        { "column": 6, "label": "State", "object": "arubaWiredTempSensorState" },
+        { "column": 7, "label": "Temperature", "object": "arubaWiredTempSensorTemperature", "scale": 0.001, "unit": "°C" }
       ]
     },
     {
-      "title": "Lüfter",
+      "title": "Fan",
       "entry": "1.3.6.1.4.1.47196.4.1.1.3.11.5.1.1",
       "object": "arubaWiredFanEntry",
       "read": "walk",
       "anchor": "1.3.6.1.4.1.47196.4.1.1.3.15.1.1.1.0",
       "columns": [
-        { "column": 4, "label": "Lüfter", "object": "arubaWiredFanName" },
-        { "column": 8, "label": "Drehzahl", "object": "arubaWiredFanRPM", "unit": "U/min" },
-        { "column": 10, "label": "Zustand", "object": "arubaWiredFanStateEnum",
-          "states": { "1": "unbekannt", "2": "leer", "3": "nicht initialisiert", "4": "ok", "5": "Fehler" }, "problems": [ "5" ] }
+        { "column": 4, "label": "Fan", "object": "arubaWiredFanName" },
+        { "column": 8, "label": "Fan speed", "object": "arubaWiredFanRPM", "unit": "rpm" },
+        { "column": 10, "label": "State", "object": "arubaWiredFanStateEnum",
+          "states": { "1": "unknown", "2": "empty", "3": "not initialized", "4": "ok", "5": "Error" }, "problems": [ "5" ] }
       ]
     },
     {
-      "title": "VSF-Mitglieder",
+      "title": "VSF members",
       "entry": "1.3.6.1.4.1.47196.4.1.1.3.15.1.2.1",
       "object": "arubaWiredVsfv2MemberEntry",
       "read": "sequence",
       "columns": [
-        { "column": 6, "label": "Modell", "object": "arubaWiredVsfv2MemberProductName" },
-        { "column": 7, "label": "Seriennummer", "object": "arubaWiredVsfv2MemberSerialNum" },
-        { "column": 2, "label": "Rolle", "object": "arubaWiredVsfv2MemberRole" },
-        { "column": 3, "label": "Zustand", "object": "arubaWiredVsfv2MemberStatus" },
-        { "column": 9, "label": "CPU-Last", "object": "arubaWiredVsfv2MemberCpuUtil", "unit": "%" },
-        { "column": 10, "label": "Speicherauslastung", "object": "arubaWiredVsfv2MemberMemoryUtil", "unit": "%" }
+        { "column": 6, "label": "Model", "object": "arubaWiredVsfv2MemberProductName" },
+        { "column": 7, "label": "Serial number", "object": "arubaWiredVsfv2MemberSerialNum" },
+        { "column": 2, "label": "Role", "object": "arubaWiredVsfv2MemberRole" },
+        { "column": 3, "label": "State", "object": "arubaWiredVsfv2MemberStatus" },
+        { "column": 9, "label": "CPU load", "object": "arubaWiredVsfv2MemberCpuUtil", "unit": "%" },
+        { "column": 10, "label": "Memory utilization", "object": "arubaWiredVsfv2MemberMemoryUtil", "unit": "%" }
       ]
     }
   ],
   "denied": [
-    { "oid": "1.3.6.1.4.1.47196.4.1.1.3.16", "object": "arubaWiredAAAMIB", "reason": "Kennwort" },
-    { "oid": "1.3.6.1.4.1.47196.4.1.1.3.17", "object": "arubaWiredPortAccessMIB", "reason": "Benutzer" },
-    { "oid": "1.3.6.1.4.1.47196.4.1.1.3.19", "object": "arubaWiredMacNotifyMIB", "reason": "Clients" },
-    { "oid": "1.3.6.1.4.1.47196.4.1.1.3.20", "object": "arubaWiredConfigMIB", "reason": "Konfiguration" },
-    { "oid": "1.3.6.1.4.1.47196.4.1.1.3.21", "object": "arubaWiredPortSecurityMIB", "reason": "Clients" },
-    { "oid": "1.3.6.1.4.1.47196.4.1.1.3.26", "object": "arubaWiredSwitchImage", "reason": "Steuerung" }
+    { "oid": "1.3.6.1.4.1.47196.4.1.1.3.16", "object": "arubaWiredAAAMIB", "reason": "password" },
+    { "oid": "1.3.6.1.4.1.47196.4.1.1.3.17", "object": "arubaWiredPortAccessMIB", "reason": "users" },
+    { "oid": "1.3.6.1.4.1.47196.4.1.1.3.19", "object": "arubaWiredMacNotifyMIB", "reason": "clients" },
+    { "oid": "1.3.6.1.4.1.47196.4.1.1.3.20", "object": "arubaWiredConfigMIB", "reason": "configuration" },
+    { "oid": "1.3.6.1.4.1.47196.4.1.1.3.21", "object": "arubaWiredPortSecurityMIB", "reason": "clients" },
+    { "oid": "1.3.6.1.4.1.47196.4.1.1.3.26", "object": "arubaWiredSwitchImage", "reason": "control" }
   ]
 }

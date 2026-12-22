@@ -10,17 +10,16 @@ using ItDoku.Core.Scope;
 namespace ItDoku.Transports.Probe;
 
 /// <summary>
-/// Schonende Erreichbarkeitsprüfung für die Discovery: Ping, TCP-Verbindungsaufbau ohne Daten,
-/// Banner lesen (z. B. SSH). Jede Adresse wird vorher gegen den Zielbereich geprüft.
-/// Port-Checks werden nicht einzeln auditiert (das wären Tausende Einträge); die Discovery
-/// protokolliert eine Zusammenfassung je Host.
+/// Gentle reachability check for discovery: ping, TCP connect without data, reading banners (e.g. SSH). Every address is
+/// checked against the target range first. Port checks are not audited individually (that would be thousands of entries);
+/// discovery logs one summary per host.
 /// </summary>
 public static class SafeProbe
 {
-    /// <summary>Antwort auf einen Ping: Laufzeit in ms, TTL (nur IPv4).</summary>
+    /// <summary>Answer to a ping: round-trip time in ms, TTL (IPv4 only).</summary>
     public sealed record PingResult(long RoundtripMs, int? Ttl);
 
-    /// <summary>Ping; null ohne Antwort. Antwortzeit 0 heißt unter 1 ms; TTL fehlt bei IPv6.</summary>
+    /// <summary>Ping; null without an answer. Response time 0 means under 1 ms; TTL is missing with IPv6.</summary>
     public static async Task<PingResult?> PingAsync(TransportSettings settings, IPAddress ip, TimeSpan timeout, CancellationToken ct)
     {
         EnsureInScope(settings, ip);
@@ -37,10 +36,10 @@ public static class SafeProbe
     }
 
     /// <summary>
-    /// Liest das TLS-Zertifikat eines Dienstes und bricht den Handshake danach ab: Außer ClientHello und dem Abbruch-Alarm
-    /// geht nichts über die Verbindung (keine Anwendungsdaten), das Zertifikat wird weder geprüft noch gespeichert (nur
-    /// Anzeige in der Gerätesuche). Ketten werden ohne Download und ohne Sperrprüfung gebaut, gegen eine leere eigene
-    /// Vertrauensbasis (das Ergebnis wird nicht gebraucht): So fragt Windows auch keine Liste der Stammzertifikate ab.
+    /// Reads the TLS certificate of a service and then aborts the handshake: apart from ClientHello and the abort alert nothing
+    /// goes over the connection (no application data), the certificate is neither validated nor stored (only shown in the
+    /// device discovery). Chains are built without download and without revocation check, against an own empty trust base (the
+    /// result is not needed): that way Windows also does not fetch a list of root certificates.
     /// </summary>
     public static async Task<TlsCertificateInfo?> ReadCertificateAsync(TransportSettings settings, IPAddress ip, int port, TimeSpan timeout, CancellationToken ct)
     {
@@ -71,15 +70,15 @@ public static class SafeProbe
                     }
                     catch (Exception)
                     {
-                        // Unlesbares Zertifikat eines Geräts: nur keine Anzeige, die Suche läuft weiter.
+                        // Unreadable certificate of a device: just nothing to show, discovery continues.
                     }
-                    return false; // Abbruch nach dem Lesen: keine fertige TLS-Sitzung
+                    return false; // Abort after reading: no finished TLS session
                 },
             }, cts.Token).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            // Abgebrochener Handshake (gewollt), kein TLS, keine Antwort oder ein Fehler des TLS-Stapels: nur keine Anzeige.
+            // Aborted handshake (intended), no TLS, no answer or an error of the TLS stack: just nothing to show.
         }
         return seen;
     }
@@ -101,7 +100,7 @@ public static class SafeProbe
         }
     }
 
-    /// <summary>Liest die erste Zeile, die ein Dienst von sich aus sendet (SSH: "SSH-2.0-OpenSSH_9.6 …").</summary>
+    /// <summary>Reads the first line a service sends on its own (SSH: "SSH-2.0-OpenSSH_9.6 …").</summary>
     public static async Task<string?> ReadBannerAsync(TransportSettings settings, IPAddress ip, int port, TimeSpan timeout, CancellationToken ct)
     {
         EnsureInScope(settings, ip);
@@ -131,13 +130,13 @@ public static class SafeProbe
 }
 
 /// <summary>
-/// DNS-Abfragen verraten interne Namen und Adressen an den DNS-Server. Zeigt der Jump-Host
-/// auf öffentliche DNS-Server (z. B. 8.8.8.8), würden Rückwärtsauflösungen interne IPs ins
-/// Internet tragen. Dann wird nicht aufgelöst.
+/// DNS queries reveal internal names and addresses to the DNS server. If the jump host points to public DNS servers (e.g.
+/// 8.8.8.8), reverse lookups would carry internal IPs to the internet. In that case nothing is resolved.
 /// </summary>
 public static class SafeDns
 {
-    /// <summary>DNS-Server des Rechners, die nicht im internen Netz liegen (siehe <see cref="DnsIsPrivate"/>); für Meldungen.</summary>
+    /// <summary>DNS servers of the computer that are not in the internal network (see <see cref="DnsIsPrivate"/>); for
+    /// messages.</summary>
     public static IReadOnlyList<IPAddress> PublicDnsServers()
     {
         try
@@ -156,13 +155,13 @@ public static class SafeDns
     }
 
     /// <summary>
-    /// Fragt ITDoku den Windows-Resolver? Nur, wenn jeder DNS-Server des Rechners im internen Netz liegt (RFC 1918, ULA): Ein
-    /// lokaler Weiterleiter (127.x, ::1, etwa ein VPN- oder Filter-Client), Link-Local oder CGNAT (100.64/10, z. B. Tailscale)
-    /// leitet meist ins Internet weiter. Nennt Windows die Netzwerkkarten nicht, wird ebenfalls nichts gefragt.
+    /// Does ITDoku ask the Windows resolver? Only if every DNS server of the computer is in the internal network (RFC 1918,
+    /// ULA): a local forwarder (127.x, ::1, such as a VPN or filter client), link-local or CGNAT (100.64/10, e.g. Tailscale)
+    /// usually forwards to the internet. If Windows does not list the network cards, nothing is asked either.
     /// </summary>
     public static bool DnsIsPrivate()
     {
-        // Je Abfrage gefragt, aber das Lesen aller Netzwerkkarten ist teuer (Suche: mehrere Abfragen je Adresse); kurz gemerkt.
+        // Asked per query, but reading all network cards is expensive (discovery: several queries per address); cached briefly.
         if (_privateCache is { } cached && Environment.TickCount64 - cached.At < CacheMs) return cached.Private;
         bool result;
         try
@@ -184,7 +183,7 @@ public static class SafeDns
     private sealed record PrivateCheck(long At, bool Private);
     private static volatile PrivateCheck? _privateCache;
 
-    /// <summary>Interne Adresse im engen Sinn: 10/8, 172.16/12, 192.168/16, fc00::/7.</summary>
+    /// <summary>Internal address in the narrow sense: 10/8, 172.16/12, 192.168/16, fc00::/7.</summary>
     public static bool IsInternalDnsServer(IPAddress ip)
     {
         var b = IpRange.Normalize(ip).GetAddressBytes();
@@ -194,8 +193,8 @@ public static class SafeDns
     }
 
     /// <summary>
-    /// Private DNS-Server der aktiven Netzwerkkarten, als Vorschlag für die DNS-Server des Kunden (liest nur die Einstellung).
-    /// Leer, wenn Windows die Netzwerkkarten nicht nennt: Es ist nur ein Vorschlag.
+    /// Private DNS servers of the active network cards, as a suggestion for the customer's DNS servers (only reads the
+    /// setting). Empty if Windows does not list the network cards: it is only a suggestion.
     /// </summary>
     public static IReadOnlyList<IPAddress> PrivateDnsServers()
     {
@@ -216,8 +215,8 @@ public static class SafeDns
     }
 
     /// <summary>
-    /// Rückwärtsauflösung über Windows mit Art des Ergebnisses (für die Gegenprüfung und den Befund „ohne PTR“). Bei öffentlichem
-    /// DNS wird nicht gefragt (<see cref="DnsOutcome.Refused"/>).
+    /// Reverse lookup through Windows with the kind of result (for the cross-check and the finding "without PTR"). With public
+    /// DNS nothing is asked (<see cref="DnsOutcome.Refused"/>).
     /// </summary>
     public static async Task<DnsAnswer> ReverseAsync(IPAddress ip, CancellationToken ct)
     {
@@ -225,7 +224,7 @@ public static class SafeDns
         try
         {
             var entry = await Dns.GetHostEntryAsync(ip.ToString(), ct).ConfigureAwait(false);
-            // Ungültige PTR-Namen (Leerzeichen, Doppelpunkt …) verwerfen: Sie würden später als Verbindungsname dienen.
+            // Discard invalid PTR names (spaces, colon …): they would later serve as connection names.
             return string.IsNullOrWhiteSpace(entry.HostName) || IPAddress.TryParse(entry.HostName, out _) || !ScopedResolver.IsPlainHostName(entry.HostName)
                 ? DnsAnswer.Of(DnsOutcome.NoData)
                 : new DnsAnswer(DnsOutcome.Answer, [entry.HostName.ToLowerInvariant()], []);
@@ -237,8 +236,8 @@ public static class SafeDns
     }
 
     /// <summary>
-    /// Vorwärtsauflösung über Windows: Unter diesen Adressen verbinden WinRM, DCOM und LDAP später. Bei öffentlichem DNS wird
-    /// nicht gefragt: Interne Namen gingen sonst ins Internet.
+    /// Forward lookup through Windows: WinRM, DCOM and LDAP later connect to these addresses. With public DNS nothing is asked:
+    /// otherwise internal names would go to the internet.
     /// </summary>
     public static async Task<DnsAnswer> ForwardAsync(string name, CancellationToken ct)
     {
@@ -256,7 +255,7 @@ public static class SafeDns
         }
     }
 
-    /// <summary>„Host nicht gefunden“ und „keine Daten“ sind verbindliche Antworten; alles andere heißt „nicht beantwortet“.</summary>
+    /// <summary>"Host not found" and "no data" are authoritative answers; everything else means "not answered".</summary>
     private static DnsOutcome Outcome(SocketException ex) => ex.SocketErrorCode switch
     {
         SocketError.HostNotFound => DnsOutcome.NameError,
@@ -265,12 +264,12 @@ public static class SafeDns
     };
 }
 
-/// <summary>Angezeigte Angaben eines TLS-Zertifikats (gekürzt, ohne Steuerzeichen: Text vom Gerät).</summary>
+/// <summary>Displayed details of a TLS certificate (shortened, without control characters: text from the device).</summary>
 public sealed record TlsCertificateInfo(string? Subject, string? Issuer, DateTime NotAfter)
 {
     internal static TlsCertificateInfo From(X509Certificate cert)
     {
-        // Das Zertifikat gehört dem SslStream: nur eine eigene Kopie freigeben.
+        // The certificate belongs to the SslStream: release only an own copy.
         if (cert is X509Certificate2 own) return From(own);
         using var copy = new X509Certificate2(cert);
         return From(copy);

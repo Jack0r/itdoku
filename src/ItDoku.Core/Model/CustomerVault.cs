@@ -7,11 +7,11 @@ using System.Text.Json;
 
 namespace ItDoku.Core.Model;
 
-/// <summary>Zugangsprofil aus dem Tresor: Vorlage samt Geheimnissen (nur im Arbeitsspeicher, als SecureString).</summary>
+/// <summary>Credential profile from the vault: template including secrets (in memory only, as SecureString).</summary>
 public sealed class VaultEntry(SavedCredential credential, SecureString? secret, SecureString? privacy = null, SecureString? enable = null) : IDisposable
 {
     public SavedCredential Credential { get; } = credential;
-    /// <summary>Kennwort, Community, Token-Secret, API-Schlüssel, SNMPv3-Auth- bzw. SSH-Passphrase.</summary>
+    /// <summary>Password, community, token secret, API key, SNMPv3 auth or SSH passphrase.</summary>
     public SecureString? Secret { get; } = secret;
     public SecureString? Privacy { get; } = privacy;
     public SecureString? Enable { get; } = enable;
@@ -24,13 +24,13 @@ public sealed class VaultEntry(SavedCredential credential, SecureString? secret,
     }
 }
 
-/// <summary>Hauptkennwort falsch oder Datei verändert: AES-GCM kann beides nicht unterscheiden.</summary>
+/// <summary>Wrong master password or modified file: AES-GCM cannot distinguish the two.</summary>
 public sealed class VaultUnlockException(string message, Exception? inner = null) : IOException(message, inner);
 
 /// <summary>
-/// Geöffneter Tresor: hält den abgeleiteten Schlüssel (nie das Hauptkennwort) in einem fixierten Puffer, der beim Schließen
-/// überschrieben wird. Schließen wartet, bis ein laufendes Speichern fertig ist: Sonst würde mitten darin mit einem genullten
-/// Schlüssel verschlüsselt und der Tresor wäre verloren.
+/// Opened vault: holds the derived key (never the master password) in a pinned buffer that is overwritten on close. Closing
+/// waits until a running save has finished: otherwise it would encrypt with a zeroed key halfway through and the vault would be
+/// lost.
 /// </summary>
 public sealed class VaultSession : IDisposable
 {
@@ -50,12 +50,12 @@ public sealed class VaultSession : IDisposable
     public string Customer { get; }
     public bool IsClosed { get; private set; }
 
-    /// <summary>Wer <see cref="Key"/> benutzt, hält diese Sperre; <see cref="Dispose"/> nimmt sie auch.</summary>
+    /// <summary>Whoever uses <see cref="Key"/> holds this lock; <see cref="Dispose"/> takes it too.</summary>
     internal Lock Sync { get; } = new();
 
     internal ReadOnlySpan<byte> Salt => _salt;
 
-    internal ReadOnlySpan<byte> Key => IsClosed ? throw new ObjectDisposedException(nameof(VaultSession), "Der Tresor ist geschlossen.") : _key;
+    internal ReadOnlySpan<byte> Key => IsClosed ? throw new ObjectDisposedException(nameof(VaultSession), Tr("The vault is closed.")) : _key;
 
     public void Dispose()
     {
@@ -68,42 +68,43 @@ public sealed class VaultSession : IDisposable
 }
 
 /// <summary>
-/// Optionaler Tresor je Kunde (kunde-tresor.json neben kunde.json): Zugangsprofile samt Geheimnissen, verschlüsselt mit einem
-/// eigenen Hauptkennwort. PBKDF2-HMAC-SHA256 mit festen 600.000 Durchläufen und eigenem Salt, AES-256-GCM mit neuem Nonce je
-/// Speichern; Aufbau, Verfahren, Salt und Kunde sind als zusätzliche Daten mitgeprüft (eine veränderte Kopfzeile oder ein
-/// fremder Tresor fällt auf). Bewusst nicht DPAPI: Der Tresor muss mit dem Stick auf jedem Rechner gehen. Krypto-Parameter
-/// sind absichtlich keine Einstellung. Vergessenes Hauptkennwort: Tresor verloren, es gibt keine Hintertür.
+/// Optional vault per customer (customer-vault.json next to customer.json): credential profiles including secrets, encrypted
+/// with a separate master password. PBKDF2-HMAC-SHA256 with a fixed 600,000 iterations and its own salt, AES-256-GCM with a new
+/// nonce on every save; layout, algorithm, salt and customer are authenticated as additional data (a modified header or a
+/// foreign vault is noticed). Deliberately not DPAPI: the vault must work with the USB stick on any computer. Crypto parameters
+/// are intentionally not a setting. Forgotten master password: vault lost, there is no back door.
 /// </summary>
 public static class CustomerVaults
 {
-    public const string FileName = "kunde-tresor.json";
+    public const string FileName = "customer-vault.json";
     public const int CurrentVersion = 1;
-    /// <summary>OWASP-Empfehlung für PBKDF2-HMAC-SHA256 (Stand 2023); eine Datei mit anderer Zahl wird nicht geöffnet.</summary>
+    /// <summary>OWASP recommendation for PBKDF2-HMAC-SHA256 (as of 2023); a file with a different count is not opened.</summary>
     public const int Iterations = 600_000;
-    /// <summary>Gegen Durchprobieren, falls der Stick verloren geht.</summary>
+    /// <summary>Against brute-force guessing in case the USB stick is lost.</summary>
     public const int MinPasswordLength = 12;
 
-    private const string Format = "itdoku-tresor";
+    private const string Format = "itdoku-vault";
     private const string Kdf = "PBKDF2-SHA256";
     private const int SaltBytes = 16, KeyBytes = 32, NonceBytes = 12, TagBytes = 16;
-    /// <summary>Ein Tresor mit ein paar Dutzend Profilen hat wenige KB; größere Dateien werden gar nicht erst gelesen.</summary>
+    /// <summary>A vault with a few dozen profiles is a few KB; larger files are not even read.</summary>
     internal const int MaxFileBytes = 1 << 20;
 
-    /// <summary>Im eigenen Prozess; gegen ein zweites ITDoku auf demselben Stick hilft die Sperrdatei (<see cref="FileGuard"/>).</summary>
+    /// <summary>Within the own process; the lock file (<see cref="FileGuard"/>) helps against a second ITDoku on the same USB
+    /// stick.</summary>
     private static readonly Lock WriteLock = new();
     private static readonly JsonSerializerOptions FileJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
 
     public static string PathIn(string customerDirectory) => Path.Combine(customerDirectory, FileName);
 
-    /// <summary>Fehlertext für ein neues Hauptkennwort oder null.</summary>
+    /// <summary>Error text for a new master password, or null.</summary>
     public static string? PasswordProblem(SecureString password, SecureString repeat)
     {
-        if (password.Length < MinPasswordLength) return $"Das Hauptkennwort braucht mindestens {MinPasswordLength} Zeichen.";
+        if (password.Length < MinPasswordLength) return Tr($"The master password needs at least {MinPasswordLength} characters.");
         var a = Reveal(password);
         var b = Reveal(repeat);
         try
         {
-            return a.AsSpan().SequenceEqual(b) ? null : "Die beiden Eingaben des Hauptkennworts stimmen nicht überein.";
+            return a.AsSpan().SequenceEqual(b) ? null : Tr("The two master password entries do not match.");
         }
         finally
         {
@@ -114,7 +115,8 @@ public static class CustomerVaults
 
     private static void RequireLength(SecureString password)
     {
-        if (password.Length < MinPasswordLength) throw new ArgumentException($"Hauptkennwort kürzer als {MinPasswordLength} Zeichen.", nameof(password));
+        if (password.Length < MinPasswordLength) throw new ArgumentException(Tr($"Master password shorter than {MinPasswordLength} "
+                                                                         + $"characters."), nameof(password));
     }
 
     public static bool Exists(string outputRoot, string customer)
@@ -123,21 +125,22 @@ public static class CustomerVaults
         return LocalPaths.IsLink(path) || File.Exists(path);
     }
 
-    /// <summary>Legt einen leeren Tresor an. Einen vorhandenen ersetzt nur <see cref="Delete"/> (ausdrücklich), nie ein Tippfehler.</summary>
+    /// <summary>Creates an empty vault. An existing one is only replaced by <see cref="Delete"/> (explicitly), never by a
+    /// typo.</summary>
     public static VaultSession Create(string outputRoot, string customer, SecureString password)
     {
         RequireLength(password);
         var path = FilePath(outputRoot, customer);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        // Die teure Ableitung vor den Sperren: Sonst wartet ein Schließen auf dem UI-Thread die ganze Zeit mit.
+        // The expensive derivation before the locks: otherwise a close on the UI thread waits the whole time too.
         var session = NewSession(outputRoot, customer, RandomNumberGenerator.GetBytes(SaltBytes), password);
         try
         {
             lock (WriteLock)
             {
                 using var guard = FileGuard(path);
-                if (LocalPaths.IsLink(path) || File.Exists(path)) throw new IOException($"Für diesen Kunden gibt es schon einen Tresor ({path}).");
-                // overwrite: false – auch ein Tresor, den ein anderes Programm eben erst angelegt hat, wird nicht ersetzt.
+                if (LocalPaths.IsLink(path) || File.Exists(path)) throw new IOException(Tr($"A vault already exists for this customer ({path})."));
+                // overwrite: false – a vault that another program has only just created is not replaced either.
                 lock (session.Sync) Write(path, session, customer.Trim(), [], overwrite: false);
                 return session;
             }
@@ -149,11 +152,11 @@ public static class CustomerVaults
         }
     }
 
-    /// <summary>Öffnet den Tresor; die Einträge gibt der Aufrufer frei. Falsches Kennwort: <see cref="VaultUnlockException"/>.</summary>
+    /// <summary>Opens the vault; the caller releases the entries. Wrong password: <see cref="VaultUnlockException"/>.</summary>
     public static (VaultSession Session, List<VaultEntry> Entries) Open(string outputRoot, string customer, SecureString password)
     {
         var path = FilePath(outputRoot, customer);
-        var file = ReadFile(path, customer) ?? throw new IOException($"Für diesen Kunden gibt es keinen Tresor ({path}).");
+        var file = ReadFile(path, customer) ?? throw new IOException(Tr($"There is no vault for this customer ({path})."));
         var session = NewSession(outputRoot, customer, Convert.FromBase64String(file.Salt), password);
         try
         {
@@ -167,9 +170,9 @@ public static class CustomerVaults
     }
 
     /// <summary>
-    /// Liest den Tresor frisch, nimmt <paramref name="remove"/> und alle gleichnamigen Einträge von <paramref name="upserts"/>
-    /// heraus, fügt <paramref name="upserts"/> hinzu und schreibt neu verschlüsselt. Alle übrigen Einträge bleiben. Ein Tresor,
-    /// der inzwischen gelöscht, verändert oder mit anderem Hauptkennwort neu verschlüsselt wurde, wird nicht überschrieben.
+    /// Reads the vault fresh, takes out <paramref name="remove"/> and all entries with the same names as <paramref
+    /// name="upserts"/>, adds <paramref name="upserts"/> and writes it re-encrypted. All other entries remain. A vault that has
+    /// since been deleted, modified or re-encrypted with a different master password is not overwritten.
     /// </summary>
     public static void Save(VaultSession session, IReadOnlyList<VaultEntry> upserts, IReadOnlyCollection<string> remove)
     {
@@ -193,11 +196,11 @@ public static class CustomerVaults
         }
     }
 
-    /// <summary>Verschlüsselt den Inhalt mit neuem Hauptkennwort und neuem Salt; die alte Sitzung gibt der Aufrufer frei.</summary>
+    /// <summary>Encrypts the content with a new master password and a new salt; the caller releases the old session.</summary>
     public static VaultSession ChangePassword(VaultSession session, SecureString newPassword)
     {
         RequireLength(newPassword);
-        // Die teure Ableitung vor den Sperren (siehe Create).
+        // The expensive derivation before the locks (see Create).
         var next = NewSession(session.OutputRoot, session.Customer, RandomNumberGenerator.GetBytes(SaltBytes), newPassword);
         try
         {
@@ -227,8 +230,8 @@ public static class CustomerVaults
     }
 
     /// <summary>
-    /// Löscht den Tresor (nur auf ausdrücklichen Wunsch des Technikers) samt liegengebliebener Zwischendateien. Der Tresor eines
-    /// anderen Kunden mit gleichem Ordnernamen wird nicht gelöscht; ein beschädigter schon.
+    /// Deletes the vault (only at the technician's explicit request) including leftover temporary files. The vault of a
+    /// different customer with the same folder name is not deleted; a damaged one is.
     /// </summary>
     public static void Delete(string outputRoot, string customer)
     {
@@ -246,9 +249,9 @@ public static class CustomerVaults
             }
             catch (IOException) when (!LocalPaths.IsLink(path))
             {
-                // Unlesbar oder beschädigt: Löschen bleibt möglich (sonst bliebe nur der Explorer).
+                // Unreadable or damaged: deleting remains possible (otherwise only Explorer would be left).
             }
-            if (LocalPaths.IsLink(path)) throw new IOException($"{path} ist eine Verknüpfung: nicht gelöscht.");
+            if (LocalPaths.IsLink(path)) throw new IOException(Tr($"{path} is a link: not deleted."));
             if (File.Exists(path)) File.Delete(path);
             var dir = Path.GetDirectoryName(path)!;
             foreach (var temp in new DirectoryInfo(dir).EnumerateFiles(FileName + ".*.tmp", new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint }))
@@ -256,50 +259,50 @@ public static class CustomerVaults
         }
     }
 
-    // ---------- Datei ----------
+    // ---------- File ----------
 
-    /// <summary>Kopf im Klartext; Data ist der verschlüsselte Inhalt.</summary>
+    /// <summary>Header in plain text; Data is the encrypted content.</summary>
     private sealed record VaultFile(string Format, int Version, string Customer, string Kdf, int Iterations, string Salt, string Nonce, string Tag, string Data);
 
-    /// <summary>Tresor eines anderen Kunden (gleicher Ordnername): weder öffnen noch überschreiben noch löschen.</summary>
+    /// <summary>Vault of a different customer (same folder name): neither open nor overwrite nor delete.</summary>
     private sealed class ForeignVaultException(string message) : IOException(message);
 
     private static string FilePath(string outputRoot, string customer)
     {
         var dir = RunStore.CustomerDirectory(outputRoot, customer);
-        // Wie bei kunde.json: Schon das Prüfen eines Pfads auf einer Freigabe oder hinter einer Verknüpfung wäre eine Anmeldung dort.
-        if (!LocalPaths.IsLocal(dir)) throw new IOException($"{dir} ist kein lokaler Ordner (Netzwerk oder Verknüpfung): Tresor nicht verwendet.");
+        // As with customer.json: merely checking a path on a share or behind a link would be a logon there.
+        if (!LocalPaths.IsLocal(dir)) throw new IOException(Tr($"{dir} is not a local folder (network or link): vault not used."));
         return PathIn(dir);
     }
 
     /// <summary>
-    /// Sperrdatei neben dem Tresor, solange geschrieben wird: Zwei ITDoku auf demselben Stick überschreiben sich sonst gegenseitig
-    /// (z. B. ein Kennwortwechsel, den das andere mit dem alten Schlüssel zurücknimmt). Sie verschwindet beim Schließen.
+    /// Lock file next to the vault while writing: otherwise two ITDoku instances on the same USB stick overwrite each other
+    /// (e.g. a password change that the other one reverts with the old key). It disappears on close.
     /// </summary>
     private const int SharingViolation = 32, LockViolation = 33;
 
     private static FileStream FileGuard(string path)
     {
-        var lockPath = path + ".sperre";
-        if (LocalPaths.IsLink(lockPath)) throw new IOException($"{lockPath} ist eine Verknüpfung: Tresor nicht verwendet.");
+        var lockPath = $"{path}.lock";
+        if (LocalPaths.IsLink(lockPath)) throw new IOException(Tr($"{lockPath} is a link: vault not used."));
         try
         {
             return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
         }
         catch (IOException ex) when ((ex.HResult & 0xFFFF) is SharingViolation or LockViolation)
         {
-            throw new IOException("Der Tresor wird gerade von einem anderen ITDoku geschrieben; bitte gleich noch einmal versuchen.", ex);
+            throw new IOException(Tr("The vault is currently being written by another ITDoku; try again in a moment."), ex);
         }
         catch (UnauthorizedAccessException ex)
         {
-            // z. B. schreibgeschützter Stick oder eine Sperrdatei, deren Löschen noch aussteht
-            throw new IOException($"{lockPath}: kein Zugriff ({ex.Message}).", ex);
+            // e.g. a write-protected USB stick or a lock file whose deletion is still pending
+            throw new IOException(Tr($"{lockPath}: no access ({ex.Message})."), ex);
         }
     }
 
     private static VaultFile? ReadFile(string path, string customer)
     {
-        if (LocalPaths.IsLink(path)) throw new IOException($"{path} ist eine Verknüpfung: nicht gelesen.");
+        if (LocalPaths.IsLink(path)) throw new IOException(Tr($"{path} is a link: not read."));
         if (!File.Exists(path)) return null;
         VaultFile? file;
         try
@@ -308,34 +311,35 @@ public static class CustomerVaults
         }
         catch (JsonException ex)
         {
-            throw new IOException($"{path} ist nicht lesbar ({ex.Message}). Die Datei bleibt unverändert.", ex);
+            throw new IOException(Tr($"{path} is not readable ({ex.Message}). The file remains unchanged."), ex);
         }
         catch (UnauthorizedAccessException ex)
         {
-            throw new IOException($"{path}: kein Zugriff ({ex.Message}).", ex);
+            throw new IOException(Tr($"{path}: no access ({ex.Message})."), ex);
         }
-        if (file is null || file.Format != Format) throw new IOException($"{path} ist kein ITDoku-Tresor.");
+        if (file is null || file.Format != Format) throw new IOException(Tr($"{path} is not an ITDoku vault."));
         if (file.Customer is null || !string.Equals(file.Customer.Trim(), customer.Trim(), StringComparison.OrdinalIgnoreCase))
-            throw new ForeignVaultException($"{path} gehört zum Kunden „{file.Customer}“ (gleicher Ordnername): nicht verwendet.");
-        if (file.Version > CurrentVersion) throw new IOException($"{path} stammt von einer neueren ITDoku-Version (Aufbau {file.Version}): nicht verwendet.");
-        // Andere Verfahren oder Durchlaufzahlen gibt es in diesem Aufbau nicht: Eine kleinere Zahl wäre eine Herabstufung,
-        // eine riesige ließe ITDoku beim Öffnen hängen.
+            throw new ForeignVaultException(Tr($"{path} belongs to the customer \"{file.Customer}\" (same folder name): not used."));
+        if (file.Version > CurrentVersion) throw new IOException(Tr($"{path} comes from a newer ITDoku version (schema {file.Version}): "
+                                                                    + $"not used."));
+        // There are no other algorithms or iteration counts in this layout: a smaller number would be a downgrade, a huge one
+        // would make ITDoku hang when opening.
         if (file.Version != CurrentVersion || file.Kdf != Kdf || file.Iterations != Iterations)
-            throw new IOException($"{path} hat ein unbekanntes Verfahren: nicht verwendet.");
+            throw new IOException(Tr($"{path} uses an unknown method: not used."));
         try
         {
             if (Convert.FromBase64String(file.Salt).Length != SaltBytes || Convert.FromBase64String(file.Nonce).Length != NonceBytes
                 || Convert.FromBase64String(file.Tag).Length != TagBytes || file.Data is null)
-                throw new IOException($"{path} ist beschädigt.");
+                throw new IOException(Tr($"{path} is damaged."));
         }
         catch (Exception ex) when (ex is FormatException or ArgumentNullException)
         {
-            throw new IOException($"{path} ist beschädigt.", ex);
+            throw new IOException(Tr($"{path} is damaged."), ex);
         }
         return file;
     }
 
-    /// <summary>Höchstens <see cref="MaxFileBytes"/> lesen, auch wenn die Datei zwischen Prüfen und Lesen wächst.</summary>
+    /// <summary>Read at most <see cref="MaxFileBytes"/>, even if the file grows between checking and reading.</summary>
     private static byte[] ReadLimited(string path)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -343,11 +347,11 @@ public static class CustomerVaults
         var total = 0;
         int read;
         while (total < buffer.Length && (read = stream.Read(buffer, total, buffer.Length - total)) > 0) total += read;
-        if (total > MaxFileBytes) throw new IOException($"{path} ist zu groß für einen Tresor: nicht gelesen.");
+        if (total > MaxFileBytes) throw new IOException(Tr($"{path} is too large for a vault: not read."));
         return buffer[..total];
     }
 
-    /// <summary>Unter <see cref="WriteLock"/> und der Sperre der Sitzung; die Sperrdatei gibt der Aufrufer frei.</summary>
+    /// <summary>Under <see cref="WriteLock"/> and the session lock; the caller releases the lock file.</summary>
     private static (string Path, FileStream Guard, VaultFile File, List<VaultEntry> Entries) ReadForWrite(VaultSession session)
     {
         var path = FilePath(session.OutputRoot, session.Customer);
@@ -355,17 +359,19 @@ public static class CustomerVaults
         try
         {
             var file = ReadFile(path, session.Customer)
-                       ?? throw new IOException("Der Tresor wurde inzwischen gelöscht: nichts gespeichert. Bei Bedarf neu anlegen.");
+                       ?? throw new IOException(Tr("The vault has been deleted in the meantime: nothing saved. Create it again if "
+                                                   + "needed."));
             if (!Convert.FromBase64String(file.Salt).AsSpan().SequenceEqual(session.Salt))
-                throw new IOException("Der Tresor wurde inzwischen mit einem anderen Hauptkennwort gespeichert: nichts gespeichert. Bitte neu öffnen.");
+                throw new IOException(Tr("The vault has been saved with a different master password in the meantime: nothing saved. "
+                                         + "Open it again."));
             try
             {
                 return (path, guard, file, Decrypt(file, session.Key));
             }
             catch (VaultUnlockException ex)
             {
-                // Das Hauptkennwort stimmt (gleiches Salt, offene Sitzung): Die Datei wurde verändert.
-                throw new IOException("Der Tresor wurde verändert oder ist beschädigt: nichts gespeichert.", ex);
+                // The master password is correct (same salt, open session): the file was modified.
+                throw new IOException(Tr("The vault has been modified or is damaged: nothing saved."), ex);
             }
         }
         catch
@@ -375,7 +381,7 @@ public static class CustomerVaults
         }
     }
 
-    /// <summary>Unter der Sperre der Sitzung (der Schlüssel darf währenddessen nicht überschrieben werden).</summary>
+    /// <summary>Under the session lock (the key must not be overwritten meanwhile).</summary>
     private static void Write(string path, VaultSession session, string customer, IReadOnlyList<VaultEntry> entries, bool overwrite = true)
     {
         using var plain = new ZeroingBufferWriter();
@@ -399,7 +405,7 @@ public static class CustomerVaults
         }
         catch (FormatException ex)
         {
-            throw new IOException("Der Tresor ist beschädigt.", ex);
+            throw new IOException(Tr("The vault is damaged."), ex);
         }
         var plain = GC.AllocateArray<byte>(cipher.Length, pinned: true);
         try
@@ -412,7 +418,7 @@ public static class CustomerVaults
                 }
                 catch (CryptographicException ex)
                 {
-                    throw new VaultUnlockException("Hauptkennwort falsch oder Tresor beschädigt.", ex);
+                    throw new VaultUnlockException(Tr("Wrong master password or damaged vault."), ex);
                 }
             }
             return ReadEntries(plain);
@@ -423,7 +429,7 @@ public static class CustomerVaults
         }
     }
 
-    /// <summary>Alles aus dem Kopf außer Nonce und Tag (die prüft GCM ohnehin) ist mitgeschützt.</summary>
+    /// <summary>Everything from the header except nonce and tag (GCM checks those anyway) is protected as well.</summary>
     private static byte[] Aad(VaultFile file) =>
         JsonSerializer.SerializeToUtf8Bytes(new object[] { file.Format, file.Version, file.Customer, file.Kdf, file.Iterations, file.Salt });
 
@@ -443,7 +449,7 @@ public static class CustomerVaults
         }
     }
 
-    // ---------- Inhalt (nur im Speicher entschlüsselt) ----------
+    // ---------- Content (decrypted in memory only) ----------
 
     private static void WriteEntries(IBufferWriter<byte> output, IReadOnlyList<VaultEntry> entries)
     {
@@ -477,8 +483,8 @@ public static class CustomerVaults
     }
 
     /// <summary>
-    /// Geheimnis als Hex seiner UTF-8-Bytes: braucht nie JSON-Escaping, das sonst Klartext in ungelöschten Zwischenpuffern von
-    /// System.Text.Json hinterließe (Sonderzeichen, Umlaute). Alle eigenen Puffer sind fixiert und werden überschrieben.
+    /// Secret as hex of its UTF-8 bytes: never needs JSON escaping, which would otherwise leave plain text in uncleared
+    /// intermediate buffers of System.Text.Json (special characters, umlauts). All own buffers are pinned and are overwritten.
     /// </summary>
     private static void WriteSecret(Utf8JsonWriter w, string name, SecureString? secret)
     {
@@ -511,7 +517,7 @@ public static class CustomerVaults
     {
         >= (byte)'0' and <= (byte)'9' => c - '0',
         >= (byte)'a' and <= (byte)'f' => c - 'a' + 10,
-        _ => throw new JsonException("Geheimnis ist kein Hex."),
+        _ => throw new JsonException(Tr("Secret is not hex.")),
     };
 
     private static List<VaultEntry> ReadEntries(ReadOnlySpan<byte> plain)
@@ -532,7 +538,7 @@ public static class CustomerVaults
                 Expect(ref r, JsonTokenType.StartArray);
                 while (r.Read() && r.TokenType != JsonTokenType.EndArray)
                 {
-                    if (r.TokenType != JsonTokenType.StartObject) throw new JsonException("Eintrag erwartet.");
+                    if (r.TokenType != JsonTokenType.StartObject) throw new JsonException(Tr("Entry expected."));
                     entries.Add(ReadEntry(ref r));
                 }
             }
@@ -541,14 +547,14 @@ public static class CustomerVaults
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException)
         {
             foreach (var e in entries) e.Dispose();
-            throw new IOException("Der Inhalt des Tresors ist nicht lesbar.", ex);
+            throw new IOException(Tr("The content of the vault is not readable."), ex);
         }
     }
 
     /// <summary>
-    /// Ein Eintrag. Was diese Version nicht vollständig versteht (kein Name, unbekannte Art, unbekannter Zweck oder unbekanntes
-    /// Verfahren), macht den ganzen Tresor unlesbar: Übergehen hieße, ihn beim nächsten Speichern still zu verlieren, und ein
-    /// Ersatzwert (z. B. Zweck „Alle“) gäbe ein Geheimnis an mehr Geräte als gedacht.
+    /// One entry. Anything this version does not fully understand (no name, unknown kind, unknown purpose or unknown algorithm)
+    /// makes the whole vault unreadable: skipping it would mean silently losing it on the next save, and a fallback value (e.g.
+    /// purpose "All") would hand a secret to more devices than intended.
     /// </summary>
     private static VaultEntry ReadEntry(ref Utf8JsonReader r)
     {
@@ -584,7 +590,7 @@ public static class CustomerVaults
                         restrictTo = null;
                         break;
                     case "restrictTo":
-                        if (r.TokenType != JsonTokenType.StartArray) throw new JsonException("restrictTo ist keine Liste.");
+                        if (r.TokenType != JsonTokenType.StartArray) throw new JsonException(Tr("restrictTo is not a list."));
                         restrictTo = [];
                         while (Next(ref r, JsonTokenType.EndArray, JsonTokenType.String)) restrictTo.Add(r.GetString()!);
                         break;
@@ -595,7 +601,7 @@ public static class CustomerVaults
                 }
             }
             if (string.IsNullOrWhiteSpace(name) || kind is null || purpose is null || auth is null || priv is null)
-                throw new JsonException("Eintrag unvollständig oder von einer neueren ITDoku-Version.");
+                throw new JsonException(Tr("Entry incomplete or from a newer ITDoku version."));
         }
         catch
         {
@@ -608,21 +614,23 @@ public static class CustomerVaults
     private static T ReadEnum<T>(ref Utf8JsonReader r) where T : struct, Enum =>
         r.TokenType == JsonTokenType.String && Enum.TryParse<T>(r.GetString(), out var v) && Enum.IsDefined(v) && !char.IsAsciiDigit(r.GetString()![0])
             ? v
-            : throw new JsonException($"Unbekannter Wert für {typeof(T).Name}.");
+            : throw new JsonException(Tr($"Unknown value for {typeof(T).Name}."));
 
-    /// <summary>Liest das nächste Token: true bei <paramref name="item"/>, false beim erwarteten Ende, sonst JsonException (kein stilles Teilergebnis).</summary>
+    /// <summary>Reads the next token: true for <paramref name="item"/>, false for the expected end, otherwise JsonException (no
+    /// silent partial result).</summary>
     private static bool Next(ref Utf8JsonReader r, JsonTokenType end, JsonTokenType item = JsonTokenType.PropertyName)
     {
-        if (!r.Read()) throw new JsonException("Unerwartetes Ende.");
+        if (!r.Read()) throw new JsonException(Tr("Unexpected end."));
         if (r.TokenType == end) return false;
-        return r.TokenType == item ? true : throw new JsonException($"{item} erwartet, {r.TokenType} gefunden.");
+        return r.TokenType == item ? true : throw new JsonException(Tr($"{item} expected, {r.TokenType} found."));
     }
 
-    /// <summary>Hex → UTF-8 → Zeichen, alles in fixierten Puffern, die danach überschrieben werden; kein Zwischen-String.</summary>
+    /// <summary>Hex → UTF-8 → characters, all in pinned buffers that are overwritten afterwards; no intermediate
+    /// string.</summary>
     private static SecureString ReadSecret(ref Utf8JsonReader r)
     {
         if (r.TokenType != JsonTokenType.String || r.ValueIsEscaped || r.HasValueSequence || r.ValueSpan.Length % 2 != 0)
-            throw new JsonException("Geheimnis ist kein Hex.");
+            throw new JsonException(Tr("Secret is not hex."));
         var hex = r.ValueSpan;
         var bytes = GC.AllocateArray<byte>(hex.Length / 2, pinned: true);
         var chars = GC.AllocateArray<char>(Encoding.UTF8.GetMaxCharCount(bytes.Length), pinned: true);
@@ -644,10 +652,10 @@ public static class CustomerVaults
 
     private static void Expect(ref Utf8JsonReader r, JsonTokenType type)
     {
-        if (!r.Read() || r.TokenType != type) throw new JsonException($"{type} erwartet.");
+        if (!r.Read() || r.TokenType != type) throw new JsonException(Tr($"{type} expected."));
     }
 
-    /// <summary>Klartext eines SecureString in einem fixierten Puffer; der Aufrufer überschreibt ihn mit <see cref="Clear"/>.</summary>
+    /// <summary>Plain text of a SecureString in a pinned buffer; the caller overwrites it with <see cref="Clear"/>.</summary>
     private static char[] Reveal(SecureString secret)
     {
         var chars = GC.AllocateArray<char>(secret.Length, pinned: true);
@@ -665,7 +673,8 @@ public static class CustomerVaults
 
     private static void Clear(char[] chars) => CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(chars.AsSpan()));
 
-    /// <summary>Puffer für den Klartext: Beim Vergrößern und am Ende wird überschrieben, damit keine Kopie im Speicher bleibt.</summary>
+    /// <summary>Buffer for the plain text: it is overwritten when growing and at the end, so that no copy remains in
+    /// memory.</summary>
     private sealed class ZeroingBufferWriter : IBufferWriter<byte>, IDisposable
     {
         private byte[] _buffer = GC.AllocateArray<byte>(1024, pinned: true);

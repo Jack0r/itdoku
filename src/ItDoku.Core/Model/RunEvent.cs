@@ -3,8 +3,8 @@ namespace ItDoku.Core.Model;
 public enum RunEventLevel { Info, Step, Success, Warning, Error }
 
 /// <summary>
-/// Fortschrittsmeldung für Oberfläche, Konsole und run.log,
-/// z. B. "[12/48] srv-dc01 · windows · Dienste lesen".
+/// Progress message for UI, console and run.log,
+/// e.g. "[12/48] srv-dc01 · windows · Reading services".
 /// </summary>
 public sealed record RunEvent(
     DateTimeOffset Time,

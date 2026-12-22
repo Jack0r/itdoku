@@ -1,76 +1,76 @@
 {
-  // Dell PowerConnect und Dell Networking N-Serie (674.10895). Modell und Version aus Dell-Vendor-MIB, Seriennummer
-  // und Service-Tag je Stack-Einheit (Index = ENTITY-Chassis-Index). Lüfter/Netzteile: RADLAN-Geräte über envMon,
-  // N-Serie über die Dell-FASTPATH-Boxservices (Fassung mit einfachem Index). Temperatur der N-Serie nicht gelesen:
-  // Spalte 4 (Dell-MIB) und 5 (LibreNMS, neuere Firmware) widersprechen sich.
-  // Gesperrt (vorsorglich, Analogie zu Netgear-FASTPATH, Dell-Fassung nicht gelesen): Konfigurationsgruppe 6132.1.1.1.2.
+  // Dell PowerConnect and Dell Networking N series (674.10895). Model and version from Dell-Vendor-MIB, serial number
+  // and service tag per stack unit (index = ENTITY chassis index). Fans/power supplies: RADLAN devices via envMon,
+  // N series via the Dell FASTPATH box services (version with a simple index). Temperature of the N series not read:
+  // column 4 (Dell MIB) and 5 (LibreNMS, newer firmware) contradict each other.
+  // Blocked (as a precaution, by analogy with Netgear FASTPATH, Dell version not read): configuration group 6132.1.1.1.2.
   "vendor": "Dell",
-  "family": "PowerConnect / N-Serie",
+  "family": "PowerConnect / N series",
   "mib": "Dell-Vendor-MIB, FASTPATH-BOXSERVICES-PRIVATE-MIB",
   "source": "https://github.com/librenms/librenms/blob/master/mibs/dell/Dell-Vendor-MIB",
   "class": "network",
   "match": { "objectIds": [ "1.3.6.1.4.1.674.10895" ] },
   "values": [
-    { "key": "model", "label": "Modell", "oid": "1.3.6.1.4.1.674.10895.3000.1.2.100.1.0", "object": "productIdentificationDisplayName" },
+    { "key": "model", "label": "Model", "oid": "1.3.6.1.4.1.674.10895.3000.1.2.100.1.0", "object": "productIdentificationDisplayName" },
     { "key": "firmware", "label": "Firmware", "oid": "1.3.6.1.4.1.674.10895.3000.1.2.100.4.0", "object": "productIdentificationVersion" }
   ],
   "tables": [
     {
-      "title": "Stack-Einheiten",
+      "title": "Stack units",
       "entry": "1.3.6.1.4.1.674.10895.3000.1.2.100.8.1",
       "object": "productIdentificationPerUnitEntry",
       "read": "entity",
       "columns": [
-        { "column": 2, "label": "Seriennummer", "object": "productIdentificationSerialNumber" },
-        { "column": 4, "label": "Service-Tag", "object": "productIdentificationServiceTag" }
+        { "column": 2, "label": "Serial number", "object": "productIdentificationSerialNumber" },
+        { "column": 4, "label": "Service tag", "object": "productIdentificationServiceTag" }
       ]
     },
     {
-      "title": "Lüfter",
+      "title": "Fan",
       "entry": "1.3.6.1.4.1.674.10895.3000.1.2.110.7.1.1",
       "object": "envMonFanStatusEntry",
       "read": "sequence",
       "columns": [
-        { "column": 2, "label": "Lüfter", "object": "envMonFanStatusDescr" },
-        { "column": 3, "label": "Zustand", "object": "envMonFanState",
-          "states": { "1": "normal", "2": "Warnung", "3": "kritisch", "4": "abgeschaltet", "5": "nicht vorhanden", "6": "außer Betrieb" },
+        { "column": 2, "label": "Fan", "object": "envMonFanStatusDescr" },
+        { "column": 3, "label": "State", "object": "envMonFanState",
+          "states": { "1": "normal", "2": "Warning", "3": "critical", "4": "shut off", "5": "not present", "6": "out of service" },
           "problems": [ "2", "3", "4", "6" ] }
       ]
     },
     {
-      "title": "Netzteile",
+      "title": "Power supplies",
       "entry": "1.3.6.1.4.1.674.10895.3000.1.2.110.7.2.1",
       "object": "envMonSupplyStatusEntry",
       "read": "sequence",
       "columns": [
-        { "column": 2, "label": "Netzteil", "object": "envMonSupplyStatusDescr" },
-        { "column": 3, "label": "Zustand", "object": "envMonSupplyState",
-          "states": { "1": "normal", "2": "Warnung", "3": "kritisch", "4": "abgeschaltet", "5": "nicht vorhanden", "6": "außer Betrieb" },
+        { "column": 2, "label": "Power supply", "object": "envMonSupplyStatusDescr" },
+        { "column": 3, "label": "State", "object": "envMonSupplyState",
+          "states": { "1": "normal", "2": "Warning", "3": "critical", "4": "shut off", "5": "not present", "6": "out of service" },
           "problems": [ "2", "3", "4", "6" ] }
       ]
     },
     {
-      "title": "Lüfter (N-Serie)",
+      "title": "Fans (N-Series)",
       "entry": "1.3.6.1.4.1.674.10895.5000.2.6132.1.1.43.1.6.1",
       "object": "boxServicesFansEntry",
       "read": "sequence",
       "columns": [
-        { "column": 3, "label": "Zustand", "object": "boxServicesFanItemState",
-          "states": { "1": "nicht vorhanden", "2": "in Betrieb", "3": "ausgefallen" }, "problems": [ "3" ] }
+        { "column": 3, "label": "State", "object": "boxServicesFanItemState",
+          "states": { "1": "not present", "2": "in operation", "3": "down" }, "problems": [ "3" ] }
       ]
     },
     {
-      "title": "Netzteile (N-Serie)",
+      "title": "Power supplies (N-Series)",
       "entry": "1.3.6.1.4.1.674.10895.5000.2.6132.1.1.43.1.7.1",
       "object": "boxServicesPowSuppliesEntry",
       "read": "sequence",
       "columns": [
-        { "column": 3, "label": "Zustand", "object": "boxServicesPowSupplyItemState",
-          "states": { "1": "nicht vorhanden", "2": "in Betrieb", "3": "ausgefallen" }, "problems": [ "3" ] }
+        { "column": 3, "label": "State", "object": "boxServicesPowSupplyItemState",
+          "states": { "1": "not present", "2": "in operation", "3": "down" }, "problems": [ "3" ] }
       ]
     }
   ],
   "denied": [
-    { "oid": "1.3.6.1.4.1.674.10895.5000.2.6132.1.1.1.2", "object": "agentConfigGroup (Dell-FASTPATH, nicht belegt)", "reason": "Kennwort" }
+    { "oid": "1.3.6.1.4.1.674.10895.5000.2.6132.1.1.1.2", "object": "agentConfigGroup (Dell FASTPATH, not confirmed)", "reason": "password" }
   ]
 }

@@ -8,33 +8,34 @@ using ItDoku.Core.Model;
 namespace ItDoku.Collectors.Engine;
 
 /// <summary>
-/// Die Liste „Adresse=Plattform“ des Projekts: eine Liste für Netzwerkgeräte, Speichersysteme (SSH-CLI oder API, die API optional
-/// mit Port: „10.0.0.60=netapp-ontap:8443“), Firewalls (API, ebenso mit Port: „10.0.0.1=fortigate:8443“) und WLAN-Controller (API,
-/// ebenso mit Port); die Plattform entscheidet, welcher Collector das Gerät liest.
+/// The project's "address=platform" list: one list for network devices, storage systems (SSH CLI or API, the API optionally
+/// with port: "10.0.0.60=netapp-ontap:8443"), firewalls (API, likewise with port: "10.0.0.1=fortigate:8443") and Wi-Fi
+/// controllers (API, likewise with port); the platform decides which collector reads the device.
 /// </summary>
 public static class DeviceList
 {
-    /// <summary>Alle Plattform-Kurznamen (Hinweise im Assistenten und in der Befehlszeile).</summary>
+    /// <summary>All platform short names (hints in the wizard and on the command line).</summary>
     public static IReadOnlyList<string> Ids => [.. NetPlatforms.Ids, .. StoragePlatforms.Ids, .. StorageApiPlatforms.Ids, .. FirewallPlatforms.Ids, .. WlanPlatforms.Ids];
 
     /// <summary>
-    /// Befehlszeilen-Option, unter der eine Plattform eingetragen wird, und ihre Art für Fehlermeldungen; null bei unbekannter
-    /// Plattform (die meldet <see cref="EntryProblem"/>). Speicher über SSH-CLI und API teilen sich --storage-device.
+    /// Command-line option under which a platform is entered, and its kind for error messages; null for an unknown platform
+    /// (reported by <see cref="EntryProblem"/>). Storage via SSH CLI and API share --storage-device.
     /// </summary>
     public static (string Option, string What)? CliOption(string? platform) =>
-        FirewallPlatforms.Find(platform) is not null ? ("firewall-device", "eine Firewall")
-        : WlanPlatforms.Find(platform) is not null ? ("wlan-device", "ein WLAN-Controller")
-        : StoragePlatforms.Find(platform) is not null || StorageApiPlatforms.Find(platform) is not null ? ("storage-device", "ein Speichersystem")
-        : NetPlatforms.Find(platform) is not null ? ("network-device", "ein Netzwerkgerät")
+        FirewallPlatforms.Find(platform) is not null ? ("firewall-device", Tr("a firewall"))
+        : WlanPlatforms.Find(platform) is not null ? ("wlan-device", Tr("a WLAN controller"))
+        : StoragePlatforms.Find(platform) is not null || StorageApiPlatforms.Find(platform) is not null ? ("storage-device", Tr("a storage system"))
+        : NetPlatforms.Find(platform) is not null ? ("network-device", Tr("a network device"))
         : null;
 
     /// <summary>
-    /// Übernimmt die Liste in die Ziele: Eingetragene Adressen gelten als Gerät dieser Plattform; fehlt eine in der Suche, wird
-    /// sie als Ziel ergänzt (die Zielbereich-Prüfung beim Verbinden gilt weiter).
+    /// Applies the list to the targets: listed addresses count as a device of this platform; if one is missing from discovery,
+    /// it is added as a target (the target range check on connecting still applies).
     /// </summary>
-    /// <param name="deselected">Adressen, die der Techniker im Assistenten abgewählt hat: Ein Listeneintrag holt sie nicht zurück.</param>
-    /// <remarks>Ändert die übergebenen Ziele nicht (eingetragene werden kopiert): Sonst blieben sie nach dem Entfernen eines
-    /// Eintrags für den nächsten Lauf derselben Sitzung „eingetragen“.</remarks>
+    /// <param name="deselected">Addresses the technician deselected in the wizard: a list entry does not bring them
+    /// back.</param>
+    /// <remarks>Does not change the passed targets (listed ones are copied): otherwise they would stay "listed" for the next
+    /// run of the same session after an entry is removed.</remarks>
     public static IReadOnlyList<Target> Apply(IReadOnlyList<Target> targets, IReadOnlyList<NetworkDeviceEntry> entries,
         IReadOnlyCollection<string>? deselected = null)
     {
@@ -57,7 +58,7 @@ public static class DeviceList
                         ? (StorageApiPlatforms.ListedFingerprint, s.Platform.Id, TargetKind.Storage)
                         : firewall is { } f
                             ? (FirewallPlatforms.ListedFingerprint, f.Platform.Id, TargetKind.NetworkDevice)
-                            : throw new ArgumentException($"Unbekannte Plattform „{entry.Platform}“ für {entry.Address}");
+                            : throw new ArgumentException(Tr($"Unknown platform \"{entry.Platform}\" for {entry.Address}"));
             var address = entry.Address.Trim();
             if (deselected?.Any(d => SameAddress(d, address)) == true) continue;
             var index = list.FindIndex(t => SameAddress(t.Address, address));
@@ -79,9 +80,9 @@ public static class DeviceList
     }
 
     /// <summary>
-    /// WLAN-Controller: nur das Merkmal (mit Port) dazu, Art und übrige Einträge des Ziels bleiben. Ein Controller auf einem
-    /// Windows- oder Linux-Server wird so weiter als Server gelesen, und ein Netzwerkgerät mit Controller (Cisco 9800) bleibt
-    /// ein Netzwerkgerät.
+    /// Wi-Fi controller: only the fact (with port) is added, kind and other entries of the target stay. A controller on a
+    /// Windows or Linux server is thus still read as a server, and a network device with a controller (Cisco 9800) remains a
+    /// network device.
     /// </summary>
     private static void ApplyWlan(List<Target> list, string address, WlanPlatform platform, int port, string? controllerId, IReadOnlyCollection<string>? deselected)
     {
@@ -96,7 +97,7 @@ public static class DeviceList
         else list[index] = target;
     }
 
-    /// <summary>Gleiche Adresse (Leerraum und Groß-/Kleinschreibung egal), wie überall bei Listen und SNMP-Kennungen.</summary>
+    /// <summary>Same address (whitespace and upper/lower case ignored), as everywhere with lists and SNMP identifiers.</summary>
     public static bool SameAddress(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
 
     internal static Target Copy(Target t) => new()
@@ -106,29 +107,33 @@ public static class DeviceList
         Fingerprints = new SortedDictionary<string, string>(t.Fingerprints, StringComparer.OrdinalIgnoreCase),
     };
 
-    /// <summary>Prüfung einer Listenzeile „Adresse=Plattform“ (Assistent, Befehlszeile): Fehlertext oder null.</summary>
+    /// <summary>Check of an "address=platform" list line (wizard, command line): error text or null.</summary>
     public static string? EntryProblem(string address, string platform)
     {
         if (string.IsNullOrWhiteSpace(address) || address.Trim().Contains(' ', StringComparison.Ordinal))
-            return "Adresse des Geräts fehlt oder enthält Leerzeichen.";
-        // Nur IP-Adresse oder Hostname: „10.0.0.1@host“ oder „host/pfad“ ergäben in einer Adresse einen anderen Host.
+            return Tr("The device address is missing or contains spaces.");
+        // Only IP address or host name: "10.0.0.1@host" or "host/path" would yield a different host in an address.
         if (Uri.CheckHostName(address.Trim()) == UriHostNameType.Unknown)
-            return $"„{address.Trim()}“ ist keine IP-Adresse und kein Hostname.";
+            return Tr($"\"{address.Trim()}\" is neither an IP address nor a host name.");
         if (string.IsNullOrWhiteSpace(platform))
-            return $"Eintrag „{address.Trim()}“: Format Adresse=Plattform, z. B. 10.0.0.2=cisco-ios.";
+            return Tr($"Entry \"{address.Trim()}\": format is address=platform, e.g. 10.0.0.2=cisco-ios.");
         if (FirewallPlatforms.Find(platform) is not null)
-            return FirewallPlatforms.Parse(platform) is null ? $"Eintrag „{address.Trim()}={platform}“: Port muss eine Zahl von 1 bis 65535 sein." : null;
+            return FirewallPlatforms.Parse(platform) is null ? Tr($"Entry \"{address.Trim()}={platform}\": the port must be a number "
+                                                                  + $"from 1 to 65535.") : null;
         if (StorageApiPlatforms.Find(platform) is not null)
-            return StorageApiPlatforms.Parse(platform) is null ? $"Eintrag „{address.Trim()}={platform}“: Port muss eine Zahl von 1 bis 65535 sein." : null;
+            return StorageApiPlatforms.Parse(platform) is null ? Tr($"Entry \"{address.Trim()}={platform}\": the port must be a "
+                                                                    + $"number from 1 to 65535.") : null;
         if (WlanPlatforms.Find(platform) is not null)
             return WlanPlatforms.Parse(platform) is not null ? null
                 : platform.Contains('@', StringComparison.Ordinal)
-                    ? $"Eintrag „{address.Trim()}={platform}“: Eine Controller-Kennung gibt es nur bei Omada (omada@<Omada-ID>, nur Buchstaben und Ziffern)."
-                    : $"Eintrag „{address.Trim()}={platform}“: Port muss eine Zahl von 1 bis 65535 sein.";
+                    ? Tr($"Entry \"{address.Trim()}={platform}\": a controller ID exists only for Omada (omada@<Omada ID>, letters "
+                         + $"and digits only).")
+                    : Tr($"Entry \"{address.Trim()}={platform}\": the port must be a number from 1 to 65535.");
         if (platform.Contains(':', StringComparison.Ordinal))
-            return $"Eintrag „{address.Trim()}={platform}“: Einen Port gibt es nur bei Firewalls, WLAN-Controllern und Speicher-APIs (z. B. 10.0.0.1=fortigate:8443).";
+            return Tr($"Entry \"{address.Trim()}={platform}\": a port exists only for firewalls, WLAN controllers and storage APIs "
+                      + $"(e.g. 10.0.0.1=fortigate:8443).");
         if (NetPlatforms.Find(platform) is null && StoragePlatforms.Find(platform) is null)
-            return $"Unbekannte Plattform „{platform}“; möglich: {string.Join(", ", Ids)}.";
+            return Tr($"Unknown platform \"{platform}\"; possible: {string.Join(", ", Ids)}.");
         return null;
     }
 }

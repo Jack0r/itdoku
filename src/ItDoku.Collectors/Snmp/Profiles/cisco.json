@@ -1,7 +1,7 @@
 {
-  // Cisco IOS / IOS-XE / NX-OS. Modell, Seriennummer und Version kommen aus ENTITY-MIB (Standard).
-  // Ergänzt: Umgebung (ENVMON), Sensoren am entPhysicalIndex, CPU, Speicher-Pools, Stack (StackWise).
-  // Gesperrt: Konfigurationsverwaltung, Flash (Dateien, Kopieraktionen), Syslog, IPsec-Tunnel, AAA-Server.
+  // Cisco IOS / IOS-XE / NX-OS. Model, serial number and version come from ENTITY-MIB (standard).
+  // Added: environment (ENVMON), sensors at the entPhysicalIndex, CPU, memory pools, stack (StackWise).
+  // Blocked: configuration management, flash (files, copy actions), syslog, IPsec tunnels, AAA server.
   "vendor": "Cisco",
   "family": "IOS / IOS-XE / NX-OS",
   "mib": "CISCO-ENVMON-MIB, CISCO-ENTITY-SENSOR-MIB, CISCO-PROCESS-MIB, CISCO-MEMORY-POOL-MIB, CISCO-STACKWISE-MIB",
@@ -9,69 +9,69 @@
   "class": "network",
   "match": { "objectIds": [ "1.3.6.1.4.1.9.1" ] },
   "values": [
-    { "label": "Stack: höchste Mitgliedsnummer", "oid": "1.3.6.1.4.1.9.9.500.1.1.1.0", "object": "cswMaxSwitchNum" },
-    { "label": "Stack-Ring redundant", "oid": "1.3.6.1.4.1.9.9.500.1.1.3.0", "object": "cswRingRedundant",
-      "states": { "1": "ja", "2": "nein" }, "problems": [ "2" ] }
+    { "label": "Stack: highest member number", "oid": "1.3.6.1.4.1.9.9.500.1.1.1.0", "object": "cswMaxSwitchNum" },
+    { "label": "Stack ring redundant", "oid": "1.3.6.1.4.1.9.9.500.1.1.3.0", "object": "cswRingRedundant",
+      "states": { "1": "yes", "2": "no" }, "problems": [ "2" ] }
   ],
   "tables": [
     {
-      "title": "Temperatur",
+      "title": "Temperature",
       "entry": "1.3.6.1.4.1.9.9.13.1.3.1",
       "object": "ciscoEnvMonTemperatureStatusEntry",
       "read": "sequence",
       "starts": [ 0, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000 ],
       "columns": [
         { "column": 2, "label": "Sensor", "object": "ciscoEnvMonTemperatureStatusDescr" },
-        { "column": 3, "label": "Temperatur", "object": "ciscoEnvMonTemperatureStatusValue", "unit": "°C" },
-        { "column": 4, "label": "Schwelle", "object": "ciscoEnvMonTemperatureThreshold", "unit": "°C" },
-        { "column": 6, "label": "Zustand", "object": "ciscoEnvMonTemperatureState",
-          "states": { "1": "normal", "2": "Warnung", "3": "kritisch", "4": "abgeschaltet", "5": "nicht vorhanden", "6": "außer Betrieb" },
+        { "column": 3, "label": "Temperature", "object": "ciscoEnvMonTemperatureStatusValue", "unit": "°C" },
+        { "column": 4, "label": "Threshold", "object": "ciscoEnvMonTemperatureThreshold", "unit": "°C" },
+        { "column": 6, "label": "State", "object": "ciscoEnvMonTemperatureState",
+          "states": { "1": "normal", "2": "Warning", "3": "critical", "4": "shut off", "5": "not present", "6": "out of service" },
           "problems": [ "2", "3", "4", "6" ] }
       ]
     },
     {
-      "title": "Lüfter",
+      "title": "Fan",
       "entry": "1.3.6.1.4.1.9.9.13.1.4.1",
       "object": "ciscoEnvMonFanStatusEntry",
       "read": "sequence",
       "starts": [ 0, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000 ],
       "columns": [
-        { "column": 2, "label": "Lüfter", "object": "ciscoEnvMonFanStatusDescr" },
-        { "column": 3, "label": "Zustand", "object": "ciscoEnvMonFanState",
-          "states": { "1": "normal", "2": "Warnung", "3": "kritisch", "4": "abgeschaltet", "5": "nicht vorhanden", "6": "außer Betrieb" },
+        { "column": 2, "label": "Fan", "object": "ciscoEnvMonFanStatusDescr" },
+        { "column": 3, "label": "State", "object": "ciscoEnvMonFanState",
+          "states": { "1": "normal", "2": "Warning", "3": "critical", "4": "shut off", "5": "not present", "6": "out of service" },
           "problems": [ "2", "3", "4", "6" ] }
       ]
     },
     {
-      "title": "Netzteile",
+      "title": "Power supplies",
       "entry": "1.3.6.1.4.1.9.9.13.1.5.1",
       "object": "ciscoEnvMonSupplyStatusEntry",
       "read": "sequence",
       "starts": [ 0, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000 ],
       "columns": [
-        { "column": 2, "label": "Netzteil", "object": "ciscoEnvMonSupplyStatusDescr" },
-        { "column": 3, "label": "Zustand", "object": "ciscoEnvMonSupplyState",
-          "states": { "1": "normal", "2": "Warnung", "3": "kritisch", "4": "abgeschaltet", "5": "nicht vorhanden", "6": "außer Betrieb" },
+        { "column": 2, "label": "Power supply", "object": "ciscoEnvMonSupplyStatusDescr" },
+        { "column": 3, "label": "State", "object": "ciscoEnvMonSupplyState",
+          "states": { "1": "normal", "2": "Warning", "3": "critical", "4": "shut off", "5": "not present", "6": "out of service" },
           "problems": [ "2", "3", "4", "6" ] },
-        { "column": 4, "label": "Quelle", "object": "ciscoEnvMonSupplySource",
-          "states": { "1": "unbekannt", "2": "AC", "3": "DC", "4": "extern", "5": "intern redundant" } }
+        { "column": 4, "label": "Source", "object": "ciscoEnvMonSupplySource",
+          "states": { "1": "unknown", "2": "AC", "3": "DC", "4": "external", "5": "internally redundant" } }
       ]
     },
     {
-      "title": "Sensoren (ENTITY)",
+      "title": "Sensors (ENTITY)",
       "entry": "1.3.6.1.4.1.9.9.91.1.1.1.1",
       "object": "entSensorValueEntry",
       "read": "entity",
       "entityClasses": [ 8 ],
       "columns": [
-        { "column": 1, "label": "Art", "object": "entSensorType",
-          "states": { "1": "sonstige", "2": "unbekannt", "3": "V AC", "4": "V DC", "5": "A", "6": "W", "7": "Hz", "8": "°C", "9": "%RH", "10": "U/min", "11": "m³/min", "12": "wahr/falsch", "13": "spezifisch", "14": "dBm", "15": "dB" } },
-        { "column": 2, "label": "Skala", "object": "entSensorScale",
+        { "column": 1, "label": "Kind", "object": "entSensorType",
+          "states": { "1": "other", "2": "unknown", "3": "V AC", "4": "V DC", "5": "A", "6": "W", "7": "Hz", "8": "°C", "9": "%RH", "10": "rpm", "11": "m³/min", "12": "true/false", "13": "specific", "14": "dBm", "15": "dB" } },
+        { "column": 2, "label": "Scale", "object": "entSensorScale",
           "states": { "1": "10^-24", "2": "10^-21", "3": "10^-18", "4": "10^-15", "5": "10^-12", "6": "10^-9", "7": "10^-6", "8": "10^-3", "9": "1", "10": "10^3", "11": "10^6", "12": "10^9", "13": "10^12", "14": "10^18", "15": "10^15", "16": "10^21", "17": "10^24" } },
-        { "column": 3, "label": "Nachkommastellen", "object": "entSensorPrecision" },
-        { "column": 4, "label": "Rohwert", "object": "entSensorValue" },
+        { "column": 3, "label": "Decimal places", "object": "entSensorPrecision" },
+        { "column": 4, "label": "Raw value", "object": "entSensorValue" },
         { "column": 5, "label": "Status", "object": "entSensorStatus",
-          "states": { "1": "ok", "2": "nicht verfügbar", "3": "außer Betrieb" }, "problems": [ "3" ] }
+          "states": { "1": "ok", "2": "not available", "3": "out of service" }, "problems": [ "3" ] }
       ]
     },
     {
@@ -80,43 +80,43 @@
       "object": "cpmCPUTotalEntry",
       "read": "sequence",
       "columns": [
-        { "column": 2, "label": "ENTITY-Index", "object": "cpmCPUTotalPhysicalIndex" },
-        { "column": 8, "label": "Last (5 min)", "object": "cpmCPUTotal5minRev", "unit": "%" }
+        { "column": 2, "label": "ENTITY index", "object": "cpmCPUTotalPhysicalIndex" },
+        { "column": 8, "label": "Load (5 min)", "object": "cpmCPUTotal5minRev", "unit": "%" }
       ]
     },
     {
-      "title": "Speicher-Pools",
+      "title": "Storage pools",
       "entry": "1.3.6.1.4.1.9.9.48.1.1.1",
       "object": "ciscoMemoryPoolEntry",
       "read": "sequence",
       "columns": [
         { "column": 2, "label": "Pool", "object": "ciscoMemoryPoolName" },
-        { "column": 5, "label": "belegt", "object": "ciscoMemoryPoolUsed", "format": "bytes" },
-        { "column": 6, "label": "frei", "object": "ciscoMemoryPoolFree", "format": "bytes" }
+        { "column": 5, "label": "used", "object": "ciscoMemoryPoolUsed", "format": "bytes" },
+        { "column": 6, "label": "free", "object": "ciscoMemoryPoolFree", "format": "bytes" }
       ]
     },
     {
-      "title": "Stack-Mitglieder",
+      "title": "Stack members",
       "entry": "1.3.6.1.4.1.9.9.500.1.2.1.1",
       "object": "cswSwitchInfoEntry",
       "read": "entity",
       "entityClasses": [ 3 ],
       "columns": [
-        { "column": 1, "label": "Nummer", "object": "cswSwitchNumCurrent", "name": true },
-        { "column": 3, "label": "Rolle", "object": "cswSwitchRole", "states": { "1": "Master", "2": "Mitglied", "3": "kein Mitglied", "4": "Standby" } },
-        { "column": 6, "label": "Zustand", "object": "cswSwitchState",
-          "states": { "1": "wartet", "2": "startet", "3": "hinzugefügt", "4": "bereit", "5": "SDM-Abweichung", "6": "Versionsabweichung", "7": "Funktionsabweichung", "8": "neuer Master", "9": "vorkonfiguriert", "10": "ungültig", "11": "entfernt" },
+        { "column": 1, "label": "Number", "object": "cswSwitchNumCurrent", "name": true },
+        { "column": 3, "label": "Role", "object": "cswSwitchRole", "states": { "1": "Master", "2": "Member", "3": "not a member", "4": "Standby" } },
+        { "column": 6, "label": "State", "object": "cswSwitchState",
+          "states": { "1": "waiting", "2": "starting", "3": "added", "4": "ready", "5": "SDM mismatch", "6": "Version mismatch", "7": "Function mismatch", "8": "new master", "9": "preconfigured", "10": "invalid", "11": "removed" },
           "problems": [ "5", "6", "7", "10", "11" ] },
         { "column": 8, "label": "Software", "object": "cswSwitchSoftwareImage" }
       ]
     }
   ],
   "denied": [
-    { "oid": "1.3.6.1.4.1.9.9.10", "object": "ciscoFlashMIB", "reason": "Steuerung" },
+    { "oid": "1.3.6.1.4.1.9.9.10", "object": "ciscoFlashMIB", "reason": "control" },
     { "oid": "1.3.6.1.4.1.9.9.41", "object": "ciscoSyslogMIB", "reason": "Log" },
-    { "oid": "1.3.6.1.4.1.9.9.43", "object": "ciscoConfigManMIB", "reason": "Konfiguration" },
-    { "oid": "1.3.6.1.4.1.9.9.96", "object": "ciscoConfigCopyMIB", "reason": "Kennwort" },
+    { "oid": "1.3.6.1.4.1.9.9.43", "object": "ciscoConfigManMIB", "reason": "configuration" },
+    { "oid": "1.3.6.1.4.1.9.9.96", "object": "ciscoConfigCopyMIB", "reason": "password" },
     { "oid": "1.3.6.1.4.1.9.9.171", "object": "ciscoIpSecFlowMonitorMIB", "reason": "VPN" },
-    { "oid": "1.3.6.1.4.1.9.10.56", "object": "ciscoAAAServerMIB", "reason": "Kennwort" }
+    { "oid": "1.3.6.1.4.1.9.10.56", "object": "ciscoAAAServerMIB", "reason": "password" }
   ]
 }

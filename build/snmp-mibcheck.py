@@ -1,8 +1,8 @@
-"""Entwicklungswerkzeug (nicht Teil des Programms): prüft SNMP-Geräteprofile gegen MIB-Dateien.
-Objektname -> OID muss zur Profil-OID passen. Die MIB-Dateien liegen nicht im Repository (Lizenzen der Hersteller);
-Quelle je Profil steht im Feld "source" (meist LibreNMS). Gleich benannte Objekte verschiedener MIBs: je Profil nur
-mit dessen MIB-Dateien prüfen.
-Aufruf: python -I build/snmp-mibcheck.py <mib-ordner...> -- <profil.json...>"""
+"""Development tool (not part of the program): checks SNMP device profiles against MIB files.
+Object name -> OID must match the profile OID. The MIB files are not in the repository (vendor licenses);
+the source per profile is in the "source" field (mostly LibreNMS). Objects with the same name in different MIBs:
+check each profile only with its own MIB files.
+Usage: python -I build/snmp-mibcheck.py <mib-folder...> -- <profile.json...>"""
 import json, os, re, sys
 
 BASE = {
@@ -23,9 +23,9 @@ def load(path):
     except OSError:
         return
     text = strip_comments(text)
-    # IMPORTS-Listen enthalten Makronamen und würden den Abgleich verwirren.
+    # IMPORTS lists contain macro names and would confuse the matching.
     text = re.sub(r'(?<![\w-])IMPORTS(?![\w-]).*?;', ' ', text, flags=re.S)
-    # Zeichenketten (DESCRIPTION) können ::= oder Schlüsselwörter enthalten.
+    # Strings (DESCRIPTION) can contain ::= or keywords.
     text = re.sub(r'"[^"]*"', '""', text)
     for m in pat.finditer(text):
         name, body = m.group(1), m.group(2).split()
@@ -76,10 +76,10 @@ for f in args[sep + 1:]:
     for obj, oid, scalar in checks:
         want = oid[:-2] if scalar and oid.endswith('.0') else oid
         got = resolve(obj)
-        status = 'OK' if got == want else ('UNBEKANNT' if got is None else 'FALSCH')
+        status = 'OK' if got == want else ('UNKNOWN' if got is None else 'WRONG')
         if status != 'OK':
             bad += 1
-            print(f"{os.path.basename(f)}: {status} {obj}: Profil {want}, MIB {got}")
+            print(f"{os.path.basename(f)}: {status} {obj}: profile {want}, MIB {got}")
         if scalar and not oid.endswith('.0'):
-            bad += 1; print(f"{os.path.basename(f)}: Skalar ohne .0: {obj}")
-print(f"{bad} Abweichungen")
+            bad += 1; print(f"{os.path.basename(f)}: scalar without .0: {obj}")
+print(f"{bad} mismatches")

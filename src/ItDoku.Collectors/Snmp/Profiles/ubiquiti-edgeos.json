@@ -1,6 +1,6 @@
 {
-  // Ubiquiti EdgeRouter (EdgeOS). Die Seriennummer kann laut LibreNMS-Erfahrung die MAC sein.
-  // Alle Tabellen haben einen einfachen Index 1..n. In der UBNT-EdgeMAX-MIB nichts Gefährliches gefunden.
+  // Ubiquiti EdgeRouter (EdgeOS). According to LibreNMS experience, the serial number can be the MAC.
+  // All tables have a simple index 1..n. Nothing dangerous found in the UBNT-EdgeMAX-MIB.
   "vendor": "Ubiquiti",
   "family": "EdgeOS",
   "mib": "UBNT-EdgeMAX-MIB",
@@ -8,42 +8,42 @@
   "class": "network",
   "match": { "objectIds": [ "1.3.6.1.4.1.41112.1.5", "1.3.6.1.4.1.10002.1" ], "probe": "1.3.6.1.4.1.41112.1.5.1.1.0" },
   "values": [
-    { "key": "model", "label": "Modell", "oid": "1.3.6.1.4.1.41112.1.5.1.1.0", "object": "ubntModel" },
-    { "key": "serial", "label": "Seriennummer", "oid": "1.3.6.1.4.1.41112.1.5.1.2.0", "object": "ubntSerialNumber" },
+    { "key": "model", "label": "Model", "oid": "1.3.6.1.4.1.41112.1.5.1.1.0", "object": "ubntModel" },
+    { "key": "serial", "label": "Serial number", "oid": "1.3.6.1.4.1.41112.1.5.1.2.0", "object": "ubntSerialNumber" },
     { "key": "firmware", "label": "EdgeOS", "oid": "1.3.6.1.4.1.41112.1.5.1.3.0", "object": "ubntVersion" }
   ],
   "tables": [
     {
-      "title": "Netzteile",
+      "title": "Power supplies",
       "entry": "1.3.6.1.4.1.41112.1.5.3.2.1",
       "object": "ubntPsuEntry",
       "read": "sequence",
       "columns": [
-        { "column": 2, "label": "Typ", "object": "ubntPsuType", "states": { "0": "unbekannt", "1": "AC", "2": "DC", "3": "PoE" } },
-        { "column": 3, "label": "Status", "object": "ubntPsuStatus", "states": { "0": "unbekannt", "1": "an", "2": "aus", "3": "Bereitschaft" } },
-        { "column": 4, "label": "Betrieb", "object": "ubntPsuOperStatus", "states": { "0": "ausgefallen", "1": "in Betrieb" }, "problems": [ "0" ] },
-        { "column": 5, "label": "Spannung", "object": "ubntPsuVoltage", "scale": 0.001, "unit": "V" },
-        { "column": 6, "label": "Temperatur", "object": "ubntPsuTemperature", "scale": 0.001, "unit": "°C" }
+        { "column": 2, "label": "Type", "object": "ubntPsuType", "states": { "0": "unknown", "1": "AC", "2": "DC", "3": "PoE" } },
+        { "column": 3, "label": "Status", "object": "ubntPsuStatus", "states": { "0": "unknown", "1": "on", "2": "off", "3": "Standby" } },
+        { "column": 4, "label": "Operation", "object": "ubntPsuOperStatus", "states": { "0": "down", "1": "in operation" }, "problems": [ "0" ] },
+        { "column": 5, "label": "Voltage", "object": "ubntPsuVoltage", "scale": 0.001, "unit": "V" },
+        { "column": 6, "label": "Temperature", "object": "ubntPsuTemperature", "scale": 0.001, "unit": "°C" }
       ]
     },
     {
-      "title": "Temperatursensoren",
+      "title": "Temperature sensors",
       "entry": "1.3.6.1.4.1.41112.1.5.4.2.1",
       "object": "ubntThermsEntry",
       "read": "sequence",
       "columns": [
-        { "column": 2, "label": "Ort", "object": "ubntThermType", "states": { "0": "sonstige", "1": "Platine", "2": "CPU", "3": "Netzteil" } },
-        { "column": 3, "label": "Temperatur", "object": "ubntThermTemperature", "scale": 0.001, "unit": "°C" }
+        { "column": 2, "label": "Location", "object": "ubntThermType", "states": { "0": "other", "1": "Board", "2": "CPU", "3": "Power supply" } },
+        { "column": 3, "label": "Temperature", "object": "ubntThermTemperature", "scale": 0.001, "unit": "°C" }
       ]
     },
     {
-      "title": "Lüfter",
+      "title": "Fan",
       "entry": "1.3.6.1.4.1.41112.1.5.5.2.1",
       "object": "ubntFanEntry",
       "read": "sequence",
       "columns": [
-        { "column": 2, "label": "Ort", "object": "ubntFanType", "states": { "0": "sonstige", "1": "Platine", "2": "CPU", "3": "Netzteil" } },
-        { "column": 3, "label": "Drehzahl", "object": "ubntFanRpm", "unit": "U/min" }
+        { "column": 2, "label": "Location", "object": "ubntFanType", "states": { "0": "other", "1": "Board", "2": "CPU", "3": "Power supply" } },
+        { "column": 3, "label": "Fan speed", "object": "ubntFanRpm", "unit": "rpm" }
       ]
     }
   ]

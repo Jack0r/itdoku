@@ -13,9 +13,9 @@ using ItDoku.Transports.Vim;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// vSphere gegen einen HTTPS-Testserver mit Antworten, die einmal vom Simulator vcsim (govmomi, Apache 2.0) aufgenommen
-/// wurden (Fixtures/Vsphere/vcenter und /esxi). Das sind erfundene Umgebungen (DC0, DC0_C0_H0 …), keine Kundendaten.
-/// vcsim meldet API 6.5: Neuere Eigenschaften (z. B. die Seriennummer in hardware.systemInfo) fehlen darin.
+/// vSphere against an HTTPS test server with responses once captured from the vcsim simulator (govmomi, Apache 2.0)
+/// (Fixtures/Vsphere/vcenter and /esxi). These are invented environments (DC0, DC0_C0_H0 …), not customer data. vcsim reports
+/// API 6.5: newer properties (e.g. the serial number in hardware.systemInfo) are missing from it.
 /// </summary>
 public sealed class VsphereTests : IDisposable
 {
@@ -52,7 +52,7 @@ public sealed class VsphereTests : IDisposable
         return (data, output, replay, shared);
     }
 
-    /// <summary>Wie <see cref="Read"/>, aber für Fälle, die mit einer Ausnahme enden.</summary>
+    /// <summary>Like <see cref="Read"/>, but for cases that end with an exception.</summary>
     private static async Task<(Exception Error, VimReplay Replay, CredentialProfile Profile)> ReadFailing(string mode, Action<VimReplay> setup,
         string? expectedApiType = null)
     {
@@ -70,7 +70,7 @@ public sealed class VsphereTests : IDisposable
     private static JsonObject Find(JsonNode? list, string name) =>
         list!.AsArray().OfType<JsonObject>().Single(o => (string?)o["name"] == name);
 
-    // ---------- Lesen der Aufnahmen ----------
+    // ---------- Reading the captures ----------
 
     [Fact]
     public async Task Reads_vcenter_inventory_over_several_pages_and_logs_out()
@@ -83,35 +83,35 @@ public sealed class VsphereTests : IDisposable
 
         var cluster = Find(data["clusters"], "DC0_C0");
         Assert.Equal(3, cluster["hosts"]!.AsArray().Count);
-        // Aus der zweiten Abfrage (Cluster-Details); HA/DRS liefert vcsim nicht.
+        // From the second query (cluster details); vcsim does not provide HA/DRS.
         Assert.Equal(3, (long?)cluster["numHosts"]);
 
-        // Drei Hosts im Cluster und ein freistehender; der Host kennt seinen Cluster.
+        // Three hosts in the cluster and one standalone; the host knows its cluster.
         Assert.Equal(4, data["hosts"]!.AsArray().Count);
         Assert.Equal("DC0_C0", (string?)Find(data["hosts"], "DC0_C0_H0")["cluster"]);
         Assert.Null((string?)Find(data["hosts"], "DC0_H0")["cluster"]);
 
-        // Die Folgeseite (Datastore, verteilte Portgruppen, Hosts) wurde gelesen und ergänzt die erste.
+        // The follow-up page (datastore, distributed port groups, hosts) was read and complements the first.
         Assert.Contains(replay.Calls, c => c.StartsWith("ContinueRetrievePropertiesEx-", StringComparison.Ordinal));
         Assert.Equal(6, data["vms"]!.AsArray().Count);
         Assert.Equal("LocalDS_0", (string?)data["datastores"]![0]!["name"]);
         Assert.Equal("verteilt", (string?)Find(data["networks"], "DC0_DVPG0")["type"]);
         Assert.Equal("Standard", (string?)Find(data["networks"], "VM Network")["type"]);
 
-        // Die VM mit Notiz und zwei Snapshots (beim Aufnehmen im Simulator angelegt).
+        // The VM with a note and two snapshots (created in the simulator during capture).
         var vm = Find(data["vms"], "DC0_H0_VM0");
         Assert.Equal("ZZZ QA Notiz: Testserver", (string?)vm["annotation"]);
         Assert.Equal("DC0_H0", (string?)vm["host"]);
         Assert.Equal(["ZZZ QA vor Update", "ZZZ QA nach Update"], vm["snapshots"]!.AsArray().Select(s => (string?)s!["name"]));
-        // Gegenprobe: Eine andere VM hat keine Snapshots.
+        // Counter-check: another VM has no snapshots.
         Assert.Empty(Find(data["vms"], "DC0_H0_VM1")["snapshots"]!.AsArray());
 
-        // Lizenzschlüssel nur maskiert.
+        // License keys only masked.
         var license = data["licenses"]!.AsArray().OfType<JsonObject>().First(l => l["keyEnd"] is not null && (string?)l["keyEnd"] != "…");
         Assert.Equal("…00000", (string?)license["keyEnd"]);
         Assert.DoesNotContain("00000-00000", data.ToJsonString(), StringComparison.Ordinal);
 
-        // Die verwalteten Hosts stehen für die ESXi-Aufträge bereit.
+        // The managed hosts are available for the ESXi jobs.
         Assert.Equal("127.0.0.1", shared.Published(VsphereReader.ManagedHostsKey)["DC0_C0_H0"]);
         Assert.Equal("Logout", replay.Calls.Last());
     }
@@ -127,7 +127,7 @@ public sealed class VsphereTests : IDisposable
         Assert.Equal("localhost.localdomain", (string?)host!["name"]);
         Assert.Equal(["ha-host_VM0", "ha-host_VM1"], data["vms"]!.AsArray().Select(v => (string?)v!["name"]).Order());
         Assert.Empty(data["clusters"]!.AsArray());
-        // Ein direkt gelesener ESXi verwaltet keine anderen Hosts: Er darf keinen anderen ESXi-Auftrag auslassen lassen.
+        // A directly read ESXi manages no other hosts: it must not cause another ESXi job to be skipped.
         Assert.Empty(shared.Published(VsphereReader.ManagedHostsKey));
         Assert.Equal("Logout", replay.Calls.Last());
     }
@@ -138,7 +138,7 @@ public sealed class VsphereTests : IDisposable
         var (_, _, replay, _) = await Read("vcenter");
 
         var withPassword = replay.Bodies.Where(b => b.Contains("zzzqa-pw", StringComparison.Ordinal)).ToList();
-        // Gegenprobe: Es gibt genau eine Anfrage mit Kennwort, und das ist die Anmeldung.
+        // Counter-check: there is exactly one request with a password, and that is the logon.
         var login = Assert.Single(withPassword);
         Assert.Equal("Login", VimReplay.Key(login));
         Assert.True(replay.Bodies.Count > 5);
@@ -169,7 +169,7 @@ public sealed class VsphereTests : IDisposable
     public void License_keys_are_masked(string key, string expected) =>
         Assert.Equal(expected, VsphereReader.MaskKey(key));
 
-    // ---------- Anmeldung, Fehler, Abmelden ----------
+    // ---------- Logon, errors, logout ----------
 
     [Fact]
     public async Task Rejected_login_at_vcenter_disables_the_profile_and_sends_nothing_else()
@@ -179,7 +179,7 @@ public sealed class VsphereTests : IDisposable
         var ex = Assert.IsType<AuthenticationFailedException>(error);
         Assert.False(ex.TargetOnly);
         Assert.True(profile.IsDisabled);
-        // Nach der Ablehnung keine weitere Anfrage (auch kein Logout ohne Sitzung).
+        // After the rejection no further request (no logout without a session either).
         Assert.Equal(["RetrieveServiceContent", "Login"], replay.Calls);
     }
 
@@ -217,7 +217,7 @@ public sealed class VsphereTests : IDisposable
     [Fact]
     public async Task Wrong_service_type_gets_no_login()
     {
-        // Ein vCenter an einer Adresse, an der ein ESXi erwartet wird (z. B. geänderte IP): kein Kennwort senden.
+        // A vCenter at an address where an ESXi is expected (e.g. changed IP): send no password.
         var (error, replay, profile) = await ReadFailing("vcenter", _ => { }, expectedApiType: "HostAgent");
 
         Assert.IsType<IOException>(error);
@@ -226,7 +226,7 @@ public sealed class VsphereTests : IDisposable
         Assert.False(profile.IsDisabled);
     }
 
-    // ---------- Sperre vor dem Netz ----------
+    // ---------- Block before the network ----------
 
     private static string Envelope(string call) =>
         $"""<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns="urn:vim25"><soapenv:Body>{call}</soapenv:Body></soapenv:Envelope>""";
@@ -265,17 +265,17 @@ public sealed class VsphereTests : IDisposable
     [InlineData("config.extraConfig", false)]
     [InlineData("config.vAppConfig", false)]
     [InlineData("vAppConfig", false)]
-    // Ein übergeordneter Pfad enthielte die gesperrten Werte mit.
+    // A parent path would include the blocked values.
     [InlineData("config", false)]
     [InlineData("config.extraConfig[\"guestinfo.x\"]", false)]
     [InlineData("Config.ExtraConfig", false)]
     [InlineData("vAppConfig.property", false)]
-    // Erweiterte Einstellungen von vCenter und Hosts (SMTP, SNMP-Community …).
+    // Advanced settings of vCenter and hosts (SMTP, SNMP community …).
     [InlineData("setting", false)]
     [InlineData("config.option", false)]
     [InlineData("configManager.advancedOption", false)]
     [InlineData("configManager", false)]
-    // Gegenproben: Ein ähnlicher Name, der nicht darunter liegt, und gelesene Pfade bleiben erlaubt.
+    // Counter-checks: a similar name that is not below it, and read paths, remain allowed.
     [InlineData("config.extraConfigX", true)]
     [InlineData("config.network.vnic", true)]
     [InlineData("settings", true)]
@@ -296,10 +296,10 @@ public sealed class VsphereTests : IDisposable
         Assert.NotNull(VimGuardHandler.Check(HttpMethod.Post, new Uri("https://10.0.0.9/mob"), Retrieve("name")).Reason);
         Assert.NotNull(VimGuardHandler.Check(HttpMethod.Post, Sdk, Envelope("<Logout/><PowerOffVM_Task/>")).Reason);
         Assert.NotNull(VimGuardHandler.Check(HttpMethod.Post, Sdk, "kein XML").Reason);
-        // Fremder Namensraum mit erlaubtem Namen.
+        // Foreign namespace with an allowed name.
         Assert.NotNull(VimGuardHandler.Check(HttpMethod.Post, Sdk,
             """<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"><soapenv:Body><x:Login xmlns:x="urn:fremd"/></soapenv:Body></soapenv:Envelope>""").Reason);
-        // Der Umschlag ist streng: kein Header, kein zweiter Body, kein anderes Wurzelelement.
+        // The envelope is strict: no header, no second body, no other root element.
         const string soap = "http://schemas.xmlsoap.org/soap/envelope/";
         Assert.NotNull(VimGuardHandler.Check(HttpMethod.Post, Sdk,
             $"""<s:Envelope xmlns:s="{soap}" xmlns="urn:vim25"><s:Header/><s:Body><Logout/></s:Body></s:Envelope>""").Reason);
@@ -307,10 +307,10 @@ public sealed class VsphereTests : IDisposable
             $"""<s:Envelope xmlns:s="{soap}" xmlns="urn:vim25"><s:Body><Logout/></s:Body><s:Body><PowerOffVM_Task/></s:Body></s:Envelope>""").Reason);
         Assert.NotNull(VimGuardHandler.Check(HttpMethod.Post, Sdk,
             $"""<s:Fremd xmlns:s="{soap}" xmlns="urn:vim25"><s:Body><Logout/></s:Body></s:Fremd>""").Reason);
-        // all und pathSet ohne Namensraum werden genauso geprüft.
+        // all and pathSet without a namespace are checked the same way.
         Assert.NotNull(VimGuardHandler.Check(HttpMethod.Post, Sdk, Retrieve("name").Replace("<all>false</all>", "<all xmlns=\"\">true</all>", StringComparison.Ordinal)).Reason);
         Assert.NotNull(VimGuardHandler.Check(HttpMethod.Post, Sdk, Retrieve("name").Replace("<pathSet>name</pathSet>", "<pathSet xmlns=\"\">config.extraConfig</pathSet>", StringComparison.Ordinal)).Reason);
-        // DTDs werden nicht verarbeitet.
+        // DTDs are not processed.
         Assert.NotNull(VimGuardHandler.Check(HttpMethod.Post, Sdk, "<!DOCTYPE x [<!ENTITY e \"Login\">]>" + Envelope("<Logout/>")).Reason);
     }
 
@@ -336,7 +336,7 @@ public sealed class VsphereTests : IDisposable
         Assert.Equal(0, inner.Calls);
         Assert.Contains(audit.Entries, e => e.Operation == "SOAP PowerOffVM_Task" && e.Outcome == "blockiert");
 
-        // Positivkontrolle: Eine erlaubte Anfrage geht durch denselben Handler hinaus.
+        // Positive control: an allowed request goes out through the same handler.
         using var ok = await client.PostAsync(Sdk, new StringContent(Envelope("<RetrieveServiceContent/>")), Ct);
         Assert.Equal(1, inner.Calls);
         Assert.Contains(audit.Entries, e => e.Operation == "SOAP RetrieveServiceContent" && e.Outcome == "200");
@@ -352,7 +352,7 @@ public sealed class VsphereTests : IDisposable
         Assert.Contains("Cannot complete login", ex.Message, StringComparison.Ordinal);
     }
 
-    // ---------- Erkennung ----------
+    // ---------- Detection ----------
 
     [Fact]
     public async Task Discovery_reads_the_service_type_without_logging_in()
@@ -388,7 +388,7 @@ public sealed class VsphereTests : IDisposable
         Assert.False(new EsxiCollector().AppliesTo(target));
     }
 
-    // ---------- Konten und Zweck ----------
+    // ---------- Accounts and purpose ----------
 
     [Theory]
     [InlineData("zzzqa@vsphere.local", true, false)]
@@ -400,7 +400,7 @@ public sealed class VsphereTests : IDisposable
         var profile = Profile(user, CredentialPurpose.Virtualization);
         Assert.Equal(vcenter, CollectorCatalog.Fits(new VcenterCollector(), profile));
         Assert.Equal(esxi, CollectorCatalog.Fits(new EsxiCollector(), profile));
-        // Mit Zweck „Alle Systeme“ geht kein Konto ans vCenter (so entschieden), an ESXi wie bei BMCs schon.
+        // With purpose "All systems" no account goes to vCenter (decided so), but it does to ESXi, as with BMCs.
         Assert.False(CollectorCatalog.Fits(new VcenterCollector(), Profile(user)));
         Assert.Equal(esxi, CollectorCatalog.Fits(new EsxiCollector(), Profile(user)));
     }
@@ -410,7 +410,7 @@ public sealed class VsphereTests : IDisposable
     [InlineData("ITDOKU@VSPHERE.LOCAL", CredentialPurpose.Windows, true)]
     [InlineData(@"vsphere.local\itdoku", CredentialPurpose.All, true)]
     [InlineData("itdoku@vsphere.local", CredentialPurpose.Virtualization, false)]
-    // Gegenproben: andere Konten wie bisher.
+    // Counter-checks: other accounts as before.
     [InlineData("itdoku@zzzqa.local", CredentialPurpose.All, false)]
     [InlineData("root", CredentialPurpose.Virtualization, false)]
     [InlineData(@".\Administrator", CredentialPurpose.Virtualization, true)]
@@ -423,20 +423,20 @@ public sealed class VsphereTests : IDisposable
         var sso = Profile("zzzqa@vsphere.local", CredentialPurpose.Virtualization);
         Assert.Equal(["vcenter"], CollectorCatalog.All.Where(c => CollectorCatalog.Fits(c, sso)).Select(c => c.Name));
 
-        // Ein Domänenkonto für Windows oder für alles geht nie ans vCenter (kein Admin-Kennwort an einen ungeprüften
-        // Dienst, keine Sperre des Windows-Profils durch das vCenter); dasselbe Konto mit eigenem Profil schon.
+        // A domain account for Windows or for everything never goes to vCenter (no admin password to an unverified service, no
+        // disabling of the Windows profile by vCenter); the same account with its own profile does.
         Assert.False(CollectorCatalog.Fits(new VcenterCollector(), Profile(@"ZZZQA\svc-doku", CredentialPurpose.Windows)));
         Assert.False(CollectorCatalog.Fits(new VcenterCollector(), Profile(@"ZZZQA\svc-doku")));
         Assert.True(CollectorCatalog.Fits(new VcenterCollector(), Profile(@"ZZZQA\svc-doku", CredentialPurpose.Virtualization)));
         Assert.True(CollectorCatalog.Fits(new Collectors.Windows.WindowsCollector(), Profile(@"ZZZQA\svc-doku")));
 
-        // Ein lokales Windows-Konto nur für Virtualisierung würde nirgends verwendet.
+        // A local Windows account for virtualization only would be used nowhere.
         Assert.False(CollectorCatalog.IsUsable(Profile(@".\Administrator", CredentialPurpose.Virtualization)));
         Assert.Contains("vCenter", CollectorCatalog.UnusableProfileText(CredentialPurpose.Virtualization), StringComparison.Ordinal);
         Assert.True(CollectorCatalog.IsUsable(Profile("root", CredentialPurpose.Virtualization)));
     }
 
-    // ---------- ESXi nach vCenter ----------
+    // ---------- ESXi after vCenter ----------
 
     [Fact]
     public void Host_known_to_a_vcenter_is_skipped_others_are_read()
@@ -448,12 +448,12 @@ public sealed class VsphereTests : IDisposable
 
         Assert.Contains("vc.zzzqa.local", esxi.SkipReason(new Target { Address = "10.0.0.99", HostName = "ESX01.zzzqa.local" }, shared), StringComparison.Ordinal);
         Assert.NotNull(esxi.SkipReason(new Target { Address = "10.0.0.21" }, shared));
-        // vCenter führt den Host unter dem Kurznamen, die Suche fand den vollen Namen.
+        // vCenter lists the host under the short name, discovery found the full name.
         shared.Publish(VsphereReader.ManagedHostsKey, "esx03", "vc.zzzqa.local");
         Assert.NotNull(esxi.SkipReason(new Target { Address = "10.0.0.23", HostName = "esx03.zzzqa.local" }, shared));
-        // Gegenprobe: Ein Host, den das vCenter nicht kennt, wird gelesen.
+        // Counter-check: a host the vCenter does not know is read.
         Assert.Null(esxi.SkipReason(new Target { Address = "10.0.0.22", HostName = "esx02.zzzqa.local" }, shared));
-        // Gegenprobe: Ohne ein gelesenes vCenter wird jeder Host gelesen.
+        // Counter-check: without a read vCenter every host is read.
         Assert.Null(esxi.SkipReason(new Target { Address = "10.0.0.21" }, new RunShared()));
     }
 
@@ -490,7 +490,7 @@ public sealed class VsphereTests : IDisposable
     [Fact]
     public async Task Esxi_waits_for_vcenter_with_one_slot_and_skips_only_managed_hosts()
     {
-        // Ein Platz, ESXi-Aufträge zuerst: Hielte der wartende ESXi-Auftrag seinen Platz, käme das vCenter nie dran.
+        // One slot, ESXi jobs first: if the waiting ESXi job held its slot, vCenter would never get a turn.
         var vcenter = new FakeVsphere("vcenter", async ctx =>
         {
             await Task.Delay(200, Ct);
@@ -509,11 +509,11 @@ public sealed class VsphereTests : IDisposable
             new CollectJob(new Target { Address = "10.0.0.10" }, vcenter, [Profile()]),
         ], guard.Token);
 
-        // Kein Misserfolg: anderweitig dokumentiert, und die Zusammenfassung zählt es so.
+        // Not a failure: documented elsewhere, and the summary counts it that way.
         Assert.Equal(CollectStatus.Covered, results[0].Status);
         Assert.Equal("2 vollständig, 0 mit Hinweisen, 0 fehlgeschlagen, 0 übersprungen, 1 anderweitig dokumentiert.", CollectSummary.Text(results));
         Assert.Contains(results[0].Warnings, w => w.Contains("vCenter 10.0.0.10", StringComparison.Ordinal));
-        // Gegenprobe: Der freie Host wird gelesen, der verwaltete bekommt keine Anmeldung.
+        // Counter-check: the free host is read, the managed one gets no logon.
         Assert.Equal(CollectStatus.Ok, results[1].Status);
         Assert.Equal(["10.0.0.22"], esxi.Read);
         Assert.Equal(CollectStatus.Ok, results[2].Status);
@@ -558,7 +558,7 @@ public sealed class VsphereTests : IDisposable
             }
             ctx.MarkLoginAccepted();
             verifiedAfterLogin = ctx.CredentialVerified;
-            // Der zweite Host darf beginnen, während der erste noch liest.
+            // The second host may start while the first is still reading.
             await secondStarted.Task.WaitAsync(TimeSpan.FromSeconds(20), Ct);
         });
         var runner = Runner(parallelism: 2, out var store);
@@ -568,14 +568,14 @@ public sealed class VsphereTests : IDisposable
             new CollectJob(new Target { Address = "10.0.0.22" }, esxi, [profile])], Ct);
 
         Assert.All(results, r => Assert.Equal(CollectStatus.Ok, r.Status));
-        // Freigegeben, aber nicht bestätigt: Das Zertifikat war ungeprüft.
+        // Released but not confirmed: the certificate was unverified.
         Assert.False(verifiedAfterLogin);
     }
 
     private async Task<CredentialProfile> RejectedOnThreeHosts(bool acceptedInBetween)
     {
-        // B und C lehnen ab, dann nimmt A an (und liest noch), dann lehnt D ab. Die Reihenfolge legen
-        // Hilfsaufträge fest, auf die A und D warten (RunsAfter).
+        // B and C reject, then A accepts (and is still reading), then D rejects. The order is fixed by helper jobs that A and
+        // D wait for (RunsAfter).
         var profile = Named("ZZZ QA root", "root");
         var rejected = 0;
         var twoRejected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -617,16 +617,16 @@ public sealed class VsphereTests : IDisposable
     [Fact]
     public async Task An_accepted_login_resets_the_count_of_rejections_in_a_row()
     {
-        // D lehnt ab, während A noch liest: Ohne Neubeginn der Zählung bei der Annahme wären das „3 in Folge“.
+        // D rejects while A is still reading: without restarting the count on acceptance, that would be "3 in a row".
         Assert.False((await RejectedOnThreeHosts(acceptedInBetween: true)).IsDisabled);
-        // Gegenprobe: Drei Ablehnungen ohne angenommene Anmeldung dazwischen sperren das Profil.
+        // Counter-check: three rejections without an accepted logon in between disable the profile.
         Assert.True((await RejectedOnThreeHosts(acceptedInBetween: false)).IsDisabled);
     }
 
     [Fact]
     public async Task Without_accepted_login_the_profile_waits_for_the_first_host()
     {
-        // Gegenprobe zum Test davor: Ohne Freigabe beginnt der zweite Host erst, wenn der erste fertig ist.
+        // Counter-check to the previous test: without release the second host starts only when the first is done.
         var profile = Named("ZZZ QA root", "root");
         var secondStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var startedWhileFirstRan = false;
@@ -649,7 +649,7 @@ public sealed class VsphereTests : IDisposable
         Assert.True(secondStarted.Task.IsCompleted);
     }
 
-    // ---------- Weitere Fehlerfälle am Dienst ----------
+    // ---------- Further error cases at the service ----------
 
     private static string FixtureBody(string mode, string fileStart) =>
         File.ReadAllText(Directory.GetFiles(Path.Combine(VimReplay.FixtureRoot, mode), fileStart + "*.http").Single()).Split('\n', 3)[2];
@@ -680,7 +680,7 @@ public sealed class VsphereTests : IDisposable
             }
         });
 
-        // Gegenprobe steht im ersten Test: Verbundene Hosts werden gemeldet.
+        // Counter-check is in the first test: connected hosts are reported.
         Assert.Empty(shared.Published(VsphereReader.ManagedHostsKey));
     }
 
@@ -698,7 +698,7 @@ public sealed class VsphereTests : IDisposable
     [Fact]
     public async Task Endless_paging_stops_at_the_limit_cancels_and_keeps_what_was_read()
     {
-        // Ein Dienst, der immer wieder dasselbe Token liefert (fehlerhaft oder böswillig).
+        // A service that keeps returning the same token (faulty or malicious).
         var first = FixtureBody("vcenter", "RetrievePropertiesEx-Datacenter");
         var token = System.Text.RegularExpressions.Regex.Match(first, "<token>([^<]+)</token>").Groups[1].Value;
         var (data, output, replay, _) = await Read("vcenter", r => r.Overrides["ContinueRetrievePropertiesEx-" + token] = (200, first.Replace("RetrievePropertiesExResponse", "ContinueRetrievePropertiesExResponse", StringComparison.Ordinal)));
@@ -708,7 +708,7 @@ public sealed class VsphereTests : IDisposable
         Assert.Equal(true, (bool?)data["truncated"]);
         Assert.Equal(CollectStatus.Partial, output.Status);
         Assert.Contains(output.Warnings, w => w.StartsWith("Umgebung zu groß", StringComparison.Ordinal));
-        // Doppelt gelieferte Objekte zählen einmal.
+        // Objects delivered twice count once.
         Assert.Equal(6, data["vms"]!.AsArray().Count);
         Assert.Equal("Logout", replay.Calls.Last());
     }
@@ -747,7 +747,7 @@ public sealed class VsphereTests : IDisposable
         Assert.False(profile.IsDisabled);
     }
 
-    // ---------- Dokument ----------
+    // ---------- Document ----------
 
     private static ItDoku.Report.Section VsphereDoc(DateTimeOffset date, params CollectorOutput[] outputs) =>
         ItDoku.Report.DocumentBuilder.Build("ZZZ QA Kunde", outputs, date).Sections.Single(s => s.Title == "Virtualisierung (VMware vSphere)");
@@ -766,7 +766,7 @@ public sealed class VsphereTests : IDisposable
         windows.Data["computerSystem"] = new JsonObject { ["DNSHostName"] = "zzzqa-app01" };
         var created = DateTimeOffset.Parse((string)vm["snapshots"]![0]!["created"]!, System.Globalization.CultureInfo.InvariantCulture);
 
-        // Das Snapshot-Alter gilt zum Zeitpunkt des Lesens (nicht des Dokuments): live ist das derselbe Lauf.
+        // Snapshot age applies at the time of reading (not of the document): live it is the same run.
         var json = System.Text.Json.JsonSerializer.SerializeToNode(output, RunStore.Json)!;
         json["CollectedAt"] = created.AddDays(10).AddHours(1);
         output = System.Text.Json.JsonSerializer.Deserialize<CollectorOutput>(json, RunStore.Json)!;
@@ -780,11 +780,11 @@ public sealed class VsphereTests : IDisposable
         Assert.Contains("LocalDS_0", texts);
         Assert.Contains("DC0_DVPG1", texts);
         Assert.DoesNotContain(texts, t => t.Contains("-DVUplinks-", StringComparison.Ordinal));
-        // Die VM ist dem gelesenen Windows-Server zugeordnet.
+        // The VM is matched to the read Windows server.
         var vmRow = ((ItDoku.Report.TableBlock)source.Subsections.Single(s => s.Title == "Virtuelle Maschinen").Blocks.Single()).Rows
             .Single(r => r[0] == "DC0_H0_VM0");
         Assert.Equal("zzzqa-app01", vmRow[^1]);
-        // Gegenprobe: Eine andere VM ist keinem Server zugeordnet.
+        // Counter-check: another VM is matched to no server.
         Assert.Equal("", ((ItDoku.Report.TableBlock)source.Subsections.Single(s => s.Title == "Virtuelle Maschinen").Blocks.Single()).Rows
             .Single(r => r[0] == "DC0_H0_VM1")[^1]);
         Assert.Contains("ZZZ QA vor Update", texts);
@@ -798,10 +798,10 @@ public sealed class VsphereTests : IDisposable
     public async Task Document_points_out_only_clear_problems()
     {
         var (clean, cleanOutput, _, _) = await Read("vcenter");
-        // vcsim meldet an allen eingeschalteten VMs „Tools nicht installiert“ (zu Recht ein Hinweis).
+        // vcsim reports "Tools not installed" on all powered-on VMs (rightly a note).
         Assert.Contains(Notes(VsphereDoc(DateTimeOffset.Now, cleanOutput)), n => n.Contains("VMware Tools fehlen", StringComparison.Ordinal));
         foreach (var v in clean["vms"]!.AsArray()) v!["toolsStatus"] = "toolsOk";
-        // Gegenprobe: Ohne Tools-Befund hat die Aufnahme keinen der Befunde.
+        // Counter-check: without a Tools finding the capture has none of the findings.
         var date = DateTimeOffset.Now;
         Assert.DoesNotContain(Notes(VsphereDoc(date, cleanOutput)), n => n.StartsWith("Auffällig", StringComparison.Ordinal));
 
@@ -837,28 +837,28 @@ public sealed class VsphereTests : IDisposable
 
         Assert.Contains("Die Virtualisierung konnte an keinem vCenter oder ESXi-Host gelesen werden.", texts);
         Assert.Contains(texts, t => t.StartsWith("Wird über vCenter 10.0.0.10", StringComparison.Ordinal));
-        // Im Abfrageprotokoll als anderweitig dokumentiert, nicht als übersprungen.
+        // In the query log as documented elsewhere, not as skipped.
         var protocol = WindowsDetailsTests.Texts(ItDoku.Report.DocumentBuilder.Build("ZZZ QA Kunde", [skipped, failed], DateTimeOffset.Now)
             .Sections.Single(s => s.Title == "Abfrageprotokoll")).ToList();
         Assert.Contains("anderweitig dokumentiert", protocol);
         Assert.DoesNotContain("übersprungen", protocol);
         Assert.Contains("ZZZ QA nicht erreichbar", texts);
-        // Angemeldet, aber das Inventar scheiterte: zählt nicht als gelesen.
+        // Logged on, but the inventory failed: does not count as read.
         var loginOnly = new CollectorOutput { Collector = "vcenter", Target = "10.0.0.11", Category = CollectorCategory.Virtualization, Status = CollectStatus.Failed };
         loginOnly.Data["vsphere"] = new JsonObject { ["about"] = new JsonObject { ["apiType"] = "VirtualCenter" } };
         loginOnly.Errors.Add("ZZZ QA Inventar nicht lesbar");
         Assert.Contains("Die Virtualisierung konnte an keinem vCenter oder ESXi-Host gelesen werden.", WindowsDetailsTests.Texts(VsphereDoc(DateTimeOffset.Now, loginOnly)));
-        // Gegenprobe: Ohne vSphere-Ergebnisse gibt es das Kapitel nicht.
+        // Counter-check: without vSphere results the chapter does not exist.
         Assert.DoesNotContain(ItDoku.Report.DocumentBuilder.Build("ZZZ QA Kunde", [], DateTimeOffset.Now).Sections,
             s => s.Title.StartsWith("Virtualisierung", StringComparison.Ordinal));
     }
 
-    // ---------- Aufnahme ----------
+    // ---------- Capture ----------
 
     /// <summary>
-    /// Nimmt die Fixtures neu auf. Nur auf Zuruf: vcsim lokal starten
-    /// (<c>vcsim -l 127.0.0.1:18989 -username zzzqa -password zzzqa-pw</c>, für ESXi zusätzlich <c>-esx</c>),
-    /// dann ITDOKU_VCSIM_URL=https://127.0.0.1:18989/sdk und ITDOKU_VCSIM_MODE=vcenter bzw. esxi setzen.
+    /// Re-records the fixtures. Only on demand: start vcsim locally
+    /// (<c>vcsim -l 127.0.0.1:18989 -username zzzqa -password zzzqa-pw</c>, for ESXi additionally <c>-esx</c>),
+    /// then set ITDOKU_VCSIM_URL=https://127.0.0.1:18989/sdk and ITDOKU_VCSIM_MODE=vcenter or esxi.
     /// </summary>
     [Fact(Explicit = true)]
     public async Task Record_fixtures_from_vcsim()
@@ -868,7 +868,7 @@ public sealed class VsphereTests : IDisposable
         await using var server = TestHttpServer.ForRequests(VimReplay.Recorder(new Uri(url), mode), tls: true);
         var profile = new CredentialProfile { Name = "vcsim", Kind = CredentialKind.UserPassword, UserName = "zzzqa", Secret = CredentialProfile.ToSecure("zzzqa-pw") };
         var (ctx, output, _) = Context(profile, mode);
-        // Kleine Seiten, damit die Aufnahme Folgeseiten enthält, ohne eine große Umgebung zu speichern.
+        // Small pages so the capture contains follow-up pages without storing a large environment.
         SafeVim.PageSize = 10;
         try
         {

@@ -9,16 +9,16 @@ using ItDoku.Transports.Http;
 namespace ItDoku.Collectors.Veeam;
 
 /// <summary>
-/// Veeam-REST-API (ab v12): Anmeldung per Token (Kennwort-Verfahren), danach nur GET, am Ende Abmelden,
-/// damit kein gültiges Refresh-Token zurückbleibt. Jeder Teil ist ein eigener Abschnitt: Fehlt der Rolle
-/// ein Recht (z. B. auf das Konfigurations-Backup), bleiben die übrigen Teile erhalten.
+/// Veeam REST API (from v12): logon with a token (password grant), then only GET, logoff at the end so that no valid refresh
+/// token remains. Each part is its own section: if the role lacks a permission (e.g. for the configuration backup), the other
+/// parts are kept.
 /// </summary>
 internal static class VeeamRest
 {
-    /// <summary>Älteste Revision von v12; neuere Server verstehen sie weiterhin.</summary>
+    /// <summary>Oldest revision of v12; newer servers still understand it.</summary>
     public const string ApiVersion = "1.1-rev0";
     private const int PageSize = 200;
-    // Schutz gegen eine Antwort, die nie endet (z. B. falsche Zählung): 100 Seiten à 200 Einträge.
+    // Protection against a response that never ends (e.g. wrong count): 100 pages of 200 entries.
     private const int MaxPages = 100;
 
     public static Uri BaseUri(string host) => new UriBuilder(Uri.UriSchemeHttps, host, VeeamCollector.RestPort).Uri;
@@ -26,7 +26,7 @@ internal static class VeeamRest
     internal static HttpWritePolicy Policy() =>
         new HttpWritePolicy().AllowLoginPost("/api/oauth2/token").AllowLogoutPost("/api/oauth2/logout");
 
-    /// <returns>Das Modell, oder null, wenn die API nicht nutzbar ist (Grund als Hinweis im Ergebnis).</returns>
+    /// <returns>The model, or null if the API is not usable (reason as a hint in the result).</returns>
     public static async Task<JsonObject?> ReadAsync(CollectContext ctx, CredentialProfile credential, Uri baseUri, CancellationToken ct)
     {
         using var http = new SafeHttp(ctx.Transport, Policy(), target: ctx.Target.ConnectName);
@@ -40,36 +40,36 @@ internal static class VeeamRest
         catch (Exception ex) when ((!CollectContext.IsFatal(ex) || ex is OperationCanceledException && !ct.IsCancellationRequested)
                                    && ex.Innermost() is not (ScopeViolationException or ReadOnlyViolationException))
         {
-            // Nicht erreichbar, kein Veeam ab v12 oder Zeitüberschreitung: kein Anmeldefehler, der andere Weg kann es schaffen.
-            ctx.Output.Warnings.Add($"REST-API nicht nutzbar ({ex.Innermost().Message}).");
+            // Not reachable, no Veeam from v12 or timeout: not a logon error, the other path can succeed.
+            ctx.Output.Warnings.Add(Tr($"REST API not usable ({ex.Innermost().Message})."));
             return null;
         }
-        // Bewusst kein MarkAuthenticated: Das Zertifikat ist beim ersten Kontakt ungeprüft, ein fremder Dienst könnte jedes Kennwort
-        // „annehmen“. Ein Token hier bestätigt das Profil also nicht für den übrigen Lauf.
+        // Deliberately no MarkAuthenticated: the certificate is unchecked on first contact, a foreign service could "accept"
+        // any password. So a token here does not confirm the profile for the rest of the run.
         http.SetBearer(token);
 
         var raw = new JsonObject();
         try
         {
-            await ctx.SectionAsync("Server lesen", async () => raw["server"] = MapServer(await GetAsync(http, baseUri, "api/v1/serverInfo", ct).ConfigureAwait(false))).ConfigureAwait(false);
-            await ctx.SectionAsync("Lizenz lesen", async () => raw["license"] = MapLicense(await GetAsync(http, baseUri, "api/v1/license", ct).ConfigureAwait(false))).ConfigureAwait(false);
-            await ctx.SectionAsync("Jobs lesen", async () =>
+            await ctx.SectionAsync(Tr("Read server"), async () => raw["server"] = MapServer(await GetAsync(http, baseUri, "api/v1/serverInfo", ct).ConfigureAwait(false))).ConfigureAwait(false);
+            await ctx.SectionAsync(Tr("Read license"), async () => raw["license"] = MapLicense(await GetAsync(http, baseUri, "api/v1/license", ct).ConfigureAwait(false))).ConfigureAwait(false);
+            await ctx.SectionAsync(Tr("Read jobs"), async () =>
             {
                 var states = await GetAllAsync(http, baseUri, "api/v1/jobs/states", ct).ConfigureAwait(false);
                 var configs = await GetAllAsync(http, baseUri, "api/v1/jobs", ct).ConfigureAwait(false);
                 raw["jobs"] = MapJobs(states, configs);
             }).ConfigureAwait(false);
-            await ctx.SectionAsync("Repositories lesen", async () =>
+            await ctx.SectionAsync(Tr("Read repositories"), async () =>
             {
                 var states = await GetAllAsync(http, baseUri, "api/v1/backupInfrastructure/repositories/states", ct).ConfigureAwait(false);
                 var configs = await GetAllAsync(http, baseUri, "api/v1/backupInfrastructure/repositories", ct).ConfigureAwait(false);
                 raw["repositories"] = MapRepositories(states, configs);
             }).ConfigureAwait(false);
-            await ctx.SectionAsync("Proxies lesen", async () =>
+            await ctx.SectionAsync(Tr("Read proxies"), async () =>
                 raw["proxies"] = MapProxies(await GetAllAsync(http, baseUri, "api/v1/backupInfrastructure/proxies", ct).ConfigureAwait(false))).ConfigureAwait(false);
-            await ctx.SectionAsync("Verwaltete Server lesen", async () =>
+            await ctx.SectionAsync(Tr("Read managed servers"), async () =>
                 raw["managedServers"] = MapManagedServers(await GetAllAsync(http, baseUri, "api/v1/backupInfrastructure/managedServers", ct).ConfigureAwait(false))).ConfigureAwait(false);
-            await ctx.SectionAsync("Konfigurations-Backup lesen", async () =>
+            await ctx.SectionAsync(Tr("Read configuration backup"), async () =>
                 raw["configBackup"] = MapConfigBackup(await GetAsync(http, baseUri, "api/v1/configBackup", ct).ConfigureAwait(false), raw["repositories"])).ConfigureAwait(false);
         }
         finally
@@ -85,11 +85,11 @@ internal static class VeeamRest
         return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("access_token", out var token)
                && token.ValueKind == JsonValueKind.String && token.GetString() is { Length: > 0 } t
             ? t
-            : throw new IOException("Anmeldung an der REST-API: kein Token in der Antwort");
+            : throw new IOException(Tr("REST API logon: no token in the response"));
     }
 
     /// <summary>
-    /// Eigenes kurzes Zeitlimit, unabhängig vom Auftrag: Auch nach Abbruch oder Zeitüberschreitung soll das Token widerrufen werden.
+    /// Own short timeout, independent of the job: the token should be revoked even after abort or timeout.
     /// </summary>
     private static async Task LogoutAsync(SafeHttp http, Uri baseUri)
     {
@@ -100,8 +100,8 @@ internal static class VeeamRest
         }
         catch (Exception ex) when (ex is not ReadOnlyViolationException)
         {
-            // Abmelden ist Aufräumen und darf das Ergebnis nicht verwerfen. Scheitert es, bleibt das Refresh-Token
-            // bis zu seinem Ablauf gültig; das Audit-Log hält den Versuch fest.
+            // Logoff is cleanup and must not discard the result. If it fails, the refresh token stays valid until it expires;
+            // the audit log records the attempt.
         }
     }
 
@@ -114,15 +114,16 @@ internal static class VeeamRest
         }
         catch (AuthenticationFailedException)
         {
-            // Das Kennwort wurde beim Login angenommen; ein 401 jetzt betrifft das Token (abgelaufen, widerrufen).
-            // Abschnittsfehler statt Profilsperre, die alle übrigen Ziele träfe. Ohne innere Ausnahme, sonst gälte sie als fatal.
-            throw new IOException($"{path}: Token abgelehnt (HTTP 401)");
+            // The password was accepted at login; a 401 now concerns the token (expired, revoked). Section error instead of
+            // disabling the profile, which would affect all remaining targets. Without an inner exception, otherwise it would
+            // count as fatal.
+            throw new IOException(Tr($"{path}: token rejected (HTTP 401)"));
         }
     }
 
     /// <summary>
-    /// Seitenweise über skip/limit, bis die gemeldete Gesamtzahl erreicht ist. Fehlt sie,
-    /// geht es weiter, solange Seiten voll sind (sonst würde nach der ersten Seite still abgeschnitten).
+    /// Page by page via skip/limit until the reported total is reached. If it is missing, continue as long as pages are full
+    /// (otherwise it would be silently cut off after the first page).
     /// </summary>
     internal static async Task<List<JsonNode>> GetAllAsync(SafeHttp http, Uri baseUri, string path, CancellationToken ct)
     {
@@ -137,7 +138,7 @@ internal static class VeeamRest
             var total = Long(node?["pagination"], "total");
             if (data.Count == 0 || (total is null ? data.Count < PageSize : skip >= total)) return items;
         }
-        throw new IOException($"{path}: mehr als {MaxPages * PageSize} Einträge, Lesen abgebrochen");
+        throw new IOException(Tr($"{path}: more than {MaxPages * PageSize} entries, reading aborted"));
     }
 
     internal static JsonObject MapServer(JsonNode? s) => new()
@@ -159,7 +160,7 @@ internal static class VeeamRest
         ["instancesUsed"] = Value(l?["instanceLicenseSummary"], "usedInstancesNumber"),
     };
 
-    /// <summary>Grundlage sind die Zustände (sie enthalten alle Jobs); Einstellungen kommen aus der Job-Liste dazu.</summary>
+    /// <summary>The states are the basis (they contain all jobs); settings are added from the job list.</summary>
     internal static JsonArray MapJobs(IReadOnlyList<JsonNode> states, IReadOnlyList<JsonNode> configs)
     {
         var byId = configs.Where(c => Text(c, "id") is not null).GroupBy(c => Text(c, "id")!).ToDictionary(g => g.Key, g => g.First());
@@ -217,12 +218,12 @@ internal static class VeeamRest
             var (immutable, days) = config is null ? (null, null) : Immutability(config);
             return (JsonNode?)new JsonObject
             {
-                ["id"] = Value(s, "id"), // nur für die Zuordnung des Konfigurations-Backups; das Modell übernimmt es nicht
+                ["id"] = Value(s, "id"), // only for mapping the configuration backup; the model does not take it over
                 ["name"] = Value(s, "name"),
                 ["type"] = Value(s, "type"),
                 ["path"] = Value(s, "path"),
                 ["host"] = Value(s, "hostName"),
-                // Veeam rechnet in GB zur Basis 1024.
+                // Veeam calculates GB on base 1024.
                 ["capacityBytes"] = Gigabytes(s, "capacityGB"),
                 ["freeBytes"] = Gigabytes(s, "freeGB"),
                 ["immutable"] = immutable,
@@ -232,8 +233,8 @@ internal static class VeeamRest
     }
 
     /// <summary>
-    /// Unveränderbarkeit steht je Repository-Art an anderer Stelle (gehärtetes Linux-Repository:
-    /// makeRecentBackupsImmutableDays; Objektspeicher: immutability.isEnabled/daysCount). Gesucht wird im ganzen Objekt.
+    /// Immutability is in a different place for each repository type (hardened Linux repository:
+    /// makeRecentBackupsImmutableDays; object storage: immutability.isEnabled/daysCount). The whole object is searched.
     /// </summary>
     internal static (bool? Enabled, long? Days) Immutability(JsonNode config)
     {
@@ -252,7 +253,7 @@ internal static class VeeamRest
                 if (Long(imm["daysCount"]) is { } dc && dc > 0) days ??= dc;
             }
         }
-        // Keine Angabe gefunden: Diese Art kennt keine Unveränderbarkeit.
+        // No value found: this type has no immutability.
         return (enabled ?? false, days);
     }
 

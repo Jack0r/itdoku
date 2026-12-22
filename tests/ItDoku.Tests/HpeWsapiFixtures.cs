@@ -5,11 +5,11 @@ using ItDoku.Tests.Support;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Nachgebautes HPE Alletra 9000 mit WSAPI v1 (HTTPS): GET /api ohne Anmeldung, Anmelden per POST /api/v1/credentials mit JSON
-/// (201, Schlüssel im Inhalt und in Location), danach nur der Header „X-HP3PAR-WSAPI-SessionKey“; Abmelden per DELETE auf den
-/// Schlüssel. Fehler als {"code":n,"desc":…} wie im Handbuch: 403/5 falsches Kennwort, 403/6 Sitzung ungültig. Antworten nach den
-/// HPE-Handbüchern, anonymisiert. WSAPI hat keine Feldauswahl: Der Fake schickt deshalb Lockvögel mit (CHAP-Geheimnisse der Hosts,
-/// Kennwörter in Freitexten und in Fehlermeldungen), damit die Tests zeigen, dass der Leser nur benannte Felder übernimmt.
+/// Simulated HPE Alletra 9000 with WSAPI v1 (HTTPS): GET /api without logon, log on via POST /api/v1/credentials with JSON
+/// (201, key in the body and in Location), then only the header "X-HP3PAR-WSAPI-SessionKey"; log off via DELETE on the key.
+/// Errors as {"code":n,"desc":…} as in the manual: 403/5 wrong password, 403/6 session invalid. Responses according to the HPE
+/// manuals, anonymized. WSAPI has no field selection: the fake therefore sends decoys along (CHAP secrets of the hosts,
+/// passwords in free texts and error messages) so that the tests show that the reader only takes over named fields.
 /// </summary>
 internal sealed class HpeWsapiFake
 {
@@ -24,13 +24,14 @@ internal sealed class HpeWsapiFake
     public ConcurrentQueue<(string Method, string Path, string Query, string Raw)> Requests { get; } = new();
     public ConcurrentQueue<string> Responses { get; } = new();
 
-    /// <summary>Eigene Antwort je Endpunkt (Pfad ohne /api/v1/, z. B. „volumes“; dazu „api“, „credentials“ und „logout“); null heißt die normale.</summary>
+    /// <summary>Own response per endpoint (path without /api/v1/, e.g. "volumes"; plus "api", "credentials" and "logout"); null
+    /// means the normal one.</summary>
     public Func<string, string?>? Override { get; set; }
 
-    /// <summary>Ab der wievielten Anfrage (1 = Erkennung) die Sitzung als ungültig gilt (403, Code 6); 0 = nie.</summary>
+    /// <summary>From which request on (1 = detection) the session counts as invalid (403, code 6); 0 = never.</summary>
     public int ExpireFrom { get; set; }
 
-    /// <summary>Seriennummer des Systems (für Dubletten).</summary>
+    /// <summary>Serial number of the system (for duplicates).</summary>
     public string SystemSerial { get; set; } = Serial;
 
     public string Respond(string raw)
@@ -163,7 +164,7 @@ internal sealed class HpeWsapiFake
         };
     }
 
-    /// <summary>WSAPI-Sammlung; mit <paramref name="total"/> eine höhere Gesamtzahl als geliefert.</summary>
+    /// <summary>WSAPI collection; with <paramref name="total"/> a higher total than delivered.</summary>
     internal static string Members(string records, int? total = null)
     {
         using var doc = JsonDocument.Parse("[" + records.Trim() + "]");

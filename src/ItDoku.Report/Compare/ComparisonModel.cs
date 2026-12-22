@@ -1,51 +1,54 @@
 namespace ItDoku.Report.Compare;
 
-/// <summary>Bereiche des Laufvergleichs, in der Reihenfolge des Berichts.</summary>
+/// <summary>Areas of the run comparison, in the order of the report.</summary>
 public enum CompareArea { Devices, ActiveDirectory, Firewall, Config }
 
 /// <summary>
-/// Art einer Änderung. <see cref="NotComparable"/> steht für alles, was in einem der Läufe nicht (vollständig) gelesen wurde:
-/// Das darf nie als „entfernt“ erscheinen, sonst meldete der Bericht verschwundene Geräte oder Konten, die nur nicht abgefragt wurden.
+/// Kind of a change. <see cref="NotComparable"/> stands for everything that was not (completely) read in one of the runs:
+/// it must never appear as "removed", otherwise the report would announce vanished devices or accounts that were merely not
+/// queried.
 /// </summary>
 public enum ChangeKind { Added, Removed, Changed, Moved, NotComparable, FirstRead }
 
 /// <summary>
-/// Eine Änderung zwischen zwei Läufen.
+/// A change between two runs.
 /// </summary>
-/// <param name="Group">Gerät, Domäne oder Firewall, zu der die Änderung gehört (Überschrift im Bericht).</param>
-/// <param name="Topic">Unterbereich, z. B. „Gruppenrichtlinien“; leer, wenn der Bereich keine Unterteilung hat.</param>
-/// <param name="Item">Betroffener Eintrag (Regel, Konto, Gerät).</param>
-/// <param name="Field">Geänderte Angabe; null bei neuen oder entfernten Einträgen.</param>
-/// <param name="Note">Zusatz, z. B. woran ein Gerät wiedererkannt wurde oder warum nicht verglichen werden konnte.</param>
+/// <param name="Group">Device, domain or firewall the change belongs to (heading in the report).</param>
+/// <param name="Topic">Sub-area, e.g. "Group policies"; empty if the area has no subdivision.</param>
+/// <param name="Item">Affected entry (rule, account, device).</param>
+/// <param name="Field">Changed detail; null for new or removed entries.</param>
+/// <param name="Note">Addition, e.g. by what a device was recognized again or why it could not be compared.</param>
 public sealed record Change(CompareArea Area, string Group, string Topic, ChangeKind Kind, string Item,
     string? Field = null, string? Before = null, string? After = null, string? Note = null);
 
-/// <summary>Geänderte Zeilen einer geschwärzten Gerätekonfiguration.</summary>
-/// <param name="Lines">Nur die geänderten Zeilen, höchstens <see cref="ConfigDiff.MaxLines"/>.</param>
-/// <param name="Total">Zahl aller geänderten Zeilen (größer als Lines.Count, wenn gekürzt).</param>
-/// <param name="Unordered">Zu viele Unterschiede für den Zeilenvergleich: nur welche Zeilen fehlen oder hinzukamen, nicht wo.</param>
+/// <summary>Changed lines of a redacted device configuration.</summary>
+/// <param name="Lines">Only the changed lines, at most <see cref="ConfigDiff.MaxLines"/>.</param>
+/// <param name="Total">Number of all changed lines (greater than Lines.Count if truncated).</param>
+/// <param name="Unordered">Too many differences for the line comparison: only which lines are missing or were added, not
+/// where.</param>
 public sealed record ConfigChange(string Device, IReadOnlyList<DiffLine> Lines, int Total, bool Unordered = false);
 
-/// <summary>Eine geänderte Zeile: Removed mit Zeilennummer im alten Text, sonst im neuen.</summary>
+/// <summary>A changed line: Removed with the line number in the old text, otherwise in the new one.</summary>
 public sealed record DiffLine(bool Removed, int Number, string Text);
 
-/// <summary>Eckdaten eines Laufs für den Bericht.</summary>
-/// <param name="Ranges">Suchbereiche aus project.json; null, wenn der Lauf keine project.json hat.</param>
+/// <summary>Key data of a run for the report.</summary>
+/// <param name="Ranges">Search ranges from project.json; null if the run has no project.json.</param>
 public sealed record RunSide(string Folder, string Customer, DateTimeOffset Started, IReadOnlyList<string>? Ranges, IReadOnlyList<string>? Exclusions);
 
-/// <summary>Ergebnis des Vergleichs zweier Läufe (reine Daten, ohne Formatierung).</summary>
+/// <summary>Result of comparing two runs (pure data, without formatting).</summary>
 public sealed class RunComparison
 {
     public required RunSide Old { get; init; }
     public required RunSide New { get; init; }
     public List<Change> Changes { get; } = [];
     public List<ConfigChange> Configs { get; } = [];
-    /// <summary>Bereiche, die in mindestens einem der Läufe gelesen wurden (für „keine Änderungen“ statt „nicht gelesen“).</summary>
+    /// <summary>Areas that were read in at least one of the runs (for "no changes" instead of "not read").</summary>
     public HashSet<CompareArea> AreasRead { get; } = [];
-    /// <summary>Bereiche, die der Bericht weglässt, weil ihr Kapitel in der Redaktion ausgeblendet ist (siehe <see cref="Omit"/>).</summary>
+    /// <summary>Areas the report leaves out because their chapter is hidden in the document edits (see <see
+    /// cref="Omit"/>).</summary>
     public List<CompareArea> OmittedAreas { get; } = [];
 
-    /// <summary>Einen Bereich ganz weglassen: Änderungen, Konfigurationen und Zähler; nur der Hinweis bleibt.</summary>
+    /// <summary>Leave out an area entirely: changes, configurations and counters; only the note remains.</summary>
     public void Omit(CompareArea area)
     {
         if (OmittedAreas.Contains(area)) return;
@@ -55,17 +58,15 @@ public sealed class RunComparison
         AreasRead.Remove(area);
     }
 
-    /// <summary>Zahl der echten Änderungen (ohne „nicht vergleichbar“ und „erstmals erfasst“).</summary>
+    /// <summary>Number of actual changes (without "not comparable" and "first recorded").</summary>
     public int ChangeCount => Changes.Count(c => c.Kind is not (ChangeKind.NotComparable or ChangeKind.FirstRead)) + Configs.Count;
 
     public int FirstReadCount => Changes.Count(c => c.Kind == ChangeKind.FirstRead);
 
     public int NotComparableCount => Changes.Count(c => c.Kind == ChangeKind.NotComparable);
 
-    /// <summary>Kurzfassung für Oberfläche und CLI, z. B. „1 Änderung, 2 nicht vergleichbar“.</summary>
+    /// <summary>Short version for UI and CLI, e.g. "1 change, 2 not comparable".</summary>
     public string SummaryText =>
-        $"{ChangeCount} {(ChangeCount == 1 ? "Änderung" : "Änderungen")}, "
-        + (FirstReadCount > 0 ? $"{FirstReadCount} erstmals erfasst, " : "")
-        + $"{NotComparableCount} nicht vergleichbar"
-        + (OmittedAreas.Count > 0 ? $", {OmittedAreas.Count} {(OmittedAreas.Count == 1 ? "Bereich" : "Bereiche")} laut Redaktion ausgeblendet" : "");
+        Tr($"{ChangeCount} {(ChangeCount == 1 ? Tr("Change") : Tr("Changes"))}, "
+           + $"{(FirstReadCount > 0 ? Tr($"{FirstReadCount} first recorded, ") : "")}{NotComparableCount} not comparable{(OmittedAreas.Count > 0 ? Tr($", {OmittedAreas.Count} {(OmittedAreas.Count == 1 ? Tr("Area") : Tr("areas"))} hidden by document edits") : "")}");
 }

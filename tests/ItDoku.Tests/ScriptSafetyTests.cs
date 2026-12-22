@@ -23,7 +23,7 @@ public class ScriptSafetyTests
             $list = New-Object System.Collections.Generic.List[string]
             [pscustomobject]@{ os = $os.Caption; services = $svc; vms = $vms; at = [datetime]::Now.ToString('o') } | ConvertTo-Json -Depth 4 -Compress
             """;
-        // New-Object ist nicht freigegeben: muss als einziger Befund erscheinen (Gegenprobe der Prüfung selbst)
+        // New-Object is not approved: must appear as the only finding (counter-check of the check itself)
         var problems = ScriptSafety.Analyze(ok);
         Assert.Single(problems);
         Assert.Contains("New-Object", problems[0], StringComparison.Ordinal);
@@ -44,12 +44,12 @@ public class ScriptSafetyTests
     [InlineData("Get-WmiObject -Query \"SELECT * FROM Win32_Product\"")]
     [InlineData("Invoke-CimMethod -ClassName Win32_Process -MethodName Create")]
     [InlineData("$m = 'Kill'; (Get-Process x).$m()")]
-    // Veeam: Verbinden, Jobs starten, Repositories ändern
+    // Veeam: connect, start jobs, change repositories
     [InlineData("Connect-VBRServer -Server vbr01")]
     [InlineData("Get-VBRJob | Start-VBRJob")]
     [InlineData("(Get-VBRJob)[0].StartJob()")]
     [InlineData("Remove-VBRBackupRepository -Repository $r")]
-    // Methodenaufruf per Name, Code aus Text, schreibende oder netzwerkende Befehle mit erlaubtem Verb, Eigenschaften setzen
+    // Method call by name, code from text, writing or networking commands with an allowed verb, setting properties
     [InlineData("Get-Process x | ForEach-Object Kill")]
     [InlineData("Get-Process x | ForEach-Object -MemberName Kill")]
     [InlineData("Get-Process x | ForEach-Object -Mem Kill")]
@@ -65,7 +65,8 @@ public class ScriptSafetyTests
     [InlineData("(Get-Item C:\\x).Attributes = 'Hidden'")]
     [InlineData("$h = @{}; $h = Get-Item C:\\x; $h.Attributes = 'Hidden'")]
     [InlineData("$h = @{}; $h['k'] = 1")]
-    // Security-Review: Laufwerksvariablen, .ForEach per Name, beliebige Typen, $ExecutionContext, Bindungen, Methoden, Netz-Parameter
+    // Security review: drive variables, .ForEach by name, arbitrary types, $ExecutionContext, bindings, methods, network
+    // parameters
     [InlineData("${C:\\temp\\x.txt} = 'x'")]
     [InlineData("${function:Get-Y} = $text")]
     [InlineData("$x = ${alias:Get-X}")]
@@ -99,7 +100,7 @@ public class ScriptSafetyTests
     public void Writing_or_dangerous_constructs_are_rejected(string script) =>
         Assert.NotEmpty(ScriptSafety.Analyze(script));
 
-    // Positivkontrolle zu den neuen Regeln: dieselben Formen in harmloser Gestalt bleiben erlaubt.
+    // Positive control for the new rules: the same forms in harmless shape remain allowed.
     [Theory]
     [InlineData("Get-Process | ForEach-Object { $_.Name }")]
     [InlineData("Get-Process | ForEach-Object -Begin { $n = 0 } -Process { $n = $n + 1 } -End { $n }")]

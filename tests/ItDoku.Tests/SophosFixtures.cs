@@ -1,25 +1,26 @@
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Anonymisierte Antworten einer Sophos Firewall (SFOS 20) je Entity, nach den Beispielen der Sophos-API-Referenz nachgebaut
-/// (keine Mitschnitte eines echten Geräts). Jedes Geheimnis und die personenbezogenen Felder der Benutzer stehen absichtlich
-/// darin: Die Tests prüfen, dass nichts davon in Rohdaten oder Dokument gelangt.
+/// Anonymized responses of a Sophos Firewall (SFOS 20) per entity, rebuilt after the examples of the Sophos API reference (not
+/// captures of a real device). Every secret and the personal fields of the users are in there on purpose: the tests check that
+/// none of it gets into raw data or document.
 /// </summary>
 internal static class SophosFixtures
 {
     public const string CommentSecret = "zzzqaKommentarGeheim";
 
-    /// <summary>Geheimnisse: Kennwort-Hash und Kennwort der Benutzer, PPPoE-Zugang, PSK, XAUTH-Kennwort, RSA-Schlüssel, Community.</summary>
+    /// <summary>Secrets: password hash and password of the users, PPPoE login, PSK, XAUTH password, RSA key,
+    /// community.</summary>
     public static readonly string[] Secrets =
     [
         "$2a$10$zzzqaHashGeheim", "zzzqaUserPwGeheim", "zzzqa-pppoe-konto", "zzzqaPppoeGeheim", "zzzqaVlanPppGeheim", "zzzqaPskGeheim",
         "zzzqa-xauth", "zzzqaXauthGeheim", "zzzqaRsaGeheim", "zzzqaCommunityGeheim", CommentSecret,
     ];
 
-    /// <summary>Personenbezogene Daten aus „User“: Namen, E-Mail und Konten, die keine Administratoren sind.</summary>
+    /// <summary>Personal data from "User": names, email and accounts that are not administrators.</summary>
     public static readonly string[] PersonalData = ["ZZZQA Erika Musterfrau", "zzzqa.erika@example.invalid", "zzzqa.erika", "ZZZQA Admin Person", "zzzqa.admin@example.invalid", "ZZZQA Lesekonto"];
 
-    /// <summary>Entity → Einträge (Inhalt von &lt;Response&gt; ohne Login).</summary>
+    /// <summary>Entity → entries (content of &lt;Response&gt; without Login).</summary>
     public static Dictionary<string, string> Responses() => new(StringComparer.Ordinal)
     {
         ["AdminSettings"] = """
@@ -169,10 +170,10 @@ internal static class SophosFixtures
             """,
     };
 
-    /// <summary>Ganze Antwort mit bestätigter Anmeldung.</summary>
+    /// <summary>Whole response with confirmed logon.</summary>
     public static string Wrap(string records) =>
         $"<Response APIVersion=\"2000.2\" IPS_CAT_VER=\"1\"><Login><status>Authentication Successful</status></Login>{records}</Response>";
 
-    /// <summary>Leere Liste, wie die API sie meldet.</summary>
+    /// <summary>Empty list as the API reports it.</summary>
     public static string Zero(string entity) => $"<{entity} transactionid=\"\"><Status>Number of records Zero.</Status></{entity}>";
 }

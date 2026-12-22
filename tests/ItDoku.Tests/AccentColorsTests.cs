@@ -3,7 +3,8 @@ using ItDoku.Report;
 
 namespace ItDoku.Tests;
 
-/// <summary>Farben des Dokuments aus der Akzentfarbe: ohne Farbe bitgleich wie bisher, sonst lesbar auf Weiß im selben Farbton.</summary>
+/// <summary>Document colors derived from the accent color: without a color bit-identical to before, otherwise readable on white
+/// in the same hue.</summary>
 public sealed class AccentColorsTests
 {
     [Theory]
@@ -31,7 +32,7 @@ public sealed class AccentColorsTests
         Assert.Equal(AccentColors.Default, DocumentStyle.Default.Colors);
         Assert.True(DocumentStyle.Default.Company.IsEmpty);
         Assert.Null(DocumentStyle.Default.CompanyLogo);
-        // Je Aufruf neu: Eine Änderung an einem Dokument färbt nie auf den Standard ab.
+        // New on every call: a change to one document never rubs off on the default.
         Assert.NotSame(DocumentStyle.Default, DocumentStyle.Default);
         DocumentStyle.Default.Company.Name = "ZZZ QA";
         Assert.Null(DocumentStyle.Default.Company.Name);
@@ -48,10 +49,10 @@ public sealed class AccentColorsTests
         Assert.Equal("1F3864", c.Title);
         Assert.Equal("1F3864", c.Heading);
         Assert.Equal("1F3864", c.HtmlAccent);
-        // 88 % Weiß: 31 + 224·0,88 = 228 (E4), 56 + 199·0,88 = 231 (E7), 100 + 155·0,88 = 236 (EC).
+        // 88% white: 31 + 224·0.88 = 228 (E4), 56 + 199·0.88 = 231 (E7), 100 + 155·0.88 = 236 (EC).
         Assert.Equal("E4E7EC", c.TableHead);
         Assert.Null(AccentColors.AdjustmentNote(color));
-        // Gegenprobe: dieselbe Farbe ist nicht der Standard (Überschrift 2 wird ebenfalls die Akzentfarbe).
+        // Counter-check: the same color is not the default (heading 2 also becomes the accent color).
         Assert.NotEqual(AccentColors.Default, c);
     }
 
@@ -60,7 +61,7 @@ public sealed class AccentColorsTests
     {
         Assert.Equal(1.0, AccentColors.ContrastOnWhite("FFFFFF"), 6);
         Assert.Equal(21.0, AccentColors.ContrastOnWhite("000000"), 6);
-        // Bekannter Wert: #767676 ist das hellste Grau mit 4,5 : 1 auf Weiß, #777777 knapp darunter.
+        // Known value: #767676 is the lightest gray with 4.5 : 1 on white, #777777 is just below.
         Assert.True(AccentColors.ContrastOnWhite("767676") >= 4.5);
         Assert.True(AccentColors.ContrastOnWhite("777777") < 4.5);
     }
@@ -92,21 +93,21 @@ public sealed class AccentColorsTests
             Assert.Null(AccentColors.AdjustmentNote(color));
             return;
         }
-        // Abgedunkelt: Hinweis nennt die neue Farbe; Farbton bleibt (Grau bleibt Grau), Helligkeit sinkt.
+        // Darkened: the note names the new color; the hue stays (gray stays gray), lightness decreases.
         Assert.Contains("#" + c.Title, AccentColors.AdjustmentNote(color), StringComparison.Ordinal);
         var (hIn, sIn, lIn) = Hsl(input);
         var (hOut, sOut, lOut) = Hsl(c.Title);
         Assert.True(lOut < lIn);
         if (sIn == 0) Assert.Equal(0, sOut, 6);
         else Assert.True(HueDistance(hIn, hOut) <= 3, $"Farbton {hIn:0.0}° -> {hOut:0.0}° ({c.Title})");
-        // So wenig dunkler wie nötig: knapp über der Grenze, nicht weit darüber.
+        // Only as much darker as necessary: just above the limit, not far above it.
         Assert.True(AccentColors.ContrastOnWhite(c.Title) < 5.0, $"{c.Title}: {AccentColors.ContrastOnWhite(c.Title)}");
     }
 
     [Fact]
     public void Fixed_results_for_known_colors()
     {
-        // Golden Master: ändert sich die Regel bewusst, hier neu festschreiben.
+        // Golden master: if the rule is changed deliberately, pin the new values here.
         Assert.Equal(new AccentColors("1F3864", "1F3864", "E4E7EC", "1F3864", true), AccentColors.From("#1F3864"));
         Assert.Equal([FfCc00, White, E3007A], new[] { "#FFCC00", "#FFFFFF", "#E3007A" }.Select(c => AccentColors.From(c).Title).ToArray());
         Assert.Equal(new AccentColors(FfCc00, FfCc00, Tint(FfCc00), FfCc00, true), AccentColors.From("#FFCC00"));
@@ -114,7 +115,7 @@ public sealed class AccentColorsTests
         Assert.Equal(new AccentColors(E3007A, E3007A, Tint(E3007A), E3007A, true), AccentColors.From("#E3007A"));
     }
 
-    // Festgeschriebene Ergebnisse (siehe Fixed_results_for_known_colors).
+    // Pinned results (see Fixed_results_for_known_colors).
     private const string FfCc00 = "8F7200";
     private const string White = "757575";
     private const string E3007A = "E3007A";
@@ -126,11 +127,11 @@ public sealed class AccentColorsTests
         Assert.NotNull(note);
         Assert.Contains("4,5 : 1", note, StringComparison.Ordinal);
         Assert.StartsWith("Für die Lesbarkeit auf Weiß abgedunkelt auf #", note, StringComparison.Ordinal);
-        // Gegenprobe: eine lesbare Farbe braucht keinen Hinweis.
+        // Counter-check: a readable color needs no note.
         Assert.Null(AccentColors.AdjustmentNote("#000000"));
     }
 
-    // ---------- Hilfen (unabhängig vom Code unter Test) ----------
+    // ---------- Helpers (independent of the code under test) ----------
 
     private static string Tint(string rgb)
     {
@@ -144,7 +145,7 @@ public sealed class AccentColorsTests
         return d > 180 ? 360 - d : d;
     }
 
-    /// <summary>Farbton in Grad, Sättigung und Helligkeit 0..1.</summary>
+    /// <summary>Hue in degrees, saturation and lightness 0..1.</summary>
     private static (double H, double S, double L) Hsl(string rgb)
     {
         double C(int i) => int.Parse(rgb.Substring(i, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture) / 255.0;

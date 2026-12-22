@@ -4,22 +4,22 @@ using System.Text.Json;
 namespace ItDoku.Transports;
 
 /// <summary>
-/// Fingerabdrücke nach "Trust on first use" je Kunde (SSH-Host-Schlüssel, TLS-Zertifikate): Der erste Kontakt wird
-/// gespeichert, ein später abweichender Fingerabdruck führt zum Abbruch (möglicher Mittelsmann).
-/// Liegt im Kundenordner neben den Laufordnern, nicht im Benutzerprofil.
+/// Fingerprints by "trust on first use" per customer (SSH host keys, TLS certificates): the first contact is stored, a
+/// fingerprint that differs later leads to an abort (possible man in the middle).
+/// Lives in the customer folder next to the run folders, not in the user profile.
 /// </summary>
 /// <remarks>
-/// Ein Fingerabdruck je Eintrag: Ein anderer Typ (z. B. anderer Schlüsseltyp) gilt als Abweichung, sonst könnte ein
-/// Mittelsmann mit einem anderen Typ als „neu“ durchgehen. Eine unlesbare Datei bricht ab, statt still ohne die
-/// gespeicherten Einträge weiterzumachen.
+/// One fingerprint per entry: a different type (e.g. another key type) counts as a mismatch, otherwise a man in the middle
+/// could pass as "new" with a different type. An unreadable file aborts instead of silently continuing without the stored
+/// entries.
 /// </remarks>
 public abstract class TofuStore
 {
     private readonly string? _path;
     private readonly ConcurrentDictionary<string, string> _entries;
-    /// <summary>Einträge, die schon vor diesem Lauf gespeichert waren (nur diese gelten als bestätigt).</summary>
+    /// <summary>Entries that were already stored before this run (only these count as confirmed).</summary>
     private readonly HashSet<string> _before;
-    /// <summary>In diesem Lauf neu gespeicherte oder ersetzte Einträge: Nur diese schreibt der Lauf in die Datei.</summary>
+    /// <summary>Entries newly stored or replaced in this run: only these does the run write to the file.</summary>
     private readonly ConcurrentDictionary<string, string> _written = new();
     private readonly Lock _lock = new();
 
@@ -31,12 +31,12 @@ public abstract class TofuStore
     }
 
     /// <summary>
-    /// Ob der Eintrag schon vor diesem Lauf bekannt war. Ein im Lauf eben erst gespeicherter (erster Kontakt,
-    /// z. B. beim vorigen Profil) zählt nicht: Er ist nicht bestätigt.
+    /// Whether the entry was already known before this run. One stored only just now during the run (first contact, e.g. with
+    /// the previous profile) does not count: it is not confirmed.
     /// </summary>
     public bool KnownBeforeRun(string key) => _before.Contains(key);
 
-    /// <returns>true, wenn der Fingerabdruck bekannt oder neu ist; false bei Abweichung.</returns>
+    /// <returns>true if the fingerprint is known or new; false on mismatch.</returns>
     public bool Verify(string key, string fingerprint)
     {
         var added = false;
@@ -46,13 +46,14 @@ public abstract class TofuStore
             return fingerprint;
         });
         if (stored != fingerprint) return false;
-        // Nur neue Einträge schreiben: Bei vielen parallelen Verbindungen sonst bei jeder Verbindung die ganze Datei.
+        // Write only new entries: otherwise, with many parallel connections, the whole file would be written on every
+        // connection.
         if (added) Persist(key, fingerprint, previous: null);
         return true;
     }
 
-    /// <summary>Gespeicherten Fingerabdruck ersetzen (nur nach einer echten Prüfung, z. B. gültiger Zertifikatskette).</summary>
-    /// <returns>Der bisherige Fingerabdruck oder null.</returns>
+    /// <summary>Replace a stored fingerprint (only after a real check, e.g. a valid certificate chain).</summary>
+    /// <returns>The previous fingerprint or null.</returns>
     protected string? Replace(string key, string fingerprint)
     {
         string? old = null;
@@ -66,9 +67,9 @@ public abstract class TofuStore
     }
 
     /// <summary>
-    /// Eintrag in die Datei schreiben. Scheitert das (z. B. Datei gesperrt), wird er auch im Speicher zurückgenommen und
-    /// der Fehler weitergegeben: Sonst gälte er in diesem Lauf als bekannt, ohne gespeichert zu sein, und der nächste
-    /// Lauf vertraute dem Gerät erneut beim ersten Kontakt.
+    /// Write an entry to the file. If that fails (e.g. file locked), it is also withdrawn in memory and the error is passed on:
+    /// otherwise it would count as known in this run without being stored, and the next run would trust the device again on
+    /// first contact.
     /// </summary>
     private void Persist(string key, string fingerprint, string? previous)
     {
@@ -86,13 +87,13 @@ public abstract class TofuStore
         }
     }
 
-    /// <summary>Gespeicherter Fingerabdruck (für Meldungen bei Abweichung).</summary>
+    /// <summary>Stored fingerprint (for messages on mismatch).</summary>
     public string? Stored(string key) => _entries.TryGetValue(key, out var value) ? value : null;
 
     /// <summary>
-    /// Die Datei frisch lesen und nur die Einträge dieses Laufs darüberlegen: Ein zweiter Lauf für denselben Kunden (Oberfläche
-    /// und Befehlszeile) verliert so keine Einträge des anderen, und ein während des Laufs vergessener Eintrag kommt nur
-    /// zurück, wenn dieser Lauf das Gerät danach selbst neu gespeichert hat.
+    /// Read the file afresh and lay only this run's entries over it: a second run for the same customer (UI and command line)
+    /// thus loses no entries of the other, and an entry forgotten during the run only returns if this run stored the device
+    /// again itself afterwards.
     /// </summary>
     private void Save()
     {
@@ -105,15 +106,15 @@ public abstract class TofuStore
         }
     }
 
-    /// <summary>Alle Einträge einer Datei, sortiert (für „Vergessen“ in Oberfläche und CLI); leer, wenn es die Datei nicht gibt.</summary>
+    /// <summary>All entries of a file, sorted (for "Forget" in UI and CLI); empty if the file does not exist.</summary>
     public static IReadOnlyList<KeyValuePair<string, string>> ReadEntries(string path) =>
         [.. Read(path).OrderBy(e => e.Key, StringComparer.OrdinalIgnoreCase)];
 
     /// <summary>
-    /// Einträge aus der Datei löschen: Beim nächsten Kontakt gilt das Gerät wieder als neu. Nur außerhalb eines Laufs
-    /// aufrufen (ein laufender Lauf hält seine Einträge im Speicher und schriebe sie zurück).
+    /// Delete entries from the file: on the next contact the device counts as new again. Call only outside a run (a running run
+    /// holds its entries in memory and would write them back).
     /// </summary>
-    /// <returns>Zahl der gelöschten Einträge.</returns>
+    /// <returns>Number of deleted entries.</returns>
     public static int Forget(string path, IEnumerable<string> keys)
     {
         var entries = Read(path);
@@ -123,8 +124,8 @@ public abstract class TofuStore
     }
 
     /// <remarks>
-    /// Eine beschädigte Datei bricht ab (als IOException, die Oberfläche und Befehlszeile als Fehler melden), statt still
-    /// ohne die gespeicherten Einträge weiterzumachen; auch „null“ wäre sonst eine leere Liste und alle Geräte wieder neu.
+    /// A damaged file aborts (as IOException, which UI and command line report as an error) instead of silently continuing
+    /// without the stored entries; "null" would also otherwise be an empty list and all devices new again.
     /// </remarks>
     private static Dictionary<string, string> Read(string? path)
     {
@@ -136,17 +137,19 @@ public abstract class TofuStore
         }
         catch (JsonException ex)
         {
-            throw new InvalidDataException($"{path} ist beschädigt ({ex.Message}). Datei prüfen oder löschen; gelöscht gelten alle Geräte wieder als neu.", ex);
+            throw new InvalidDataException(Tr($"{path} is damaged ({ex.Message}). Check or delete the file; if deleted, all devices "
+                                              + $"count as new again."), ex);
         }
-        return entries ?? throw new InvalidDataException($"{path} ist beschädigt (keine Einträge). Datei prüfen oder löschen; gelöscht gelten alle Geräte wieder als neu.");
+        return entries ?? throw new InvalidDataException(Tr($"{path} is damaged (no entries). Check or delete the file; if deleted, "
+                                                            + $"all devices count as new again."));
     }
 
     private static void Write(string path, IEnumerable<KeyValuePair<string, string>> entries)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-        // Erst vollständig schreiben, dann ersetzen: Ein Abbruch mittendrin hinterlässt keine halbe Datei. Eigener Name je
-        // Schreibvorgang, damit zwei Läufe nicht dieselbe Zwischendatei benutzen.
-        var temp = $"{path}.{Guid.NewGuid():N}.neu";
+        // Write completely first, then replace: an abort in the middle leaves no half file. A separate name per write so that
+        // two runs do not use the same temporary file.
+        var temp = $"{path}.{Guid.NewGuid():N}.new";
         File.WriteAllText(temp, JsonSerializer.Serialize(entries.ToDictionary(), new JsonSerializerOptions { WriteIndented = true }));
         File.Move(temp, path, overwrite: true);
     }

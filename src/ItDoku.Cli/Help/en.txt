@@ -1,0 +1,92 @@
+itdoku-cli preflight [<folder> | --output <folder>]
+    Check this computer before a run.
+itdoku-cli run --customer <name> --range <CIDR> [--range …] [--exclude <IP>] [--target <host> …]
+               [--user <user> [--purpose all|windows|bmc|virtualization|linux|network|storage|firewall|wlan]
+                [--ssh-key <file>] [--enable yes|no]]
+               [--linux-sudo yes|no] [--network-device <address=platform> …]
+               [--storage-device <address=platform[:port]> …] [--firewall-device <address=platform[:port]> …]
+               [--firewall-key fortigate|panos …] [--wlan-device <address=platform[:port][@ID]> …]
+               [--wlan-key unifi|omada …] [--output <folder>]
+               [--token <user@realm!name> …] [--rvtools <file.xlsx> …]
+               [--snmp-user <user> … [--snmp-auth sha256|sha384|sha512|sha1|md5]
+                [--snmp-priv aes128|aes192|aes256|des]] [--snmp-community <label> …]
+               [--ups-runtime <minutes>] [--ups-load <percent>] [--ups-battery-age <years>]
+               [--uplink-macs <number>] [--capture read|vendor] [--dns <IP> …] [--excel yes] [--lang en|de]
+    Find systems (or only query --target), read them and create the documents.
+itdoku-cli run --profile <name> [--output <folder>] [--confirm yes|no] [other options of run except --customer]
+    Repeat run from the customer profile (customer.json in the customer folder; the wizard creates it on the first
+    run of a customer, a run with --customer does not). The profile supplies ranges, exclusions, manually added
+    systems, device list, DNS servers, settings, deselected devices and the platform chosen per device. --range,
+    --exclude, --target and the device options add to it, thresholds override it; everything is saved to the profile.
+    Discovery runs if the profile says so or --range is given, and then covers all ranges (--target does not turn
+    discovery off here). Before any password prompt ITDoku shows what comes from the profile and asks for
+    confirmation (--confirm no: without asking). Credentials: if there is a vault, its master password is requested
+    (empty: without the vault; it is only read); for the remaining templates the secret is requested (empty or Esc:
+    skip; for SSH keys empty = no passphrase). Templates for specific devices only are not used. At the start the
+    profile is updated as in the wizard (details of this run, added templates, list of runs).
+    Without --user the signed-in account is used (Kerberos). --purpose: where the credentials are
+    tried (default all; bmc = management boards only, account without a domain;
+    virtualization (or vsphere) = vCenter and ESXi only; linux = Linux over SSH only; network = only
+    switches and routers over the SSH CLI; storage = only storage systems over the SSH CLI or API; "all" is never sent
+    over SSH). --ssh-key: private key for the credentials from --user (linux, network or storage; without
+    --purpose linux); the passphrase is requested. --enable yes: also ask for an enable password for
+    Cisco IOS (only with --purpose network).
+    Linux is only read on systems that discovery (--range) found with a Linux SSH banner.
+    --network-device / --storage-device <address=platform>: add a device for the SSH CLI (also without
+    discovery). Network: {netPlatforms};
+    storage: {storagePlatforms}.
+    Without an entry ITDoku detects the platform over SNMP or (Cisco, Comware) the SSH banner.
+    --storage-device <address=platform[:port]> with {storageApiPlatforms}:
+    add a storage system to be read over its API (port 443 if none is given); the API
+    is only read on listed systems, with credentials for storage (user and password).
+    --firewall-device <address=platform[:port]>: add a firewall to be read over its API
+    ({firewallPlatforms}). Firewalls are only
+    read if they are listed. --firewall-key fortigate|panos: API key for this platform (is
+    requested); Sophos: --user with --purpose firewall. Firewall credentials are only sent to listed firewalls.
+    --wlan-device <address=platform[:port][@ID]>: add a WLAN controller
+    ({wlanPlatforms}; self-hosted UniFi controller usually
+    unifi:8443, Omada hardware controller usually omada:443; if the Omada controller does not reveal its Omada ID
+    without signing in, append it: omada:443@<Omada ID>; Aruba Instant with the IPv4 address of the conductor AP).
+    A controller on a Windows or Linux server is still read there as before.
+    --wlan-key unifi: API key (UniFi Network 10 or later for SSIDs and networks; is requested); older controllers:
+    --user (local read-only account without two-factor) with --purpose wlan. --wlan-key omada: API key with the right
+    "View" (controller 6.4 or later) or client ID:client secret of an Open API application with a read role (is requested).
+    Aruba (aruba-os8, aruba-instant): --user (local account with the read-only role) with --purpose wlan; on Instant
+    only if the REST API (allow-rest-api) answers. Cisco Catalyst 9800 (cisco-9800, RESTCONF): --user
+    (local account, from IOS-XE 17.5 privilege 1 with NACM read rules) with --purpose wlan. Only sent to
+    listed controllers.
+    --linux-sudo yes: individual read commands with "sudo -n" (firewall rules, LVM, serial number, crontabs,
+    containers); default no. Without an entry in sudoers, sudo reports every attempt to root.
+    --token: Proxmox API token (the secret is requested), only sent to Proxmox servers.
+    --snmp-user: SNMPv3 user (authentication and privacy passphrases are requested; default
+    sha256/aes128). --snmp-community: SNMPv2c with a label (not the community itself);
+    the community is requested; unencrypted.
+    SNMP credentials are only sent to network devices and unidentified systems, v3 before v2c.
+    --rvtools: import an RVTools export; without --range and --target only the import.
+    --dns: DNS servers of the customer (IP address in the target range) for the device names, can be repeated, asked
+    in this order; with --profile it replaces the servers of the profile. Without: Windows resolver, but only
+    if this computer uses private DNS servers.
+    --ups-runtime <minutes> (default {upsRuntime}), --ups-load <percent> ({upsLoad}), --ups-battery-age <years> ({upsBatteryAge}):
+    from when the document points out short runtime, high load or old batteries of UPSs.
+    --uplink-macs <number> (default {uplinkMacs}): network map; a port without LLDP/CDP neighbors and with this
+    many MAC addresses counts as an uplink (known systems are only assigned to it if there is no other port).
+    --capture: store the SNMP values of each SNMP device (network, UPS, storage) pseudonymized as an snmprec file in
+    the run folder (capture\), for new device profiles. read = only what ITDoku reads anyway;
+    vendor = also the whole vendor tree without the blocked areas (reads more than usual;
+    only with the customer's consent).
+    --lang: language of the output and the documents (default en); with --profile the language of the profile.
+itdoku-cli report --run <run folder> [--customer <name>] [--excel yes]
+    Create the documents again from existing raw data, in the language of the run.
+    --excel yes (also for run): additionally all tables as an Excel file; equal tables of all devices
+    share one sheet. An existing Excel file is updated each time the documents are created again; what
+    was only deleted by hand in the Word document is still in it.
+itdoku-cli compare --run <run folder> [--old <earlier run folder>] [--excel yes]
+    Create a change report (Word and HTML, optionally Excel) between two runs of the same customer in the folder of --run.
+    Without --old: the previous run in the same customer folder. What was not read in one of the runs
+    counts as "not comparable", never as removed. --excel yes: additionally as an Excel file (basis,
+    all changes as a list, changed configuration lines); an existing one is updated.
+itdoku-cli forget --customer <name> [--output <folder>] [--target <address[:port]> …]
+    List the stored TLS certificates and SSH host keys of the customer (without --target) or
+    forget them. Address:port matches one certificate, an address alone all certificates of this address and
+    its SSH host key. Only after a known change (firmware update, new certificate, HA partner):
+    at the next contact the device counts as new again. Not during a run of the same customer.

@@ -9,10 +9,10 @@ using ItDoku.Transports.Windows;
 namespace ItDoku.Collectors.Veeam;
 
 /// <summary>
-/// Veeam Backup &amp; Replication. Zuerst das PowerShell-Modul per Remoting auf dem VBR-Server (v11/v12,
-/// Windows PowerShell 5.1, Kerberos: kein Kennwort auf der Leitung). Die REST-API (ab v12, Port 9419) nur als
-/// Rückfall: Sie braucht das Kennwort im Klartext (TLS mit meist selbstsigniertem Zertifikat, beim ersten Kontakt ungeprüft),
-/// und ein fremder Dienst auf dem Port bekäme es. Beide Wege liefern dasselbe Datenmodell unter "veeam".
+/// Veeam Backup &amp; Replication. First the PowerShell module via remoting on the VBR server (v11/v12, Windows PowerShell 5.1,
+/// Kerberos: no password on the wire). The REST API (from v12, port 9419) only as a fallback: it needs the password in clear
+/// text (TLS with a mostly self-signed certificate, unchecked on first contact), and a foreign service on the port would
+/// receive it. Both paths deliver the same data model under "veeam".
 /// </summary>
 public sealed class VeeamCollector : ICollector
 {
@@ -34,11 +34,11 @@ public sealed class VeeamCollector : ICollector
         var credential = ctx.Credential is { Kind: CredentialKind.UserPassword } ? ctx.Credential : null;
         var ports = ctx.Target.OpenPorts;
         var restPossible = credential is not null && ports.Contains(RestPort);
-        // Ist WinRM bekanntlich zu, gleich REST; sonst (offen, lokal oder REST ohnehin nicht möglich) zuerst Remoting.
+        // If WinRM is known to be closed, REST right away; otherwise (open, local, or REST not possible anyway) remoting first.
         var remotingFirst = !restPossible || ports.Contains(WinRmPort) || ports.Contains(WinRmHttpsPort) || ScopedResolver.IsLocalName(ctx.Target.ConnectName);
 
-        // „Zugriff verweigert“ beim Remoting kann unter NTLM auch ein falsches Kennwort sein: Bleibt REST ohne
-        // Ergebnis, geht diese Ausnahme an den Runner, damit seine Sperrregel greift (statt einer bloßen IOException).
+        // "Access denied" during remoting can under NTLM also be a wrong password: if REST yields no result, this exception
+        // goes to the runner so that its disabling rule applies (instead of a mere IOException).
         AuthenticationFailedException? remotingDenied = null;
         if (remotingFirst)
         {
@@ -50,25 +50,26 @@ public sealed class VeeamCollector : ICollector
             catch (Exception ex) when (restPossible && IsRemotingUnusable(ex, ct))
             {
                 remotingDenied = ex as AuthenticationFailedException;
-                ctx.Output.Warnings.Add($"PowerShell-Remoting nicht nutzbar ({ex.Innermost().Message}); Rückfall auf die REST-API.");
+                ctx.Output.Warnings.Add(Tr($"PowerShell remoting not usable ({ex.Innermost().Message}); falling back to the REST API."));
             }
         }
         else
         {
-            ctx.Output.Warnings.Add("PowerShell-Remoting nicht erreichbar (WinRM-Port geschlossen); gelesen über die REST-API.");
+            ctx.Output.Warnings.Add(Tr("PowerShell remoting not reachable (WinRM port closed); read via the REST API."));
         }
 
-        ctx.Step("REST-API anmelden");
+        ctx.Step(Tr("Log on to REST API"));
         ctx.Output.Data["veeam"] = await VeeamRest.ReadAsync(ctx, credential!, VeeamRest.BaseUri(ctx.Target.ConnectName), ct).ConfigureAwait(false)
                                    ?? throw (Exception?)remotingDenied
-                                   ?? new IOException("Veeam weder per PowerShell-Remoting noch über die REST-API lesbar (siehe Hinweise).");
+                                   ?? new IOException(Tr("Veeam readable neither via PowerShell remoting nor via the REST API (see "
+                                                         + "notes)."));
     }
 
     /// <summary>
-    /// Remoting scheitert, das Konto ist aber nicht abgelehnt: Endpunkt nicht erreichbar, Modul fehlt (v13),
-    /// oder „Zugriff verweigert“ (typisch für ein reines REST-Konto mit „Backup Viewer“, ohne Remoting-Recht).
-    /// Ein abgelehntes Kennwort, Abbruch des Auftrags oder ein Verstoß gegen Nur-Lesen/Zielbereich führen nie
-    /// zum Rückfall (Zeitüberschreitung einer einzelnen Verbindung schon, siehe Aufrufer).
+    /// Remoting fails, but the account is not rejected: endpoint not reachable, module missing (v13), or "access denied"
+    /// (typical of a pure REST account with "Backup Viewer", without remoting permission). A rejected password, abort of the
+    /// job or a violation of read-only/target range never lead to the fallback (a timeout of a single connection does, see
+    /// caller).
     /// </summary>
     internal static bool IsRemotingUnusable(Exception ex, CancellationToken ct) =>
         ex is AuthenticationFailedException { AccessDenied: true }
@@ -77,25 +78,37 @@ public sealed class VeeamCollector : ICollector
 
     private static async Task<JsonObject> ReadPowerShellAsync(CollectContext ctx, CredentialProfile? credential, CancellationToken ct)
     {
-        ctx.Step("PowerShell-Modul per Remoting lesen");
+        ctx.Step(Tr("Read PowerShell module via remoting"));
         var script = RemoteScript.Load(CollectorsAssembly.Assembly, "Veeam.ps1");
         var result = await SafePsRemoting.RunAsync(ctx.Transport, ctx.Target.ConnectName, script, credential, ct).ConfigureAwait(false);
-        // Der eigene Rechner prüft keine Zugangsdaten: zählt nicht als Bestätigung des Profils.
+        // The local computer checks no credentials: does not count as confirmation of the profile.
         if (!ScopedResolver.IsLocalName(ctx.Target.ConnectName)) ctx.MarkAuthenticated();
         var model = ParseScriptResult(result.Json);
-        foreach (var w in result.Warnings) ctx.Output.Warnings.Add(w);
+        foreach (var w in result.Warnings) ctx.Output.Warnings.Add(TranslateWarning(w));
         if (result.Warnings.Count > 0) ctx.Output.Status = CollectStatus.Partial;
         return model;
     }
 
+    /// <summary>The script runs on the server and only knows English: translate the name of the part in front of the message.</summary>
+    internal static string TranslateWarning(string warning)
+    {
+        var part = warning.IndexOf(": ", StringComparison.Ordinal) is > 0 and var i ? warning[..i] : null;
+        var name = part switch
+        {
+            "License" => Tr("License"), "Managed servers" => Tr("Managed servers"), "Configuration backup" => Tr("Configuration backup"),
+            _ => null,
+        };
+        return name is null ? warning : name + warning[part!.Length..];
+    }
+
     /// <summary>
-    /// Antwort des Skripts: dasselbe Modell wie über REST. Nur bekannte Felder werden übernommen,
-    /// damit ein verändertes Modul keine unerwarteten Inhalte in die Rohdaten bringt.
+    /// Reply of the script: the same model as via REST. Only known fields are taken over, so that a modified module does not
+    /// bring unexpected content into the raw data.
     /// </summary>
     internal static JsonObject ParseScriptResult(string json)
     {
         if (string.IsNullOrWhiteSpace(json))
-            throw new InvalidDataException("Das Veeam-Skript lieferte keine Daten (Modul nicht geladen?).");
+            throw new InvalidDataException(Tr("The Veeam script returned no data (module not loaded?)."));
         JsonNode? node;
         try
         {
@@ -103,12 +116,17 @@ public sealed class VeeamCollector : ICollector
         }
         catch (JsonException ex)
         {
-            throw new InvalidDataException("Antwort des Veeam-Skripts ist kein gültiges JSON: " + ex.Message, ex);
+            throw new InvalidDataException(Tr($"The Veeam script response is not valid JSON: {ex.Message}"), ex);
         }
         if (node is not JsonObject raw)
-            throw new InvalidDataException("Veeam-Skript: unerwartete Antwort");
+            throw new InvalidDataException(Tr("Veeam script: unexpected response"));
         if (raw["error"] is { } error)
-            throw new InvalidDataException("Veeam-Skript: " + error);
+        {
+            var text = error.ToString();
+            const string missing = "Veeam PowerShell module not found";
+            if (text.StartsWith(missing, StringComparison.Ordinal)) text = Tr("Veeam PowerShell module not found") + text[missing.Length..];
+            throw new InvalidDataException(Tr($"Veeam script: {text}"));
+        }
         return VeeamModel.Sanitize(raw, "powershell");
     }
 }

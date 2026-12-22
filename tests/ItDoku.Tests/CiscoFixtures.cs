@@ -5,9 +5,9 @@ using ItDoku.Tests.Support;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Nachgebauter Cisco Catalyst 9800 (RESTCONF an 443): Basic bei jeder Anfrage, Antworten als YANG-JSON (RFC 7951) nach den
-/// Modellen von IOS-XE 17.15.1; anonymisiert. Er beachtet „fields“ bewusst nicht und schickt PSK, WEP-Schlüssel, MPSK und
-/// Kennwort-Hashes mit, damit die Tests zeigen, dass der Leser nur benannte Felder übernimmt.
+/// Simulated Cisco Catalyst 9800 (RESTCONF on 443): Basic on every request, responses as YANG JSON (RFC 7951) following the
+/// models of IOS-XE 17.15.1; anonymized. It deliberately ignores "fields" and sends PSK, WEP keys, MPSK and
+/// password hashes along, so that the tests show that the reader takes over only named fields.
 /// </summary>
 internal sealed class CiscoFake
 {
@@ -19,10 +19,10 @@ internal sealed class CiscoFake
     public ConcurrentQueue<(string Method, string Path, string Query, string Raw)> Requests { get; } = new();
     public ConcurrentQueue<string> Responses { get; } = new();
 
-    /// <summary>Eigene Antwort je letztem Pfadstück (z. B. „capwap-data“); null heißt die normale Antwort.</summary>
+    /// <summary>Custom response per last path segment (e.g. "capwap-data"); null means the normal response.</summary>
     public Func<string, string?>? Override { get; set; }
 
-    /// <summary>Ab der wievielten Anfrage (1 = erste) das Konto mit 401 abgelehnt wird; 0 = nie.</summary>
+    /// <summary>From which request on (1 = first) the account is rejected with 401; 0 = never.</summary>
     public int RejectFrom { get; set; }
 
     public string Respond(string raw)
@@ -105,7 +105,7 @@ internal sealed class CiscoFake
                   {"tag-name":"ZZZQA-PT2","wlan-policies":{"wlan-policy":[
                     {"wlan-profile-name":"ZZZQA-Psk","policy-profile-name":"ZZZQA-PP-Gast"}]}}]}}
                 """),
-            // WLANs: Schalter, die dem YANG-Standard entsprechen, fehlen wie bei einer echten Antwort.
+            // WLANs: switches that match the YANG default are missing, as in a real response.
             "wlan-cfg-entries" => Json(200, """
                 {"Cisco-IOS-XE-wireless-wlan-cfg:wlan-cfg-entries":{"wlan-cfg-entry":[
                   {"profile-name":"ZZZQA-Corp","wlan-id":1,"apf-vap-id-data":{"ssid":"ZZZQA Büro","wlan-status":true}},

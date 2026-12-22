@@ -5,9 +5,9 @@ using System.Xml;
 namespace ItDoku.Report;
 
 /// <summary>
-/// Zeichnet die Karte als eigenständiges SVG (für HTML und Word). Nur Präsentationsattribute, kein CSS und kein Skript im
-/// SVG selbst: Word zeigt sonst Teile nicht. Alle Texte stammen aus Geräten im Kundennetz (LLDP-Namen meldet jedes Gerät
-/// selbst) und werden deshalb maskiert.
+/// Draws the map as a self-contained SVG (for HTML and Word). Only presentation attributes, no CSS and no script in the SVG
+/// itself: otherwise Word does not show parts of it. All texts come from devices in the customer network (every device reports
+/// its LLDP name itself) and are therefore escaped.
 /// </summary>
 internal static class MapSvg
 {
@@ -30,7 +30,7 @@ internal static class MapSvg
     internal const string DerivedColor = "#6b7280";
     internal const string BlockedColor = "#dc2626";
 
-    /// <param name="link">Abschnittsschlüssel → Sprungziel (nur HTML); ohne keine Verweise.</param>
+    /// <param name="link">Section key → jump target (HTML only); without it no links.</param>
     public static string Render(MapDrawing d, Func<string, string?>? link = null)
     {
         var sb = new StringBuilder();
@@ -71,7 +71,7 @@ internal static class MapSvg
             if (b.Detail is { } detail)
                 sb.Append(CultureInfo.InvariantCulture,
                     $"<text x=\"{N(b.X + 8)}\" y=\"{N(y + 16)}\" font-size=\"10\" fill=\"#59636e\">{E(Cut(detail, DetailChars))}</text>");
-            var extra = string.Join(" · ", new[] { b.StpRoot ? "STP-Root" : null, b.Endpoints > 0 ? $"{b.Endpoints} Endgeräte" : null }.Where(t => t is not null));
+            var extra = string.Join(" · ", new[] { b.StpRoot ? Tr("STP root") : null, b.Endpoints > 0 ? Tr($"{b.Endpoints} end devices") : null }.Where(t => t is not null));
             if (extra.Length > 0)
                 sb.Append(CultureInfo.InvariantCulture,
                     $"<text x=\"{N(b.X + 8)}\" y=\"{N(y + 31)}\" font-size=\"10\" fill=\"{stroke}\">{E(extra)}</text>");
@@ -81,11 +81,11 @@ internal static class MapSvg
         return sb.ToString();
     }
 
-    /// <summary>Anzahl zusammengefasster Verbindungen, dazu wie viele STP blockiert, wenn nicht alle.</summary>
+    /// <summary>Number of combined connections, plus how many STP blocks, if not all.</summary>
     internal static string? LineLabel(MapLine l) =>
-        (l.Count > 1 ? $"{l.Count}×" : "") + (l.BlockedCount > 0 && !l.Blocked ? $" ({l.BlockedCount} blockiert)" : "") is { Length: > 0 } t ? t.Trim() : null;
+        (l.Count > 1 ? $"{l.Count}×" : "") + (l.BlockedCount > 0 && !l.Blocked ? Tr($" ({l.BlockedCount} blocked)") : "") is { Length: > 0 } t ? t.Trim() : null;
 
-    /// <summary>Kürzt, ohne ein Zeichen außerhalb der BMP (Emoji: zwei UTF-16-Einheiten) zu trennen.</summary>
+    /// <summary>Truncates without splitting a character outside the BMP (emoji: two UTF-16 units).</summary>
     internal static string Cut(string text, int max)
     {
         if (text.Length <= max) return text;
@@ -96,7 +96,8 @@ internal static class MapSvg
 
     private static string N(double v) => Math.Round(v, 1).ToString("0.#", CultureInfo.InvariantCulture);
 
-    /// <summary>Für Text und Attribute; Zeichen, die XML nicht erlaubt (Steuerzeichen aus fremden Geräten), fallen weg.</summary>
+    /// <summary>For text and attributes; characters that XML does not allow (control characters from foreign devices) are
+    /// dropped.</summary>
     internal static string E(string text)
     {
         var sb = new StringBuilder(text.Length);
@@ -106,8 +107,8 @@ internal static class MapSvg
     }
 
     /// <summary>
-    /// Zeichen, die XML erlaubt (Zeilenumbruch und Tab ja, andere Steuerzeichen nein), Emoji als vollständiges Surrogatpaar;
-    /// einzelne Surrogate fallen weg.
+    /// Characters that XML allows (line break and tab yes, other control characters no), emoji as a complete surrogate pair;
+    /// lone surrogates are dropped.
     /// </summary>
     internal static IEnumerable<string> XmlPieces(string text)
     {

@@ -1,8 +1,8 @@
 namespace ItDoku.Core.Model;
 
 /// <summary>
-/// Ab wann das Dokument bei einer USV einen Hinweis gibt; je Projekt einstellbar. Die Standardwerte sind die mit dem
-/// Nutzer abgestimmten Richtwerte (Batterien halten 3 bis 5 Jahre, 80 % Last als übliche Reserve der Hersteller).
+/// When the document adds a note for a UPS; configurable per project. The default values are the guide values agreed with the
+/// owner (batteries last 3 to 5 years, 80% load as the manufacturers' usual reserve).
 /// </summary>
 public sealed class UpsThresholds
 {
@@ -10,18 +10,18 @@ public sealed class UpsThresholds
     public const int DefaultLoadPercent = 80;
     public const int DefaultBatteryAgeYears = 4;
 
-    /// <summary>Hinweis, wenn die Restlaufzeit bei aktueller Last darunter liegt.</summary>
+    /// <summary>Note if the remaining runtime at the current load is below this.</summary>
     public int RuntimeMinutes { get; set; } = DefaultRuntimeMinutes;
-    /// <summary>Hinweis ab dieser Last (höchste Phase).</summary>
+    /// <summary>Note from this load on (highest phase).</summary>
     public int LoadPercent { get; set; } = DefaultLoadPercent;
-    /// <summary>Hinweis ab diesem Batteriealter (aus Tausch- oder Herstelldatum).</summary>
+    /// <summary>Note from this battery age on (from replacement or manufacture date).</summary>
     public int BatteryAgeYears { get; set; } = DefaultBatteryAgeYears;
 
-    /// <summary>Fehlermeldungen für unplausible Werte (leer = in Ordnung).</summary>
+    /// <summary>Error messages for implausible values (empty = fine).</summary>
     public IEnumerable<string> Problems()
     {
-        if (RuntimeMinutes is < 1 or > 240) yield return "USV-Restlaufzeit: 1 bis 240 Minuten.";
-        if (LoadPercent is < 10 or > 100) yield return "USV-Last: 10 bis 100 %.";
-        if (BatteryAgeYears is < 1 or > 15) yield return "USV-Batteriealter: 1 bis 15 Jahre.";
+        if (RuntimeMinutes is < 1 or > 240) yield return Tr("UPS remaining runtime: 1 to 240 minutes.");
+        if (LoadPercent is < 10 or > 100) yield return Tr("UPS load: 10 to 100%.");
+        if (BatteryAgeYears is < 1 or > 15) yield return Tr("UPS battery age: 1 to 15 years.");
     }
 }

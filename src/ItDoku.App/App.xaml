@@ -5,11 +5,11 @@
              ShutdownMode="OnMainWindowClose">
     <Application.Resources>
         <ResourceDictionary>
-            <!-- Fluent-Dunkelthema aus WPF selbst (kein Fremdpaket), darüber die Leitstand-Farben. Fest dunkel:
-                 keine Designwahl, die gespeichert werden müsste (keine Spuren). -->
+            <!-- Fluent dark theme from WPF itself (no third-party package), with the control room colors on top. Always dark:
+                 no choice of theme that would have to be stored (no traces). -->
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="pack://application:,,,/PresentationFramework.Fluent;component/Themes/Fluent.Dark.xaml" />
-                <ResourceDictionary Source="Themes/Leitstand.xaml" />
+                <ResourceDictionary Source="Themes/ControlRoom.xaml" />
             </ResourceDictionary.MergedDictionaries>
             <local:StepVisibilityConverter x:Key="StepVisible" />
             <local:StepStateConverter x:Key="StepState" />

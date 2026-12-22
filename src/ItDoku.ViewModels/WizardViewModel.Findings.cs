@@ -8,14 +8,14 @@ using ItDoku.Report;
 namespace ItDoku.ViewModels;
 
 /// <summary>
-/// Karte „Befunde“ im Schritt „Redaktion“: Vorschläge aus den Rohdaten dieses Laufs übernehmen oder verwerfen, eigene Befunde
-/// und Schwellen je Kunde. Ins Dokument kommen nur übernommene und eigene Befunde.
+/// Card "Findings" in the "Edit document" step: accept or dismiss suggestions from this run's raw data, own findings and
+/// thresholds per customer. Only accepted and own findings go into the document.
 /// </summary>
 public sealed partial class WizardViewModel
 {
     private IReadOnlyList<CollectorOutput> _redactionOutputs = [];
     private IReadOnlyList<Target> _redactionTargets = [];
-    /// <summary>Gespeicherte Entscheidungen beim Öffnen bzw. letzten Speichern: Vorschläge ohne Entscheidung sind „neu“.</summary>
+    /// <summary>Stored decisions at opening or last save: suggestions without a decision are "new".</summary>
     private List<FindingChoice> _savedFindings = [];
 
     public ObservableCollection<RedactionFindingItem> RedactionFindings { get; } = [];
@@ -36,10 +36,10 @@ public sealed partial class WizardViewModel
             {
                 Value = f.Get(r.Thresholds)?.ToString(CultureInfo.InvariantCulture) ?? "",
             });
-        FindingsStatus = suggestions.Count == 0 ? "Keine Vorschläge in diesem Lauf." : $"{suggestions.Count} Vorschläge.";
+        FindingsStatus = suggestions.Count == 0 ? Tr("No suggestions in this run.") : Tr($"{suggestions.Count} suggestions.");
     }
 
-    /// <summary>Zeigt Vorschläge; beim Neuberechnen behalten bereits gezeigte ihren Zustand aus der Oberfläche.</summary>
+    /// <summary>Shows suggestions; on recalculation the ones already shown keep their state from the UI.</summary>
     private void ShowSuggestions(IReadOnlyList<FindingSuggestion> suggestions, bool keepFromList)
     {
         var current = keepFromList
@@ -57,20 +57,21 @@ public sealed partial class WizardViewModel
         MarkHiddenChapters();
     }
 
-    /// <summary>Befunde aus ausgeblendeten Kapiteln kommen nicht ins Dokument; die Liste sagt das, statt sie still zu verstecken.</summary>
+    /// <summary>Findings from hidden chapters do not go into the document; the list says so instead of hiding them
+    /// silently.</summary>
     private void MarkHiddenChapters()
     {
         var hidden = RedactionChapters.Where(c => c.Hidden).Select(c => c.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var f in RedactionFindings) f.ChapterHidden = hidden.Contains(f.Chapter);
     }
 
-    /// <summary>Liest die Schwellen aus der Oberfläche; null mit Meldung, wenn eine Eingabe ungültig ist.</summary>
+    /// <summary>Reads the thresholds from the UI; null with a message if an input is invalid.</summary>
     private (FindingThresholds? Thresholds, string? Problem) ReadThresholds()
     {
         var t = new FindingThresholds();
         foreach (var item in RedactionThresholds)
         {
-            if (!item.TryApply(t)) return (null, $"{item.Label}: bitte eine ganze Zahl eintragen oder leer lassen.");
+            if (!item.TryApply(t)) return (null, Tr($"{item.Label}: enter a whole number or leave it empty."));
         }
         var problems = t.Validate().ToList();
         return problems.Count > 0 ? (null, string.Join(" ", problems)) : (t, null);
@@ -82,10 +83,10 @@ public sealed partial class WizardViewModel
         var (thresholds, problem) = ReadThresholds();
         if (thresholds is null)
         {
-            FindingsStatus = "Nicht neu berechnet: " + problem;
+            FindingsStatus = Tr($"Not recalculated: {problem}");
             return;
         }
-        // Mit den gerade gewählten Geräten: Ein hier ausgeblendetes Gerät liefert auch vor dem Speichern keine Vorschläge.
+        // With the devices currently chosen: a device hidden here yields no suggestions even before saving.
         var redaction = new CustomerRedaction
         {
             HiddenDevices = RedactionDevices.Where(d => d.Hidden).Select(d => d.Facts).ToList(),
@@ -98,11 +99,11 @@ public sealed partial class WizardViewModel
         {
             var suggestions = await Task.Run(() => DocumentRedaction.SuggestFindings(redaction, targets, outputs));
             ShowSuggestions(suggestions, keepFromList: true);
-            FindingsStatus = suggestions.Count == 0 ? "Neu berechnet: keine Vorschläge." : $"Neu berechnet: {suggestions.Count} Vorschläge.";
+            FindingsStatus = suggestions.Count == 0 ? Tr("Recalculated: no suggestions.") : Tr($"Recalculated: {suggestions.Count} suggestions.");
         }
         catch (Exception ex)
         {
-            FindingsStatus = "Nicht neu berechnet: " + ex.Message;
+            FindingsStatus = Tr($"Not recalculated: {ex.Message}");
         }
         finally
         {
@@ -119,12 +120,12 @@ public sealed partial class WizardViewModel
         if (item is not null) ManualFindings.Remove(item);
     }
 
-    /// <summary>Entscheidungen der gezeigten Vorschläge; „offen“ heißt kein Eintrag.</summary>
+    /// <summary>Decisions of the shown suggestions; "open" means no entry.</summary>
     private (HashSet<string> Shown, List<FindingChoice> Choices) FindingChoices() =>
         (RedactionFindings.Select(f => f.Key).ToHashSet(StringComparer.OrdinalIgnoreCase),
          RedactionFindings.Select(f => f.ToSaved()).OfType<FindingChoice>().ToList());
 
-    /// <summary>Entscheidungen zu Vorschlägen, die dieser Lauf nicht zeigt, bleiben für spätere Läufe erhalten.</summary>
+    /// <summary>Decisions on suggestions that this run does not show are kept for later runs.</summary>
     internal static List<FindingChoice> MergeFindings(IEnumerable<FindingChoice> saved, HashSet<string> shown, IEnumerable<FindingChoice> choices) =>
         [.. saved.Where(f => !shown.Contains(f.Key)), .. choices];
 
@@ -139,25 +140,28 @@ public enum FindingState { Open, Accept, Reject }
 
 public sealed record FindingStateOption(FindingState Value, string Label)
 {
-    public static IReadOnlyList<FindingStateOption> Options { get; } =
-    [
-        new(FindingState.Open, "offen"),
-        new(FindingState.Accept, "übernehmen"),
-        new(FindingState.Reject, "verwerfen"),
-    ];
+    public static IReadOnlyList<FindingStateOption> Options => OptionsByLanguage.Value;
+
+    private static readonly PerLanguage<IReadOnlyList<FindingStateOption>> OptionsByLanguage = new(() => [
+        new(FindingState.Open, Tr("open")),
+        new(FindingState.Accept, Tr("accept")),
+        new(FindingState.Reject, Tr("dismiss")),
+    ]);
 
     public override string ToString() => Label;
 }
 
 public sealed record FindingPriorityOption(FindingPriority Value, string Label)
 {
-    public static IReadOnlyList<FindingPriorityOption> Options { get; } =
-        [.. Enum.GetValues<FindingPriority>().Select(p => new FindingPriorityOption(p, DocumentBuilder.PriorityText(p)))];
+    public static IReadOnlyList<FindingPriorityOption> Options => OptionsByLanguage.Value;
+
+    private static readonly PerLanguage<IReadOnlyList<FindingPriorityOption>> OptionsByLanguage = new(() =>
+        [.. Enum.GetValues<FindingPriority>().Select(p => new FindingPriorityOption(p, DocumentBuilder.PriorityText(p)))]);
 
     public override string ToString() => Label;
 }
 
-/// <summary>Ein Vorschlag dieses Laufs mit der Entscheidung des Technikers.</summary>
+/// <summary>A suggestion of this run with the technician's decision.</summary>
 public sealed partial class RedactionFindingItem(FindingSuggestion suggestion) : ObservableObject
 {
     public string Key { get; } = suggestion.Key;
@@ -192,7 +196,7 @@ public sealed partial class RedactionFindingItem(FindingSuggestion suggestion) :
         Recommendation = other.Recommendation;
     }
 
-    /// <summary>Nur Abweichungen vom Vorschlag werden gespeichert: Ändert sich die Regel, gilt ihr neuer Text.</summary>
+    /// <summary>Only deviations from the suggestion are stored: if the rule changes, its new text applies.</summary>
     public FindingChoice? ToSaved()
     {
         if (State == FindingState.Open) return null;
@@ -207,7 +211,7 @@ public sealed partial class RedactionFindingItem(FindingSuggestion suggestion) :
     }
 }
 
-/// <summary>Ein von Hand eingetragener Befund.</summary>
+/// <summary>A finding entered by hand.</summary>
 public sealed partial class ManualFindingItem : ObservableObject
 {
     [ObservableProperty] public partial FindingPriority Priority { get; set; } = FindingPriority.Medium;
@@ -220,7 +224,7 @@ public sealed partial class ManualFindingItem : ObservableObject
         Priority = m.Priority, Subject = m.Subject ?? "", Text = m.Text, Recommendation = m.Recommendation ?? "",
     };
 
-    /// <summary>null ohne Text: Ein Befund ohne Text steht nicht im Dokument.</summary>
+    /// <summary>null without text: a finding without text is not in the document.</summary>
     public ManualFinding? ToSaved() => string.IsNullOrWhiteSpace(Text) ? null : new ManualFinding
     {
         Priority = Priority, Text = Text.Trim(),
@@ -229,13 +233,14 @@ public sealed partial class ManualFindingItem : ObservableObject
     };
 }
 
-/// <summary>Eine Schwelle; leer heißt Standardwert.</summary>
+/// <summary>A threshold; empty means default value.</summary>
 public sealed partial class RedactionThresholdItem(string label, string unit, int? defaultValue, int min, int max, Action<FindingThresholds, int?> set)
     : ObservableObject
 {
     public string Label { get; } = label;
     public string Unit { get; } = unit;
-    public string Hint { get; } = (defaultValue is { } d ? $"Standard {d} {unit}" : "Standard: Schwelle des Laufs") + $"; {min} bis {max}";
+    public string Hint { get; } = Tr($"{(defaultValue is { } d ? Tr($"Default {d} {unit}") : Tr("Default: threshold of the run"))}; {min} "
+                                     + $"to {max}");
     [ObservableProperty] public partial string Value { get; set; } = "";
 
     internal bool TryApply(FindingThresholds t)
@@ -246,7 +251,7 @@ public sealed partial class RedactionThresholdItem(string label, string unit, in
             set(t, null);
             return true;
         }
-        // Wie angezeigt (InvariantCulture), nur Ziffern: kein Vorzeichen, keine Tausenderpunkte.
+        // As displayed (InvariantCulture), digits only: no sign, no thousands separators.
         if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var v)) return false;
         set(t, v);
         return true;

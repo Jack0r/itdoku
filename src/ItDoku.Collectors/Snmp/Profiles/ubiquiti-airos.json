@@ -1,6 +1,6 @@
 {
-  // Ubiquiti airMAX (airOS). Modell und Seriennummer stehen nicht in der UBNT-AirMAX-MIB (nur in IEEE802dot11-MIB).
-  // Gesperrt: Stationstabelle (Clients mit MAC, IP, Namen), WLAN-Status (SSID, AP-MAC), GPS-Position.
+  // Ubiquiti airMAX (airOS). Model and serial number are not in the UBNT-AirMAX-MIB (only in IEEE802dot11-MIB).
+  // Blocked: station table (clients with MAC, IP, name), WLAN status (SSID, AP MAC), GPS position.
   "vendor": "Ubiquiti",
   "family": "airOS",
   "mib": "UBNT-AirMAX-MIB",
@@ -8,28 +8,28 @@
   "class": "network",
   "match": { "objectIds": [ "1.3.6.1.4.1.41112.1.4", "1.3.6.1.4.1.10002.1" ], "probe": "1.3.6.1.4.1.41112.1.4.8.3.0" },
   "values": [
-    { "label": "CPU-Last", "oid": "1.3.6.1.4.1.41112.1.4.8.3.0", "object": "ubntHostCpuLoad", "scale": 0.01, "unit": "%" },
-    { "label": "Temperatur", "oid": "1.3.6.1.4.1.41112.1.4.8.4.0", "object": "ubntHostTemperature", "unit": "°C" },
-    { "label": "Netzrolle", "oid": "1.3.6.1.4.1.41112.1.4.8.2.0", "object": "ubntHostNetrole",
-      "states": { "0": "unbekannt", "1": "Bridge", "2": "Router", "3": "SOHO" } }
+    { "label": "CPU load", "oid": "1.3.6.1.4.1.41112.1.4.8.3.0", "object": "ubntHostCpuLoad", "scale": 0.01, "unit": "%" },
+    { "label": "Temperature", "oid": "1.3.6.1.4.1.41112.1.4.8.4.0", "object": "ubntHostTemperature", "unit": "°C" },
+    { "label": "Network role", "oid": "1.3.6.1.4.1.41112.1.4.8.2.0", "object": "ubntHostNetrole",
+      "states": { "0": "unknown", "1": "Bridge", "2": "Router", "3": "SOHO" } }
   ],
   "tables": [
     {
-      "title": "Funkmodule",
+      "title": "Radio modules",
       "entry": "1.3.6.1.4.1.41112.1.4.1.1",
       "object": "ubntRadioEntry",
       "read": "sequence",
       "columns": [
-        { "column": 2, "label": "Modus", "object": "ubntRadioMode", "states": { "1": "Station", "2": "AP", "3": "AP-Repeater", "4": "AP-WDS" } },
-        { "column": 4, "label": "Frequenz", "object": "ubntRadioFreq", "unit": "MHz" },
-        { "column": 6, "label": "Sendeleistung", "object": "ubntRadioTxPower" },
-        { "column": 9, "label": "Antenne", "object": "ubntRadioAntenna" }
+        { "column": 2, "label": "Mode", "object": "ubntRadioMode", "states": { "1": "Station", "2": "AP", "3": "AP-Repeater", "4": "AP-WDS" } },
+        { "column": 4, "label": "Frequency", "object": "ubntRadioFreq", "unit": "MHz" },
+        { "column": 6, "label": "Transmit power", "object": "ubntRadioTxPower" },
+        { "column": 9, "label": "Antenna", "object": "ubntRadioAntenna" }
       ]
     }
   ],
   "denied": [
-    { "oid": "1.3.6.1.4.1.41112.1.4.5", "object": "ubntWlStatTable", "reason": "Clients/Netze" },
-    { "oid": "1.3.6.1.4.1.41112.1.4.7", "object": "ubntStaTable", "reason": "Clients" },
-    { "oid": "1.3.6.1.4.1.41112.1.4.9", "object": "ubntGpsInfo", "reason": "Standort" }
+    { "oid": "1.3.6.1.4.1.41112.1.4.5", "object": "ubntWlStatTable", "reason": "clients/networks" },
+    { "oid": "1.3.6.1.4.1.41112.1.4.7", "object": "ubntStaTable", "reason": "clients" },
+    { "oid": "1.3.6.1.4.1.41112.1.4.9", "object": "ubntGpsInfo", "reason": "location" }
   ]
 }

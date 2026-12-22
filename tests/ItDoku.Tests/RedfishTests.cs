@@ -12,9 +12,9 @@ using ItDoku.Transports.Http;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Redfish gegen einen HTTPS-Testserver mit den öffentlichen DMTF-Beispielen (Fixtures/Redfish, BSD-3):
-/// „public-localstorage“ (älteres Power/Thermal, RAID mit Laufwerken) und „public-rackmount1“ (PowerSubsystem,
-/// ThermalSubsystem, Firmware-Inventar). Beides sind erfundene Server, keine Mitschnitte echter BMCs.
+/// Redfish against an HTTPS test server with the public DMTF examples (Fixtures/Redfish, BSD-3): "public-localstorage" (older
+/// Power/Thermal, RAID with drives) and "public-rackmount1" (PowerSubsystem, ThermalSubsystem, firmware inventory). Both are
+/// made-up servers, not captures of real BMCs.
 /// </summary>
 public sealed class RedfishTests
 {
@@ -29,8 +29,8 @@ public sealed class RedfishTests
         File.ReadAllText(Path.Combine(FixtureRoot, mockup, path.Replace('/', Path.DirectorySeparatorChar), "index.json"));
 
     /// <summary>
-    /// Antwortet wie ein BMC aus den Beispieldaten. <paramref name="overrides"/> ersetzt einzelne Pfade (mit oder
-    /// ohne Abfrageteil). Folgeseiten (mit Abfrageteil) sind ohne Ersatz leer.
+    /// Answers like a BMC from the example data. <paramref name="overrides"/> replaces single paths (with or without query
+    /// part). Follow-up pages (with query part) are empty without a replacement.
     /// </summary>
     private static Func<string, string> Bmc(string mockup, Dictionary<string, (int Status, string Body)>? overrides = null) => line =>
     {
@@ -63,7 +63,7 @@ public sealed class RedfishTests
 
     private static string[] Paths(TestHttpServer server) => server.RequestLines.Select(l => l.Split(' ')[1]).ToArray();
 
-    // ---------- Lesen ----------
+    // ---------- Reading ----------
 
     [Fact]
     public async Task Reads_system_storage_and_legacy_power_and_thermal()
@@ -76,7 +76,7 @@ public sealed class RedfishTests
         Assert.Equal("3500RX", (string?)sys["model"]);
         Assert.Equal("437XR1138R2", (string?)sys["serialNumber"]);
         Assert.Equal("P79 v1.33 (02/28/2015)", (string?)sys["biosVersion"]);
-        // CPU2 und DIMM4 sind leere Steckplätze („Absent“) und fehlen deshalb.
+        // CPU2 and DIMM4 are empty slots ("Absent") and therefore missing.
         Assert.Single(sys["processors"]!.AsArray());
         Assert.Equal(3, sys["memory"]!.AsArray().Count);
         var storage = Assert.Single(sys["storage"]!.AsArray())!;
@@ -92,7 +92,7 @@ public sealed class RedfishTests
         Assert.NotEmpty(chassis["fans"]!.AsArray());
         Assert.NotEmpty(data["managers"]![0]!["ethernet"]!.AsArray());
 
-        // Nur GET, nur unter /redfish/v1, die Anmeldeprobe zuerst, Kennwort nur im Basic-Header.
+        // Only GET, only under /redfish/v1, the logon probe first, password only in the Basic header.
         Assert.All(server.RequestLines, l => Assert.StartsWith("GET /redfish/v1", l, StringComparison.Ordinal));
         Assert.Equal("/redfish/v1/Systems", Paths(server)[0]);
         Assert.Contains("Authorization: Basic ", server.Requests.First(), StringComparison.Ordinal);
@@ -102,7 +102,7 @@ public sealed class RedfishTests
     [Fact]
     public async Task Reads_power_subsystem_firmware_and_falls_back_to_thermal_metrics()
     {
-        // Ohne das ältere Thermal: Lüfter und Temperaturen aus ThermalSubsystem.
+        // Without the older Thermal: fans and temperatures from ThermalSubsystem.
         var chassis = JsonNode.Parse(Fixture("public-rackmount1", "Chassis/1U"))!.AsObject();
         Assert.True(chassis.Remove("Thermal"));
         var (data, _, server) = await Read("public-rackmount1", new() { ["/redfish/v1/Chassis/1U"] = (200, chassis.ToJsonString()) });
@@ -117,14 +117,14 @@ public sealed class RedfishTests
         Assert.DoesNotContain("/redfish/v1/Chassis/1U/Thermal", Paths(server));
         Assert.Equal(3, data["firmware"]!.AsArray().Count);
         Assert.Contains(data["firmware"]!.AsArray(), f => (string?)f!["version"] == "1.45.455b66-rev4");
-        // Kein Speicher in diesem Beispiel: leere Liste, kein Fehler.
+        // No storage in this example: empty list, no error.
         Assert.Empty(data["systems"]![0]!["storage"]!.AsArray());
     }
 
     [Fact]
     public async Task Legacy_thermal_is_preferred_when_both_exist()
     {
-        // Gegenprobe zum Test oben: mit Thermal kommen Schwellwerte, ThermalSubsystem wird nicht gelesen.
+        // Counter-check to the test above: with Thermal, thresholds are delivered, ThermalSubsystem is not read.
         var (data, _, server) = await Read("public-rackmount1");
         await using var _s = server;
         Assert.Contains("/redfish/v1/Chassis/1U/Thermal", Paths(server));
@@ -159,7 +159,7 @@ public sealed class RedfishTests
     {
         var systems = """{"@odata.id":"/redfish/v1/Systems","Members":[{"@odata.id":"/redfish/v1/Systems/kaputt"},{"@odata.id":"/redfish/v1/Systems/437XR1138R2","@odata.type":"#ComputerSystem.v1_29_0.ComputerSystem"}]}""";
         var sys = JsonNode.Parse(Fixture("public-localstorage", "Systems/437XR1138R2"))!;
-        sys["Oem"] = new JsonArray(); // kein Objekt: darf nicht abstürzen
+        sys["Oem"] = new JsonArray(); // not an object: must not crash
         var (data, output, server) = await Read("public-localstorage", new()
         {
             ["/redfish/v1/Systems"] = (200, systems),
@@ -169,11 +169,11 @@ public sealed class RedfishTests
         });
         await using var _s = server;
 
-        // Der Verweis mit @odata.type wurde verfolgt (kein leerer Stub), das defekte System fehlt mit Hinweis.
+        // The reference with @odata.type was followed (no empty stub), the broken system is missing with a note.
         var only = Assert.Single(data["systems"]!.AsArray())!;
         Assert.Equal("3500RX", (string?)only["model"]);
         Assert.Contains(output.Warnings, w => w.Contains("/redfish/v1/Systems/kaputt", StringComparison.Ordinal));
-        // Ein defektes Laufwerk kostet nur sich selbst.
+        // A broken drive costs only itself.
         Assert.Equal(3, only["storage"]![0]!["drives"]!.AsArray().Count);
         Assert.Contains(output.Warnings, w => w.StartsWith("Laufwerk /redfish/v1/Chassis/1U/Drives/35D38F11ACEF7BD3 nicht lesbar", StringComparison.Ordinal));
         Assert.NotEmpty(data["chassis"]!.AsArray());
@@ -196,7 +196,7 @@ public sealed class RedfishTests
         Assert.Equal("9.9.9", (string?)data["systems"]![0]!["storage"]![0]!["controllers"]![0]!["firmwareVersion"]);
     }
 
-    // ---------- Anmeldung ----------
+    // ---------- Logon ----------
 
     [Fact]
     public async Task Rejected_login_stops_after_one_request_and_does_not_disable_the_profile()
@@ -215,7 +215,7 @@ public sealed class RedfishTests
     [Fact]
     public async Task Rejection_without_device_accounts_still_disables_the_profile()
     {
-        // Gegenprobe: Der übliche HTTP-Weg (z. B. Veeam) sperrt weiter für den ganzen Lauf.
+        // Counter-check: the usual HTTP path (e.g. Veeam) still disables for the whole run.
         await using var server = new TestHttpServer(_ => TestHttpServer.Response(401, "{}"), tls: true);
         var profile = Profile();
         using var http = new SafeHttp(new TransportSettings(ScopePolicy.Parse(["127.0.0.1"]), new MemoryAuditSink()), basicAuth: profile);
@@ -239,9 +239,9 @@ public sealed class RedfishTests
         var localhost = Profile(@"LOCALHOST\Administrator");
         var job = Assert.Single(CollectorCatalog.Plan([bmc], [domain, local, upn, windowsLocal, localhost]), j => j.Collector.Name == "redfish");
         Assert.Equal([local], job.Credentials);
-        // Nur Domänenprofile: kein Auftrag (auch kein Versuch ohne Anmeldung).
+        // Only domain profiles: no job (not even an attempt without logon).
         Assert.DoesNotContain(CollectorCatalog.Plan([bmc], [domain, upn]), j => j.Collector.Name == "redfish");
-        // Ohne Redfish-Merkmal aus der Erkennung: kein Auftrag, auch wenn 443 offen ist.
+        // Without a Redfish trait from detection: no job, even if 443 is open.
         Assert.DoesNotContain(CollectorCatalog.Plan([new Target { Address = "10.0.0.6", OpenPorts = [443] }], [local]), j => j.Collector.Name == "redfish");
     }
 
@@ -257,23 +257,23 @@ public sealed class RedfishTests
 
         var jobs = CollectorCatalog.Plan([bmc, server], [all, windowsOnly, bmcOnly]);
 
-        // „Alle“ geht wie bisher überall hin; die anderen nur an ihren Zweck.
+        // "All" goes everywhere as before; the others only to their purpose.
         Assert.Equal([all, bmcOnly], jobs.Single(j => j.Collector.Name == "redfish").Credentials);
         Assert.Equal([all, windowsOnly], jobs.Single(j => j.Collector.Name == "windows" && j.Target == server).Credentials);
-        // Nur ein BMC-Profil: Windows fällt auf das angemeldete Konto zurück, statt root zu versuchen.
+        // Only a BMC profile: Windows falls back to the signed-in account instead of trying root.
         Assert.Equal([null], CollectorCatalog.Plan([server], [bmcOnly]).Single(j => j.Collector.Name == "windows").Credentials);
-        // Ein BMC-Profil mit Domänenkonto geht trotzdem nie an ein BMC.
+        // A BMC profile with a domain account still never goes to a BMC.
         var domainBmc = new CredentialProfile { Name = "d", Kind = CredentialKind.UserPassword, UserName = @"ZZZQA\svc", Secret = CredentialProfile.ToSecure("x"), Purpose = CredentialPurpose.Bmc };
         Assert.DoesNotContain(CollectorCatalog.All, c => CollectorCatalog.Fits(c, domainBmc));
     }
 
     [Theory]
     [InlineData(null, CredentialPurpose.All)]
-    [InlineData("alle", CredentialPurpose.All)]
+    [InlineData("all", CredentialPurpose.All)]
     [InlineData(" BMC ", CredentialPurpose.Bmc)]
     [InlineData("Windows", CredentialPurpose.Windows)]
     [InlineData("bmcs", null)]
-    [InlineData("Virtualisierung", CredentialPurpose.Virtualization)]
+    [InlineData("Virtualization", CredentialPurpose.Virtualization)]
     [InlineData("vsphere", CredentialPurpose.Virtualization)]
     [InlineData("domäne", null)]
     public void Purpose_names_on_the_command_line(string? text, CredentialPurpose? expected) =>
@@ -300,7 +300,7 @@ public sealed class RedfishTests
         Assert.Null(data["systems"]![0]!["memory"]);
         Assert.Single(data["systems"]![0]!["processors"]!.AsArray());
         Assert.Contains(output.Warnings, w => w.StartsWith("Arbeitsspeicher lesen", StringComparison.Ordinal) && w.Contains("401", StringComparison.Ordinal));
-        // Nach der Ablehnung keine weitere Anfrage (jede wäre am BMC ein weiterer Fehlversuch).
+        // After the rejection no further request (each would be another failed attempt on the BMC).
         Assert.Equal("GET /redfish/v1/Systems/437XR1138R2/Memory HTTP/1.1", server.RequestLines.Last());
         Assert.Null(data["chassis"]);
         Assert.Equal(CollectStatus.Partial, output.Status);
@@ -314,11 +314,11 @@ public sealed class RedfishTests
         var (data, _, server) = await Read("public-localstorage", new() { ["/redfish/v1/Systems/437XR1138R2"] = (200, sys.ToJsonString()) });
         await using var _s = server;
         Assert.Equal(RedfishReader.MaxTextLength + 1, ((string?)data["systems"]![0]!["model"])!.Length);
-        // Gegenprobe: normale Texte bleiben unverändert.
+        // Counter-check: normal texts remain unchanged.
         Assert.Equal("437XR1138R2", (string?)data["systems"]![0]!["serialNumber"]);
     }
 
-    // ---------- Verweise ----------
+    // ---------- References ----------
 
     [Theory]
     [InlineData("/redfish/v1/Systems/1", true)]
@@ -353,7 +353,7 @@ public sealed class RedfishTests
         Assert.Empty(other.RequestLines);
         Assert.Equal(0, other.Connections);
         Assert.Contains(output.Warnings, w => w.Contains("außerhalb des Redfish-Dienstes", StringComparison.Ordinal));
-        // Positivkontrolle: Der relative Verweis daneben wird gelesen.
+        // Positive control: the relative reference next to it is read.
         Assert.Equal("437XR1138R2", (string?)Assert.Single(data["systems"]!.AsArray())!["id"]);
     }
 
@@ -361,7 +361,7 @@ public sealed class RedfishTests
     public async Task Pages_are_followed_once_and_a_looping_next_link_ends()
     {
         var page1 = """{"Members":[{"@odata.id":"/redfish/v1/Systems/437XR1138R2"}],"Members@odata.nextLink":"/redfish/v1/Systems?page=2"}""";
-        // Seite 2 bettet ihr Mitglied ein und verweist auf sich selbst.
+        // Page 2 embeds its member and refers to itself.
         var page2 = """{"Members":[{"@odata.id":"/redfish/v1/Systems/zzzqa-2","Id":"zzzqa-2","Model":"ZZZ QA Zwei"}],"Members@odata.nextLink":"/redfish/v1/Systems?page=2"}""";
         var (data, _, server) = await Read("public-localstorage", new()
         {
@@ -374,7 +374,7 @@ public sealed class RedfishTests
         Assert.Single(Paths(server), p => p == "/redfish/v1/Systems?page=2");
     }
 
-    // ---------- Ereignisprotokolle ----------
+    // ---------- Event logs ----------
 
     [Fact]
     public async Task Events_keep_only_warnings_and_errors_newest_first_and_skip_lifecycle_logs()
@@ -401,13 +401,13 @@ public sealed class RedfishTests
         await using var _s = server;
 
         var events = data["events"]!;
-        // Anmelde- und Sitzungsmeldungen fehlen (Benutzernamen, Adressen); „catalog initialized“ ist keine Anmeldung (Gegenprobe).
+        // Logon and session messages are missing (user names, addresses); "catalog initialized" is not a logon (counter-check).
         Assert.Equal(["ZZZ QA Fehler", "ZZZ QA Event catalog initialized with errors", "ZZZ QA Warnung"],
             events["entries"]!.AsArray().Select(e => (string?)e!["message"]));
         Assert.Equal(2L, (long?)events["critical"]);
         Assert.Equal(1L, (long?)events["warning"]);
         Assert.DoesNotContain(Paths(server), p => p.Contains("Lclog/Entries", StringComparison.Ordinal));
-        // Gegenprobe: Das normale Protokoll daneben wurde gelesen.
+        // Counter-check: the normal log next to it was read.
         Assert.Contains("/redfish/v1/Managers/BMC/LogServices/Log/Entries", Paths(server));
     }
 
@@ -425,7 +425,7 @@ public sealed class RedfishTests
         Assert.Empty(data["events"]!["entries"]!.AsArray());
     }
 
-    // ---------- Dokument ----------
+    // ---------- Document ----------
 
     private static List<string> HardwareTexts(params CollectorOutput[] outputs) =>
         DocumentBuilder.Build("ZZZ QA Kunde", outputs, DateTimeOffset.Now).Sections.SingleOrDefault(s => s.Title == "Server-Hardware") is { } s
@@ -455,7 +455,7 @@ public sealed class RedfishTests
     [Fact]
     public async Task Document_assigns_chassis_per_server_and_marks_unread_parts()
     {
-        // Zwei Server an einem BMC: der zweite in einem eigenen (nicht gemeldeten) Gehäuse; Firmware nicht lesbar.
+        // Two servers on one BMC: the second in its own (unreported) enclosure; firmware not readable.
         var systems = """{"Members":[{"@odata.id":"/redfish/v1/Systems/437XR1138R2"},{"@odata.id":"/redfish/v1/Systems/zzzqa-2","Id":"zzzqa-2","Manufacturer":"ZZZ QA","Model":"Blade","SerialNumber":"ZZZQA2","Links":{"Chassis":[{"@odata.id":"/redfish/v1/Chassis/Blade2"}]}}]}""";
         var (_, output, server) = await Read("public-rackmount1", new()
         {
@@ -468,7 +468,7 @@ public sealed class RedfishTests
         var first = doc.Subsections.Single(s => s.Title == "Contoso 3500 (437XR1138R2)");
         var blade = doc.Subsections.Single(s => s.Title == "ZZZ QA Blade (ZZZQA2)");
         Assert.Contains(first.Subsections, s => s.Title == "Stromversorgung und Kühlung");
-        // Das Netzteil mit Warnung gehört zum ersten Gehäuse, nicht zum Blade.
+        // The power supply with a warning belongs to the first enclosure, not to the blade.
         Assert.DoesNotContain(blade.Subsections, s => s.Title == "Stromversorgung und Kühlung");
         Assert.DoesNotContain(WindowsDetailsTests.Texts(blade), t => t.Contains("Power Supply Bay 1", StringComparison.Ordinal));
         Assert.Contains(WindowsDetailsTests.Texts(blade), t => t.StartsWith("Firmware und Ereignisprotokoll des BMC stehen beim ersten Server", StringComparison.Ordinal));
@@ -479,7 +479,7 @@ public sealed class RedfishTests
     [Fact]
     public async Task Document_without_problems_has_no_problem_note()
     {
-        // Gegenprobe: Ohne gestörte Teile kein Hinweis (Netzteil-Warnung der Beispieldaten entfernt).
+        // Counter-check: without faulty parts no note (power supply warning of the example data removed).
         var power = JsonNode.Parse(Fixture("public-localstorage", "Chassis/1U/Power"))!;
         foreach (var p in power["PowerSupplies"]!.AsArray()) p!["Status"]!["Health"] = "OK";
         var (_, output, server) = await Read("public-localstorage", new() { ["/redfish/v1/Chassis/1U/Power"] = (200, power.ToJsonString()) });

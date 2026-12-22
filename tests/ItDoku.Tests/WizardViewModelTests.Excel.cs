@@ -4,7 +4,7 @@ using ItDoku.ViewModels;
 
 namespace ItDoku.Tests;
 
-/// <summary>Ergebnis: Excel-Datei nachträglich erzeugen und öffnen; Sperren während des Schreibens.</summary>
+/// <summary>Result: create and open the Excel file afterwards; locks while writing.</summary>
 public sealed partial class WizardViewModelTests
 {
     private static ReportFiles MainReport(string run)
@@ -22,7 +22,7 @@ public sealed partial class WizardViewModelTests
             var run = RedactionRun(root, RedactionWin("192.0.2.10", "zzzqa-srv01", "ZZZQA-SN-1"));
             vm.RunDirectory = run;
             vm.Step = WizardStep.Result;
-            // Ohne Dokument nichts zu erzeugen.
+            // Without a document nothing to create.
             Assert.False(vm.CreateExcelCommand.CanExecute(null));
             Assert.False(vm.OpenExcelCommand.CanExecute(null));
 
@@ -41,7 +41,7 @@ public sealed partial class WizardViewModelTests
             vm.OpenExcelCommand.Execute(null);
             Assert.Equal([expected], shell.Opened);
 
-            // Neuer Lauf: Status und Ergebnis weg.
+            // New run: status and result gone.
             vm.NewRunCommand.Execute(null);
             Assert.Equal("", vm.ExcelStatus);
             Assert.Null(vm.Report);
@@ -108,7 +108,7 @@ public sealed partial class WizardViewModelTests
         vm.RunDirectory = run;
         vm.Report = new ReportFiles(run + @"\a.docx", run + @"\a.html");
         vm.SelectedEarlierRun = new ItDoku.Report.Compare.EarlierRun(@"X:\Ausgabe\ZZZ QA\frueher", new DateTimeOffset(2026, 4, 1, 9, 0, 0, TimeSpan.FromHours(2)));
-        // Positivkontrolle: ohne Sperre geht alles.
+        // Positive control: without the lock everything works.
         Assert.True(vm.CompareCommand.CanExecute(null));
         Assert.True(vm.NewRunCommand.CanExecute(null));
         Assert.True(vm.OpenRedactionCommand.CanExecute(null));
@@ -124,7 +124,7 @@ public sealed partial class WizardViewModelTests
         Assert.False(vm.NewRunCommand.CanExecute(null));
         Assert.False(vm.OpenRedactionCommand.CanExecute(null));
         Assert.False(vm.CreateExcelCommand.CanExecute(null));
-        // Die Knöpfe erfahren davon (sonst blieben sie in der Oberfläche aktiv).
+        // The buttons learn of it (otherwise they would stay active in the UI).
         Assert.Equal(["Compare", "CreateExcel", "NewRun", "OpenRedaction"], changed.Distinct().Order());
 
         vm.ExcelBusy = false;
@@ -132,7 +132,7 @@ public sealed partial class WizardViewModelTests
         Assert.True(vm.NewRunCommand.CanExecute(null));
         Assert.True(vm.CreateExcelCommand.CanExecute(null));
 
-        // Während des Vergleichs keine Excel-Datei (beide schreiben in den Laufordner).
+        // No Excel file during the comparison (both write into the run folder).
         changed.Clear();
         vm.IsComparing = true;
         Assert.False(vm.CreateExcelCommand.CanExecute(null));
@@ -156,7 +156,7 @@ public sealed partial class WizardViewModelTests
         }
         Assert.Empty(shell.Opened);
 
-        // Gegenprobe: die Excel-Datei im Laufordner.
+        // Counter-check: the Excel file in the run folder.
         vm.Report = new ReportFiles(run + @"\a.docx", run + @"\a.html", Excel: run + @"\a.xlsx");
         vm.OpenExcelCommand.Execute(null);
         Assert.Equal([run + @"\a.xlsx"], shell.Opened);
@@ -171,7 +171,7 @@ public sealed partial class WizardViewModelTests
             var (vm, _, shell) = Create();
             Assert.False(vm.CompareExcel);
 
-            // Häkchen aus (Standard): keine Excel-Datei, Knopf nicht ausführbar.
+            // Checkbox off (default): no Excel file, button not executable.
             var old = CompareRun(root, "2026-04-01_090000", start, "100");
             var current = CompareRun(root, "2026-04-08_090000", start.AddDays(7), "101");
             vm.RunDirectory = current;
@@ -181,9 +181,9 @@ public sealed partial class WizardViewModelTests
             Assert.Null(vm.Changes!.Excel);
             Assert.Empty(Directory.GetFiles(current, "*.xlsx"));
             Assert.False(vm.OpenChangesExcelCommand.CanExecute(null));
-            Assert.True(vm.OpenChangesWordCommand.CanExecute(null)); // Gegenprobe: der Bericht selbst ist da
+            Assert.True(vm.OpenChangesWordCommand.CanExecute(null)); // Counter-check: the report itself is there
 
-            // Häkchen an (frisches Paar): Datei im Laufordner, Knopf ausführbar und davon benachrichtigt.
+            // Checkbox on (fresh pair): file in the run folder, button executable and notified of it.
             var old2 = CompareRun(root, "2026-05-01_090000", start.AddDays(30), "100");
             var current2 = CompareRun(root, "2026-05-08_090000", start.AddDays(37), "101");
             vm.RunDirectory = current2;
@@ -202,7 +202,7 @@ public sealed partial class WizardViewModelTests
             vm.OpenChangesExcelCommand.Execute(null);
             Assert.Equal([excel], shell.Opened);
 
-            // Wieder aus: Die vorhandene wird trotzdem mitgeschrieben (wie beim Hauptdokument).
+            // Off again: the existing one is still written along (as with the main document).
             vm.CompareExcel = false;
             await vm.CompareCommand.ExecuteAsync(null);
             Assert.Equal(excel, vm.Changes!.Excel);

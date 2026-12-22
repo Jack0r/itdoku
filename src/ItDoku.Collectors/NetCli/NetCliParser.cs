@@ -6,17 +6,17 @@ using ItDoku.Transports.Ssh;
 namespace ItDoku.Collectors.NetCli;
 
 /// <summary>
-/// Wertet die CLI-Ausgaben einer Plattform aus. Rein (ohne Verbindung), damit Beispielausgaben in Tests reichen.
-/// Tolerant: Was nicht erkannt wird, bleibt leer; die Rohausgaben (außer der Konfiguration) speichert ITDoku nicht.
+/// Evaluates the CLI output of a platform. Pure (without connection), so that sample outputs suffice in tests.
+/// Tolerant: whatever is not recognized stays empty; ITDoku does not store the raw output (except the configuration).
 /// </summary>
 internal static partial class NetCliParser
 {
     internal const int MaxRows = 5000;
     internal const int MaxText = 300;
 
-    /// <param name="outputs">Ausgabe je <see cref="NetRead.Key"/>.</param>
-    /// <param name="config">Bereits geschwärzte Konfiguration (oder null).</param>
-    /// <param name="prompt">Prompt der Sitzung (Rückfall für den Hostnamen).</param>
+    /// <param name="outputs">Output per <see cref="NetRead.Key"/>.</param>
+    /// <param name="config">Already redacted configuration (or null).</param>
+    /// <param name="prompt">Prompt of the session (fallback for the host name).</param>
     public static JsonObject Parse(NetPlatform platform, IReadOnlyDictionary<string, string> outputs, string? config, string? prompt)
     {
         string Out(string key) => outputs.GetValueOrDefault(key) ?? "";
@@ -28,7 +28,7 @@ internal static partial class NetCliParser
         switch (platform.Id)
         {
             case NetPlatforms.CiscoIos:
-            case NetPlatforms.Cisco9800Cli: // ohne „show interfaces status“: keine Ports-Tabelle
+            case NetPlatforms.Cisco9800Cli: // without "show interfaces status": no ports table
                 CiscoSystem(Out("version"), Out("inventory"), system);
                 Table(Out("interfaces"), "Port", interfaces, r => Row(("name", r["Port"]), ("description", r["Name"]), ("status", r["Status"]), ("vlan", r["Vlan"]),
                     ("duplex", r["Duplex"]), ("speed", r["Speed"]), ("type", r["Type"])));
@@ -61,7 +61,7 @@ internal static partial class NetCliParser
                 if (ProCurveChassis().Match(Out("modules")) is { Success: true } chassis) Set(system, "model", chassis.Groups[1].Value.Trim());
                 foreach (var line in Lines(Out("interfaces")))
                 {
-                    // „  1        100/1000T  | No        Yes     Up     1000FDx    MDIX off   0“
+                    // "  1        100/1000T  | No        Yes     Up     1000FDx    MDIX off   0"
                     var parts = line.Split('|');
                     if (parts.Length < 2) continue;
                     var left = Words(parts[0]);
@@ -78,7 +78,7 @@ internal static partial class NetCliParser
                 break;
             case NetPlatforms.Comware:
                 if (ComwareVersion().Match(Out("version")) is { Success: true } cv) Set(system, "version", cv.Groups[1].Value);
-                // Gerätename aus manuinfo (mit Artikelnummer) vor der Zeile aus „display version“.
+                // Device name from manuinfo (with part number) takes precedence over the line from "display version".
                 Set(system, "model", Field(Out("manuinfo"), "DEVICE_NAME"));
                 Set(system, "serial", Field(Out("manuinfo"), "DEVICE_SERIAL_NUMBER"));
                 Set(system, "baseMac", Field(Out("manuinfo"), "MAC_ADDRESS"));
@@ -109,7 +109,7 @@ internal static partial class NetCliParser
                         Field(block, @"Remote Management Address \(IPv4\)"), Field(block, "Remote Chassis ID"), Field(block, "Remote System Desc"));
                 break;
         }
-        // Hostname: aus der Konfiguration (eindeutig), sonst aus dem Prompt.
+        // Host name: from the configuration (unambiguous), otherwise from the prompt.
         if (system["hostname"] is null)
             Set(system, "hostname", config is not null && HostnameLine().Match(config) is { Success: true } h ? h.Groups[1].Value.Trim('"') : PromptName(prompt));
         return new JsonObject
@@ -133,7 +133,7 @@ internal static partial class NetCliParser
             Set(system, "hostname", u.Groups[1].Value);
             Set(system, "uptime", u.Groups[2].Value);
         }
-        // Erstes Inventar-Element ist das Gehäuse (bzw. Stack-Mitglied 1).
+        // The first inventory item is the chassis (or stack member 1).
         if (CiscoInventory().Match(inventory) is { Success: true } inv)
         {
             Set(system, "model", inv.Groups[1].Value.Trim());
@@ -166,13 +166,14 @@ internal static partial class NetCliParser
         }
     }
 
-    // ---------- Zusammenfassung der Konfiguration ----------
+    // ---------- Configuration summary ----------
 
     /// <summary>
-    /// Eckdaten aus der (geschwärzten) Konfiguration: Server für Zeit, Protokoll, Namensauflösung (IPv4, IPv6 oder Name) und
-    /// Anmeldung (IPv4), Zahl lokaler Benutzer (ohne Namen) und SNMP-Versionen. Hinweise auf Telnet, Web und SNMPv2c.
+    /// Key data from the (redacted) configuration: servers for time, logging, name resolution (IPv4, IPv6 or name) and
+    /// authentication (IPv4), number of local users (without names) and SNMP versions. Hints on Telnet, web and SNMPv2c.
     /// </summary>
-    /// <param name="platformId">ProCurve hat Telnet und Web ab Werk an: Dort zählt, ob „no telnet-server“ fehlt.</param>
+    /// <param name="platformId">ProCurve has Telnet and web enabled by default: there what counts is whether "no telnet-server"
+    /// is missing.</param>
     internal static JsonObject Summary(string config, string? platformId = null)
     {
         var ntp = new SortedSet<string>(StringComparer.Ordinal);
@@ -183,7 +184,7 @@ internal static partial class NetCliParser
         var users = 0;
         var telnet = false;
         var http = false;
-        // Kopfzeile des aktuellen Blocks: eingerückte Zeilen („ address ipv4 …“) gehören zu ihr.
+        // Header line of the current block: indented lines (" address ipv4 …") belong to it.
         var block = "";
         foreach (var raw in Lines(config))
         {
@@ -197,14 +198,14 @@ internal static partial class NetCliParser
                 ntp.UnionWith(ntpServers);
             else if (ServerLine(lower, ["logging host", "logging server", "info-center loghost"], explicitServer: true) is { } logServers)
                 syslog.UnionWith(logServers);
-            // Älteres Cisco/ProCurve/Aruba „logging 10.0.0.1“ bzw. „logging syslog.example.com“: nur mit erkennbarer Adresse.
+            // Older Cisco/ProCurve/Aruba "logging 10.0.0.1" or "logging syslog.example.com": only with a recognizable address.
             else if (ServerLine(lower, ["logging"], explicitServer: false) is { } bareLog)
                 syslog.UnionWith(bareLog);
             else if (ServerLine(lower, ["ip name-server", "ip dns server-address", "dns server"], explicitServer: false) is { } dnsServers)
                 dns.UnionWith(dnsServers);
             var aaaContext = indented ? block + " " + lower : lower;
-            // Nur Zeilen, die einen Server angeben („radius-server host …“, „ address ipv4 …“, Comware „ primary authentication …“);
-            // nicht etwa Einträge einer ACL namens RADIUS oder Comware „nas-ip“.
+            // Only lines that specify a server ("radius-server host …", " address ipv4 …", Comware " primary authentication
+            // …"); not, for example, entries of an ACL named RADIUS or Comware "nas-ip".
             if (Regex.IsMatch(aaaContext, @"\b(tacacs|hwtacacs|radius)\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1))
                 && AaaServerLine().IsMatch(lower))
             {
@@ -227,7 +228,7 @@ internal static partial class NetCliParser
         }
         if (platformId == NetPlatforms.ProCurve)
         {
-            // ProCurve: ab Werk an; in der Konfiguration steht nur das Abschalten.
+            // ProCurve: enabled by default; the configuration only records disabling.
             var all = Lines(config).Select(l => l.Trim().ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
             telnet = !all.Contains("no telnet-server");
             http = !all.Contains("no web-management");
@@ -246,12 +247,13 @@ internal static partial class NetCliParser
         };
     }
 
-    // ---------- Hilfen ----------
+    // ---------- Helpers ----------
 
     [GeneratedRegex(@"^(?:(?:radius|tacacs|hwtacacs)[-\w+]*\s+)?(?:host|address|server|primary|secondary)\s", RegexOptions.CultureInvariant)]
     private static partial Regex AaaServerLine();
 
-    /// <summary>Wörter mit einem Wert danach, der keine Server-Adresse ist („vrf mgmt“, „source-interface Vlan10.5“, „key 1“).</summary>
+    /// <summary>Words followed by a value that is not a server address ("vrf mgmt", "source-interface Vlan10.5", "key
+    /// 1").</summary>
     private static readonly HashSet<string> OptionWords = new(StringComparer.Ordinal)
     {
         "vrf", "use-vrf", "source", "source-interface", "source-ip", "vpn-instance", "key", "priority", "version", "port", "udp-port",
@@ -265,11 +267,11 @@ internal static partial class NetCliParser
     private static partial Regex HostName();
 
     /// <summary>
-    /// Server einer Konfigurationszeile, die mit einem der Schlüsselwörter beginnt: IPv4, IPv6 oder Name mit Punkt, ohne die
-    /// Werte von Optionen. Bei ausdrücklichen Serverzeilen („ntp server ntp1“) ohne erkennbare Adresse „(nicht erkannt)“,
-    /// damit das Dokument nicht „kein Server“ behauptet.
+    /// Servers of a configuration line that begins with one of the keywords: IPv4, IPv6 or name with a dot, without the values
+    /// of options. For explicit server lines ("ntp server ntp1") without a recognizable address, "(not recognized)", so that
+    /// the document does not claim "no server".
     /// </summary>
-    /// <returns>null, wenn die Zeile nicht passt.</returns>
+    /// <returns>null if the line does not match.</returns>
     internal static IReadOnlyList<string>? ServerLine(string lower, string[] keywords, bool explicitServer)
     {
         var keyword = keywords.FirstOrDefault(k => lower == k || lower.StartsWith(k + " ", StringComparison.Ordinal));
@@ -282,15 +284,16 @@ internal static partial class NetCliParser
             var w = words[i].TrimEnd(',');
             if (Ipv4().IsMatch(w) && Ipv4().Match(w).Value == w || Ipv6().IsMatch(w) || HostName().IsMatch(w)) servers.Add(w);
         }
-        if (servers.Count == 0 && explicitServer && words.Length > 0) servers.Add("(nicht erkannt)");
+        if (servers.Count == 0 && explicitServer && words.Length > 0) servers.Add(Tr("(not detected)"));
         return servers.Count == 0 && !explicitServer ? null : servers;
     }
 
     /// <summary>
-    /// Tabelle mit Kopfzeile fester Spaltenbreite: Ein Wort gehört zur letzten Spalte, die spätestens ein Zeichen nach seinem
-    /// Anfang beginnt; mehrere Wörter einer Spalte werden verbunden („Eth 1/1/1“, Beschreibungen mit Leerzeichen).
+    /// Table with a fixed-width header line: a word belongs to the last column that starts at most one character after the
+    /// word's start; several words of one column are joined ("Eth 1/1/1", descriptions with spaces).
     /// </summary>
-    /// <param name="mustContain">Spalte, die die Kopfzeile enthalten muss (Comware hat zwei Tabellen mit „Interface“ vorn).</param>
+    /// <param name="mustContain">Column that the header line must contain (Comware has two tables with "Interface"
+    /// first).</param>
     internal static void Table(string text, string firstHeader, JsonArray target, Func<IReadOnlyDictionary<string, string?>, JsonObject?> map, string? mustContain = null)
     {
         var lines = Lines(text).ToList();
@@ -302,7 +305,7 @@ internal static partial class NetCliParser
         foreach (var line in lines.Skip(headerAt + 1))
         {
             if (string.IsNullOrWhiteSpace(line) || line.TrimStart().StartsWith('-') || line.TrimStart().StartsWith('=')) continue;
-            // Fortsetzungszeilen (eingerückt, z. B. weitere Ports eines VLANs) gehören zu keiner neuen Zeile.
+            // Continuation lines (indented, e.g. further ports of a VLAN) belong to no new row.
             if (char.IsWhiteSpace(line[0]) && columns[0].Start == 0) continue;
             var values = new Dictionary<string, string?>(StringComparer.Ordinal);
             foreach (var c in columns) values[c.Text] = null;
@@ -326,7 +329,8 @@ internal static partial class NetCliParser
 
     private static string[] Words(string text) => text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
 
-    /// <summary>Teilt eine Ausgabe in Blöcke; jeder Block beginnt mit einer Zeile, auf die das Muster passt (Trennlinien entfallen).</summary>
+    /// <summary>Splits an output into blocks; each block starts with a line that matches the pattern (separator lines are
+    /// dropped).</summary>
     internal static IEnumerable<string> Blocks(string text, Regex start)
     {
         var current = new List<string>();
@@ -342,7 +346,8 @@ internal static partial class NetCliParser
         if (current.Count > 0) yield return string.Join('\n', current);
     }
 
-    /// <summary>„Schlüssel : Wert“ am Zeilenanfang oder als zweites Feld nach mindestens zwei Leerzeichen (ProCurve); erster Treffer.</summary>
+    /// <summary>"Key : value" at the start of a line or as the second field after at least two spaces (ProCurve); first
+    /// match.</summary>
     internal static string? Field(string text, string key)
     {
         var m = Regex.Match(text, @"(?:^[ \t]*|[ \t]{2})(?:" + key + @")[ \t]*:[ \t]*(.*?)(?:[ \t]{2,}\S.*)?$", RegexOptions.Multiline | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
@@ -382,7 +387,7 @@ internal static partial class NetCliParser
         if (o[key] is null && Text(value) is { } t) o[key] = t;
     }
 
-    /// <summary>Bereinigt: ohne Steuer- und Formatzeichen, gekürzt; leer wird null.</summary>
+    /// <summary>Cleaned: without control and format characters, truncated; empty becomes null.</summary>
     internal static string? Text(string? value)
     {
         if (value is null) return null;
@@ -393,7 +398,8 @@ internal static partial class NetCliParser
 
     private static string? PromptName(string? prompt) => prompt is null ? null : Text(DeviceShell.PromptName(prompt));
 
-    /// <summary>Service-Tag aus der Inventartabelle: das Wort nach der Piece Part ID (CN-XXXXXX-…), sieben Zeichen.</summary>
+    /// <summary>Service tag from the inventory table: the word after the Piece Part ID (CN-XXXXXX-…), seven
+    /// characters.</summary>
     private static string? DellServiceTag(string inventory) =>
         DellPpidTag().Match(inventory) is { Success: true } m ? m.Groups[1].Value : null;
 

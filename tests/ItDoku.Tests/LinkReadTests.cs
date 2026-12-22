@@ -6,9 +6,9 @@ using ItDoku.Report.Compare;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Dateien eines Laufordners werden nie über eine Verknüpfung gelesen: Sie könnte auf eine Freigabe zeigen, und schon das
-/// Lesen wäre eine Anmeldung dort. Symbolische Links auf Dateien brauchen Entwicklermodus oder Adminrechte; ohne sie werden
-/// diese Fälle sichtbar übersprungen. Junctions (Ordner) gehen immer.
+/// Files of a run folder are never read through a link: it could point to a share, and reading alone would be a logon there.
+/// Symbolic links to files need developer mode or admin rights; without them these cases are visibly skipped. Junctions
+/// (folders) always work.
 /// </summary>
 public sealed class LinkReadTests : IDisposable
 {
@@ -25,7 +25,7 @@ public sealed class LinkReadTests : IDisposable
 
     public void Dispose()
     {
-        // Junctions zuerst lösen, damit das rekursive Löschen nicht ins Ziel läuft.
+        // Remove junctions first so that the recursive delete does not run into the target.
         foreach (var d in Directory.EnumerateDirectories(_dir, "*", SearchOption.AllDirectories).Where(LocalPaths.IsLink).ToList())
             Directory.Delete(d);
         if (Directory.Exists(_dir)) Directory.Delete(_dir, recursive: true);
@@ -46,22 +46,22 @@ public sealed class LinkReadTests : IDisposable
         return dir;
     }
 
-    // ---------- raw als Junction ----------
+    // ---------- raw as a junction ----------
 
     [Fact]
     public void ReadRaw_does_not_follow_a_raw_folder_that_is_a_junction()
     {
         var real = Run("echt");
-        Assert.Single(RunStore.ReadRaw(real)); // Gegenprobe: normaler Ordner wird gelesen
+        Assert.Single(RunStore.ReadRaw(real)); // Counter-check: a normal folder is read
 
         var linked = Path.Combine(_dir, "verknuepft");
         Directory.CreateDirectory(linked);
         TestJunction.Create(Path.Combine(linked, "raw"), Path.Combine(real, "raw"));
-        Assert.True(Directory.EnumerateFiles(Path.Combine(linked, "raw"), "*.json", SearchOption.AllDirectories).Any()); // die Junction führt wirklich hin
+        Assert.True(Directory.EnumerateFiles(Path.Combine(linked, "raw"), "*.json", SearchOption.AllDirectories).Any()); // the junction really leads there
         Assert.Empty(RunStore.ReadRaw(linked));
     }
 
-    // ---------- Dateien: Gegenproben mit normalen Dateien ----------
+    // ---------- Files: counter-checks with normal files ----------
 
     private static readonly string TargetsJson = JsonSerializer.Serialize(new[] { new Target { Address = "192.0.2.10" } }, RunStore.Json);
     private static readonly string RunJson = JsonSerializer.Serialize(new RunInfo("ZZZ QA Kunde", Start), RunStore.Json);
@@ -96,15 +96,15 @@ public sealed class LinkReadTests : IDisposable
         Assert.Contains(loaded.Targets, t => t.Address == "192.0.2.99" && t.Excluded);
     }
 
-    // ---------- Dateien als symbolischer Link (braucht Rechte) ----------
+    // ---------- Files as symbolic links (needs permissions) ----------
 
-    /// <summary>Legt die Datei außerhalb an und unter ihrem Namen im Laufordner einen symbolischen Link darauf.</summary>
+    /// <summary>Creates the file outside and a symbolic link to it under its name in the run folder.</summary>
     private void Linked(string run, string name, string content)
     {
         var target = Path.Combine(_outside, name);
         File.WriteAllText(target, content);
         TestJunction.SymbolicLinkOrSkip(Path.Combine(run, name), target);
-        Assert.Equal(content, File.ReadAllText(Path.Combine(run, name))); // der Link führt wirklich hin
+        Assert.Equal(content, File.ReadAllText(Path.Combine(run, name))); // the link really leads there
     }
 
     [Fact]

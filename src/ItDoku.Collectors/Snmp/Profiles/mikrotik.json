@@ -1,45 +1,45 @@
 {
-  // MikroTik RouterOS. Gesperrt (SafeSnmp.DeniedRoots): mtxrScriptRun 14988.1.1.18 – schon ein GET führt ein Skript aus.
+  // MikroTik RouterOS. Blocked (SafeSnmp.DeniedRoots): mtxrScriptRun 14988.1.1.18 – even a GET runs a script.
   "vendor": "MikroTik",
   "mib": "MIKROTIK-MIB",
   "source": "https://github.com/librenms/librenms/blob/master/mibs/mikrotik/MIKROTIK-MIB",
   "class": "network",
   "match": { "objectIds": [ "1.3.6.1.4.1.14988.1" ] },
   "values": [
-    { "key": "model", "label": "Modell", "oid": "1.3.6.1.4.1.14988.1.1.7.9.0", "object": "mtxrBoardName" },
-    { "key": "serial", "label": "Seriennummer", "oid": "1.3.6.1.4.1.14988.1.1.7.3.0", "object": "mtxrSerialNumber" },
+    { "key": "model", "label": "Model", "oid": "1.3.6.1.4.1.14988.1.1.7.9.0", "object": "mtxrBoardName" },
+    { "key": "serial", "label": "Serial number", "oid": "1.3.6.1.4.1.14988.1.1.7.3.0", "object": "mtxrSerialNumber" },
     { "key": "firmware", "label": "RouterOS", "oid": "1.3.6.1.4.1.14988.1.1.4.4.0", "object": "mtxrLicVersion" },
     { "label": "RouterBOOT", "oid": "1.3.6.1.4.1.14988.1.1.7.4.0", "object": "mtxrFirmwareVersion" }
   ],
   "tables": [
     {
-      "title": "Sensoren",
+      "title": "Sensors",
       "entry": "1.3.6.1.4.1.14988.1.1.3.100.1",
       "object": "mtxrGaugeTableEntry",
       "read": "walk",
       "anchor": "1.3.6.1.4.1.14988.1.1.4.4.0",
       "columns": [
         { "column": 2, "label": "Sensor", "object": "mtxrGaugeName" },
-        { "column": 3, "label": "Wert", "object": "mtxrGaugeValue" },
-        { "column": 4, "label": "Einheit", "object": "mtxrGaugeUnit",
-          "states": { "1": "°C", "2": "U/min", "3": "0,1 V", "4": "0,1 A", "5": "0,1 W", "6": "Status" } }
+        { "column": 3, "label": "Value", "object": "mtxrGaugeValue" },
+        { "column": 4, "label": "Unit", "object": "mtxrGaugeUnit",
+          "states": { "1": "°C", "2": "rpm", "3": "0.1 V", "4": "0.1 A", "5": "0.1 W", "6": "Status" } }
       ]
     }
   ],
-  // Überhang der Gauge-Tabelle (Walk der letzten Spalte): das nächste Objekt ist mtxrLicSoftwareId (14988.1.1.4.1.0),
-  // eine Lizenzkennung ohne Wirkung beim Lesen, danach .4.2/.4.3 und der Anker .4.4.0. Bewusst nicht gesperrt (sonst
-  // gäbe es keinen sicheren Anker); SafeSnmp verwirft den Wert, bei v2c geht er einmal unverschlüsselt über die Leitung.
+  // Overrun of the gauge table (walk of the last column): the next object is mtxrLicSoftwareId (14988.1.1.4.1.0),
+  // a license ID with no effect when read, then .4.2/.4.3 and the anchor .4.4.0. Deliberately not blocked (otherwise
+  // there would be no safe anchor); SafeSnmp discards the value, with v2c it crosses the wire once unencrypted.
   "denied": [
-    { "oid": "1.3.6.1.4.1.14988.1.1.1", "object": "mtxrWireless", "reason": "Clients" },
-    { "oid": "1.3.6.1.4.1.14988.1.1.5", "object": "mtxrHotspot", "reason": "Benutzer" },
-    { "oid": "1.3.6.1.4.1.14988.1.1.6", "object": "mtxrDHCP", "reason": "Clients" },
-    { "oid": "1.3.6.1.4.1.14988.1.1.7.1", "object": "mtxrSystemReboot", "reason": "Steuerung" },
-    { "oid": "1.3.6.1.4.1.14988.1.1.7.2", "object": "mtxrUSBPowerReset", "reason": "Steuerung" },
-    { "oid": "1.3.6.1.4.1.14988.1.1.7.5", "object": "mtxrNote", "reason": "Freitext" },
-    { "oid": "1.3.6.1.4.1.14988.1.1.8", "object": "mtxrScripts", "reason": "Skript" },
-    { "oid": "1.3.6.1.4.1.14988.1.1.12", "object": "mtxrGps", "reason": "Standort" },
-    { "oid": "1.3.6.1.4.1.14988.1.1.16", "object": "mtxrLTEModem", "reason": "Teilnehmerdaten" },
-    { "oid": "1.3.6.1.4.1.14988.1.1.18", "object": "mtxrScriptRun", "reason": "führt beim Lesen ein Skript aus" },
+    { "oid": "1.3.6.1.4.1.14988.1.1.1", "object": "mtxrWireless", "reason": "clients" },
+    { "oid": "1.3.6.1.4.1.14988.1.1.5", "object": "mtxrHotspot", "reason": "users" },
+    { "oid": "1.3.6.1.4.1.14988.1.1.6", "object": "mtxrDHCP", "reason": "clients" },
+    { "oid": "1.3.6.1.4.1.14988.1.1.7.1", "object": "mtxrSystemReboot", "reason": "control" },
+    { "oid": "1.3.6.1.4.1.14988.1.1.7.2", "object": "mtxrUSBPowerReset", "reason": "control" },
+    { "oid": "1.3.6.1.4.1.14988.1.1.7.5", "object": "mtxrNote", "reason": "free text" },
+    { "oid": "1.3.6.1.4.1.14988.1.1.8", "object": "mtxrScripts", "reason": "script" },
+    { "oid": "1.3.6.1.4.1.14988.1.1.12", "object": "mtxrGps", "reason": "location" },
+    { "oid": "1.3.6.1.4.1.14988.1.1.16", "object": "mtxrLTEModem", "reason": "subscriber data" },
+    { "oid": "1.3.6.1.4.1.14988.1.1.18", "object": "mtxrScriptRun", "reason": "runs a script when read" },
     { "oid": "1.3.6.1.4.1.14988.1.1.20", "object": "mtxrIPSec", "reason": "VPN" }
   ]
 }

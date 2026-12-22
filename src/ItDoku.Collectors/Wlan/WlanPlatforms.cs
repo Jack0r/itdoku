@@ -5,8 +5,8 @@ using ItDoku.Transports.Http;
 
 namespace ItDoku.Collectors.Wlan;
 
-/// <summary>Ein WLAN-Controller, den ITDoku über seine API liest.</summary>
-/// <param name="ControllerIdInListing">Ob der Eintrag eine Controller-Kennung tragen darf (Omada: „omada@&lt;Omada-ID&gt;“).</param>
+/// <summary>A WLAN controller that ITDoku reads via its API.</summary>
+/// <param name="ControllerIdInListing">Whether the entry may carry a controller ID (Omada: "omada@&lt;Omada-ID&gt;").</param>
 public sealed record WlanPlatform(string Id, string Vendor, string Family, WlanApiKind Api, int DefaultPort, IReadOnlySet<CredentialKind> CredentialKinds,
     bool ControllerIdInListing = false)
 {
@@ -14,10 +14,10 @@ public sealed record WlanPlatform(string Id, string Vendor, string Family, WlanA
 }
 
 /// <summary>
-/// WLAN-Controller nur über die Geräteliste des Projekts (z. B. „10.0.0.5=unifi“ oder „10.0.0.5=unifi:8443“): Schlüssel und
-/// Kennwort gehen nie an ein Gerät, das sich nur als Controller ausgibt. Anders als bei Netzwerkgeräten und Firewalls ändert der
-/// Eintrag die Art des Ziels nicht: Ein selbst betriebener Controller läuft oft auf einem Windows- oder Linux-Server, der
-/// weiter wie bisher gelesen wird.
+/// WLAN controllers only via the project's device list (e.g. "10.0.0.5=unifi" or "10.0.0.5=unifi:8443"): keys and passwords
+/// never go to a device that merely claims to be a controller. Unlike with network devices and firewalls, the entry does not
+/// change the kind of the target: a self-hosted controller often runs on a Windows or Linux server, which continues to be read
+/// as before.
 /// </summary>
 public static class WlanPlatforms
 {
@@ -27,48 +27,52 @@ public static class WlanPlatforms
     public const string ArubaInstant = "aruba-instant";
     public const string Cisco9800 = "cisco-9800";
 
-    /// <summary>Merkmal „als WLAN-Controller eingetragen“ mit der Plattform-ID; der Port steht in <see cref="PortFingerprint"/>.</summary>
+    /// <summary>Attribute "listed as WLAN controller" with the platform ID; the port is in <see
+    /// cref="PortFingerprint"/>.</summary>
     public const string ListedFingerprint = "wlan.listed";
     public const string PortFingerprint = "wlan.port";
-    /// <summary>Eingetragene Controller-Kennung (Omada-ID), falls der Controller sie nicht ohne Anmeldung nennt.</summary>
+    /// <summary>Listed controller ID (Omada ID), in case the controller does not state it without a logon.</summary>
     public const string ControllerIdFingerprint = "wlan.controllerId";
 
-    public static IReadOnlyList<WlanPlatform> All { get; } =
-    [
-        // UniFi OS (Cloud Key, Dream Machine, Cloud Gateway) auf 443; ein selbst betriebener Controller meist auf 8443 (unifi:8443).
+    public static IReadOnlyList<WlanPlatform> All => AllByLanguage.Value;
+
+    private static readonly PerLanguage<IReadOnlyList<WlanPlatform>> AllByLanguage = new(() => [
+        // UniFi OS (Cloud Key, Dream Machine, Cloud Gateway) on 443; a self-hosted controller usually on 8443 (unifi:8443).
         new(UniFi, "Ubiquiti", "UniFi Network", WlanApiKind.UniFi, 443,
             new HashSet<CredentialKind> { CredentialKind.ApiKey, CredentialKind.UserPassword }),
-        // Software-Controller auf 8043 (so auch die Beispiele des Herstellers), Hardware-Controller (OC200/OC300) meist 443
-        // (omada:443). Nur der Schlüssel der Plattform: API-Schlüssel oder „Client-ID:Secret“, nie Benutzer und Kennwort, damit
-        // UniFi-Kennwörter und Omada-Secrets nie beim jeweils anderen Hersteller landen.
+        // Software controller on 8043 (as in the vendor's examples too), hardware controllers (OC200/OC300) usually 443
+        // (omada:443). Only the platform's key: API key or "client ID:secret", never user and password, so that UniFi
+        // passwords and Omada secrets never end up with the respective other vendor.
         new(Omada, "TP-Link", "Omada", WlanApiKind.Omada, 8043, new HashSet<CredentialKind> { CredentialKind.ApiKey }, ControllerIdInListing: true),
-        // Aruba: REST-API an 4343, nur Benutzer und Kennwort. AOS 8 an den Mobility Conductor bzw. Controller, Instant an die
-        // IPv4-Adresse des virtuellen Controllers (Conductor-AP; die API ist dort mit „allow-rest-api“ einzuschalten).
+        // Aruba: REST API on 4343, user and password only. AOS 8 to the Mobility Conductor or controller, Instant to the IPv4
+        // address of the virtual controller (conductor AP; the API has to be enabled there with "allow-rest-api").
         new(ArubaOs8, "HPE Aruba", "Mobility Controller (AOS 8)", WlanApiKind.ArubaOs8, 4343, new HashSet<CredentialKind> { CredentialKind.UserPassword }),
-        new(ArubaInstant, "HPE Aruba", "Instant (virtueller Controller)", WlanApiKind.ArubaInstant, 4343, new HashSet<CredentialKind> { CredentialKind.UserPassword }),
-        // Catalyst 9800: RESTCONF an 443 (HTTPS-Server des Controllers), nur Benutzer und Kennwort (Basic bei jeder Anfrage).
+        new(ArubaInstant, "HPE Aruba", Tr("Instant (virtual controller)"), WlanApiKind.ArubaInstant, 4343, new HashSet<CredentialKind> { CredentialKind.UserPassword }),
+        // Catalyst 9800: RESTCONF on 443 (the controller's HTTPS server), user and password only (Basic with every request).
         new(Cisco9800, "Cisco", "Catalyst 9800 (RESTCONF)", WlanApiKind.CiscoRestconf, 443, new HashSet<CredentialKind> { CredentialKind.UserPassword }),
-    ];
+    ]);
 
     public static IReadOnlyList<string> Ids => [.. All.Select(p => p.Id)];
 
-    /// <summary>Plattformen, die einen API-Schlüssel annehmen.</summary>
+    /// <summary>Platforms that accept an API key.</summary>
     public static IReadOnlyList<WlanPlatform> KeyPlatforms => [.. All.Where(p => p.CredentialKinds.Contains(CredentialKind.ApiKey))];
 
-    /// <summary>Plattform eines API-Schlüssel-Profils mit dem Zweck „Nur WLAN-Controller“ (Plattform-ID im Benutzerfeld).</summary>
+    /// <summary>Platform of an API key profile with the purpose "WLAN controllers only" (platform ID in the user
+    /// field).</summary>
     public static WlanPlatform? KeyPlatform(CredentialProfile profile) =>
         profile is { Kind: CredentialKind.ApiKey, Purpose: CredentialPurpose.Wlan }
             ? KeyPlatforms.FirstOrDefault(p => string.Equals(p.Id, profile.UserName?.Trim(), StringComparison.OrdinalIgnoreCase))
             : null;
 
-    /// <summary>Plattform zu einem Listeneintrag wie „unifi“, „unifi:8443“ oder „omada@…“ (ohne weitere Prüfung, siehe <see cref="Parse"/>).</summary>
+    /// <summary>Platform for a list entry such as "unifi", "unifi:8443" or "omada@…" (without further checks, see <see
+    /// cref="Parse"/>).</summary>
     public static WlanPlatform? Find(string? entry) =>
         entry is null ? null : All.FirstOrDefault(p => string.Equals(p.Id, entry.Split(':', '@')[0].Trim(), StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Plattform und Port aus „plattform[:port][@kennung]“; null, wenn kein Controller oder Port bzw. Kennung ungültig sind.</summary>
+    /// <summary>Platform and port from "platform[:port][@id]"; null if not a controller or port or ID are invalid.</summary>
     public static (WlanPlatform Platform, int Port)? Parse(string? entry) => ParseFull(entry) is { } p ? (p.Platform, p.Port) : null;
 
-    /// <summary>Controller-Kennung aus „plattform[:port]@kennung“ (nur Omada), sonst null.</summary>
+    /// <summary>Controller ID from "platform[:port]@id" (Omada only), otherwise null.</summary>
     public static string? ControllerId(string? entry) => ParseFull(entry)?.ControllerId;
 
     private static (WlanPlatform Platform, int Port, string? ControllerId)? ParseFull(string? entry)
@@ -88,10 +92,10 @@ public static class WlanPlatforms
             : null;
     }
 
-    /// <summary>Eingetragene Controller-Kennung eines Ziels (Omada-ID) oder null.</summary>
+    /// <summary>Listed controller ID of a target (Omada ID) or null.</summary>
     public static string? ListedControllerId(Target target) => target.Fingerprint(ControllerIdFingerprint);
 
-    /// <summary>Eingetragener Controller eines Ziels mit Port.</summary>
+    /// <summary>Listed controller of a target with port.</summary>
     public static (WlanPlatform Platform, int Port)? Listed(Target target)
     {
         if (target.Fingerprint(ListedFingerprint) is not { } id || All.FirstOrDefault(p => p.Id == id) is not { } platform) return null;

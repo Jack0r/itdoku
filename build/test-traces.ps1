@@ -1,24 +1,24 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  Prüft die Zusage "keine Spuren im Benutzerprofil": Startet das veröffentlichte Paket
-  aus einem fremden Ordner und listet alle Dateien, die danach in typischen Profilorten
-  neu oder geändert sind, sowie neue oder geänderte Registry-Einträge (HKCU), die auf
-  ITDoku oder den Startordner verweisen.
+  Checks the promise "no traces in the user profile": starts the published package
+  from an unrelated folder and lists all files that are new or changed afterwards in typical
+  profile locations, as well as new or changed registry entries (HKCU) that refer to
+  ITDoku or the start folder.
 .NOTES
-  %TEMP% wird auch von anderen Programmen beschrieben; gemeldet werden deshalb nur Einträge,
-  deren Pfad nach .NET, PowerShell oder ITDoku aussieht. Gegenprobe: -SelfTest legt selbst
-  eine passende Datei an, die gefunden werden muss.
+  Other programs write to %TEMP% too; therefore only entries whose path looks like .NET,
+  PowerShell or ITDoku are reported. Counter-check: -SelfTest creates a matching file
+  itself, which must be found.
 
-  Registry: Vor und nach dem Start wird ganz HKCU durchsucht (Schlüssel, Wertnamen, Textwerte und
-  Binärwerte als UTF-16 und ASCII, Wertnamen zusätzlich ROT13 wie bei UserAssist) nach "itdoku" und
-  dem Startordner; gemeldet wird, was danach neu oder anders ist. Einträge aus früheren Starts zählen
-  so nicht. Gegenprobe: -SelfTestRegistry legt einen passenden Wert unter HKCU\Software an, der
-  gefunden werden muss, und löscht ihn wieder. Nicht geprüft: HKLM (z. B. BAM, das Windows selbst je
-  gestartetem Programm führt; ohne Adminrechte nicht lesbar) und Prefetch.
+  Registry: before and after the start, all of HKCU is searched (keys, value names, text values and
+  binary values as UTF-16 and ASCII, value names additionally ROT13 as in UserAssist) for "itdoku" and
+  the start folder; what is new or different afterwards is reported. Entries from earlier starts
+  therefore do not count. Counter-check: -SelfTestRegistry creates a matching value under HKCU\Software,
+  which must be found, and deletes it again. Not checked: HKLM (e.g. BAM, which Windows itself keeps per
+  started program; not readable without admin rights) and Prefetch.
 
-  Nicht aus einer laufenden PowerShell 7 (pwsh) starten, sondern aus cmd, Git Bash oder Windows PowerShell:
-  pwsh schreibt selbst %LOCALAPPDATA%\Microsoft\PowerShell\StartupProfileData-*, das erschiene als Fund.
+  Do not start from a running PowerShell 7 (pwsh), but from cmd, Git Bash or Windows PowerShell:
+  pwsh itself writes %LOCALAPPDATA%\Microsoft\PowerShell\StartupProfileData-*, which would show up as a finding.
 #>
 param(
     [string]$Package = (Join-Path $PSScriptRoot '..\publish\ITDoku'),
@@ -37,12 +37,12 @@ $watch = @(
 ) | Where-Object { $_ }
 $pattern = '(?i)dotnet|\.net|powershell|ModuleAnalysis|itdoku|StartupProfileData|clr'
 
-# Durchsucht HKCU schnell (in PowerShell selbst dauerte das Minuten). Übersetzt wird vor dem Start der Messung.
+# Searches HKCU quickly (in PowerShell itself this took minutes). Compiled before the measurement starts.
 Add-Type -Path (Join-Path $PSScriptRoot 'RegistryTraces.cs')
 
 $runDir = Join-Path ([IO.Path]::GetTempPath()) ("itdoku-trace-" + [guid]::NewGuid().ToString('N'))
 Copy-Item $Package $runDir -Recurse
-# "itdoku" deckt Programm- und Startordnernamen ab; der volle Pfad zusätzlich für Einträge mit kurzem Namen.
+# "itdoku" covers program and start folder names; the full path in addition for entries with a short name.
 $needles = @('itdoku', $runDir.TrimEnd('\'))
 $regBefore = [RegistryTraces]::Find($needles)
 $selfKey = 'HKCU:\Software\ITDoku-SelfTest-' + [guid]::NewGuid().ToString('N')
@@ -53,34 +53,34 @@ try {
             New-Item -ItemType File -Path (Join-Path $env:TEMP "itdoku-selftest-$([guid]::NewGuid().ToString('N')).txt") | Out-Null
         }
         if ($SelfTestRegistry) {
-            # Wie eine echte Spur: ein Wert mit dem Startordner (Schlüssel wird unten wieder gelöscht).
+            # Like a real trace: a value with the start folder (the key is deleted again below).
             New-Item -Path $selfKey | Out-Null
-            New-ItemProperty -Path $selfKey -Name 'Pfad' -Value (Join-Path $runDir 'ITDoku.exe') | Out-Null
+            New-ItemProperty -Path $selfKey -Name 'Path' -Value (Join-Path $runDir 'ITDoku.exe') | Out-Null
         }
     } else {
-        & (Join-Path $runDir 'itdoku-cli.exe') preflight (Join-Path $runDir 'Ausgabe') | Out-Host
-        # Laufvergleich: schreibt Word und HTML (OpenXML) und das Hauptdokument neu; zwei leere Laufordner im Paketordner genuegen.
-        $cmp = Join-Path $runDir 'Ausgabe\ZZZQA Spurentest'
+        & (Join-Path $runDir 'itdoku-cli.exe') preflight (Join-Path $runDir 'Output') | Out-Host
+        # Run comparison: writes Word and HTML (OpenXML) and rewrites the main document; two empty run folders in the package folder are enough.
+        $cmp = Join-Path $runDir 'Output\ZZZQA Trace test'
         foreach ($r in @(@('2026-01-01_090000', '2026-01-01T09:00:00+01:00'), @('2026-01-08_090000', '2026-01-08T09:00:00+01:00'))) {
             New-Item -ItemType Directory -Path (Join-Path $cmp $r[0]) -Force | Out-Null
-            Set-Content -Path (Join-Path $cmp "$($r[0])\run.json") -Encoding ASCII -Value ('{ "Customer": "ZZZQA Spurentest", "Started": "' + $r[1] + '" }')
+            Set-Content -Path (Join-Path $cmp "$($r[0])\run.json") -Encoding ASCII -Value ('{ "Customer": "ZZZQA Trace test", "Started": "' + $r[1] + '" }')
         }
         & (Join-Path $runDir 'itdoku-cli.exe') compare --run (Join-Path $cmp '2026-01-08_090000') --old (Join-Path $cmp '2026-01-01_090000') | Out-Host
-        if ($LASTEXITCODE -ne 0) { "Vergleich endete mit Exit $LASTEXITCODE"; exit 1 }
-        # Bericht und Liste muessen im neueren Laufordner liegen (und nur dort: die Spurensuche unten prueft den Rest).
+        if ($LASTEXITCODE -ne 0) { "Comparison ended with exit $LASTEXITCODE"; exit 1 }
+        # Report and list must be in the newer run folder (and only there: the trace search below checks the rest).
         $newer = Join-Path $cmp '2026-01-08_090000'
-        foreach ($f in @('Aenderungen_*.docx', 'Aenderungen_*.html', 'vergleiche.json')) {
-            if (-not (Get-ChildItem $newer -Filter $f)) { "Vergleich: $f fehlt im Laufordner"; exit 1 }
+        foreach ($f in @('Changes_*.docx', 'Changes_*.html', 'comparisons.json')) {
+            if (-not (Get-ChildItem $newer -Filter $f)) { "Comparison: $f is missing in the run folder"; exit 1 }
         }
-        if (Get-ChildItem (Join-Path $cmp '2026-01-01_090000') -Filter 'Aenderungen_*') { "Vergleich schrieb in den frueheren Lauf"; exit 1 }
-        # Oberflaeche: WPF laedt eigene Bausteine (Schriften, Themes); das Fenster schliesst sich nach dem Laden selbst.
+        if (Get-ChildItem (Join-Path $cmp '2026-01-01_090000') -Filter 'Changes_*') { "Comparison wrote into the earlier run"; exit 1 }
+        # UI: WPF loads its own components (fonts, themes); the window closes itself after loading.
         $gui = Start-Process (Join-Path $runDir 'ITDoku.exe') -ArgumentList '--smoke-exit' -WorkingDirectory $runDir -PassThru
-        if (-not $gui.WaitForExit(60000)) { taskkill /PID $gui.Id /T /F | Out-Null; "Oberflaeche nach 60 s nicht beendet"; exit 1 }
-        if ($gui.ExitCode -ne 0) { "Oberflaeche endete mit Exit $($gui.ExitCode)"; exit 1 }
-        "Oberflaeche gestartet und geschlossen."
+        if (-not $gui.WaitForExit(60000)) { taskkill /PID $gui.Id /T /F | Out-Null; "UI did not exit after 60 s"; exit 1 }
+        if ($gui.ExitCode -ne 0) { "UI ended with exit $($gui.ExitCode)"; exit 1 }
+        "UI started and closed."
     }
-    # Windows PowerShell 5.1, in dem dieses Skript laeuft, schreibt seine Startdaten zeitversetzt selbst (auch waehrend der
-    # Messung). ITDoku startet nie powershell.exe und hostet PowerShell 7, dessen Dateien unter Microsoft\PowerShell liegen.
+    # Windows PowerShell 5.1, in which this script runs, writes its own startup data with a delay (also during the
+    # measurement). ITDoku never starts powershell.exe and hosts PowerShell 7, whose files are under Microsoft\PowerShell.
     $ownHostFile = if ($PSVersionTable.PSEdition -eq 'Desktop') { Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\PowerShell\StartupProfileData-NonInteractive' }
     $hits = foreach ($dir in $watch) {
         if (-not (Test-Path $dir)) { continue }
@@ -91,18 +91,18 @@ try {
     $regHits = @($regAfter.Keys | Where-Object { -not $regBefore.ContainsKey($_) } | ForEach-Object { $regAfter[$_] })
     $found = $false
     if ($hits) {
-        "SPUREN GEFUNDEN (Dateien):"
+        "TRACES FOUND (files):"
         $hits | ForEach-Object { "  $($_.FullName)" }
         $found = $true
     } else {
-        "Keine Spuren in den Profilorten gefunden."
+        "No traces found in the profile locations."
     }
     if ($regHits.Count -gt 0) {
-        "SPUREN GEFUNDEN (Registry):"
+        "TRACES FOUND (registry):"
         $regHits | Sort-Object | ForEach-Object { "  $_" }
         $found = $true
     } else {
-        "Keine Spuren in der Registry (HKCU) gefunden."
+        "No traces found in the registry (HKCU)."
     }
     if ($found) { exit 1 }
 } finally {

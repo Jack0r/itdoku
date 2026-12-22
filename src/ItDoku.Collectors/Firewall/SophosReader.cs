@@ -8,18 +8,18 @@ using static ItDoku.Collectors.Firewall.FirewallData;
 namespace ItDoku.Collectors.Firewall;
 
 /// <summary>
-/// Sophos Firewall (SFOS) über die XML-API: je Entity ein &lt;Get&gt; ohne Filter. Die Antworten enthalten Geheimnisse
-/// (Kennwort-Hashes der Benutzer, PSK und Kennwörter von VPN und PPPoE; bei SNMP ist der Name der Community das Geheimnis)
-/// und personenbezogene Daten (alle Benutzer mit Namen und E-Mail); übernommen werden nur einzelne, benannte Felder.
-/// Modell, Seriennummer, Firmware und HA-Zustand liefert keine freigegebene Entity.
+/// Sophos Firewall (SFOS) via the XML API: one &lt;Get&gt; without filter per entity. The responses contain secrets (user
+/// password hashes, PSK and passwords of VPN and PPPoE; for SNMP the name of the community is the secret) and personal data
+/// (all users with name and email); only individual, named fields are taken over.
+/// No approved entity returns model, serial number, firmware or HA state.
 /// </summary>
 internal static class SophosReader
 {
     public static async Task ReadAsync(CollectContext ctx, SafeFirewallApi api, FirewallData data, CancellationToken ct)
     {
-        // Erste Anfrage außerhalb eines Abschnitts: Eine abgelehnte Anmeldung (oder ein Gerät, das keine Sophos ist) beendet
-        // den Auftrag. Fehlt dem Profil nur das Recht auf diese Entity, ist die Anmeldung trotzdem bestätigt: dann ein Hinweis.
-        ctx.Step("Grundeinstellungen lesen");
+        // First request outside a section: a rejected logon (or a device that is not a Sophos) ends the job. If the profile
+        // only lacks the permission for this entity, the logon is still confirmed: then a hint.
+        ctx.Step(Tr("Read basic settings"));
         try
         {
             foreach (var s in await api.SophosGetAsync("AdminSettings", ct).ConfigureAwait(false))
@@ -27,15 +27,15 @@ internal static class SophosReader
         }
         catch (IOException ex) when (api.SophosLoginAccepted)
         {
-            ctx.Output.Warnings.Add("Grundeinstellungen lesen: " + ex.Message);
+            ctx.Output.Warnings.Add(Tr($"Read basic settings: {ex.Message}"));
             ctx.Output.Status = CollectStatus.Partial;
         }
         ctx.MarkLoginAccepted();
 
-        // Zonen zuerst: Welche Verwaltungsdienste eine Schnittstelle erreichbar macht, steht bei Sophos an ihrer Zone.
+        // Zones first: on Sophos, which management services make an interface reachable is defined on its zone.
         var zones = new Dictionary<string, (bool Wan, List<string> Admin, List<string> Other)>(StringComparer.OrdinalIgnoreCase);
         var zoneMembers = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-        await ctx.SectionAsync("Zonen lesen", async () =>
+        await ctx.SectionAsync(Tr("Read zones"), async () =>
         {
             foreach (var z in await api.SophosGetAsync("Zone", ct).ConfigureAwait(false))
             {
@@ -44,13 +44,14 @@ internal static class SophosReader
                 var admin = Enabled(access?.Element("AdminServices"), ("HTTPS", "HTTPS"), ("SSH", "SSH"), ("Telnet", "Telnet"))
                     .Concat(Enabled(access?.Element("OtherServices"), ("SNMP", "SNMP"))).ToList();
                 var other = Enabled(access?.Element("NetworkServices"), ("Ping", "Ping"), ("DNS", "DNS"))
-                    .Concat(Enabled(access?.Element("OtherServices"), ("UserPortal", "Benutzerportal")))
-                    .Concat(Enabled(access?.Element("VPNServices"), ("SSLVPN", "SSL-VPN"), ("IPsec", "IPsec"), ("VPNPortal", "VPN-Portal"))).ToList();
-                // Die eingebaute WAN-Zone hat den Typ „WAN“ (eigene Zonen nur LAN oder DMZ); fehlt der Typ, zählt der Name.
+                    .Concat(Enabled(access?.Element("OtherServices"), ("UserPortal", Tr("User portal"))))
+                    .Concat(Enabled(access?.Element("VPNServices"), ("SSLVPN", "SSL-VPN"), ("IPsec", "IPsec"), ("VPNPortal", Tr("VPN portal")))).ToList();
+                // The built-in WAN zone has the type "WAN" (custom zones only LAN or DMZ); if the type is missing, the name
+                // counts.
                 var wan = string.Equals(T(z, "Type") ?? name, "WAN", StringComparison.OrdinalIgnoreCase);
-                // Ohne Gerätedienste ließe sich die Verwaltung über WAN nicht prüfen: sagen statt schweigen.
+                // Without device access services, management over WAN could not be checked: say so instead of staying silent.
                 if (wan && access is null)
-                    Unrecognized(ctx, $"Zone {name}: keine Gerätedienste geliefert, Verwaltung über WAN nicht geprüft");
+                    Unrecognized(ctx, Tr($"Zone {name}: no device services returned, management over WAN not checked"));
                 zones[name] = (wan, admin, other);
                 zoneMembers.TryAdd(name, []);
             }
@@ -72,13 +73,13 @@ internal static class SophosReader
             Add(data.Interfaces, row);
         }
 
-        await ctx.SectionAsync("Schnittstellen lesen", async () =>
+        await ctx.SectionAsync(Tr("Read interfaces"), async () =>
         {
             foreach (var i in await api.SophosGetAsync("Interface", ct).ConfigureAwait(false))
             {
                 var row = new JsonObject();
                 SetText(row, "name", T(i, "Hardware") ?? T(i, "Name"));
-                SetText(row, "type", "physisch");
+                SetText(row, "type", Tr("physical"));
                 SetText(row, "address", Address(i));
                 SetText(row, "status", T(i, "Status") ?? T(i, "InterfaceStatus"));
                 SetText(row, "description", T(i, "Name") is { } n && n != T(i, "Hardware") ? Free(n) : null);
@@ -86,7 +87,7 @@ internal static class SophosReader
             }
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("LAGs lesen", async () =>
+        await ctx.SectionAsync(Tr("Read LAGs"), async () =>
         {
             foreach (var l in await api.SophosGetAsync("LAG", ct).ConfigureAwait(false))
             {
@@ -100,7 +101,7 @@ internal static class SophosReader
             }
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("VLANs lesen", async () =>
+        await ctx.SectionAsync(Tr("Read VLANs"), async () =>
         {
             foreach (var v in await api.SophosGetAsync("VLAN", ct).ConfigureAwait(false))
             {
@@ -115,7 +116,7 @@ internal static class SophosReader
             }
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("Aliase lesen", async () =>
+        await ctx.SectionAsync(Tr("Read aliases"), async () =>
         {
             foreach (var a in await api.SophosGetAsync("Alias", ct).ConfigureAwait(false))
             {
@@ -136,7 +137,7 @@ internal static class SophosReader
             var position = 0;
             foreach (var r in await api.SophosGetAsync("FirewallRule", ct).ConfigureAwait(false))
             {
-                // Reihenfolge wie geliefert; Regelgruppen liest ITDoku nicht.
+                // Order as delivered; ITDoku does not read rule groups.
                 var row = new JsonObject { ["position"] = ++position };
                 SetText(row, "name", T(r, "Name"));
                 SetBool(row, "enabled", OnOff(T(r, "Status")));
@@ -144,12 +145,13 @@ internal static class SophosReader
                 var policy = r.Element("NetworkPolicy") ?? r.Element("UserPolicy");
                 if (policy is null)
                 {
-                    // Webserver-Schutz (HTTPBased) hat einen eigenen Aufbau; ohne Aktion löst die Regel keinen Hinweis aus.
-                    SetText(row, "comment", Join(["Webserver-Schutz (WAF)", row["comment"]?.ToString()], "; "));
+                    // Web server protection (HTTPBased) has its own structure; without an action the rule does not trigger a
+                    // hint.
+                    SetText(row, "comment", Join([Tr("Web server protection (WAF)"), row["comment"]?.ToString()], "; "));
                     Add(data.Rules, row);
                     continue;
                 }
-                // Ohne Angabe keine Annahme: eine unbekannte Aktion löst keinen Hinweis aus.
+                // No assumption without a value: an unknown action does not trigger a hint.
                 SetText(row, "action", T(policy, "Action") switch
                 {
                     "Accept" => "allow",
@@ -158,13 +160,13 @@ internal static class SophosReader
                     var other => other,
                 });
                 var except = policy.Element("Exclusions");
-                // Eine leere Liste heißt in der Oberfläche „Any“; Ausnahmen schränken ein wie bei PAN-OS die Negation.
+                // An empty list means "Any" in the UI; exceptions restrict like negation in PAN-OS.
                 row["from"] = Matches(Items(policy, "SourceZones", "Zone"), Items(except, "SourceZones", "Zone"));
                 row["to"] = Matches(Items(policy, "DestinationZones", "Zone"), Items(except, "DestinationZones", "Zone"));
                 row["source"] = Matches(Items(policy, "SourceNetworks", "Network"), Items(except, "SourceNetworks", "Network"));
                 row["destination"] = Matches(Items(policy, "DestinationNetworks", "Network"), Items(except, "DestinationNetworks", "Network"));
                 row["service"] = Matches(Items(policy, "Services", "Service"), Items(except, "Services", "Service"));
-                // Benutzer und Gruppen gelten nur, wenn die Regel die Identität prüft.
+                // Users and groups apply only if the rule checks identity.
                 if (T(policy, "MatchIdentity") == "Enable" || r.Element("UserPolicy") is not null)
                 {
                     var users = Items(policy, "Identity", "Member").Where(u => AnyName(u) != "any").ToList();
@@ -175,27 +177,27 @@ internal static class SophosReader
             }
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("Adressobjekte lesen", async () =>
+        await ctx.SectionAsync(Tr("Read address objects"), async () =>
         {
             foreach (var h in await api.SophosGetAsync("IPHost", ct).ConfigureAwait(false))
             {
                 var (type, value) = T(h, "HostType") switch
                 {
                     "IP" => ("Host", T(h, "IPAddress")),
-                    "Network" => ("Netz", FortiGateReader.Address(Join([T(h, "IPAddress"), T(h, "Subnet")], " "))),
-                    "IPRange" => ("Bereich", Join([T(h, "StartIPAddress"), T(h, "EndIPAddress")], " – ")),
-                    "IPList" => ("Liste", T(h, "ListOfIPAddresses")),
+                    "Network" => (Tr("Network object"), FortiGateReader.Address(Join([T(h, "IPAddress"), T(h, "Subnet")], " "))),
+                    "IPRange" => (Tr("IP range"), Join([T(h, "StartIPAddress"), T(h, "EndIPAddress")], " – ")),
+                    "IPList" => (Tr("List"), T(h, "ListOfIPAddresses")),
                     var other => (other, T(h, "IPAddress")),
                 };
                 Add(data.Addresses, Object(T(h, "Name"), type, value, T(h, "Description")));
             }
             foreach (var g in await api.SophosGetAsync("IPHostGroup", ct).ConfigureAwait(false))
-                Add(data.Addresses, Object(T(g, "Name"), "Gruppe", Join(Items(g, "HostList", "Host"), ", "), T(g, "Description")));
+                Add(data.Addresses, Object(T(g, "Name"), Tr("Group"), Join(Items(g, "HostList", "Host"), ", "), T(g, "Description")));
             foreach (var f in await api.SophosGetAsync("FQDNHost", ct).ConfigureAwait(false))
                 Add(data.Addresses, Object(T(f, "Name"), "FQDN", T(f, "FQDN"), T(f, "Description")));
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("Dienstobjekte lesen", async () =>
+        await ctx.SectionAsync(Tr("Read service objects"), async () =>
         {
             foreach (var s in await api.SophosGetAsync("Services", ct).ConfigureAwait(false))
             {
@@ -209,10 +211,10 @@ internal static class SophosReader
                 Add(data.Services, Object(T(s, "Name"), T(s, "Type") == "TCPorUDP" ? "TCP/UDP" : T(s, "Type"), Join(details, ", "), T(s, "Description")));
             }
             foreach (var g in await api.SophosGetAsync("ServiceGroup", ct).ConfigureAwait(false))
-                Add(data.Services, Object(T(g, "Name"), "Gruppe", Join(Items(g, "ServiceList", "Service"), ", "), T(g, "Description")));
+                Add(data.Services, Object(T(g, "Name"), Tr("Group"), Join(Items(g, "ServiceList", "Service"), ", "), T(g, "Description")));
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("NAT lesen", async () =>
+        await ctx.SectionAsync(Tr("Read NAT"), async () =>
         {
             foreach (var r in await api.SophosGetAsync("NATRule", ct).ConfigureAwait(false))
             {
@@ -223,40 +225,40 @@ internal static class SophosReader
                 var service = Translated(T(r, "TranslatedService"));
                 var type = (source, destination ?? service) switch
                 {
-                    (not null, not null) => "Quell- und Ziel-NAT",
-                    (not null, null) => "Quell-NAT",
-                    (null, not null) => "Ziel-NAT",
-                    _ => "ohne Umsetzung",
+                    (not null, not null) => Tr("Source and destination NAT"),
+                    (not null, null) => Tr("Source NAT"),
+                    (null, not null) => Tr("Destination NAT"),
+                    _ => Tr("no translation"),
                 };
-                SetText(row, "type", type + (OnOff(T(r, "Status")) == false ? " (deaktiviert)" : ""));
+                SetText(row, "type", type + (OnOff(T(r, "Status")) == false ? Tr(" (disabled)") : ""));
                 var inbound = Join(Items(r, "InboundInterfaces", "Interface"), ", ");
-                // „Any“ der Oberfläche einheitlich als „any“ (wie bei den Regeln).
+                // "Any" of the UI uniformly as "any" (as for the rules).
                 var outbound = Join(Items(r, "OutboundInterfaces", "Interface"), ", ");
-                SetText(row, "interface", Join([inbound is null ? null : "ein: " + inbound, outbound is null ? null : "aus: " + outbound], "; "));
-                // Leere Listen heißen auch hier „Any“.
+                SetText(row, "interface", Join([inbound is null ? null : Tr($"in: {inbound}"), outbound is null ? null : Tr($"out: {outbound}")], "; "));
+                // Here too, empty lists mean "Any".
                 var services = Join(Items(r, "OriginalServices", "Service").Select(AnyName), ", ");
                 SetText(row, "original", $"{Join(Items(r, "OriginalSourceNetworks", "Network").Select(AnyName), ", ") ?? "any"} → {Join(Items(r, "OriginalDestinationNetworks", "Network").Select(AnyName), ", ") ?? "any"}"
                                          + (services is null or "any" ? "" : $" ({services})"));
-                SetText(row, "translated", Join([source is null ? null : "Quelle " + (source == "MASQ" ? "Adresse der Ausgangsschnittstelle (MASQ)" : source),
-                                                 destination is null && service is null ? null : "Ziel " + (destination ?? "unverändert") + (service is null ? "" : $" ({service})")], "; "));
-                SetText(row, "comment", Join([T(r, "LinkedFirewallrule") is { } linked and not "None" ? "zu Regel " + linked : null, Free(T(r, "Description"))], "; "));
+                SetText(row, "translated", Join([source is null ? null : Tr($"Source {(source == "MASQ" ? Tr("address of the outgoing interface (MASQ)") : source)}"),
+                                                 destination is null && service is null ? null : Tr($"Destination {(destination ?? Tr("unchanged"))}{(service is null ? "" : $" ({service})")}")], "; "));
+                SetText(row, "comment", Join([T(r, "LinkedFirewallrule") is { } linked and not "None" ? Tr($"for rule {linked}") : null, Free(T(r, "Description"))], "; "));
                 Add(data.Nat, row);
             }
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("VPN lesen", async () =>
+        await ctx.SectionAsync(Tr("Read VPN"), async () =>
         {
             foreach (var record in await api.SophosGetAsync("VPNIPSecConnection", ct).ConfigureAwait(false))
-                // Nur benannte Felder: PSK, Kennwort und RSA-Schlüssel der Gegenstelle stehen im selben Eintrag.
+                // Named fields only: the PSK, password and RSA key of the peer are in the same entry.
                 foreach (var c in record.Elements("Configuration").DefaultIfEmpty(record))
                 {
                     var row = new JsonObject();
                     SetText(row, "name", T(c, "Name"));
                     SetText(row, "type", T(c, "ConnectionType") switch
                     {
-                        "SiteToSite" => "IPsec (Standort)",
-                        "RemoteAccess" => "IPsec (Fernzugriff)",
-                        "HostToHost" => "IPsec (Host zu Host)",
+                        "SiteToSite" => Tr("IPsec (site-to-site)"),
+                        "RemoteAccess" => Tr("IPsec (remote access)"),
+                        "HostToHost" => Tr("IPsec (host to host)"),
                         var other => Join(["IPsec", other], " "),
                     });
                     SetText(row, "remote", T(c, "RemoteHost"));
@@ -264,33 +266,33 @@ internal static class SophosReader
                     SetText(row, "auth", T(c, "AuthenticationType") switch
                     {
                         "PresharedKey" => "PSK",
-                        "DigitalCertificate" => "Zertifikat",
-                        "RSAKey" => "RSA-Schlüssel",
+                        "DigitalCertificate" => Tr("Certificate"),
+                        "RSAKey" => Tr("RSA key"),
                         var other => other,
                     });
                     SetText(row, "proposal", T(c, "Policy"));
                     var local = Join(Leaves(c.Element("LocalSubnet")), ", ");
                     var remote = Join(Items(c, "RemoteNetwork", "Network"), ", ");
                     if (local is not null || remote is not null) row["networks"] = List([$"{local ?? "?"} ↔ {remote ?? "?"}"], normalizeAny: false);
-                    SetText(row, "status", T(c, "Status") switch { "Active" => "aktiv", "Deactive" => "deaktiviert", var other => other });
+                    SetText(row, "status", T(c, "Status") switch { "Active" => Tr("active"), "Deactive" => Tr("disabled"), var other => other });
                     SetText(row, "comment", Free(T(c, "Description")));
                     Add(data.Vpn, row);
                 }
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("SSL-VPN lesen", async () =>
+        await ctx.SectionAsync(Tr("Read SSL VPN"), async () =>
         {
-            // Eine Richtlinie heißt noch nicht, dass jemand sie nutzt; ob SSL-VPN von außen erreichbar ist, steht an der Zone.
-            // Name direkt am Eintrag oder in Tunnel- bzw. Clientless-Richtlinie (je nach Version).
+            // A policy does not yet mean that anyone uses it; whether SSL VPN is reachable from outside is defined on the zone.
+            // Name directly on the entry or in the tunnel or clientless policy (depending on the version).
             var policies = await api.SophosGetAsync("SSLVPNPolicy", ct).ConfigureAwait(false);
             var names = policies.Select(p => T(p, "Name") ?? p.Elements().Select(c => T(c, "Name")).FirstOrDefault(n => n is not null))
                 .OfType<string>().Distinct(StringComparer.Ordinal).ToList();
-            SetText(data.Settings, "remoteAccess", policies.Count == 0 ? "SSL-VPN: keine Richtlinie"
-                : names.Count == 0 ? $"SSL-VPN-Richtlinien: {policies.Count} (Namen nicht erkannt)"
-                : "SSL-VPN-Richtlinien: " + string.Join(", ", names));
+            SetText(data.Settings, "remoteAccess", policies.Count == 0 ? Tr("SSL VPN: no policy")
+                : names.Count == 0 ? Tr($"SSL VPN policies: {policies.Count} (names not recognized)")
+                : Tr($"SSL VPN policies: {string.Join(", ", names)}"));
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("Routen lesen", async () =>
+        await ctx.SectionAsync(Tr("Read routes"), async () =>
         {
             foreach (var r in await api.SophosGetAsync("UnicastRoute", ct).ConfigureAwait(false))
             {
@@ -305,72 +307,72 @@ internal static class SophosReader
             }
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("DNS lesen", async () =>
+        await ctx.SectionAsync(Tr("Read DNS"), async () =>
         {
             var servers = new List<string?>();
             foreach (var d in await api.SophosGetAsync("DNS", ct).ConfigureAwait(false))
             {
-                // Nur bei IPv4: IPv6 steht oft auf DHCP, auch wenn es gar nicht genutzt wird.
+                // IPv4 only: IPv6 is often set to DHCP even when it is not used at all.
                 var v4 = d.Element("IPv4Settings");
                 if (T(v4, "ObtainDNSFrom") is "DHCP" or "PPPoE" && !Leaves(v4!.Element("DNSIPList")).Any(x => x is not null))
-                    servers.Add($"vom Anbieter ({T(v4, "ObtainDNSFrom")})");
+                    servers.Add(Tr($"from the provider ({T(v4, "ObtainDNSFrom")})"));
                 servers.AddRange(Leaves(v4?.Element("DNSIPList")));
                 servers.AddRange(Leaves(d.Element("IPv6Settings")?.Element("DNSIPList")));
             }
             data.Settings["dns"] = List(servers, normalizeAny: false);
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("Zeit lesen (NTP)", async () =>
+        await ctx.SectionAsync(Tr("Read time (NTP)"), async () =>
         {
             var servers = new List<string?>();
             var times = await api.SophosGetAsync("Time", ct).ConfigureAwait(false);
-            // Ein Format, das der Leser nicht kennt, ist kein „kein NTP-Server“.
+            // A format the reader does not know is not "no NTP server".
             if (times.Count > 0 && !times.Any(t => t.Element("PredefinedNTPServer") is not null || t.Element("CustomNTPServer") is not null))
             {
-                Unrecognized(ctx, "Zeit: Format nicht erkannt, NTP nicht bewertet");
+                Unrecognized(ctx, Tr("Time: format not recognized, NTP not assessed"));
                 return;
             }
             foreach (var t in times)
             {
-                // Die vordefinierten Server von Sophos sind auch NTP: kein Hinweis „kein NTP-Server“.
-                if (T(t, "PredefinedNTPServer") == "Enable") servers.Add("vordefinierte Sophos-NTP-Server");
+                // Sophos's predefined servers are NTP too: no "no NTP server" hint.
+                if (T(t, "PredefinedNTPServer") == "Enable") servers.Add(Tr("predefined Sophos NTP servers"));
                 servers.AddRange(Items(t, "CustomNTPServer", "NTPServer"));
             }
             data.Settings["ntp"] = List(servers, normalizeAny: false);
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("Syslog lesen", async () =>
+        await ctx.SectionAsync(Tr("Read syslog"), async () =>
         {
             var servers = await api.SophosGetAsync("SyslogServers", ct).ConfigureAwait(false);
             if (servers.Count > 0 && !servers.Any(s => T(s, "ServerAddress") is not null))
             {
-                Unrecognized(ctx, "Syslog: Format nicht erkannt, Protokollserver nicht bewertet");
+                Unrecognized(ctx, Tr("Syslog: format not recognized, log servers not assessed"));
                 return;
             }
             data.Settings["syslog"] = List(servers.Select(s => Join([T(s, "ServerAddress"), T(s, "Port")], ":")), normalizeAny: false);
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("SNMP lesen", async () =>
+        await ctx.SectionAsync(Tr("Read SNMP"), async () =>
         {
-            // Bei Sophos ist der Name der Community die Community selbst: nur ob eine v1/v2c erlaubt.
+            // On Sophos the name of the community is the community itself: only whether a v1/v2c one is allowed.
             var communities = await api.SophosGetAsync("SNMPCommunity", ct).ConfigureAwait(false);
             if (communities.Count > 0 && !communities.Any(c => c.Element("Supportv1ProtocolVersion") is not null || c.Element("Supportv2cProtocolVersion") is not null))
             {
-                Unrecognized(ctx, "SNMP: Format nicht erkannt, Versionen der Communities nicht bewertet");
+                Unrecognized(ctx, Tr("SNMP: format not recognized, community versions not assessed"));
                 return;
             }
             data.Settings["snmpV2c"] = communities.Any(c => T(c, "Supportv1ProtocolVersion") == "Enable" || T(c, "Supportv2cProtocolVersion") == "Enable");
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("Administratoren lesen", async () =>
+        await ctx.SectionAsync(Tr("Read administrators"), async () =>
         {
-            // Die Entity liefert alle Benutzer mit Kennwort-Hash, Namen und E-Mail: übernommen werden nur Anmeldename, Profil,
-            // Zustand und Adressbeschränkung der Administratoren.
+            // The entity returns all users with password hash, name and email: only logon name, profile, state and address
+            // restriction of the administrators are taken over.
             foreach (var u in (await api.SophosGetAsync("User", ct).ConfigureAwait(false)).Where(u => T(u, "UserType") == "Administrator"))
             {
                 var row = new JsonObject();
                 SetText(row, "name", T(u, "Username"));
-                SetText(row, "profile", Join([T(u, "Profile"), T(u, "Status") is { } st && st.StartsWith("de", StringComparison.OrdinalIgnoreCase) ? "(deaktiviert)" : null], " "));
+                SetText(row, "profile", Join([T(u, "Profile"), T(u, "Status") is { } st && st.StartsWith("de", StringComparison.OrdinalIgnoreCase) ? Tr("(disabled)") : null], " "));
                 SetBool(row, "restricted", T(u, "LoginRestrictionForAppliance") is { } lr ? lr != "AnyNode" : null);
                 Add(data.Admins, row);
             }
@@ -381,11 +383,12 @@ internal static class SophosReader
 
     private static string? Text(XElement e) => e.HasElements || string.IsNullOrWhiteSpace(e.Value) ? null : e.Value.Trim();
 
-    /// <summary>Werte einer Liste wie &lt;SourceNetworks&gt;&lt;Network&gt;…&lt;/Network&gt;&lt;/SourceNetworks&gt;.</summary>
+    /// <summary>Values of a list such as
+    /// &lt;SourceNetworks&gt;&lt;Network&gt;…&lt;/Network&gt;&lt;/SourceNetworks&gt;.</summary>
     private static IEnumerable<string> Items(XElement? e, string list, string item) =>
         e?.Element(list)?.Elements(item).Select(Text).OfType<string>() ?? [];
 
-    /// <summary>Alle Blattwerte unterhalb (ein Wert direkt oder eine Liste beliebiger Kinder).</summary>
+    /// <summary>All leaf values below (a direct value or a list of arbitrary children).</summary>
     private static IEnumerable<string?> Leaves(XElement? e) =>
         e is null ? [] : e.HasElements ? e.Elements().Select(Text) : [Text(e)];
 
@@ -396,19 +399,19 @@ internal static class SophosReader
 
     private static bool? OnOff(string? value) => value switch { "Enable" => true, "Disable" => false, _ => null };
 
-    /// <summary>Umsetzung einer NAT-Regel; „Original“ (oder leer) heißt unverändert.</summary>
+    /// <summary>Translation of a NAT rule; "Original" (or empty) means unchanged.</summary>
     private static string? Translated(string? value) => value is null or "Original" ? null : value;
 
     /// <summary>
-    /// Liste einer Regel: leer heißt „any“; Ausnahmen werden „außer …“, damit eine Regel mit Ausnahmen nicht als „erlaubt
-    /// jeden Verkehr“ gilt.
+    /// List of a rule: empty means "any"; exceptions become "except …", so that a rule with exceptions does not count as
+    /// "allows all traffic".
     /// </summary>
     private static JsonArray Matches(IEnumerable<string> values, IEnumerable<string> excluded)
     {
         var list = values.Select(AnyName).DefaultIfEmpty("any").ToList();
         var except = excluded.ToList();
         if (except.Count == 0) return List(list);
-        var text = "außer " + string.Join(", ", except);
+        var text = Tr($"except {string.Join(", ", except)}");
         return List(list.Contains("any") ? list.Select(v => v == "any" ? "any " + text : v) : list.Append(text), normalizeAny: false);
     }
 
@@ -416,8 +419,8 @@ internal static class SophosReader
         services.Where(s => T(group, s.Element) == "Enable").Select(s => s.Label);
 
     /// <summary>
-    /// Adresse einer Schnittstelle: statisch als Adresse/Präfix, sonst die Art der Zuweisung (DHCP, PPPoE). LAG nennt die
-    /// Felder anders als Interface und VLAN; beide Schreibweisen gelten.
+    /// Address of an interface: static as address/prefix, otherwise the assignment type (DHCP, PPPoE). LAG names the fields
+    /// differently from Interface and VLAN; both spellings are accepted.
     /// </summary>
     private static string? Address(XElement i) => (T(i, "IPv4Assignment") ?? T(i, "IPAssignment"))?.ToUpperInvariant() switch
     {
@@ -426,10 +429,10 @@ internal static class SophosReader
         _ => FortiGateReader.Address(Join([T(i, "IPAddress") ?? T(i, "IPv4Address"), T(i, "Netmask")], " ")),
     };
 
-    /// <summary>Zone einer Schnittstelle; Interface und LAG nennen sie „NetworkZone“, VLAN „Zone“.</summary>
+    /// <summary>Zone of an interface; Interface and LAG call it "NetworkZone", VLAN "Zone".</summary>
     private static string? Zone(XElement i) => T(i, "NetworkZone") ?? T(i, "Zone");
 
-    /// <summary>Ein Bereich in unbekanntem Format: Hinweis und Teilergebnis statt einer falschen Aussage.</summary>
+    /// <summary>An area in an unknown format: hint and partial result instead of a false statement.</summary>
     private static void Unrecognized(CollectContext ctx, string message)
     {
         ctx.Output.Warnings.Add(message);

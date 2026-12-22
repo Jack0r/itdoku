@@ -9,52 +9,54 @@ public static partial class WlanApiPolicy
 {
     // ---------- Cisco Catalyst 9800 (RESTCONF) ----------
 
-    // Pfade und Felder nach den YANG-Modellen von IOS-XE 17.15.1 (github.com/YangModels/yang, vendor/cisco/xe/17151).
+    // Paths and fields according to the YANG models of IOS-XE 17.15.1 (github.com/YangModels/yang, vendor/cisco/xe/17151).
 
     private const string CiscoData = "/restconf/data/";
     private const string CiscoAp = CiscoData + "Cisco-IOS-XE-wireless-access-point-oper:access-point-oper-data/";
     private const string CiscoWlan = CiscoData + "Cisco-IOS-XE-wireless-wlan-cfg:wlan-cfg-data/";
 
-    /// <summary>Version und Seriennummern (Betriebsdaten).</summary>
+    /// <summary>Version and serial numbers (operational data).</summary>
     public const string CiscoHardware = CiscoData + "Cisco-IOS-XE-device-hardware-oper:device-hardware-data/device-hardware"
         + "?fields=device-inventory(hw-type;hw-description;part-number;serial-number);device-system-data(software-version)";
 
-    /// <summary>Nur das Blatt hostname der Konfiguration, nie der ganze Baum „native“ (der enthält Kennwörter und Schlüssel).</summary>
+    /// <summary>Only the hostname leaf of the configuration, never the whole "native" tree (it contains passwords and
+    /// keys).</summary>
     public const string CiscoHostname = CiscoData + "Cisco-IOS-XE-native:native/hostname";
 
-    /// <summary>Verwaltungskonten: nur Name und Privilege; die Antwort könnte trotzdem password/secret enthalten (der Leser übernimmt sie nie).</summary>
+    /// <summary>Management accounts: name and privilege only; the response could still contain password/secret (the reader
+    /// never takes them over).</summary>
     public const string CiscoUsers = CiscoData + "Cisco-IOS-XE-native:native/username?fields=name;privilege";
 
-    /// <summary>Access Points, die mit dem Controller verbunden sind (capwap-data).</summary>
+    /// <summary>Access points connected to the controller (capwap-data).</summary>
     public const string CiscoAps = CiscoAp + "capwap-data?fields=wtp-mac;ip-addr;name;device-detail(static-info(board-data(wtp-serial-num;wtp-enet-mac);"
         + "ap-models(model));wtp-version(sw-version));ap-state(ap-admin-state;ap-operation-state);ap-mode-data(wtp-mode);"
         + "tag-info(site-tag(site-tag-name))";
 
-    /// <summary>Funkmodule der APs: Band, Kanal, Breite, Zustand.</summary>
+    /// <summary>Radio modules of the APs: band, channel, width, state.</summary>
     public const string CiscoRadios = CiscoAp + "radio-oper-data?fields=wtp-mac;radio-slot-id;radio-type;admin-state;oper-state;current-active-band;"
         + "phy-ht-cfg(cfg-data(curr-freq;chan-width))";
 
     /// <summary>
-    /// WLANs (Konfiguration). Der Eintrag enthält psk, wep-key und MPSK-Schlüssel: Deshalb nur mit fields (Name, SSID, Status und
-    /// die Schalter der Sicherheit), und der Leser übernimmt nur diese Felder, falls der Controller fields nicht beachtet.
+    /// WLANs (configuration). The entry contains psk, wep-key and MPSK keys: therefore only with fields (name, SSID, status and
+    /// the security switches), and the reader takes over only these fields in case the controller ignores fields.
     /// </summary>
     public const string CiscoWlans = CiscoWlan + "wlan-cfg-entries?fields=wlan-cfg-entry(profile-name;apf-vap-id-data(ssid;wlan-status;broadcast-ssid);"
         + "wep-enabled;wpa1-enabled;wpa2-enabled;wpa3-enabled;auth-key-mgmt-psk;auth-key-mgmt-dot1x;"
         + "auth-key-mgmt-sae;akm-owe;auth-key-mgmt-ft-psk;auth-key-mgmt-ft-dot1x;auth-key-mgmt-psk-sha256;auth-key-mgmt-dot1x-sha256;webauth-enabled)";
 
-    /// <summary>Policy-Tags: welches WLAN mit welchem Policy-Profil (für das VLAN).</summary>
+    /// <summary>Policy tags: which WLAN with which policy profile (for the VLAN).</summary>
     public const string CiscoPolicyTags = CiscoWlan + "policy-list-entries?fields=policy-list-entry(tag-name;wlan-policies(wlan-policy(wlan-profile-name;policy-profile-name)))";
 
-    /// <summary>Policy-Profile: Status und VLAN (interface-name).</summary>
+    /// <summary>Policy profiles: status and VLAN (interface-name).</summary>
     public const string CiscoPolicies = CiscoWlan + "wlan-policies?fields=wlan-policy(policy-profile-name;status;interface-name)";
 
-    /// <summary>RADIUS-Server aus den Betriebsdaten (Statistik): Gruppe, Adresse, Ports, nie ein Schlüssel.</summary>
+    /// <summary>RADIUS servers from the operational data (statistics): group, address, ports, never a key.</summary>
     public const string CiscoRadius = CiscoData + "Cisco-IOS-XE-aaa-oper:aaa-data/aaa-radius-stats?fields=group-name;radius-server-ip;auth-port;acct-port";
 
     /// <summary>
-    /// Die einzigen Anfragen an einen Catalyst 9800, wörtlich samt Parametern (nur GET). Bewusst nicht: der Baum
-    /// Cisco-IOS-XE-native:native (Konfiguration mit Kennwörtern, Schlüsseln und PSKs; NACM-Leserechte verbergen sie nicht),
-    /// Clients (client-oper), AP-Join-Profile (Verwaltungskonto der APs) und jede Anfrage mit Listenschlüssel in der Adresse.
+    /// The only requests to a Catalyst 9800, verbatim including parameters (GET only). Deliberately not: the tree
+    /// Cisco-IOS-XE-native:native (configuration with passwords, keys and PSKs; NACM read permissions do not hide them),
+    /// clients (client-oper), AP join profiles (management account of the APs) and any request with a list key in the address.
     /// </summary>
     public static FrozenSet<string> CiscoRequests { get; } = new[]
     {
@@ -64,21 +66,22 @@ public static partial class WlanApiPolicy
     private static string? CheckCisco(HttpRequestMessage request)
     {
         var uri = request.RequestUri!;
-        if (request.Method != HttpMethod.Get) return $"Cisco: {request.Method} {uri.AbsolutePath} ist nicht erlaubt (nur GET)";
-        if (request.Content is not null) return "Cisco: GET ohne Inhalt";
-        // Roh und wörtlich (keine zweite Lesart nach dem Dekodieren); der Grund nennt nur den Pfad, keine Werte aus der Adresse.
+        if (request.Method != HttpMethod.Get) return Tr($"Cisco: {request.Method} {uri.AbsolutePath} is not allowed (GET only)");
+        if (request.Content is not null) return Tr("Cisco: GET must not have a body");
+        // Raw and verbatim (no second reading after decoding); the reason names only the path, no values from the address.
         return CiscoRequests.Contains(uri.PathAndQuery) && uri.Fragment.Length == 0
             ? null
-            : $"Cisco: GET {uri.AbsolutePath} steht so nicht auf der Freigabeliste";
+            : Tr($"Cisco: GET {uri.AbsolutePath} is not on the allow list in this form");
     }
 }
 
 /// <summary>
-/// Der einzige Weg zu einem Cisco Catalyst 9800 (RESTCONF an Port 443): nur GET auf die Anfragen der Freigabeliste
-/// (<see cref="WlanApiPolicy.CiscoRequests"/>), Benutzer und Kennwort per Basic bei jeder Anfrage (RESTCONF kennt keine Sitzung).
-/// Ohne Erkennung vor dem Kennwort: Es geht nur an den eingetragenen Controller mit geprüftem TLS-Zertifikat (wie bei AOS 8 und
-/// den Firewalls). Lehnt der Controller die erste Anfrage ab, gilt das Profil dort als abgelehnt; ein 401 nach einer
-/// angenommenen Anfrage beendet das Lesen sofort, damit ein inzwischen gesperrtes Konto keine weiteren Fehlversuche sammelt.
+/// The only way to a Cisco Catalyst 9800 (RESTCONF on port 443): only GET on the requests of the allow list (<see
+/// cref="WlanApiPolicy.CiscoRequests"/>), user and password via Basic with every request (RESTCONF has no session).
+/// Without detection before the password: it goes only to the entered controller with a verified TLS certificate (as with AOS 8
+/// and the firewalls). If the controller rejects the first request, the profile counts as rejected there; a 401 after an
+/// accepted request ends reading immediately, so that an account locked out in the meantime does not collect further failed
+/// attempts.
 /// </summary>
 public sealed class SafeCiscoRestconfApi : IDisposable
 {
@@ -91,61 +94,65 @@ public sealed class SafeCiscoRestconfApi : IDisposable
     public SafeCiscoRestconfApi(TransportSettings settings, CredentialProfile credential, string host, int port)
     {
         AuthErrors.EnsureUsable(credential);
-        if (credential.Kind != CredentialKind.UserPassword) throw new ArgumentException("Cisco braucht Benutzer und Kennwort", nameof(credential));
+        if (credential.Kind != CredentialKind.UserPassword) throw new ArgumentException(Tr("Cisco needs a user and password"), nameof(credential));
         if (SecretProblem(credential) is { } problem) throw new ArgumentException(problem, nameof(credential));
         if (!settings.TlsCertificates.Enforced)
-            throw new ReadOnlyViolationException("Zugangsdaten nur mit geprüftem TLS-Zertifikat (nicht mit den Einstellungen der Gerätesuche)");
+            throw new ReadOnlyViolationException(Tr("Credentials only with a verified TLS certificate (not with the discovery "
+                                                    + "settings)"));
         _credential = credential;
         _base = new UriBuilder(Uri.UriSchemeHttps, host, port).Uri;
-        // Eigene Konten des Controllers: Eine Ablehnung gilt nur für dieses Gerät, nicht für den Lauf.
+        // The controller's own accounts: a rejection applies only to this device, not to the run.
         _http = new SafeHttp(settings, HttpWritePolicy.ForWlan(WlanApiKind.CiscoRestconf), basicAuth: credential, target: host, deviceAccounts: true);
         _http.SetSessionHeader("Accept", "application/yang-data+json");
     }
 
     /// <summary>
-    /// Wie bei den anderen Controllern; zusätzlich für Basic: Benutzer und Kennwort nur aus druckbaren ASCII-Zeichen (wie IOS-XE
-    /// Umlaute im Basic-Kopf vergleicht, ist nicht belegt), Benutzer ohne „:“ (trennt Benutzer und Kennwort) und ohne Leerzeichen
-    /// am Rand. Sonst wäre jede Anfrage ein sicherer Fehlversuch (zählt bei „login block-for“ mit).
+    /// As with the other controllers; additionally for Basic: user and password only of printable ASCII characters (how IOS-XE
+    /// compares umlauts in the Basic header is not documented), user without ":" (separates user and password) and without
+    /// leading or trailing spaces. Otherwise every request would be a certain failed attempt (counts towards "login
+    /// block-for").
     /// </summary>
     public static string? SecretProblem(CredentialProfile profile)
     {
         if (profile.Kind != CredentialKind.UserPassword) return SafeUniFiApi.SecretProblem(profile);
         if (UserProblem(profile.UserName) is { } problem) return problem;
         if (profile.Secret is not null && !PrintableAscii(profile.RevealSecret()))
-            return "Kennwort für den Controller nur aus ASCII-Zeichen (Buchstaben ohne Umlaute, Ziffern, Satzzeichen).";
+            return Tr("Password for the controller: ASCII characters only (letters without umlauts, digits, punctuation).");
         return SafeUniFiApi.SecretProblem(profile);
     }
 
-    /// <summary>Regeln für den Benutzer (ohne das Kennwort), z. B. für einen Hinweis vor dem Lauf.</summary>
+    /// <summary>Rules for the user (without the password), e.g. for a hint before the run.</summary>
     public static string? UserProblem(string? user)
     {
         if (user is null) return null;
-        if (user.Contains(':', StringComparison.Ordinal)) return "Benutzer für den Controller darf keinen Doppelpunkt enthalten.";
-        if (user.Trim() != user) return "Benutzer für den Controller darf nicht mit einem Leerzeichen beginnen oder enden.";
-        if (!PrintableAscii(user)) return "Benutzer für den Controller nur aus ASCII-Zeichen (Buchstaben ohne Umlaute, Ziffern, Satzzeichen).";
+        if (user.Contains(':', StringComparison.Ordinal)) return Tr("The user for the controller must not contain a colon.");
+        if (user.Trim() != user) return Tr("The user for the controller must not start or end with a space.");
+        if (!PrintableAscii(user)) return Tr("User for the controller: ASCII characters only (letters without umlauts, digits, "
+                                             + "punctuation).");
         return null;
     }
 
     private static bool PrintableAscii(string text) => text.All(c => c is >= ' ' and <= '~');
 
     /// <summary>
-    /// Ob der Controller das Konto angenommen hat: Daten als JSON-Objekt oder 403 „access-denied“ (NACM verbirgt den Teil).
-    /// Ein 404 oder eine leere Antwort belegt das nicht (ein anderer Dienst könnte den Pfad vor der Anmeldung prüfen).
+    /// Whether the controller has accepted the account: data as a JSON object or 403 "access-denied" (NACM hides the part). A
+    /// 404 or an empty response does not prove it (another service could check the path before logon).
     /// </summary>
     public bool Accepted => _accepted;
 
-    /// <summary>Ob das Lesen nach einem 401 auf eine spätere Anfrage abgebrochen ist (dann geht keine Anfrage mehr hinaus).</summary>
+    /// <summary>Whether reading was aborted after a 401 on a later request (then no further request is sent).</summary>
     public bool Stopped => _stopped;
 
     /// <summary>
-    /// GET einer Anfrage der Freigabeliste: das JSON-Objekt der Antwort; leer bei 204 (keine Daten); null bei 403 (das Konto darf
-    /// das nicht lesen, z. B. NACM-Leseregeln ohne diesen Teil) bzw. 404 (Modell oder Daten fehlen in dieser Version), beides nur
-    /// mit einer Fehlerantwort von RESTCONF. Antwortet etwas anderes (anderer Webserver, RESTCONF aus), bricht das ab.
+    /// GET of a request of the allow list: the JSON object of the response; empty for 204 (no data); null for 403 (the account
+    /// may not read this, e.g. NACM read rules without this part) or 404 (model or data missing in this version), both only
+    /// with a RESTCONF error response. If something else answers (another web server, RESTCONF off), this aborts.
     /// </summary>
     public async Task<JsonElement?> GetAsync(string request, CancellationToken ct)
     {
-        if (!WlanApiPolicy.CiscoRequests.Contains(request)) throw new ArgumentException("Anfrage steht nicht auf der Freigabeliste", nameof(request));
-        if (_stopped) throw new IOException("Cisco: Lesen abgebrochen (der Controller hat das Konto nach einer angenommenen Anfrage abgelehnt)");
+        if (!WlanApiPolicy.CiscoRequests.Contains(request)) throw new ArgumentException(Tr("Request is not on the allow list"), nameof(request));
+        if (_stopped) throw new IOException(Tr("Cisco: reading canceled (the controller rejected the account after an accepted "
+                                               + "request)"));
         AuthErrors.EnsureUsable(_credential);
         HttpResponseMessage sent;
         try
@@ -153,27 +160,30 @@ public sealed class SafeCiscoRestconfApi : IDisposable
             using var message = new HttpRequestMessage(HttpMethod.Get, new Uri(_base, request));
             sent = await _http.SendAsync(message, ct).ConfigureAwait(false);
         }
-        // Vor der ersten angenommenen Anfrage heißt 401 „Kennwort falsch oder kein RESTCONF-Recht“: weiterwerfen (gilt nur hier).
-        // Danach ist es kein falsches Kennwort; weitere Anfragen würden aber das Kennwort erneut senden: abbrechen.
+        // Before the first accepted request, 401 means "wrong password or no RESTCONF permission": rethrow (applies only
+        // here). After that it is not a wrong password; but further requests would send the password again: abort.
         catch (AuthenticationFailedException ex) when (ex.TargetOnly && _accepted)
         {
             _stopped = true;
-            throw new IOException("Cisco: HTTP 401 nach angenommener Anfrage (Konto inzwischen gesperrt oder geändert?); weitere Anfragen nicht gesendet");
+            throw new IOException(Tr("Cisco: HTTP 401 after an accepted request (account locked or changed in the meantime?); no "
+                                     + "further requests sent"));
         }
         using var response = sent;
         if (response.StatusCode == HttpStatusCode.NoContent) return EmptyObject();
         var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            // Nur eine Fehlerantwort von RESTCONF zeigt, dass der Controller das Konto geprüft hat; HTML eines anderen Dienstes nicht.
+            // Only a RESTCONF error response shows that the controller has checked the account; HTML of another service does
+            // not.
             if (ErrorTag(text) is not { } tag)
-                throw new IOException($"Cisco: {Short(request)}: HTTP {(int)response.StatusCode} ohne RESTCONF-Fehlerantwort (ist RESTCONF eingeschaltet?)");
+                throw new IOException(Tr($"Cisco: {Short(request)}: HTTP {(int)response.StatusCode} without a RESTCONF error response "
+                                         + $"(is RESTCONF enabled?)"));
             if (response.StatusCode == HttpStatusCode.Forbidden && tag == "access-denied")
             {
                 _accepted = true;
                 return null;
             }
-            // 404: Modell oder Daten fehlen in dieser Version; nur nach einer angenommenen Anfrage ein fehlender Abschnitt.
+            // 404: model or data missing in this version; a missing section only after an accepted request.
             if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound && _accepted) return null;
             throw new IOException($"Cisco: {Short(request)}: HTTP {(int)response.StatusCode}: {tag}");
         }
@@ -189,7 +199,7 @@ public sealed class SafeCiscoRestconfApi : IDisposable
         catch (JsonException)
         {
         }
-        throw new IOException($"Cisco: {Short(request)}: Antwort ist kein JSON-Objekt (antwortet nicht wie RESTCONF von IOS-XE)");
+        throw new IOException(Tr($"Cisco: {Short(request)}: response is not a JSON object (does not respond like IOS-XE RESTCONF)"));
     }
 
     private static JsonElement EmptyObject()
@@ -198,10 +208,10 @@ public sealed class SafeCiscoRestconfApi : IDisposable
         return doc.RootElement.Clone();
     }
 
-    /// <summary>Kurzname der Anfrage für Meldungen: letztes Stück des Pfads ohne Parameter.</summary>
+    /// <summary>Short name of the request for messages: last segment of the path without parameters.</summary>
     private static string Short(string request) => request.Split('?', 2)[0].Split('/')[^1];
 
-    /// <summary>Die error-tags aus RFC 8040 (7.); nur diese festen Wörter gelangen in Meldungen.</summary>
+    /// <summary>The error-tags from RFC 8040 (7.); only these fixed words get into messages.</summary>
     private static readonly FrozenSet<string> ErrorTags = FrozenSet.ToFrozenSet(
     [
         "in-use", "invalid-value", "too-big", "missing-attribute", "bad-attribute", "unknown-attribute", "bad-element",
@@ -210,8 +220,8 @@ public sealed class SafeCiscoRestconfApi : IDisposable
     ], StringComparer.Ordinal);
 
     /// <summary>
-    /// error-tag aus der RESTCONF-Fehlerantwort, nur ein Wort aus RFC 8040; keine freien Texte des Geräts (ein fremder Dienst
-    /// könnte sonst das eben gesendete Kennwort zurückspiegeln). null ohne solche Fehlerantwort.
+    /// error-tag from the RESTCONF error response, only a word from RFC 8040; no free texts of the device (otherwise a foreign
+    /// service could mirror back the password just sent). null without such an error response.
     /// </summary>
     private static string? ErrorTag(string text)
     {

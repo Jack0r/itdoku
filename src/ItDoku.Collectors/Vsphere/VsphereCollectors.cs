@@ -5,9 +5,9 @@ using ItDoku.Core.Model;
 namespace ItDoku.Collectors.Vsphere;
 
 /// <summary>
-/// VMware vCenter über den vSphere-Webdienst. vCenter-Konten haben immer eine Domäne (SSO wie itdoku@vsphere.local
-/// oder eine angebundene AD-Domäne); ein Profil ohne Domäne (etwa „root“ für ESXi) wird hier nicht versucht, weil es
-/// abgelehnt das Profil für den ganzen Lauf sperrte und dann an den ESXi-Hosts fehlte.
+/// VMware vCenter via the vSphere web service. vCenter accounts always have a domain (SSO such as itdoku@vsphere.local or a
+/// connected AD domain); a profile without a domain (such as "root" for ESXi) is not tried here, because if rejected it would
+/// disable the profile for the whole run and then be missing for the ESXi hosts.
 /// </summary>
 public sealed class VcenterCollector : ICollector
 {
@@ -17,13 +17,13 @@ public sealed class VcenterCollector : ICollector
     public CredentialPurpose Purpose => CredentialPurpose.Virtualization;
     public IReadOnlySet<CredentialKind> CredentialKinds { get; } = new HashSet<CredentialKind> { CredentialKind.UserPassword };
 
-    /// <summary>Die Erkennung hat ohne Anmeldung einen vCenter-Dienst gefunden.</summary>
+    /// <summary>Discovery has found a vCenter service without logon.</summary>
     public bool AppliesTo(Target target) => target.Fingerprint(VsphereFingerprints.ApiType) == "VirtualCenter";
 
     /// <summary>
-    /// Nur Profile mit dem Zweck „Nur Virtualisierung“ (so entschieden): Ein Windows- oder Admin-Kennwort erreicht so nie
-    /// einen Dienst, der sich bei ungeprüftem Zertifikat als vCenter ausgibt, und eine Ablehnung am vCenter sperrt nie das
-    /// Profil, mit dem Windows gelesen wird.
+    /// Only profiles with the purpose "Virtualization only" (decided this way): this way a Windows or admin password never
+    /// reaches a service that poses as vCenter with an unchecked certificate, and a rejection by vCenter never disables the
+    /// profile with which Windows is read.
     /// </summary>
     public bool Accepts(CredentialProfile profile) =>
         profile.Purpose == CredentialPurpose.Virtualization && CollectionRunner.IsDomainAccount(profile);
@@ -33,13 +33,12 @@ public sealed class VcenterCollector : ICollector
 
     internal static CredentialProfile UserPassword(CollectContext ctx) => ctx.Credential is { Kind: CredentialKind.UserPassword } c
         ? c
-        : throw new InvalidOperationException("vSphere braucht ein Profil mit Benutzer und Kennwort.");
+        : throw new InvalidOperationException(Tr("vSphere needs a profile with user and password."));
 }
 
 /// <summary>
-/// Einzelner ESXi-Host. Hosts, die ein im Lauf gelesenes vCenter verwaltet, werden ohne Anmeldung ausgelassen
-/// (ESXi sperrt root standardmäßig nach 5 Fehlversuchen). Konten wie bei BMCs: nur ohne Domäne, eine Ablehnung gilt
-/// nur für diesen Host.
+/// Single ESXi host. Hosts managed by a vCenter read in this run are skipped without logon (by default ESXi locks root after 5
+/// failed attempts). Accounts as with BMCs: only without a domain; a rejection applies to this host only.
 /// </summary>
 public sealed class EsxiCollector : ICollector
 {
@@ -51,22 +50,22 @@ public sealed class EsxiCollector : ICollector
 
     public bool AppliesTo(Target target) => target.Fingerprint(VsphereFingerprints.ApiType) == "HostAgent";
 
-    /// <summary>Weder Domänenkonten (Fehlversuche zählten am DC) noch lokale Windows-Konten.</summary>
+    /// <summary>Neither domain accounts (failed attempts would count on the DC) nor local Windows accounts.</summary>
     public bool Accepts(CredentialProfile profile) => !CollectionRunner.IsDomainAccount(profile) && !CollectionRunner.IsWindowsLocalAccount(profile);
 
-    /// <summary>Erst alle vCenter lesen: Danach steht fest, welche Hosts schon dokumentiert sind.</summary>
+    /// <summary>Read all vCenters first: then it is known which hosts are already documented.</summary>
     public string? RunsAfter => "vcenter";
 
     /// <summary>
-    /// Auslassen nur, wenn ein vCenter diesen Host im Lauf tatsächlich geliefert hat. Ließ sich das vCenter nicht
-    /// lesen, wird der Host direkt gelesen (so entschieden: lieber Daten als eine Lücke).
+    /// Skip only if a vCenter actually delivered this host in this run. If the vCenter could not be read, the host is read
+    /// directly (decided this way: better data than a gap).
     /// </summary>
     public string? SkipReason(Target target, RunShared shared)
     {
         var managed = shared.Published(VsphereReader.ManagedHostsKey);
         foreach (var id in new[] { target.Address, target.HostName, ShortName(target.HostName) })
             if (!string.IsNullOrWhiteSpace(id) && managed.TryGetValue(id, out var vcenter))
-                return $"Wird über vCenter {vcenter} dokumentiert (keine eigene Anmeldung am Host)";
+                return Tr($"Documented via vCenter {vcenter} (no separate logon on the host)");
         return null;
     }
 
@@ -76,10 +75,10 @@ public sealed class EsxiCollector : ICollector
     private static string? ShortName(string? name) => name?.Split('.')[0] is { Length: > 0 } s && s != name ? s : null;
 }
 
-/// <summary>Merkmale, die die Erkennung ohne Anmeldung aus der vSphere-Dienstbeschreibung übernimmt.</summary>
+/// <summary>Attributes that discovery takes from the vSphere service description without logon.</summary>
 public static class VsphereFingerprints
 {
-    /// <summary>VirtualCenter oder HostAgent.</summary>
+    /// <summary>VirtualCenter or HostAgent.</summary>
     public const string ApiType = "vsphere.apiType";
     public const string Version = "vsphere.version";
     public const string Build = "vsphere.build";

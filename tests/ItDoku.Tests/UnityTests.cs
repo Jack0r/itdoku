@@ -13,10 +13,10 @@ using ItDoku.Transports.Http;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Dell Unity über die REST-API gegen ein nachgebautes System: Wächter (Erkennung ohne Kennwort, Kennwort nur auf der Anmeldung,
-/// nur GET der Liste, POST nur zum Abmelden mit festem Inhalt), Abbildung ins Modell, keine Geheimnisse in Daten, Hinweisen,
-/// Dokument und Audit, Ablehnung, Sitzungsende, erneuerte Cookies, fehlende Rechte und gekürzte Listen. Nicht lokal testbar: ein
-/// echtes Unity (Feldnamen je Version, Rechte der Rolle Operator, Filter- und Sortier-Syntax, ob Unity Cookies erneuert).
+/// Dell Unity via the REST API against a simulated system: guard (detection without password, password only on the logon, only
+/// GET of the list, POST only for logout with fixed content), mapping into the model, no secrets in data, notes, document and
+/// audit, rejection, session end, renewed cookies, missing permissions and truncated lists. Not testable locally: a real Unity
+/// (field names per version, permissions of the Operator role, filter and sort syntax, whether Unity renews cookies).
 /// </summary>
 public sealed class UnityTests
 {
@@ -74,7 +74,7 @@ public sealed class UnityTests
         TestHttpServer.Response(200, """{"entries":[{"content":{"id":"zzzqa-session-1"}}]}""", "Content-Type: application/json",
             $"EMC-CSRF-TOKEN: {csrf}", $"Set-Cookie: {cookie}; path=/; secure; HttpOnly");
 
-    // ---------- Wächter ----------
+    // ---------- Guard ----------
 
     private static string? Check(HttpMethod method, string pathAndQuery, HttpContent? content = null, bool password = false,
         StorageApiKind kind = StorageApiKind.Unity)
@@ -90,29 +90,29 @@ public sealed class UnityTests
     [MemberData(nameof(Allowed))]
     public void Requests_on_the_list_pass_unchanged(string request)
     {
-        // Genau so gebaut wie in SafeUnityApi: .NET darf an der Adresse (z. B. %20 im Filter) nichts ändern.
+        // Built exactly as in SafeUnityApi: .NET must not change anything in the address (e.g. %20 in the filter).
         Assert.Equal(request, new Uri(new UriBuilder(Uri.UriSchemeHttps, "192.0.2.9", 443).Uri, request).PathAndQuery);
         Assert.Null(Check(HttpMethod.Get, request));
         Assert.Contains("fields=", request, StringComparison.Ordinal);
-        // Gegenprobe: mit Kennwort geht keine Leseanfrage hinaus, auch nicht die Erkennung.
+        // Counter-check: with a password no read request goes out, not even detection.
         Assert.NotNull(Check(HttpMethod.Get, request, password: true));
     }
 
     [Fact]
     public void Login_and_logout_are_the_only_exceptions()
     {
-        // Anmelden: GET mit Kennwort; Abmelden: POST mit dem festen Inhalt, ohne Kennwort.
+        // Logon: GET with password; logout: POST with the fixed content, without password.
         Assert.Null(Check(HttpMethod.Get, StorageApiPolicy.UnityLogin, password: true));
         Assert.Null(Check(HttpMethod.Post, StorageApiPolicy.UnityLogout, new UnityLogoutContent()));
-        // Gleicher Text, aber nicht der feste Inhalt: abgelehnt (der Wächter prüft die Herkunft, nicht den Text).
+        // Same text but not the fixed content: rejected (the guard checks the origin, not the text).
         Assert.NotNull(Check(HttpMethod.Post, StorageApiPolicy.UnityLogout, new StringContent(UnityLogoutContent.Body, Encoding.UTF8, "application/json")));
         Assert.NotNull(Check(HttpMethod.Post, StorageApiPolicy.UnityLogout));
         Assert.NotNull(Check(HttpMethod.Post, StorageApiPolicy.UnityLogout, new UnityLogoutContent(), password: true));
-        // Der feste Inhalt öffnet keinen anderen Pfad, und PowerStore nimmt ihn nicht.
+        // The fixed content opens no other path, and PowerStore does not accept it.
         Assert.NotNull(Check(HttpMethod.Post, "/api/types/user/instances", new UnityLogoutContent()));
         Assert.NotNull(Check(HttpMethod.Post, StorageApiPolicy.UnityLogout + "?compact=true", new UnityLogoutContent()));
         Assert.NotNull(Check(HttpMethod.Post, StorageApiPolicy.PowerStoreLogout, new UnityLogoutContent(), kind: StorageApiKind.PowerStore));
-        // Gegenprobe PowerStore: dort weiter ohne Inhalt.
+        // Counter-check PowerStore: there still without content.
         Assert.Null(Check(HttpMethod.Post, StorageApiPolicy.PowerStoreLogout, kind: StorageApiKind.PowerStore));
         Assert.NotNull(Check(HttpMethod.Delete, "/api/instances/storageResource/sv_1"));
         Assert.NotNull(Check(HttpMethod.Get, StorageApiPolicy.UnityLogin + "&fields=id", password: true));
@@ -139,13 +139,13 @@ public sealed class UnityTests
         Assert.Throws<ArgumentException>(() => new SafeUnityApi(settings, Profile(password: "Kennwört"), "127.0.0.1", 443));
         Assert.Throws<ReadOnlyViolationException>(() => new SafeUnityApi(settings.ForDiscovery(TimeSpan.FromSeconds(3)), Profile(), "127.0.0.1", 443));
         using var api = new SafeUnityApi(settings, Profile(), "127.0.0.1", 443);
-        // Die Erkennung ist keine Leseanfrage der Sitzung, und ohne Anmeldung wird nichts gelesen.
+        // Detection is not a read request of the session, and without logon nothing is read.
         Assert.Throws<ArgumentException>(() => api.GetAsync(StorageApiPolicy.UnityBasicInfo, Ct).GetAwaiter().GetResult());
         Assert.Throws<InvalidOperationException>(() => api.GetAsync(StorageApiPolicy.UnitySystem, Ct).GetAwaiter().GetResult());
         Assert.Throws<InvalidOperationException>(() => api.LoginAsync(Ct).GetAwaiter().GetResult());
     }
 
-    // ---------- Lesen ----------
+    // ---------- Reading ----------
 
     [Fact]
     public async Task Reads_a_system_into_the_storage_model()
@@ -178,7 +178,7 @@ public sealed class UnityTests
         var lun = Assert.Single(d["volumes"]!.AsArray())!;
         Assert.Equal(("zzzqa-pool", "2 TB", "512 GB", "25 %", "ja", "zzzqa-taeglich"),
             (Str(lun, "pool"), Str(lun, "size"), Str(lun, "used"), Str(lun, "usedPercent"), Str(lun, "thin"), Str(lun, "snapshotPolicy")));
-        // Zuordnung über die Host-ID (der Fake nennt den Host beim Initiator bewusst anders).
+        // Matched via the host ID (the fake deliberately names the host differently on the initiator).
         Assert.Equal("iqn.1998-01.com.vmware:zzzqa-esx01", Str(Named(d, "hosts", "name", "zzzqa-esx01"), "ids"));
         Assert.Equal("SP A Management Port", Str(Named(d, "interfaces", "services", "Verwaltung"), "owner"));
         var map = Assert.Single(d["mappings"]!.AsArray())!;
@@ -197,7 +197,7 @@ public sealed class UnityTests
         Assert.Equal("operator", Str(Named(d, "accounts", "name", "zzzqa-operator"), "role"));
         Assert.All(d["accounts"]!.AsArray(), a => Assert.Subset(new HashSet<string> { "name", "role" }, a!.AsObject().Select(p => p.Key).ToHashSet()));
         Assert.Equal(("unbefristet", "nein"), (Str(Named(d, "licenses", "name", "ANTIVIRUS"), "expiry"), Str(Named(d, "licenses", "name", "Remote Replication"), "valid")));
-        // Nur aktive Alarme der Stufe Fehler und schlimmer (der Fake übergeht den Filter der Anfrage).
+        // Only active alerts of severity error and worse (the fake ignores the request's filter).
         var ev = Assert.Single(d["events"]!.AsArray())!;
         Assert.Equal(("Fehler", "Storage processor SP B is faulted."), (Str(ev, "severity"), Str(ev, "text")));
 
@@ -205,7 +205,7 @@ public sealed class UnityTests
         Assert.Contains("1 Storage-Prozessor(en) nicht in Ordnung: SP B (schwerer Fehler, Austausch nötig)", problems, StringComparison.Ordinal);
         Assert.Contains("1 Replikation(en) nicht in Ordnung: zzzqa-rep-vmfs01 (schwerer Fehler)", problems, StringComparison.Ordinal);
         Assert.Contains("1 aktive Alarme", problems, StringComparison.Ordinal);
-        // Gegenprobe: Gesunde Teile sind kein Problem.
+        // Counter-check: healthy parts are not a problem.
         Assert.DoesNotContain("Laufwerk", problems, StringComparison.Ordinal);
         Assert.DoesNotContain("Pool", problems, StringComparison.Ordinal);
         Assert.DoesNotContain("Gesamtzustand", problems, StringComparison.Ordinal);
@@ -214,11 +214,11 @@ public sealed class UnityTests
         var basic = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{UnityFake.User}:{UnityFake.Password}"));
         foreach (var secret in UnityFake.Secrets.Append(UnityFake.Password).Append(basic).Append(UnityFake.Cookie).Append(UnityFake.Csrf))
             Assert.DoesNotContain(secret, all, StringComparison.Ordinal);
-        // Gegenprobe: Die Lockvögel kamen tatsächlich an.
+        // Counter-check: the decoys actually arrived.
         var responses = string.Join("\n", fake.Responses);
         Assert.All(UnityFake.Secrets.Where(x => x != "ZZZQA-echo-geheim"), x => Assert.Contains(x, responses, StringComparison.Ordinal));
 
-        // Ablauf: Erkennung ohne Kennwort, Anmeldung mit Kennwort, dann jede Leseanfrage einmal mit Cookie, zuletzt das Abmelden.
+        // Sequence: detection without password, logon with password, then each read request once with cookie, finally logout.
         var requests = fake.Requests.ToList();
         Assert.Equal(StorageApiPolicy.UnityBasicInfo, Target(requests[0].Path, requests[0].Query));
         Assert.DoesNotContain("Authorization", requests[0].Raw, StringComparison.OrdinalIgnoreCase);
@@ -244,8 +244,8 @@ public sealed class UnityTests
     [Theory]
     [InlineData(404, "<html>nicht hier</html>")]
     [InlineData(200, "<html>Anmeldung</html>")]
-    [InlineData(200, """{"entries":[{"content":{"id":"0","name":"x"}}]}""")] // ohne Modell und API-Version
-    [InlineData(200, """[{"model":"Unity 480F","apiVersion":"14.0"}]""")] // keine Unity-Liste
+    [InlineData(200, """{"entries":[{"content":{"id":"0","name":"x"}}]}""")] // without model and API version
+    [InlineData(200, """[{"model":"Unity 480F","apiVersion":"14.0"}]""")] // not a Unity list
     [InlineData(302, "")]
     [InlineData(401, """{"error":{"errorCode":131149829}}""")]
     public async Task A_foreign_service_gets_no_password(int status, string body)
@@ -272,7 +272,7 @@ public sealed class UnityTests
         Assert.False(auth.AccessDenied);
         Assert.True(profile.IsDisabled);
         Assert.Equal(0, logins);
-        // Erkennung und Anmeldung, kein Abmelden ohne Sitzung.
+        // Detection and logon, no logout without a session.
         Assert.Equal(2, fake.Requests.Count);
         Assert.Null(output.Data["storageapi"]);
         Assert.DoesNotContain("ZZZQA-falsch", Everything(output, audit, error), StringComparison.Ordinal);
@@ -288,7 +288,7 @@ public sealed class UnityTests
         Assert.True(auth.AccessDenied);
         Assert.False(profile.IsDisabled);
         Assert.Equal(2, fake.Requests.Count);
-        // Gegenprobe: 403 ohne Unity-Fehlerantwort (anderer Dienst) ist kein Urteil über das Konto.
+        // Counter-check: 403 without a Unity error response (a different service) is no verdict on the account.
         var foreign = new UnityFake { Override = key => key == "loginSessionInfo" ? TestHttpServer.Response(403, "<html>verboten</html>") : null };
         var other = Profile();
         var (_, error2, _) = await Collect(foreign, other);
@@ -336,8 +336,8 @@ public sealed class UnityTests
         var (_, error, _) = await Collect(fake);
         Assert.IsType<IOException>(error);
         Assert.Equal(2, fake.Requests.Count);
-        // Gegenprobe: genau so viele wie erlaubt reichen für eine Sitzung (die Leseanfragen gehen hinaus, auch wenn das Cookie
-        // dem Fake fremd ist und es mit 401 antwortet).
+        // Counter-check: exactly as many as allowed are enough for a session (the read requests go out, even if the cookie is
+        // unknown to the fake and it answers with 401).
         var enough = new UnityFake
         {
             Override = key => key == "loginSessionInfo"
@@ -379,7 +379,7 @@ public sealed class UnityTests
         Assert.DoesNotContain(fake.Requests, r => r.Method == "POST");
         Assert.DoesNotContain(fake.Requests, r => r.Raw.Contains("EMC-CSRF-TOKEN", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(output.Warnings, w => w.StartsWith("Abmelden nicht möglich", StringComparison.Ordinal));
-        // Gegenprobe: die URL-sichere Base64-Form gilt.
+        // Counter-check: the URL-safe Base64 form is valid.
         var urlSafe = new UnityFake { Override = key => key == "loginSessionInfo" ? Session("mod_sec_emc=" + UnityFake.Cookie, "ZZZQA-csrf_0=") : null };
         await Collect(urlSafe);
         Assert.Contains("EMC-CSRF-TOKEN: ZZZQA-csrf_0=", urlSafe.Requests.Last().Raw, StringComparison.Ordinal);
@@ -400,7 +400,7 @@ public sealed class UnityTests
         Assert.Null(error);
         Assert.Equal(CollectStatus.Ok, output.Status);
         Assert.All(fake.Requests.Skip(2), r => Assert.Contains("Cookie: mod_sec_emc=" + UnityFake.Cookie + "\r\n", r.Raw, StringComparison.Ordinal));
-        // Gegenprobe: ein Wert in Anführungszeichen ist gültig und geht unverändert zurück.
+        // Counter-check: a quoted value is valid and is sent back unchanged.
         var quoted = new UnityFake
         {
             Override = key => key == "loginSessionInfo" ? Session("mod_sec_emc=\"ZZZQA\"") : null,
@@ -412,14 +412,14 @@ public sealed class UnityTests
     [Fact]
     public async Task Every_read_field_is_requested()
     {
-        // Ein Fake, der „fields“ beachtet, muss dasselbe Ergebnis liefern wie einer, der alles schickt.
+        // A fake that honours "fields" must give the same result as one that sends everything.
         var laxFake = new UnityFake();
         var strictFake = new UnityFake { StrictFields = true };
         var (lax, e1, _) = await Collect(laxFake);
         var (strict, e2, _) = await Collect(strictFake);
         Assert.Null(e1);
         Assert.Null(e2);
-        // Der Port ist je Testserver verschieden.
+        // The port differs per test server.
         static string Without(CollectorOutput o)
         {
             var d = o.Data["storageapi"]!.DeepClone().AsObject();
@@ -427,7 +427,7 @@ public sealed class UnityTests
             return d.ToJsonString();
         }
         Assert.Equal(Without(lax), Without(strict));
-        // Gegenprobe: der strenge Fake lässt tatsächlich etwas weg (die Lockvögel), der andere nicht.
+        // Counter-check: the strict fake really leaves something out (the decoys), the other does not.
         Assert.Contains("ZZZQA-chap-geheim", string.Join("\n", laxFake.Responses), StringComparison.Ordinal);
         Assert.DoesNotContain("ZZZQA-chap-geheim", string.Join("\n", strictFake.Responses), StringComparison.Ordinal);
     }
@@ -448,7 +448,7 @@ public sealed class UnityTests
         var (output, error, _) = await Collect(fake);
         Assert.Null(error);
         var s = output.Data["storageapi"]!["system"];
-        // Steuerzeichen ersetzt Clean durch Leerzeichen (wie bei jedem Gerätetext).
+        // Clean replaces control characters with spaces (as for every device text).
         Assert.Equal(("Unity OE 5.3.0", "Unity  380", "zzzqa-unity 01"), (Str(s, "firmware"), Str(s, "model"), Str(s, "name")));
         Assert.Equal("zzzqa-snap (Snapshot)", Str(Assert.Single(output.Data["storageapi"]!["mappings"]!.AsArray()), "volume"));
     }
@@ -485,7 +485,7 @@ public sealed class UnityTests
         var index = requests.FindIndex(r => r.Path == "/api/types/storageProcessor/instances");
         Assert.All(requests.Skip(index + 1), r => Assert.Contains("Cookie: mod_sec_emc=" + renewed, r.Raw, StringComparison.Ordinal));
         Assert.Equal("POST", requests[^1].Method);
-        // Gegenprobe: Ein ungültiger neuer Wert wird nicht übernommen (die alte Sitzung gilt weiter).
+        // Counter-check: an invalid new value is not adopted (the old session stays valid).
         var odd = new UnityFake();
         odd.Override = key => key == "storageProcessor"
             ? TestHttpServer.Response(200, """{"links":[],"entries":[]}""", "Content-Type: application/json", "Set-Cookie: mod_sec_emc=ZZZQA neu; path=/")
@@ -499,7 +499,7 @@ public sealed class UnityTests
     [Fact]
     public async Task A_session_ending_while_reading_stops_without_new_login_and_without_locking()
     {
-        // Anfrage 1 Erkennung, 2 Anmeldung, 3–5 gelesen, ab 6 abgelehnt (Sitzung abgelaufen).
+        // Request 1 detection, 2 logon, 3–5 read, from 6 rejected (session expired).
         var fake = new UnityFake { RejectFrom = 6 };
         var profile = Profile();
         var (output, error, _) = await Collect(fake, profile);
@@ -529,7 +529,7 @@ public sealed class UnityTests
         Assert.Empty(output.Data["storageapi"]!["volumes"]!.AsArray());
         Assert.NotEmpty(output.Data["storageapi"]!["hosts"]!.AsArray());
         Assert.DoesNotContain("ZZZQA-echo-geheim", Everything(output, audit), StringComparison.Ordinal);
-        // Gegenprobe: ohne Unity-Fehlerantwort ist es kein fehlender Abschnitt, sondern ein Fehler des Systems.
+        // Counter-check: without a Unity error response it is not a missing section but a system error.
         var foreign = new UnityFake { Override = key => key == "lun" ? TestHttpServer.Response(status, "<html>x</html>") : null };
         var (output2, error2, _) = await Collect(foreign);
         Assert.Null(error2);
@@ -603,7 +603,7 @@ public sealed class UnityTests
         Assert.Null(e2);
         Assert.NotNull(first.Data["storageapi"]);
         Assert.Equal(CollectStatus.Covered, second.Status);
-        // Gegenprobe: eine andere Seriennummer ist ein anderes System (unter derselben Testadresse, also zählt die Nummer).
+        // Counter-check: a different serial number is a different system (under the same test address, so the number counts).
         var other = new UnityFake
         {
             Override = key => key == "system" ? UnityFake.List("""{"id":"0","name":"zzzqa-unity02","model":"Unity 480F","serialNumber":"CKMZZZQA0002"}""") : null,
@@ -632,7 +632,7 @@ public sealed class UnityTests
         Assert.Null(e2);
         Assert.NotNull(first.Data["storageapi"]);
         Assert.Equal(CollectStatus.Covered, second.Status);
-        // Gegenprobe: ein anderes DPE ist ein anderes System (unter derselben Testadresse, also zählt die Nummer).
+        // Counter-check: a different DPE is a different system (under the same test address, so the number counts).
         var (third, e3, _) = await Collect(NoSystem("ZZZQADPE2"), shared: shared);
         Assert.Null(e3);
         Assert.NotEqual(CollectStatus.Covered, third.Status);
@@ -659,7 +659,7 @@ public sealed class UnityTests
     [InlineData("<html>131149829</html>", null)]
     public void Only_numeric_error_codes_of_unity_count(string body, long? code) => Assert.Equal(code, StorageApiPolicy.UnityErrorCode(body));
 
-    // ---------- Planung und Dokument ----------
+    // ---------- Planning and document ----------
 
     [Fact]
     public void Only_listed_systems_and_storage_profiles_are_planned()
@@ -689,7 +689,7 @@ public sealed class UnityTests
                      "NAS-Server", "Dateisysteme", "SMB-Freigaben", "NFS-Exporte", "Replikation", "Netzwerkadressen", "Ports", "Konten", "Lizenzen",
                      "Alarme (aktiv, Fehler und schlimmer)" })
             Assert.Contains(title, titles);
-        // Gegenprobe: keine Begriffe von ONTAP oder PowerStore.
+        // Counter-check: no ONTAP or PowerStore terms.
         Assert.DoesNotContain("Aggregates", titles);
         Assert.DoesNotContain("Appliances", titles);
         Assert.DoesNotContain("Schutzrichtlinien", titles);

@@ -4,12 +4,10 @@ using System.Text.RegularExpressions;
 namespace ItDoku.Transports.Http;
 
 /// <summary>
-/// Ausnahmen vom reinen Lesen für HTTP. Standard: nur GET/HEAD.
-/// Erlaubt werden können ausschließlich Anmelde-Endpunkte (POST), das Abmelden per POST
-/// (z. B. Veeam: Token ungültig machen) und das Abmelden der eigenen, zuvor per POST
-/// angelegten Sitzung (DELETE genau auf deren Location, die ein direktes Kind des Anmelde-Pfads
-/// sein muss). So werden Session-Slots auf BMCs (iDRAC/iLO) freigegeben, ohne dass irgendein
-/// anderes DELETE möglich ist.
+/// Exceptions to pure reading for HTTP. Default: only GET/HEAD.
+/// The only things that can be allowed are logon endpoints (POST), logout by POST (e.g. Veeam: invalidate the token) and ending
+/// the own session previously created by POST (DELETE exactly on its Location, which must be a direct child of the logon path).
+/// This frees session slots on BMCs (iDRAC/iLO) without any other DELETE being possible.
 /// </summary>
 public sealed class HttpWritePolicy
 {
@@ -18,47 +16,47 @@ public sealed class HttpWritePolicy
     private readonly List<(Regex Path, PostKind Kind)> _posts = [];
     private readonly ConcurrentDictionary<string, byte> _ownResources = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Nur GET/HEAD.</summary>
+    /// <summary>Only GET/HEAD.</summary>
     public static HttpWritePolicy ReadOnly => new();
 
     /// <summary>
-    /// Firewall-API: nur Anfragen von der Freigabeliste der jeweiligen API (<see cref="FirewallApiPolicy"/>), geprüft samt
-    /// Parametern und Inhalt. Kein HEAD, keine Anmelde- oder Abmelde-Ausnahmen.
+    /// Firewall API: only requests from the allow list of the respective API (<see cref="FirewallApiPolicy"/>), checked
+    /// including parameters and content. No HEAD, no logon or logout exceptions.
     /// </summary>
     internal static HttpWritePolicy ForFirewall(FirewallApiKind kind) => new() { Firewall = kind };
 
-    /// <summary>Gesetzt, wenn diese Richtlinie für eine Firewall-API gilt.</summary>
+    /// <summary>Set if this policy applies to a firewall API.</summary>
     internal FirewallApiKind? Firewall { get; private init; }
 
     /// <summary>
-    /// WLAN-Controller-API: nur Anfragen von der Freigabeliste (<see cref="WlanApiPolicy"/>), samt Parametern und beim Anmelden
-    /// dem Inhalt. Anmelden und Abmelden stehen dort, nicht in den Ausnahmen dieser Klasse: Eine Ablehnung gilt so nur für das
-    /// Gerät (eigene Konten des Controllers), nie für den Lauf.
+    /// WLAN controller API: only requests from the allow list (<see cref="WlanApiPolicy"/>), including parameters and, on
+    /// logon, the content. Logon and logout are listed there, not in the exceptions of this class: this way a rejection applies
+    /// only to the device (the controller's own accounts), never to the run.
     /// </summary>
     internal static HttpWritePolicy ForWlan(WlanApiKind kind) => new() { Wlan = kind };
 
-    /// <summary>Gesetzt, wenn diese Richtlinie für eine WLAN-Controller-API gilt.</summary>
+    /// <summary>Set if this policy applies to a WLAN controller API.</summary>
     internal WlanApiKind? Wlan { get; private init; }
 
     /// <summary>
-    /// Speicher-API: nur Anfragen von der Freigabeliste (<see cref="StorageApiPolicy"/>), wörtlich samt Parametern. Kein HEAD.
-    /// ONTAP: nur GET, Basic bei jeder Anfrage. PowerStore: Kennwort nur auf der Anmeldung (GET login_session), dazu das
-    /// Abmelden als einziges POST ohne Inhalt. Unity wie PowerStore, das Abmelden mit festem Inhalt. HPE WSAPI: Anmelden als
-    /// einziges POST (Inhalt nur aus <see cref="HpeLoginContent"/>), Abmelden als einziges DELETE, nur auf die eigene Sitzung.
+    /// Storage API: only requests from the allow list (<see cref="StorageApiPolicy"/>), literally including parameters. No HEAD.
+    /// ONTAP: only GET, Basic on every request. PowerStore: password only on the logon (GET login_session), plus logout as the
+    /// only POST, without content. Unity like PowerStore, logout with fixed content. HPE WSAPI: logon as the only POST (content
+    /// only from <see cref="HpeLoginContent"/>), logout as the only DELETE, only on the own session.
     /// </summary>
     internal static HttpWritePolicy ForStorage(StorageApiKind kind) => new() { Storage = kind };
 
-    /// <summary>Gesetzt, wenn diese Richtlinie für eine Speicher-API gilt.</summary>
+    /// <summary>Set if this policy applies to a storage API.</summary>
     internal StorageApiKind? Storage { get; private init; }
 
-    /// <summary>POST auf einen Sitzungs-Endpunkt; die zurückgegebene Location darf später per DELETE geschlossen werden.</summary>
+    /// <summary>POST to a session endpoint; the returned Location may later be closed by DELETE.</summary>
     public HttpWritePolicy AllowSessionLogin(string pathPattern)
     {
         _posts.Add((Compile(pathPattern), PostKind.Session));
         return this;
     }
 
-    /// <summary>POST auf einen Token-/Login-Endpunkt ohne anschließendes DELETE.</summary>
+    /// <summary>POST to a token/login endpoint without a subsequent DELETE.</summary>
     public HttpWritePolicy AllowLoginPost(string pathPattern)
     {
         _posts.Add((Compile(pathPattern), PostKind.Login));
@@ -66,8 +64,8 @@ public sealed class HttpWritePolicy
     }
 
     /// <summary>
-    /// POST, das die eigene Anmeldung beendet (z. B. Token widerrufen). Eine Ablehnung dort (abgelaufenes Token)
-    /// ist kein Anmeldefehler und sperrt das Profil nicht.
+    /// POST that ends the own logon (e.g. revoke the token). A rejection there (expired token) is not a logon error and does
+    /// not disable the profile.
     /// </summary>
     public HttpWritePolicy AllowLogoutPost(string pathPattern)
     {
@@ -87,42 +85,42 @@ public sealed class HttpWritePolicy
         if (Firewall is { } kind)
         {
             var ok = FirewallApiPolicy.MethodAllowed(kind, method);
-            reason = ok ? "Firewall-API (Freigabeliste)" : $"{method} ist an der Firewall-API {kind} nicht erlaubt";
+            reason = ok ? Tr("Firewall API (allow list)") : Tr($"{method} is not allowed on the {kind} firewall API");
             return ok;
         }
         if (Wlan is { } wlan)
         {
             var ok = WlanApiPolicy.MethodAllowed(wlan, method);
-            reason = ok ? "WLAN-Controller-API (Freigabeliste)" : $"{method} ist an der WLAN-Controller-API {wlan} nicht erlaubt";
+            reason = ok ? Tr("WLAN controller API (allow list)") : Tr($"{method} is not allowed on the {wlan} WLAN controller API");
             return ok;
         }
         if (Storage is { } storage)
         {
             var ok = StorageApiPolicy.MethodAllowed(storage, method);
-            reason = ok ? "Speicher-API (Freigabeliste)" : $"{method} ist an der Speicher-API {storage} nicht erlaubt";
+            reason = ok ? Tr("Storage API (allow list)") : Tr($"{method} is not allowed on the {storage} storage API");
             return ok;
         }
         if (method == HttpMethod.Get || method == HttpMethod.Head)
         {
-            reason = "lesend";
+            reason = Tr("read");
             return true;
         }
         if (IsLoginPost(method, uri))
         {
-            reason = "freigegebener Anmelde-Endpunkt";
+            reason = Tr("permitted logon endpoint");
             return true;
         }
         if (IsLogoutPost(method, uri))
         {
-            reason = "freigegebener Abmelde-Endpunkt";
+            reason = Tr("permitted logoff endpoint");
             return true;
         }
         if (method == HttpMethod.Delete && _ownResources.ContainsKey(Key(uri)))
         {
-            reason = "Abmelden der eigenen Sitzung";
+            reason = Tr("logoff of own session");
             return true;
         }
-        reason = $"{method} {uri.AbsolutePath} ist nicht erlaubt (nur lesen)";
+        reason = Tr($"{method} {uri.AbsolutePath} is not allowed (read only)");
         return false;
     }
 
@@ -132,8 +130,8 @@ public sealed class HttpWritePolicy
         if (response.Headers.Location is not { } location) return;
         var absolute = location.IsAbsoluteUri ? location : new Uri(requestUri, location);
         if (!string.Equals(absolute.Authority, requestUri.Authority, StringComparison.OrdinalIgnoreCase)) return;
-        // Nur eine Sitzung direkt unter dem Anmelde-Pfad (…/Sessions/<id>) darf später gelöscht werden,
-        // nicht etwa ein Benutzerkonto, das ein fehlerhaftes Gerät als Location meldet.
+        // Only a session directly below the logon path (…/Sessions/<id>) may be deleted later, not for instance a user account
+        // that a faulty device reports as Location.
         var parent = requestUri.AbsolutePath.TrimEnd('/') + "/";
         var path = absolute.AbsolutePath.TrimEnd('/');
         if (!path.StartsWith(parent, StringComparison.OrdinalIgnoreCase)) return;

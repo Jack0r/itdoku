@@ -3,55 +3,55 @@ using System.Text.RegularExpressions;
 
 namespace ItDoku.Report;
 
-/// <summary>Art einer Spalte im Excel-Export: Text wie im Dokument, sonst echte Zahl bzw. Datum.</summary>
+/// <summary>Kind of a column in the Excel export: text as in the document, otherwise a real number or date.</summary>
 public enum ExcelColumnKind { Text, Number, Date, DateTime }
 
-/// <summary>Ein Tabellenblatt: Kopfzeile, Zeilen (nur Text, wie im Dokument) und die Art jeder Spalte.</summary>
-/// <param name="Chapter">Kapitel des Dokuments (für das Inhaltsblatt).</param>
-/// <param name="Title">Lange Bezeichnung (für das Inhaltsblatt); <paramref name="Name"/> ist der kurze Blattname.</param>
-/// <param name="Truncated">Zeilen, die über der Grenze eines Blatts lagen und fehlen.</param>
+/// <summary>One worksheet: header row, rows (text only, as in the document) and the kind of each column.</summary>
+/// <param name="Chapter">Chapter of the document (for the contents sheet).</param>
+/// <param name="Title">Long name (for the contents sheet); <paramref name="Name"/> is the short sheet name.</param>
+/// <param name="Truncated">Rows that exceeded the limit of a sheet and are missing.</param>
 public sealed record ExcelSheet(string Name, string Chapter, string Title, IReadOnlyList<string> Header, IReadOnlyList<IReadOnlyList<string>> Rows,
     IReadOnlyList<ExcelColumnKind> Kinds, int Truncated = 0);
 
-/// <param name="Description">Satz unter dem Titel des Inhaltsblatts; null: der für die Dokumentation.</param>
+/// <param name="Description">Sentence below the title of the contents sheet; null: the one for the documentation.</param>
 public sealed record ExcelWorkbook(string Title, string Customer, DateTimeOffset Date, IReadOnlyList<ExcelSheet> Sheets, string? Description = null);
 
 /// <summary>
-/// Ordnet die Tabellen eines <see cref="DocumentModel"/> für Excel an, ohne Dateizugriff. Gleiche Tabellen werden über alle
-/// Geräte zusammengeführt (z. B. alle Zertifikate aller Server auf einem Blatt), vorn mit der Spalte „Abschnitt“ (Gerät bzw.
-/// Weg dorthin). Gleich heißt: gleiches Kapitel, gleicher Unterabschnitt unter dem Gerät, gleiche Beschriftung und Kopfzeile;
-/// die Kopfzeile allein reicht nicht, „Name/Wert“ bedeutet in jedem Kapitel etwas anderes. Eigenschaften-Tabellen
-/// (Schlüssel/Wert) werden zu einer Zeile je Abschnitt mit einer Spalte je Schlüssel. Absätze und Karten fehlen (die Karte gibt
-/// es als draw.io-Datei).
+/// Arranges the tables of a <see cref="DocumentModel"/> for Excel, without file access. Equal tables are merged across all
+/// devices (e.g. all certificates of all servers on one sheet), with the column "Section" in front (device or path to it).
+/// Equal means: same chapter, same subsection below the device, same caption and header row; the header row alone is not
+/// enough, "Name/Value" means something different in every chapter. Property tables (key/value) become one row per section with
+/// one column per key. Paragraphs and maps are missing (the map is available as a draw.io file).
 /// </summary>
 public static partial class ExcelLayout
 {
-    /// <summary>Höchstlänge eines Blattnamens in Excel.</summary>
+    /// <summary>Maximum length of a sheet name in Excel.</summary>
     public const int MaxSheetName = 31;
-    /// <summary>Höchstlänge einer Zelle in Excel; längere Werte werden mit Vermerk gekürzt.</summary>
+    /// <summary>Maximum length of a cell in Excel; longer values are truncated with a note.</summary>
     public const int MaxCellLength = 32_767;
-    /// <summary>Datenzeilen je Blatt (Excel: 1.048.576 Zeilen samt Kopfzeile).</summary>
+    /// <summary>Data rows per sheet (Excel: 1,048,576 rows including the header row).</summary>
     public const int MaxRows = 1_048_575;
-    /// <summary>Spalten je Blatt in Excel (bis XFD); Eigenschaften-Blätter könnten aus Gerätedaten mehr Schlüssel haben.</summary>
+    /// <summary>Columns per sheet in Excel (up to XFD); property sheets could have more keys from device data.</summary>
     public const int MaxColumns = 16_384;
-    public const string TruncatedMark = " … (gekürzt)";
-    public const string SectionColumn = "Abschnitt";
-    public const string ContentsSheet = "Inhalt";
+    public static string TruncatedMark => Tr(" … (truncated)");
+    public static string SectionColumn => Tr("Section");
+    public static string ContentsSheet => Tr("Content");
 
     private const string PathSeparator = " › ";
-    /// <summary>Längste Beschriftung, die als Blattname dient (längere sind erklärende Sätze).</summary>
+    /// <summary>Longest caption that serves as a sheet name (longer ones are explanatory sentences).</summary>
     private const int MaxNamedCaption = 40;
 
     /// <summary>
-    /// Kennungen bleiben Text, auch wenn sie wie Zahlen aussehen (Seriennummer, Build, Adresse …): Excel würde sonst Nullen
-    /// oder Stellen verlieren oder sie als Summe anbieten.
+    /// Identifiers stay text even if they look like numbers (serial number, build, address …): Excel would otherwise lose zeros
+    /// or digits or offer them as a sum.
     /// </summary>
-    [GeneratedRegex(@"(?i)\b(ID|IP|SID|GUID|MAC|WWN|IQN|OID|LUN|SN|PLZ)\b|S/N|seriennr|serial|kennung|version|build|firmware|adresse|telefon|durchwahl|service-tag|inventar|asset|patch|nummer")]
+    [GeneratedRegex(@"(?i)\b(ID|IP|SID|GUID|MAC|WWN|IQN|OID|LUN|SN|PLZ)\b|S/N|seriennr|serial|kennung|version|build|firmware|adresse|telefon|durchwahl|service-tag|inventar|asset|patch|nummer|number|identifier|address|phone|extension|inventory")]
     private static partial Regex IdentifierHeader();
 
-    // Nur die Formen, die Fmt ausgibt (ohne Tausenderpunkt): ganze Zahl ohne führende Null, Dezimalkomma. Höchstens 11 Stellen
-    // vor und 3 nach dem Komma: Excel rechnet mit 15 Stellen und zeigt längere ganze Zahlen als 1,2E+11 (dann lieber Text).
-    [GeneratedRegex(@"^-?(0|[1-9][0-9]{0,10})(,[0-9]{1,3})?$")]
+    // Only the forms that Fmt outputs (without thousands separator): integer without leading zero, decimal comma. At most 11
+    // digits before and 3 after the decimal separator: Excel calculates with 15 digits and shows longer integers as 1.2E+11
+    // (then rather text).
+    [GeneratedRegex(@"^-?(0|[1-9][0-9]{0,10})([.,][0-9]{1,3})?$")]
     private static partial Regex NumberText();
 
     public static ExcelWorkbook Build(DocumentModel doc)
@@ -60,7 +60,7 @@ public static partial class ExcelLayout
         var byKey = new Dictionary<string, Group>(StringComparer.Ordinal);
         foreach (var chapter in doc.Sections) Walk(chapter, chapter, [], groups, byKey);
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ContentsSheet, "History" };
-        // Erst leere Gruppen weglassen, dann benennen: sonst belegten sie Namen und es gäbe unnötige Zähler „(2)“.
+        // Drop empty groups first, then name: otherwise they would occupy names and there would be unnecessary counters "(2)".
         var sheets = groups.Where(g => !g.IsEmpty).Select(g => g.ToSheet(used)).ToList();
         return new ExcelWorkbook(doc.Title, doc.Customer, doc.Date, sheets);
     }
@@ -69,7 +69,8 @@ public static partial class ExcelLayout
     {
         foreach (var table in section.Blocks.OfType<TableBlock>())
         {
-            // Ab der zweiten Ebene ist der unmittelbare Abschnitt das Thema (z. B. „Zertifikate“), alles darüber der Ort (Gerät).
+            // From the second level on, the immediate section is the topic (e.g. "Certificates"), everything above it is the
+            // place (device).
             var topic = path.Count >= 2 ? path[^1].Title : null;
             var place = string.Join(PathSeparator, (path.Count >= 2 ? path.Take(path.Count - 1) : path).Select(s => s.Title));
             var header = table.IsKeyValue ? "" : string.Join("\u001f", table.Header ?? []);
@@ -92,7 +93,7 @@ public static partial class ExcelLayout
 
     private sealed class Group(string chapter, string? topic, string? caption, bool keyValue, IReadOnlyList<string> header)
     {
-        // Je Abschnitt die Zeilen in Lesereihenfolge; bei Eigenschaften je Abschnitt Schlüssel → Wert (doppelte Schlüssel: neue Zeile).
+        // Per section the rows in reading order; for properties per section key → value (duplicate keys: new row).
         private readonly List<(string Place, IReadOnlyList<string> Cells)> _rows = [];
         private readonly List<(string Place, Dictionary<string, string> Values)> _records = [];
         private readonly List<string> _keys = [];
@@ -107,8 +108,8 @@ public static partial class ExcelLayout
                 foreach (var row in table.Rows) _rows.Add((place, row));
                 return;
             }
-            // Weitere Tabelle desselben Abschnitts (z. B. zwei Eigenschaften-Tabellen eines Geräts): dieselbe Zeile, solange sich
-            // kein Schlüssel wiederholt; ein wiederholter Schlüssel beginnt eine neue Zeile.
+            // Another table of the same section (e.g. two property tables of a device): the same row as long as no key
+            // repeats; a repeated key starts a new row.
             var current = _records.Count > 0 && _records[^1].Place == place
                           && table.Rows.All(r => r.Count < 2 || !_records[^1].Values.ContainsKey(r[0]))
                 ? _records[^1].Values
@@ -130,11 +131,12 @@ public static partial class ExcelLayout
         public ExcelSheet ToSheet(HashSet<string> used)
         {
             var places = keyValue ? _records.Select(r => r.Place).ToList() : _rows.Select(r => r.Place).ToList();
-            // Nur ein Ort (oder keiner): Er ist kein Gerät, sondern das Thema des Blatts; die Spalte „Abschnitt“ entfällt.
+            // Only one place (or none): it is not a device but the topic of the sheet; the "Section" column is omitted.
             var distinct = places.Distinct(StringComparer.Ordinal).ToList();
             var withPlace = distinct.Count > 1;
             var single = distinct.Count == 1 && distinct[0].Length > 0 ? distinct[0] : null;
-            // Zeilen mit mehr Zellen als die Kopfzeile (wie Word und HTML: alle Zellen zeigen), höchstens so viele Spalten, wie Excel kennt.
+            // Rows with more cells than the header row (as in Word and HTML: show all cells), at most as many columns as Excel
+            // supports.
             var width = Math.Min(keyValue ? _keys.Count : Math.Max(header.Count, _rows.Select(r => r.Cells.Count).DefaultIfEmpty(0).Max()),
                 MaxColumns - (withPlace ? 1 : 0));
             var columns = (keyValue ? _keys : header).Take(width).Concat(Enumerable.Repeat("", Math.Max(0, width - (keyValue ? _keys.Count : header.Count))));
@@ -144,13 +146,13 @@ public static partial class ExcelLayout
                 : _rows.Select(r => (IReadOnlyList<string>)Prefix(withPlace, r.Place, Enumerable.Range(0, width).Select(i => i < r.Cells.Count ? r.Cells[i] : "")));
             var all = body.ToList();
             var rows = all.Take(MaxRows).ToList();
-            // Beschriftungen sind oft erklärende Sätze: als Blattname nur kurze, sonst der Abschnitt.
+            // Captions are often explanatory sentences: only short ones as sheet name, otherwise the section.
             var shortCaption = caption is { Length: <= MaxNamedCaption } ? caption : null;
-            // Eigenschaften je Gerät ohne eigenen Unterabschnitt (z. B. Betriebssystem, Modell): sonst hieße das Blatt wie die
-            // Übersicht des Kapitels.
+            // Properties per device without their own subsection (e.g. operating system, model): otherwise the sheet would be
+            // named like the chapter's overview.
             var details = keyValue && withPlace && topic is null && caption is null;
             var shortTitle = shortCaption ?? topic ?? (single is not null ? LastPart(single) : chapter);
-            var title = details ? chapter + " – Details je Abschnitt"
+            var title = details ? Tr($"{chapter} – details per section")
                 : string.Join(PathSeparator, new[] { single, topic, caption }.Where(t => !string.IsNullOrEmpty(t)).Distinct());
             var name = UniqueName(shortTitle, used, details ? " – Details" : "");
             return new ExcelSheet(name, chapter, title.Length > 0 ? title : chapter, head, rows, Kinds(head, rows, withPlace), all.Count - rows.Count);
@@ -162,24 +164,24 @@ public static partial class ExcelLayout
 
     private static string LastPart(string place) => place.Split(PathSeparator)[^1];
 
-    /// <summary>Zelleninhalt in den Grenzen von Excel.</summary>
+    /// <summary>Cell content within the limits of Excel.</summary>
     public static string Cell(string? text)
     {
         text ??= "";
         return text.Length <= MaxCellLength ? text : Cut(text, MaxCellLength - TruncatedMark.Length) + TruncatedMark;
     }
 
-    /// <summary>Erste <paramref name="length"/> UTF-16-Zeichen, ohne ein Zeichenpaar (z. B. Emoji) zu teilen.</summary>
+    /// <summary>First <paramref name="length"/> UTF-16 characters, without splitting a character pair (e.g. emoji).</summary>
     private static string Cut(string text, int length) =>
         length < text.Length && length > 0 && char.IsHighSurrogate(text[length - 1]) ? text[..(length - 1)] : text[..Math.Min(length, text.Length)];
 
-    /// <summary>Gültiger, eindeutiger Blattname (höchstens 31 Zeichen, ohne <c>[]:*?/\</c>, nicht mit Apostroph am Rand).</summary>
-    /// <param name="suffix">Fester Zusatz (z. B. „ – Details“); gekürzt wird davor.</param>
+    /// <summary>Valid, unique sheet name (at most 31 characters, without <c>[]:*?/\</c>, no apostrophe at the edge).</summary>
+    /// <param name="suffix">Fixed suffix (e.g. " – Details"); truncation happens before it.</param>
     public static string UniqueName(string wanted, HashSet<string> used, string suffix = "")
     {
-        // Der Name kommt oft aus Gerätedaten (Gerätename als Ort): Was Excel im Namen verbietet oder XML nicht fassen kann
-        // (Steuerzeichen, einzelne Surrogate, U+FFFE/U+FFFF), wird zu „-“; ebenso ein wörtliches _xHHHH_, das Excel im Namen
-        // sonst als Zeichencode läse (z. B. _x0027_ als Apostroph).
+        // The name often comes from device data (device name as place): whatever Excel forbids in the name or XML cannot hold
+        // (control characters, lone surrogates, U+FFFE/U+FFFF) becomes "-"; likewise a literal _xHHHH_, which Excel would
+        // otherwise read in the name as a character code (e.g. _x0027_ as apostrophe).
         var sb = new System.Text.StringBuilder(wanted.Length);
         for (var i = 0; i < wanted.Length; i++)
         {
@@ -192,17 +194,17 @@ public static partial class ExcelLayout
             sb.Append(c is '[' or ']' or ':' or '*' or '?' or '/' or '\\' or '\uFFFE' or '\uFFFF' || char.IsControl(c) || char.IsSurrogate(c) ? '-' : c);
         }
         var clean = TrimEdges(EscapedCode().Replace(sb.ToString(), "-"));
-        if (clean.Length == 0) clean = "Tabelle";
+        if (clean.Length == 0) clean = Tr("Table");
         var name = Fit(clean, suffix);
         for (var i = 2; !used.Add(name); i++) name = Fit(clean, $"{suffix} ({i})");
         return name;
     }
 
-    // Lookahead: Überlappende Codes wie _x0041_x003A_ teilen sich einen Unterstrich; so wird jeder für sich neutralisiert.
+    // Lookahead: overlapping codes such as _x0041_x003A_ share an underscore; this way each is neutralized on its own.
     [GeneratedRegex("_(?=x[0-9A-Fa-f]{4}_)")]
     private static partial Regex EscapedCode();
 
-    // Excel verbietet einen Apostroph am Rand des Namens, auch hinter Leerzeichen; so lange kürzen, bis beides weg ist.
+    // Excel forbids an apostrophe at the edge of the name, also after spaces; trim until both are gone.
     private static string TrimEdges(string name)
     {
         string before;
@@ -219,12 +221,12 @@ public static partial class ExcelLayout
     {
         if (name.Length + suffix.Length <= MaxSheetName) return name + suffix;
         var cut = TrimEdges(Cut(name, MaxSheetName - suffix.Length));
-        return (cut.Length > 0 ? cut : "Tabelle") + suffix;
+        return (cut.Length > 0 ? cut : Tr("Table")) + suffix;
     }
 
     /// <summary>
-    /// Je Spalte: Zahl bzw. Datum nur, wenn jede nicht leere Zelle genau so aussieht (eine einzige Ausnahme macht die Spalte zu
-    /// Text, sonst stünden in einer Spalte Zahlen und Texte gemischt). Kennungsspalten und „Abschnitt“ bleiben immer Text.
+    /// Per column: number or date only if every non-empty cell looks exactly like that (a single exception makes the column
+    /// text, otherwise numbers and texts would be mixed in one column). Identifier columns and "Section" always stay text.
     /// </summary>
     internal static List<ExcelColumnKind> Kinds(IReadOnlyList<string> header, IReadOnlyList<IReadOnlyList<string>> rows, bool withPlace)
     {
@@ -246,32 +248,40 @@ public static partial class ExcelLayout
         return kinds;
     }
 
-    /// <summary>Wie ein einzelner Wert aussieht (nur die Formen aus <see cref="Fmt"/>).</summary>
+    /// <summary>What a single value looks like (only the forms from <see cref="Fmt"/>).</summary>
     internal static ExcelColumnKind KindOf(string value) =>
-        NumberText().IsMatch(value) ? ExcelColumnKind.Number
-        : value.Length == 10 && TryDate(value, "dd.MM.yyyy", out _) ? ExcelColumnKind.Date
-        : value.Length == 16 && TryDate(value, "dd.MM.yyyy HH:mm", out _) ? ExcelColumnKind.DateTime
+        IsNumber(value) ? ExcelColumnKind.Number
+        : value.Length == 10 && TryDate(value, Texts.DateFormat, out _) ? ExcelColumnKind.Date
+        : value.Length == 16 && TryDate(value, Texts.DateTimeFormat, out _) ? ExcelColumnKind.DateTime
         : ExcelColumnKind.Text;
 
-    /// <summary>Zahl für Excel (invariant geschrieben); null, wenn der Wert nicht passt.</summary>
+    /// <summary>
+    /// Decimal separator of the current language only. With a decimal point a version such as 1.10 would look like a number, so
+    /// a value must also be written the way <see cref="Fmt"/> writes it (no trailing zero).
+    /// </summary>
+    private static bool IsNumber(string value) =>
+        NumberText().IsMatch(value) && !value.Contains(Texts.Current == Language.German ? '.' : ',')
+        && (Texts.Current == Language.German || !value.Contains('.') || value[^1] != '0');
+
+    /// <summary>Number for Excel (written invariant); null if the value does not fit.</summary>
     internal static string? NumberValue(string value, ExcelColumnKind kind)
     {
         switch (kind)
         {
-            case ExcelColumnKind.Number when NumberText().IsMatch(value):
-                return decimal.Parse(value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, Fmt.De).ToString(CultureInfo.InvariantCulture);
-            case ExcelColumnKind.Date when value.Length == 10 && TryDate(value, "dd.MM.yyyy", out var d):
+            case ExcelColumnKind.Number when IsNumber(value):
+                return decimal.Parse(value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, Texts.Culture).ToString(CultureInfo.InvariantCulture);
+            case ExcelColumnKind.Date when value.Length == 10 && TryDate(value, Texts.DateFormat, out var d):
                 return OaDate(d);
-            case ExcelColumnKind.DateTime when value.Length == 16 && TryDate(value, "dd.MM.yyyy HH:mm", out var dt):
+            case ExcelColumnKind.DateTime when value.Length == 16 && TryDate(value, Texts.DateTimeFormat, out var dt):
                 return OaDate(dt);
             default:
                 return null;
         }
     }
 
-    // Excel kennt keine Daten vor 1900 (und 1900 nur mit dem Schaltjahrfehler): Solche Werte bleiben Text.
+    // Excel has no dates before 1900 (and 1900 only with the leap year bug): such values stay text.
     private static bool TryDate(string value, string format, out DateTime date) =>
-        DateTime.TryParseExact(value, format, Fmt.De, DateTimeStyles.None, out date) && date.Year >= 1901;
+        DateTime.TryParseExact(value, format, Texts.Culture, DateTimeStyles.None, out date) && date.Year >= 1901;
 
     private static string OaDate(DateTime d) => d.ToOADate().ToString("R", CultureInfo.InvariantCulture);
 }

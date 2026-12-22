@@ -7,13 +7,14 @@ namespace ItDoku.App;
 
 public static class Program
 {
-    /// <summary>Nur für den Spurentest: Fenster öffnen und sofort wieder schließen, Fehler ohne Dialog melden.</summary>
+    /// <summary>Only for the trace test: open the window and close it again immediately, report errors without a
+    /// dialog.</summary>
     internal static bool SmokeExit { get; private set; }
 
     /// <summary>
-    /// Härtung zuerst, noch vor WPF: WPF und das eingebettete PowerShell lesen TEMP und die
-    /// Telemetrie-Variablen beim Laden. OnStartup wäre dafür zu spät. Main kennt deshalb keine
-    /// WPF-Typen; die stehen in <see cref="RunApp"/>, die erst nach der Härtung übersetzt wird.
+    /// Hardening first, even before WPF: WPF and the embedded PowerShell read TEMP and the telemetry variables when loading.
+    /// OnStartup would be too late for that. Main therefore knows no WPF types; they are in <see cref="RunApp"/>, which is
+    /// compiled only after the hardening.
     /// </summary>
     [STAThread]
     public static int Main(string[] args)
@@ -25,15 +26,20 @@ public static class Program
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // z. B. schreibgeschützter Stick: verständlich melden statt abzustürzen (Absturz = Eintrag im Ereignisprotokoll).
-            ShowStartError("ITDoku kann seinen Arbeitsordner neben dem Programm nicht anlegen. Bitte von einem beschreibbaren Ort starten.\n\n" + ex.Message);
+            // e.g. write-protected USB stick: report it understandably instead of crashing (a crash = an entry in the event
+            // log).
+            ShowStartError(Tr($"ITDoku cannot create its working folder next to the program. Start it from a writable location.\n\n{ex.Message}"));
             return 2;
         }
-        // Unbehandelte Fehler außerhalb des UI-Threads: selbst beenden, bevor Windows-Fehlerberichterstattung
-        // einen Bericht mit Pfaden und Hostnamen im Profil ablegt.
+        // E.g. a shortcut with "--lang de"; nothing is stored on the computer.
+        var lang = Array.FindIndex(args, a => a.Equals("--lang", StringComparison.OrdinalIgnoreCase));
+        if (lang >= 0 && lang + 1 < args.Length && Texts.Parse(args[lang + 1]) is { } language) Texts.SetDefault(language);
+        // Unhandled errors outside the UI thread: terminate ourselves before Windows Error Reporting stores a report with
+        // paths and host names in the profile.
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {
-            if (!SmokeExit) ShowStartError("Unerwarteter Fehler, ITDoku wird beendet. Bereits gelesene Rohdaten bleiben im Laufordner.\n\n" + (e.ExceptionObject as Exception)?.Message);
+            if (!SmokeExit) ShowStartError(Tr($"Unexpected error, ITDoku will close. Raw data already read stays in the run "
+                                              + $"folder.\n\n{(e.ExceptionObject as Exception)?.Message}"));
             Environment.Exit(3);
         };
         TaskScheduler.UnobservedTaskException += (_, e) => e.SetObserved();

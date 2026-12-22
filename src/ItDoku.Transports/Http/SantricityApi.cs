@@ -8,16 +8,16 @@ namespace ItDoku.Transports.Http;
 
 public static partial class StorageApiPolicy
 {
-    // ---------- NetApp E-Series / EF-Series und Lenovo ThinkSystem DE (SANtricity OS 11.x, eingebettete Web Services) ----------
-    // Pfade nach dem SANtricity-Python-SDK, der Ansible-Collection von NetApp und Community-Vorlagen; eingebettet hat das System
-    // immer die ID 1. Keine Feldauswahl und kein Paging: Listen kommen ganz, der Leser übernimmt nur benannte Felder.
+    // ---------- NetApp E-Series / EF-Series and Lenovo ThinkSystem DE (SANtricity OS 11.x, embedded Web Services) ----------
+    // Paths according to the SANtricity Python SDK, NetApp's Ansible collection and community templates; embedded, the system
+    // always has ID 1. No field selection and no paging: lists come complete, the reader takes only named fields.
 
-    /// <summary>Erkennung ohne Anmeldung: eingebettete Web Services melden „runningAsProxy“: false.</summary>
+    /// <summary>Detection without logon: embedded Web Services report "runningAsProxy": false.</summary>
     public const string SantricityAbout = "/devmgr/utils/about";
 
     private const string SantricityBase = "/devmgr/v2/storage-systems/1";
 
-    /// <summary>Erste Anfrage mit Kennwort: Liste mit genau dem eigenen System (ID 1).</summary>
+    /// <summary>First request with password: list with exactly the own system (ID 1).</summary>
     public const string SantricitySystems = "/devmgr/v2/storage-systems";
 
     public const string SantricityControllers = SantricityBase + "/controllers";
@@ -25,45 +25,47 @@ public static partial class StorageApiPolicy
     public const string SantricityPools = SantricityBase + "/storage-pools";
     public const string SantricityVolumes = SantricityBase + "/volumes";
 
-    /// <summary>Thin-Volumes (auf EF300/EF600 ggf. nicht vorhanden: 404 kostet nur den Abschnitt).</summary>
+    /// <summary>Thin volumes (possibly not present on EF300/EF600: 404 costs only the section).</summary>
     public const string SantricityThinVolumes = SantricityBase + "/thin-volumes";
 
-    /// <summary>Hosts; die Antwort enthält die verschlüsselten CHAP-Geheimnisse der Initiatoren, der Leser übernimmt sie nie.</summary>
+    /// <summary>Hosts; the response contains the encrypted CHAP secrets of the initiators, the reader never takes
+    /// them.</summary>
     public const string SantricityHosts = SantricityBase + "/hosts";
 
     public const string SantricityHostGroups = SantricityBase + "/host-groups";
 
-    /// <summary>Namen der Host-Typen (Index zu Name).</summary>
+    /// <summary>Names of the host types (index to name).</summary>
     public const string SantricityHostTypes = SantricityBase + "/host-types";
 
     public const string SantricityMappings = SantricityBase + "/volume-mappings";
 
-    /// <summary>Gehäuse, Netzteile, Lüfter, Batterien, Temperaturfühler mit Zustand (bei der Rolle monitor ggf. 403).</summary>
+    /// <summary>Enclosures, power supplies, fans, batteries, temperature sensors with status (possibly 403 with the monitor
+    /// role).</summary>
     public const string SantricityHardware = SantricityBase + "/hardware-inventory";
 
-    /// <summary>Vom System gemeldete Ausfälle (leer: keine).</summary>
+    /// <summary>Failures reported by the system (empty: none).</summary>
     public const string SantricityFailures = SantricityBase + "/failures";
 
-    /// <summary>Verwaltungsanschlüsse mit Adressen, DNS und NTP.</summary>
+    /// <summary>Management ports with addresses, DNS and NTP.</summary>
     public const string SantricityManagement = SantricityBase + "/configuration/ethernet-interfaces";
 
-    /// <summary>Versionen der Firmware-Module (die Bundle-Version ist die SANtricity-OS-Version).</summary>
+    /// <summary>Versions of the firmware modules (the bundle version is the SANtricity OS version).</summary>
     public const string SantricityFirmware = "/devmgr/v2/firmware/embedded-firmware/1/versions";
 
     public const string SantricityAsyncMirrors = SantricityBase + "/async-mirrors";
 
-    /// <summary>Synchrone Spiegel (RVM); fehlt der Pfad in einer Version, kostet das nur den Abschnitt.</summary>
+    /// <summary>Synchronous mirrors (RVM); if the path is missing in a version, only the section is lost.</summary>
     public const string SantricitySyncMirrors = SantricityBase + "/remote-mirror-pairs";
 
     public const string SantricitySnapshotGroups = SantricityBase + "/snapshot-groups";
 
     /// <summary>
-    /// Die einzigen Leseanfragen an SANtricity, wörtlich (nur GET, ohne Parameter). Bewusst nicht: /graph (ganzes Objektmodell samt
-    /// SNMP-Community und CHAP-Daten), security-key/export (exportiert den Laufwerksschlüssel), /iscsi/target-settings und /ldap
-    /// (Geheimnisse), support-data, files, device-asup, symbol/* (Controller-RPC), forward/* (Proxy), /events (Dauerabfrage),
-    /// firmware/drives (löst eine Prüfung aus), remote-mirror-pairs/test-* (löst einen Test aus), /devmgr/utils/login (Kennwort in
-    /// der Adresse), /storage-systems/1/about (Seriennummer ohne Anmeldung; nicht nötig) und die Ereignisse (mel-events: der Anfang
-    /// käme aus einer Antwort des Geräts, ohne ihn ist der Ausschnitt unbestimmt).
+    /// The only read requests to SANtricity, literal (only GET, without parameters). Deliberately not: /graph (whole object
+    /// model including SNMP community and CHAP data), security-key/export (exports the drive key), /iscsi/target-settings and
+    /// /ldap (secrets), support-data, files, device-asup, symbol/* (controller RPC), forward/* (proxy), /events (long polling),
+    /// firmware/drives (triggers a check), remote-mirror-pairs/test-* (triggers a test), /devmgr/utils/login (password in the
+    /// address), /storage-systems/1/about (serial number without logon; not needed) and the events (mel-events: the start would
+    /// come from a response of the device, without it the excerpt is undetermined).
     /// </summary>
     public static FrozenSet<string> SantricityRequests { get; } = new[]
     {
@@ -73,24 +75,26 @@ public static partial class StorageApiPolicy
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
-    /// SANtricity: nur GET ohne Inhalt; die Erkennung nur ohne Authorization (das Kennwort geht nie an die Erkennung), alles andere
-    /// nur von der Liste.
+    /// SANtricity: only GET without content; detection only without Authorization (the password never goes to detection),
+    /// everything else only from the list.
     /// </summary>
     private static string? CheckSantricity(HttpRequestMessage request)
     {
         const string name = "SANtricity";
         var uri = request.RequestUri!;
-        if (uri.Fragment.Length > 0) return $"{name}: Adresse mit Fragment";
-        if (request.Method != HttpMethod.Get) return $"{name}: {request.Method} {uri.AbsolutePath} ist nicht erlaubt (nur GET)";
-        if (request.Content is not null) return $"{name}: GET ohne Inhalt";
+        if (uri.Fragment.Length > 0) return Tr($"{name}: address with fragment");
+        if (request.Method != HttpMethod.Get) return Tr($"{name}: {request.Method} {uri.AbsolutePath} is not allowed (GET only)");
+        if (request.Content is not null) return Tr($"{name}: GET without content");
         if (uri.PathAndQuery == SantricityAbout)
-            return request.Headers.NonValidated.Contains("Authorization") ? $"{name}: Erkennung nur ohne Kennwort" : null;
-        return SantricityRequests.Contains(uri.PathAndQuery) ? null : $"{name}: GET {uri.AbsolutePath} steht so nicht auf der Freigabeliste";
+            return request.Headers.NonValidated.Contains("Authorization") ? Tr($"{name}: identification only without a password") : null;
+        return SantricityRequests.Contains(uri.PathAndQuery) ? null : Tr($"{name}: GET {uri.AbsolutePath} is not on the allow list in "
+                                                                         + $"this form");
     }
 
     /// <summary>
-    /// „retcode“ einer SANtricity-Fehlerantwort ({"errorMessage":…,"retcode":"…","codeType":…}), nur kurze Kennungen aus Buchstaben,
-    /// Ziffern, „_“, „.“ und „-“; null ohne solche Antwort. Die Texte (errorMessage, localizedMessage) übernimmt ITDoku nie.
+    /// "retcode" of a SANtricity error response ({"errorMessage":…,"retcode":"…","codeType":…}), only short identifiers of
+    /// letters, digits, "_", "." and "-"; null without such a response. ITDoku never takes the texts (errorMessage,
+    /// localizedMessage).
     /// </summary>
     internal static string? SantricityErrorCode(string text)
     {
@@ -112,13 +116,13 @@ public static partial class StorageApiPolicy
 }
 
 /// <summary>
-/// NetApp E-Series/EF-Series und Lenovo ThinkSystem DE über die eingebetteten SANtricity Web Services (HTTPS, Port 8443), nur
-/// lesend. Ablauf: <see cref="StorageApiPolicy.SantricityAbout"/> über eine eigene Verbindung ohne Zugangsdaten (antwortet hier
-/// SANtricity, und zwar eingebettet, nicht der Proxy?), danach Basic bei jedem GET der Freigabeliste
-/// (<see cref="StorageApiPolicy.SantricityRequests"/>); keine Sitzung, nichts abzumelden. SANtricity sperrt nach mehreren
-/// Fehlversuchen für 10 Minuten (je nach Einstellung die Adresse des Rechners): Ein 401 sperrt das Profil für den Lauf, ein 401
-/// nach einer angenommenen Anfrage beendet das Lesen sofort. Fehlerantworten mit JSON verspricht SANtricity nur bei 422: 403 und
-/// 404 nach der Annahme kosten deshalb nur den Abschnitt, auch ohne eigene Fehlerantwort.
+/// NetApp E-Series/EF-Series and Lenovo ThinkSystem DE via the embedded SANtricity Web Services (HTTPS, port 8443), read-only.
+/// Sequence: <see cref="StorageApiPolicy.SantricityAbout"/> over a separate connection without credentials (does SANtricity
+/// answer here, and embedded, not the proxy?), then Basic on every GET from the allow list (<see
+/// cref="StorageApiPolicy.SantricityRequests"/>); no session, nothing to log out. SANtricity locks out after several failed
+/// attempts for 10 minutes (depending on the setting, the address of the computer): a 401 disables the profile for this run, a
+/// 401 after an accepted request ends reading immediately. SANtricity promises error responses with JSON only for 422: 403 and
+/// 404 after acceptance therefore cost only the section, even without an own error response.
 /// </summary>
 public sealed partial class SafeSantricityApi : IDisposable
 {
@@ -133,33 +137,34 @@ public sealed partial class SafeSantricityApi : IDisposable
     public SafeSantricityApi(TransportSettings settings, CredentialProfile credential, string host, int port)
     {
         AuthErrors.EnsureUsable(credential);
-        if (credential.Kind != CredentialKind.UserPassword) throw new ArgumentException("SANtricity braucht Benutzer und Kennwort", nameof(credential));
+        if (credential.Kind != CredentialKind.UserPassword) throw new ArgumentException(Tr("SANtricity requires user and password"), nameof(credential));
         if (StorageApiCredentials.Problem(credential) is { } problem) throw new ArgumentException(problem, nameof(credential));
         if (!settings.TlsCertificates.Enforced)
-            throw new ReadOnlyViolationException("Zugangsdaten nur mit geprüftem TLS-Zertifikat (nicht mit den Einstellungen der Gerätesuche)");
+            throw new ReadOnlyViolationException(Tr("Credentials only with a verified TLS certificate (not with the discovery "
+                                                    + "settings)"));
         _credential = credential;
         _base = new UriBuilder(Uri.UriSchemeHttps, host, port).Uri;
-        // Zwei Verbindungen mit denselben Einstellungen (also demselben Zertifikatsspeicher): die Erkennung ganz ohne Zugangsdaten,
-        // das Lesen mit Basic. Ohne „Accept: application/json“ antwortet SANtricity mit 406.
+        // Two connections with the same settings (thus the same certificate store): detection entirely without credentials,
+        // reading with Basic. Without "Accept: application/json" SANtricity answers with 406.
         _probe = new SafeHttp(settings, HttpWritePolicy.ForStorage(StorageApiKind.Santricity), target: host);
         _probe.SetSessionHeader("Accept", "application/json");
         _http = new SafeHttp(settings, HttpWritePolicy.ForStorage(StorageApiKind.Santricity), basicAuth: credential, target: host);
         _http.SetSessionHeader("Accept", "application/json");
     }
 
-    /// <summary>Ob SANtricity das Konto angenommen hat (Daten oder 403 auf eine angemeldete Anfrage).</summary>
+    /// <summary>Whether SANtricity accepted the account (data or 403 on an authenticated request).</summary>
     public bool Accepted => _accepted;
 
-    /// <summary>Ob das Lesen nach einem 401 auf eine spätere Anfrage abgebrochen ist (dann geht keine Anfrage mehr hinaus).</summary>
+    /// <summary>Whether reading was aborted after a 401 on a later request (then no further request goes out).</summary>
     public bool Stopped => _stopped;
 
-    /// <summary>Version der Web Services aus der Erkennung (nicht die OS-Version); null, wenn sie fehlt oder seltsam aussieht.</summary>
+    /// <summary>Version of the Web Services from detection (not the OS version); null if it is missing or looks odd.</summary>
     public string? ServicesVersion { get; private set; }
 
     /// <summary>
-    /// Vor dem Kennwort: GET /devmgr/utils/about ohne Zugangsdaten. Nur ein JSON-Objekt mit „runningAsProxy“: false (als
-    /// Wahrheitswert) gilt: Dann antworten die eingebetteten Web Services eines Controllers. Der Proxy (true), ein anderer Dienst
-    /// oder ein fehlendes Feld beenden den Auftrag, ohne dass ein Kennwort hinausgeht.
+    /// Before the password: GET /devmgr/utils/about without credentials. Only a JSON object with "runningAsProxy": false (as a
+    /// boolean) counts: then the embedded Web Services of a controller answer. The proxy (true), another service or a missing
+    /// field end the job without any password going out.
     /// </summary>
     public async Task IdentifyAsync(CancellationToken ct)
     {
@@ -170,15 +175,16 @@ public sealed partial class SafeSantricityApi : IDisposable
         {
             sent = await _probe.SendAsync(request, ct).ConfigureAwait(false);
         }
-        // Ohne Kennwort ist ein 401 kein Urteil über ein Konto: Die Erkennung antwortet bei SANtricity ohne Anmeldung.
+        // Without a password a 401 is no verdict on an account: with SANtricity detection answers without logon.
         catch (AuthenticationFailedException)
         {
-            throw new IOException("SANtricity: Erkennung: HTTP 401 (antwortet nicht wie SANtricity); kein Kennwort gesendet");
+            throw new IOException(Tr("SANtricity: identification: HTTP 401 (does not respond like SANtricity); no password sent"));
         }
         using var response = sent;
         var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         if (response.StatusCode != HttpStatusCode.OK)
-            throw new IOException($"SANtricity: Erkennung: HTTP {(int)response.StatusCode} (antwortet nicht wie SANtricity); kein Kennwort gesendet");
+            throw new IOException(Tr($"SANtricity: identification: HTTP {(int)response.StatusCode} (does not respond like "
+                                     + $"SANtricity); no password sent"));
         switch (RunningAsProxy(text, out var version))
         {
             case false:
@@ -186,27 +192,31 @@ public sealed partial class SafeSantricityApi : IDisposable
                 _identified = true;
                 return;
             case true:
-                throw new IOException("SANtricity: Hier antwortet der Web Services Proxy, nicht ein Controller; ITDoku liest nur die eingebetteten "
-                                      + "Web Services (Adresse eines Controllers eintragen); kein Kennwort gesendet");
+                throw new IOException(Tr("SANtricity: the Web Services Proxy responds here, not a controller; ITDoku only reads the "
+                                         + "embedded Web Services (enter the address of a controller); no password sent"));
             default:
-                throw new IOException("SANtricity: Erkennung ohne „runningAsProxy“ (antwortet nicht wie SANtricity); kein Kennwort gesendet");
+                throw new IOException(Tr("SANtricity: identification without \"runningAsProxy\" (does not respond like SANtricity); "
+                                         + "no password sent"));
         }
     }
 
     /// <summary>
-    /// GET einer Anfrage der Freigabeliste mit Basic. Antwort: JSON-Objekt oder -Liste. Vor der ersten angenommenen Anfrage beendet
-    /// alles außer Daten oder 403 den Auftrag (401 sperrt das Profil); danach kosten 403, 404 und 422 nur den Abschnitt.
+    /// GET of a request from the allow list with Basic. Response: JSON object or array. Before the first accepted request,
+    /// everything except data or 403 ends the job (401 disables the profile); after that 403, 404 and 422 cost only the
+    /// section.
     /// </summary>
     public async Task<StorageApiReply> GetAsync(string request, CancellationToken ct)
     {
-        if (!StorageApiPolicy.SantricityRequests.Contains(request)) throw new ArgumentException("Anfrage steht nicht auf der Freigabeliste", nameof(request));
-        if (!_identified) throw new InvalidOperationException("Erst IdentifyAsync");
-        if (_stopped) throw new IOException("SANtricity: Lesen abgebrochen (das System hat das Konto nach einer angenommenen Anfrage abgelehnt)");
-        // Wie bei ONTAP: Hat ein anderes System dasselbe Profil inzwischen abgelehnt, keine weitere Anfrage damit.
+        if (!StorageApiPolicy.SantricityRequests.Contains(request)) throw new ArgumentException(Tr("Request is not on the allow list"), nameof(request));
+        if (!_identified) throw new InvalidOperationException(Tr("Call IdentifyAsync first"));
+        if (_stopped) throw new IOException(Tr("SANtricity: reading canceled (the system rejected the account after an accepted "
+                                               + "request)"));
+        // As with ONTAP: if another system has meanwhile rejected the same profile, no further request with it.
         if (_accepted && _credential.IsDisabled)
         {
             _stopped = true;
-            throw new IOException("SANtricity: Profil inzwischen an einem anderen System abgelehnt und gesperrt; weitere Anfragen nicht gesendet");
+            throw new IOException(Tr("SANtricity: profile meanwhile rejected on another system and disabled for this run; no further "
+                                     + "requests sent"));
         }
         AuthErrors.EnsureUsable(_credential);
         HttpResponseMessage sent;
@@ -215,29 +225,32 @@ public sealed partial class SafeSantricityApi : IDisposable
             using var message = new HttpRequestMessage(HttpMethod.Get, new Uri(_base, request));
             sent = await _http.SendAsync(message, ct).ConfigureAwait(false);
         }
-        // Vor der Annahme heißt 401 „Kennwort falsch“ (oder SAML aktiv, dann geht Basic nie): weiterwerfen, das Profil ist gesperrt.
-        // Danach ist es kein falsches Kennwort, aber jede weitere Anfrage zählte auf die Sperre des Systems: abbrechen.
+        // Before acceptance, 401 means "password wrong" (or SAML active, then Basic never works): rethrow, the profile is
+        // disabled.
+        // After that it is not a wrong password, but every further request would count toward the system's lockout: abort.
         catch (AuthenticationFailedException) when (_accepted)
         {
             _stopped = true;
-            throw new IOException("SANtricity: HTTP 401 nach angenommener Anfrage (Konto inzwischen gesperrt oder geändert?); weitere Anfragen nicht gesendet");
+            throw new IOException(Tr("SANtricity: HTTP 401 after an accepted request (account locked or changed in the meantime?); "
+                                     + "no further requests sent"));
         }
         using var response = sent;
         var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            // Nur die Kennung (retcode), nie der Text des Geräts.
+            // Only the identifier (retcode), never the device's text.
             var code = StorageApiPolicy.SantricityErrorCode(text) is { } c ? $", Code {c}" : "";
-            // 403 mit SANtricity-Fehlerantwort belegt, dass das Konto geprüft und angenommen wurde (nur die Rolle reicht nicht); ein
-            // nackter 403 könnte von etwas anderem stammen (Sperre, Filter) und darf ein falsches Kennwort nicht durchwinken. Alles
-            // andere auf die erste Anfrage passt nicht zu SANtricity (die Systemliste gibt es in jeder Version).
+            // A 403 with a SANtricity error response proves that the account was checked and accepted (only the role is not
+            // sufficient); a bare 403 could come from something else (lockout, filter) and must not wave a wrong password
+            // through. Anything else on the first request does not fit SANtricity (the system list exists in every version).
             if (!_accepted && (response.StatusCode != HttpStatusCode.Forbidden || code.Length == 0))
-                throw new IOException($"SANtricity: {Short(request)}: HTTP {(int)response.StatusCode}{code} auf die erste Anfrage");
+                throw new IOException(Tr($"SANtricity: {Short(request)}: HTTP {(int)response.StatusCode}{code} on the first request"));
             var reply = response.StatusCode switch
             {
-                HttpStatusCode.Forbidden => new StorageApiReply(null, false, $"keine Leserechte (HTTP 403{code}; Rolle des Kontos prüfen)"),
-                HttpStatusCode.NotFound => new(null, false, $"in dieser SANtricity-Version nicht vorhanden (HTTP 404{code})"),
-                HttpStatusCode.UnprocessableEntity => new(null, false, $"vom System nicht beantwortet (HTTP 422{code})"),
+                HttpStatusCode.Forbidden => new StorageApiReply(null, false, Tr($"no read permissions (HTTP 403{code}; check the account's "
+                                                                         + $"role)")),
+                HttpStatusCode.NotFound => new(null, false, Tr($"not available in this SANtricity version (HTTP 404{code})")),
+                HttpStatusCode.UnprocessableEntity => new(null, false, Tr($"not answered by the system (HTTP 422{code})")),
                 _ => throw new IOException($"SANtricity: {Short(request)}: HTTP {(int)response.StatusCode}{code}"),
             };
             _accepted = true;
@@ -249,21 +262,22 @@ public sealed partial class SafeSantricityApi : IDisposable
             if (doc.RootElement.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
             {
                 _accepted = true;
-                // Kein Paging: Was kommt, ist die ganze Liste.
+                // No paging: what comes is the whole list.
                 return new(doc.RootElement.Clone(), false, null);
             }
         }
         catch (JsonException)
         {
         }
-        throw new IOException($"SANtricity: {Short(request)}: Antwort ist kein JSON (antwortet nicht wie SANtricity)");
+        throw new IOException(Tr($"SANtricity: {Short(request)}: response is not JSON (does not respond like SANtricity)"));
     }
 
-    /// <summary>Kurzname der Anfrage für Meldungen: Pfad ohne /devmgr/v2/ und ohne storage-systems/1/.</summary>
+    /// <summary>Short name of the request for messages: path without /devmgr/v2/ and without storage-systems/1/.</summary>
     internal static string Short(string request) =>
         request.Replace("/devmgr/v2/storage-systems/1/", "", StringComparison.Ordinal).Replace("/devmgr/v2/", "", StringComparison.Ordinal);
 
-    /// <summary>„runningAsProxy“ der Erkennung als Wahrheitswert; null, wenn kein JSON-Objekt oder das Feld fehlt bzw. kein Wahrheitswert ist.</summary>
+    /// <summary>"runningAsProxy" from detection as a boolean; null if there is no JSON object or the field is missing or not a
+    /// boolean.</summary>
     private static bool? RunningAsProxy(string text, out string? version)
     {
         version = null;

@@ -10,9 +10,9 @@ using P = ItDoku.Transports.Http.FirewallApiPolicy;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Wächter der Firewall-APIs: Bei Firewalls sagt die Methode nichts (PAN-OS schreibt per GET, Sophos liest per POST), also
-/// zählt nur die Freigabeliste aus Pfad, Parametern und Inhalt. Jede gesperrte Form muss abgewiesen werden, bevor etwas beim
-/// Gerät ankommt; die erlaubte Form muss durchgehen (Positivkontrolle).
+/// Guards of the firewall APIs: with firewalls the method says nothing (PAN-OS writes via GET, Sophos reads via POST), so only
+/// the allow list of path, parameters and content counts. Every blocked form must be rejected before anything reaches the
+/// device; the permitted form must pass (positive control).
 /// </summary>
 public sealed class FirewallApiTests
 {
@@ -27,7 +27,7 @@ public sealed class FirewallApiTests
     internal static CredentialProfile Login(string user = "zzzqa-api", string password = "zzzqa-pass<&>") =>
         new() { Name = "ZZZ QA Sophos", Kind = CredentialKind.UserPassword, UserName = user, Purpose = CredentialPurpose.Firewall, Secret = CredentialProfile.ToSecure(password) };
 
-    // ---------- PAN-OS: Formular ----------
+    // ---------- PAN-OS: form ----------
 
     [Theory]
     [InlineData("type=config&action=show&xpath=%2Fconfig%2Fmgt-config%2Fusers")]
@@ -38,17 +38,17 @@ public sealed class FirewallApiTests
     [InlineData("type=config&action=set&xpath=%2Fconfig%2Fmgt-config%2Fusers&element=%3Cx%2F%3E")]
     [InlineData("type=config&action=edit&xpath=%2Fconfig%2Fmgt-config%2Fusers")]
     [InlineData("type=config&action=delete&xpath=%2Fconfig%2Fmgt-config%2Fusers")]
-    [InlineData("type=config&action=get&xpath=%2Fconfig%2Fmgt-config%2Fusers")] // Kandidat statt laufender Konfiguration: nicht freigegeben
-    [InlineData("type=config&action=show&xpath=%2Fconfig")] // ganze Konfiguration
-    [InlineData("type=config&action=show&xpath=%2Fconfig%2Fmgt-config%2Fusers&xpath=%2Fconfig")] // doppeltes Feld
-    [InlineData("type=config&action=show&xpath=%2Fconfig%2Fmgt-config%2Fusers&target=1")] // zusätzliches Feld
+    [InlineData("type=config&action=get&xpath=%2Fconfig%2Fmgt-config%2Fusers")] // candidate instead of running configuration: not allowed
+    [InlineData("type=config&action=show&xpath=%2Fconfig")] // entire configuration
+    [InlineData("type=config&action=show&xpath=%2Fconfig%2Fmgt-config%2Fusers&xpath=%2Fconfig")] // duplicate field
+    [InlineData("type=config&action=show&xpath=%2Fconfig%2Fmgt-config%2Fusers&target=1")] // additional field
     [InlineData("type=commit&cmd=%3Ccommit%3E%3C%2Fcommit%3E")]
     [InlineData("type=keygen&user=admin&password=x")]
     [InlineData("type=export&category=configuration")]
     [InlineData("type=op&cmd=%3Crequest%3E%3Crestart%3E%3Csystem%3E%3C%2Fsystem%3E%3C%2Frestart%3E%3C%2Frequest%3E")]
-    [InlineData("type=op&cmd=%3Cshow%3E%3Csystem%3E%3Cinfo%3E%3C%2Finfo%3E%3C%2Fsystem%3E%3C%2Fshow%3E%20")] // nicht wörtlich
+    [InlineData("type=op&cmd=%3Cshow%3E%3Csystem%3E%3Cinfo%3E%3C%2Finfo%3E%3C%2Fsystem%3E%3C%2Fshow%3E%20")] // not verbatim
     [InlineData("type=user-id&cmd=x")]
-    [InlineData("type=config&action=show&xpath=%2Fconfig%2Fmgt-config%2Fusers&XPATH=%2Fconfig")] // dasselbe Feld in anderer Schreibweise
+    [InlineData("type=config&action=show&xpath=%2Fconfig%2Fmgt-config%2Fusers&XPATH=%2Fconfig")] // the same field in a different spelling
     [InlineData("TYPE=config&action=show&xpath=%2Fconfig%2Fmgt-config%2Fusers")]
     [InlineData("")]
     public void Pan_everything_else_is_rejected(string body) => Assert.NotNull(P.CheckPanForm(body));
@@ -83,11 +83,11 @@ public sealed class FirewallApiTests
     [InlineData("<Request><Login><!-- x --><Username>a</Username><Password>b</Password></Login><Get><FirewallRule/></Get></Request>")]
     [InlineData("<!-- nur ein Kommentar -->")]
     [InlineData("<Request><Login><Username>a</Username><Password>b</Password></Login><Get><HAConfigure/></Get></Request>")] // Passphrase
-    [InlineData("<Request><Login><Username>a</Username><Password>b</Password></Login><Get><Admin/></Get></Request>")] // gibt es nicht
+    [InlineData("<Request><Login><Username>a</Username><Password>b</Password></Login><Get><Admin/></Get></Request>")] // does not exist
     [InlineData("<?xml version=\"1.0\" encoding=\"utf-16\"?><Request><Login><Username>a</Username><Password>b</Password></Login><Get><FirewallRule/></Get></Request>")]
     public void Sophos_everything_else_is_rejected(string xml) => Assert.NotNull(P.CheckSophosXml(xml));
 
-    // ---------- FortiGate über die Leitung ----------
+    // ---------- FortiGate over the wire ----------
 
     [Fact]
     public async Task Forti_get_on_the_list_goes_out_with_the_token_in_the_header()
@@ -117,7 +117,7 @@ public sealed class FirewallApiTests
     [InlineData("GET", "api/v2/cmdb/firewall/Policy")]
     [InlineData("GET", "api/v2//cmdb/firewall/policy")]
     [InlineData("GET", "api/v2/cmdb/firewall/%2e%2e/%2e%2e/monitor/system/config/backup")]
-    [InlineData("GET", "api/v2/monitor/system/firmware")] // nicht gebraucht, fragt womöglich FortiGuard
+    [InlineData("GET", "api/v2/monitor/system/firmware")] // not needed, may query FortiGuard
     public async Task Forti_anything_off_the_list_is_blocked_before_the_device_sees_it(string method, string path)
     {
         await using var server = new TestHttpServer(_ => TestHttpServer.Response(200, "{}"), tls: true);
@@ -127,7 +127,7 @@ public sealed class FirewallApiTests
         await Assert.ThrowsAsync<ReadOnlyViolationException>(() => http.SendAsync(request, Ct));
         Assert.Empty(server.Requests);
         Assert.Contains(audit.Entries, e => e.Outcome == "blockiert");
-        // Positivkontrolle über dieselbe Instanz: ein freigegebener Pfad geht durch.
+        // Positive control through the same instance: an allowed path passes.
         using var ok = await http.SendAsync(new HttpRequestMessage(HttpMethod.Get, new Uri(server.BaseUri, "api/v2/monitor/system/status")), Ct);
         Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
     }
@@ -154,7 +154,7 @@ public sealed class FirewallApiTests
         Assert.Equal(0, server.Connections);
     }
 
-    // ---------- PAN-OS über die Leitung ----------
+    // ---------- PAN-OS over the wire ----------
 
     [Fact]
     public async Task Pan_reads_go_as_form_post_with_the_key_in_the_header()
@@ -188,7 +188,7 @@ public sealed class FirewallApiTests
             await Assert.ThrowsAsync<ReadOnlyViolationException>(() => http.SendAsync(request, Ct));
         }
         Assert.Empty(server.Requests);
-        // Positivkontrolle: dieselbe Instanz, freigegebene Form.
+        // Positive control: same instance, allowed form.
         using var ok = new HttpRequestMessage(HttpMethod.Post, new Uri(server.BaseUri, "api/"))
         {
             Content = new FormUrlEncodedContent([new("type", "op"), new("cmd", P.PanSystemInfo)]),
@@ -205,7 +205,7 @@ public sealed class FirewallApiTests
         using var api = new SafeFirewallApi(Settings(), FirewallApiKind.PanOs, key, "127.0.0.1", server.Port);
         var ex = await Assert.ThrowsAsync<AuthenticationFailedException>(() => api.PanOpAsync(P.PanSystemInfo, Ct));
         Assert.True(ex.TargetOnly);
-        // Gegenprobe: ein anderer Fehler des Geräts ist kein Anmeldefehler.
+        // Counter-check: another device error is not a logon error.
         await using var other = TestHttpServer.ForRequests(_ => Xml(200, "<response status=\"error\"><msg><line>Malformed Request</line></msg></response>"), tls: true);
         using var api2 = new SafeFirewallApi(Settings(), FirewallApiKind.PanOs, key, "127.0.0.1", other.Port);
         var io = await Assert.ThrowsAsync<IOException>(() => api2.PanConfigAsync(P.PanVsys + "/global-protect", Ct));
@@ -225,7 +225,7 @@ public sealed class FirewallApiTests
             await using var server = TestHttpServer.ForRequests(_ => Xml(200, body), tls: true);
             using var api = new SafeFirewallApi(Settings(), FirewallApiKind.PanOs, Key(), "127.0.0.1", server.Port);
             Assert.False((await api.PanConfigAsync(P.PanVsys + "/global-protect", Ct)).HasElements);
-            // Gegenprobe: Ein Anzeigebefehl ohne Ergebnis ist ein Fehler, keine leere Antwort.
+            // Counter-check: a show command without a result is an error, not an empty response.
             if (body.Contains("error", StringComparison.Ordinal))
                 await Assert.ThrowsAsync<IOException>(() => api.PanOpAsync(P.PanRuleHits, Ct));
         }
@@ -234,7 +234,8 @@ public sealed class FirewallApiTests
     [Fact]
     public async Task Pan_error_messages_carry_only_the_message_text()
     {
-        // Eine Fehlerantwort mit Inhalt, aber ohne <msg>: Nichts davon darf in die Meldung (sie wird zum Hinweis im Dokument).
+        // An error response with content but without <msg>: none of it may get into the message (it becomes a note in the
+        // document).
         foreach (var attributes in new[] { "status=\"error\"", "status=\"error\" code=\"16\"" })
         {
             await using var server = TestHttpServer.ForRequests(_ => Xml(200, $"<response {attributes}><result><system><authpwd>zzzqaAuthGeheim</authpwd></system></result></response>"), tls: true);
@@ -242,13 +243,13 @@ public sealed class FirewallApiTests
             var ex = await Assert.ThrowsAsync<IOException>(() => api.PanConfigAsync(P.PanDevice + "/deviceconfig/system", Ct));
             Assert.DoesNotContain("zzzqa", ex.Message, StringComparison.Ordinal);
         }
-        // Positivkontrolle: Der Meldungstext des Geräts erscheint.
+        // Positive control: the device's message text appears.
         await using var withMsg = TestHttpServer.ForRequests(_ => Xml(200, "<response status=\"error\" code=\"16\"><msg><line>Unauthorized request</line></msg></response>"), tls: true);
         using var api2 = new SafeFirewallApi(Settings(), FirewallApiKind.PanOs, Key(), "127.0.0.1", withMsg.Port);
         Assert.Contains("Unauthorized request", (await Assert.ThrowsAsync<IOException>(() => api2.PanConfigAsync(P.PanDevice + "/deviceconfig/system", Ct))).Message, StringComparison.Ordinal);
     }
 
-    // ---------- Sophos über die Leitung ----------
+    // ---------- Sophos over the wire ----------
 
     [Fact]
     public async Task Sophos_get_goes_as_multipart_post_without_credentials_in_the_address()
@@ -262,7 +263,7 @@ public sealed class FirewallApiTests
         var request = Assert.Single(server.Requests);
         Assert.StartsWith("POST /webconsole/APIController HTTP/1.1", request, StringComparison.Ordinal);
         Assert.Contains("name=reqxml", request, StringComparison.Ordinal);
-        // Sonderzeichen im Kennwort sind maskiert, kein eingeschleustes XML.
+        // Special characters in the password are escaped, no injected XML.
         Assert.Contains("<Password>zzzqa-pass&lt;&amp;&gt;</Password>", request, StringComparison.Ordinal);
         Assert.DoesNotContain("zzzqa", request.Split("\r\n")[0], StringComparison.Ordinal);
     }
@@ -286,7 +287,7 @@ public sealed class FirewallApiTests
         var ex = await Assert.ThrowsAsync<AuthenticationFailedException>(() => api.SophosGetAsync("FirewallRule", Ct));
         Assert.True(ex.TargetOnly);
         Assert.False(login.IsDisabled);
-        // Gegenprobe: API ausgeschaltet ist ein Gerätefehler mit Text, kein Anmeldefehler.
+        // Counter-check: a disabled API is a device error with text, not a logon error.
         await using var off = TestHttpServer.ForRequests(_ => Xml(200, "<Response><Status code=\"532\">You need to enable the API Configuration.</Status></Response>"), tls: true);
         using var api2 = new SafeFirewallApi(Settings(), FirewallApiKind.Sophos, login, "127.0.0.1", off.Port);
         var io = await Assert.ThrowsAsync<IOException>(() => api2.SophosGetAsync("FirewallRule", Ct));
@@ -302,7 +303,7 @@ public sealed class FirewallApiTests
     [InlineData("")]
     public async Task Sophos_only_known_success_texts_count_as_accepted(string status)
     {
-        // Jeder andere Anmeldestatus ist eine Ablehnung, auch wenn er „success“ enthält oder „fail“ nicht.
+        // Every other logon status is a rejection, even if it contains "success" or lacks "fail".
         await using var server = TestHttpServer.ForRequests(_ => Xml(200, $"<Response><Login><status>{status}</status></Login><FirewallRule><Name>a</Name></FirewallRule></Response>"), tls: true);
         using var api = new SafeFirewallApi(Settings(), FirewallApiKind.Sophos, Login(), "127.0.0.1", server.Port);
         await Assert.ThrowsAsync<AuthenticationFailedException>(() => api.SophosGetAsync("FirewallRule", Ct));
@@ -325,7 +326,7 @@ public sealed class FirewallApiTests
         Assert.NotNull(await P.CheckAsync(FirewallApiKind.Sophos, Post(P.SophosPath, Parts(("other", ok))), Ct));
         Assert.NotNull(await P.CheckAsync(FirewallApiKind.Sophos, Post(P.SophosPath + "?SecureStorageMasterKey=x", Parts(("reqxml", ok))), Ct));
         Assert.NotNull(await P.CheckAsync(FirewallApiKind.Sophos, Post("/webconsole/Controller", Parts(("reqxml", ok))), Ct));
-        // Positivkontrolle: genau ein Feld reqxml an den freigegebenen Pfad.
+        // Positive control: exactly one reqxml field to the allowed path.
         Assert.Null(await P.CheckAsync(FirewallApiKind.Sophos, Post(P.SophosPath, Parts(("reqxml", ok))), Ct));
     }
 
@@ -344,7 +345,7 @@ public sealed class FirewallApiTests
         await using var server = TestHttpServer.ForRequests(_ => Xml(200, SophosLoginOk + entity + "</Response>"), tls: true);
         using var api = new SafeFirewallApi(Settings(), FirewallApiKind.Sophos, Login(), "127.0.0.1", server.Port);
         Assert.Empty(await api.SophosGetAsync("FirewallRule", Ct));
-        // Gegenprobe: Einträge neben der Meldung zählen, Einträge anderer Entities nicht.
+        // Counter-check: entries next to the message count, entries of other entities do not.
         await using var mixed = TestHttpServer.ForRequests(_ => Xml(200, SophosLoginOk + "<IPHost><Name>x</Name></IPHost><FirewallRule><Name>a</Name></FirewallRule>"
                                                                        + "<FirewallRule><Name>b</Name></FirewallRule></Response>"), tls: true);
         using var api2 = new SafeFirewallApi(Settings(), FirewallApiKind.Sophos, Login(), "127.0.0.1", mixed.Port);
@@ -354,12 +355,12 @@ public sealed class FirewallApiTests
     [Fact]
     public async Task Sophos_errors_carry_only_the_message_text()
     {
-        // Fehler einer Entity (z. B. fehlende Rechte): nur der Meldungstext, nie mitgelieferte Elemente.
+        // Error of an entity (e.g. missing permissions): only the message text, never the elements sent along.
         var io = await SophosFails(SophosLoginOk + "<FirewallRule><Status code=\"599\">Not having privilege<Secret>zzzqa-geheim</Secret></Status></FirewallRule></Response>");
         Assert.Contains("599", io.Message, StringComparison.Ordinal);
         Assert.Contains("Not having privilege", io.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("zzzqa-geheim", io.Message, StringComparison.Ordinal);
-        // Allgemeine Fehler unter <Response> ebenso.
+        // General errors under <Response> likewise.
         io = await SophosFails("<Response><Status code=\"541\">Operation failed<Secret>zzzqa-geheim</Secret></Status></Response>");
         Assert.Contains("Operation failed", io.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("zzzqa-geheim", io.Message, StringComparison.Ordinal);
@@ -373,7 +374,7 @@ public sealed class FirewallApiTests
     public async Task Sophos_answers_that_are_not_from_the_api_are_errors(string body, string message) =>
         Assert.Contains(message, (await SophosFails(body)).Message, StringComparison.Ordinal);
 
-    // ---------- Profile ----------
+    // ---------- Profiles ----------
 
     [Theory]
     [InlineData("", false)]
@@ -385,9 +386,9 @@ public sealed class FirewallApiTests
     [Fact]
     public void Api_keys_never_go_through_plain_safe_http()
     {
-        // Ein Schlüssel als Basic-Anmeldung ginge an der Freigabeliste je Hersteller vorbei.
+        // A key as Basic logon would bypass the per-vendor allow list.
         Assert.Throws<ArgumentException>(() => new SafeHttp(Settings(), basicAuth: Key()));
-        // Gegenprobe: Benutzer und Kennwort gehen.
+        // Counter-check: user and password work.
         using var ok = new SafeHttp(Settings(), basicAuth: Login());
     }
 
@@ -396,7 +397,7 @@ public sealed class FirewallApiTests
     {
         Assert.Throws<ArgumentException>(() => new SafeFirewallApi(Settings(), FirewallApiKind.FortiGate, Login(), "127.0.0.1", 443));
         Assert.Throws<ArgumentException>(() => new SafeFirewallApi(Settings(), FirewallApiKind.Sophos, Key(), "127.0.0.1", 443));
-        // Gegenprobe: passende Art geht.
+        // Counter-check: the matching kind works.
         using var ok = new SafeFirewallApi(Settings(), FirewallApiKind.PanOs, Key(), "127.0.0.1", 443);
     }
 

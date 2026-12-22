@@ -10,23 +10,24 @@ namespace ItDoku.Transports.Http;
 
 public static partial class StorageApiPolicy
 {
-    // ---------- Dell Unity / Unity XT (Unisphere Management REST API, Unity OE ab 5.0) ----------
-    // Felder nach dem REST API Reference Guide 5.4 von Dell. „fields“ benennt jedes Feld (ohne „fields“ käme nur die ID, ein
-    // unbekanntes Feld lehnt Unity mit einer Fehlerantwort ab); verschachtelte Felder wie „pool.name“ sind dokumentiert.
-    // Leerzeichen in Filtern stehen schon kodiert (%20): verglichen wird die Adresse wörtlich.
+    // ---------- Dell Unity / Unity XT (Unisphere Management REST API, Unity OE from 5.0) ----------
+    // Fields according to Dell's REST API Reference Guide 5.4. "fields" names every field (without "fields" only the ID would
+    // come, Unity rejects an unknown field with an error response); nested fields such as "pool.name" are documented.
+    // Spaces in filters are already encoded (%20): the address is compared literally.
 
-    /// <summary>Höchstzahl je Liste (Unity: per_page höchstens 2000); mehr meldet Unity mit „links“ rel=next, ITDoku liest nicht nach.</summary>
+    /// <summary>Maximum number per list (Unity: per_page at most 2000); Unity reports more with "links" rel=next, ITDoku does
+    /// not read the rest.</summary>
     public const int UnityMaxRecords = 2000;
 
     private const string UnityPage = "&compact=true&per_page=2000";
 
-    /// <summary>Ohne Anmeldung lesbar: zeigt vor dem Kennwort, dass hier ein Unity antwortet.</summary>
+    /// <summary>Readable without logon: shows before the password that a Unity answers here.</summary>
     public const string UnityBasicInfo = "/api/types/basicSystemInfo/instances?fields=model,name,softwareVersion,apiVersion&compact=true";
 
-    /// <summary>Anmeldung: das einzige GET mit Kennwort (Basic); die Antwort setzt die Sitzungs-Cookies und das CSRF-Token.</summary>
+    /// <summary>Logon: the only GET with a password (Basic); the response sets the session cookies and the CSRF token.</summary>
     public const string UnityLogin = "/api/types/loginSessionInfo/instances?compact=true";
 
-    /// <summary>Abmelden: das einzige POST, mit festem Inhalt (<see cref="UnityLogoutContent"/>), Cookies und CSRF-Token.</summary>
+    /// <summary>Logout: the only POST, with fixed content (<see cref="UnityLogoutContent"/>), cookies and CSRF token.</summary>
     public const string UnityLogout = "/api/types/loginSessionInfo/action/logout";
 
     public const string UnitySystem = "/api/types/system/instances?fields=id,name,model,serialNumber,platform,isAllFlash,health" + UnityPage;
@@ -60,7 +61,7 @@ public static partial class StorageApiPolicy
 
     public const string UnityHostInitiators = "/api/types/hostInitiator/instances?fields=id,initiatorId,parentHost.id" + UnityPage;
 
-    /// <summary>Zuordnungen von LUNs und LUN-Snapshots zu Hosts.</summary>
+    /// <summary>Assignments of LUNs and LUN snapshots to hosts.</summary>
     public const string UnityHostLuns = "/api/types/hostLUN/instances?fields=id,hlu,host.name,lun.name,snap.name" + UnityPage;
 
     public const string UnityNasServers = "/api/types/nasServer/instances?fields=id,name,homeSP.name,pool.name,isReplicationDestination,health"
@@ -91,14 +92,14 @@ public static partial class StorageApiPolicy
     public const string UnityReplication = "/api/types/replicationSession/instances?fields=id,name,localRole,lastSyncTime,remoteSystem.name,health"
         + UnityPage;
 
-    /// <summary>Konten: Name und Rolle (die Rollen-ID ist ihr Name, z. B. „operator“).</summary>
+    /// <summary>Accounts: name and role (the role ID is its name, e.g. "operator").</summary>
     public const string UnityUsers = "/api/types/user/instances?fields=id,name,role.id" + UnityPage;
 
     public const string UnityLicenses = "/api/types/license/instances?fields=id,name,isInstalled,isValid,isPermanent,expires" + UnityPage;
 
     /// <summary>
-    /// Aktive Alarme der Stufen Error und schlimmer (severity 0–3; state 0 und 1 sind aktiv), die neuesten 50. Der Leser filtert
-    /// zusätzlich, falls ein Gerät den Filter übergeht.
+    /// Active alerts of severity error and worse (severity 0–3; state 0 and 1 are active), the newest 50. The reader filters
+    /// additionally in case a device ignores the filter.
     /// </summary>
     public const string UnityAlerts = "/api/types/alert/instances?fields=id,timestamp,severity,message,isAcknowledged,state"
         + "&filter=severity%20le%203%20and%20state%20lt%202&orderby=timestamp%20DESC&compact=true&per_page=50";
@@ -108,9 +109,9 @@ public static partial class StorageApiPolicy
     public const string UnityDns = "/api/types/dnsServer/instances?fields=id,domain,addresses" + UnityPage;
 
     /// <summary>
-    /// Die einzigen Leseanfragen an Unity, wörtlich samt Parametern. Bewusst nicht: Anfragen ohne „fields“, Downloads
-    /// (Schlüsselspeicher, Konfiguration der NAS-Server, Zertifikate), Einstellungen mit Geheimnissen (SNMP-Ziele mit Community,
-    /// CHAP, LDAP, Kerberos), Metriken und jede Fortsetzung über „page“.
+    /// The only read requests to Unity, literally including parameters. Deliberately not: requests without "fields", downloads
+    /// (keystore, configuration of the NAS servers, certificates), settings with secrets (SNMP targets with community, CHAP,
+    /// LDAP, Kerberos), metrics and any continuation via "page".
     /// </summary>
     public static FrozenSet<string> UnityRequests { get; } = new[]
     {
@@ -120,7 +121,8 @@ public static partial class StorageApiPolicy
         UnityFcPorts, UnityReplication, UnityUsers, UnityLicenses, UnityAlerts, UnityNtp, UnityDns,
     }.ToFrozenSet(StringComparer.Ordinal);
 
-    /// <summary>Fehlercode aus einer Unity-Fehlerantwort ({"error":{"errorCode":131149829,…}}), nur als Zahl; null ohne solche Antwort.</summary>
+    /// <summary>Error code from a Unity error response ({"error":{"errorCode":131149829,…}}), only as a number; null without
+    /// such a response.</summary>
     internal static long? UnityErrorCode(string text)
     {
         try
@@ -140,8 +142,8 @@ public static partial class StorageApiPolicy
 }
 
 /// <summary>
-/// Der feste Inhalt des Abmeldens an Unity. Der Wächter erkennt ihn an der Klasse (nicht am Text): Nur dieser Inhalt darf mit
-/// einem POST hinaus, und nur an <see cref="StorageApiPolicy.UnityLogout"/>. „localCleanupOnly“ beendet nur diese Sitzung.
+/// The fixed content of the logout on Unity. The guard recognizes it by the class (not the text): only this content may go out
+/// with a POST, and only to <see cref="StorageApiPolicy.UnityLogout"/>. "localCleanupOnly" ends only this session.
 /// </summary>
 internal sealed class UnityLogoutContent : ByteArrayContent
 {
@@ -152,17 +154,18 @@ internal sealed class UnityLogoutContent : ByteArrayContent
 }
 
 /// <summary>
-/// Dell Unity über die REST-API, nur lesend. Ablauf: <see cref="StorageApiPolicy.UnityBasicInfo"/> ohne Kennwort (antwortet hier
-/// ein Unity?), dann Anmelden mit Basic genau einmal, danach nur die Sitzungs-Cookies; Abmelden am Ende per POST mit festem Inhalt
-/// und CSRF-Token. Nur Anfragen der Freigabeliste (<see cref="StorageApiPolicy.UnityRequests"/>). Lehnt Unity die Anmeldung mit
-/// 401 ab, ist das Profil für den Lauf gesperrt; ein 403 mit Unity-Fehlercode heißt „Zugriff verweigert“ (der Runner entscheidet
-/// über die Sperre). Ein 401 mitten im Lesen beendet das Lesen ohne neue Anmeldung.
+/// Dell Unity via the REST API, read-only. Sequence: <see cref="StorageApiPolicy.UnityBasicInfo"/> without password (does a
+/// Unity answer here?), then logon with Basic exactly once, after that only the session cookies; logout at the end by POST with
+/// fixed content and CSRF token. Only requests from the allow list (<see cref="StorageApiPolicy.UnityRequests"/>). If Unity
+/// rejects the logon with 401, the profile is disabled for this run; a 403 with a Unity error code means "access denied" (the
+/// runner decides about disabling). A 401 in the middle of reading ends reading without a new logon.
 /// </summary>
 public sealed partial class SafeUnityApi : IDisposable
 {
     internal const string ClientHeader = "X-EMC-REST-CLIENT";
 
-    /// <summary>Höchstzahl der Sitzungs-Cookies und ihre Gesamtlänge (Unity setzt laut Dell eines, „mod_sec_emc“).</summary>
+    /// <summary>Maximum number of session cookies and their total length (according to Dell, Unity sets one,
+    /// "mod_sec_emc").</summary>
     internal const int MaxCookies = 8;
     internal const int MaxCookieLength = 8192;
 
@@ -180,36 +183,40 @@ public sealed partial class SafeUnityApi : IDisposable
     public SafeUnityApi(TransportSettings settings, CredentialProfile credential, string host, int port)
     {
         AuthErrors.EnsureUsable(credential);
-        if (credential.Kind != CredentialKind.UserPassword) throw new ArgumentException("Unity braucht Benutzer und Kennwort", nameof(credential));
+        if (credential.Kind != CredentialKind.UserPassword) throw new ArgumentException(Tr("Unity requires user and password"), nameof(credential));
         if (StorageApiCredentials.Problem(credential) is { } problem) throw new ArgumentException(problem, nameof(credential));
         if (!settings.TlsCertificates.Enforced)
-            throw new ReadOnlyViolationException("Zugangsdaten nur mit geprüftem TLS-Zertifikat (nicht mit den Einstellungen der Gerätesuche)");
+            throw new ReadOnlyViolationException(Tr("Credentials only with a verified TLS certificate (not with the discovery "
+                                                    + "settings)"));
         _credential = credential;
         _host = host;
         _base = new UriBuilder(Uri.UriSchemeHttps, host, port).Uri;
-        // Bewusst ohne basicAuth: Das Kennwort setzt nur LoginAsync auf die eine Anmelde-Anfrage (der Wächter prüft das auch).
-        // Mit basicAuth würde SafeHttp jedes 401 als Anmeldefehler werten und das Profil sperren, auch beim Lesen und Abmelden.
+        // Deliberately without basicAuth: only LoginAsync sets the password, on the single logon request (the guard checks
+        // this too).
+        // With basicAuth, SafeHttp would treat every 401 as a logon error and disable the profile, also while reading and
+        // logging out.
         _http = new SafeHttp(settings, HttpWritePolicy.ForStorage(StorageApiKind.Unity), target: host);
         _http.SetSessionHeader("Accept", "application/json");
-        // Ohne diesen Header antwortet Unity mit einer Umleitung auf die Anmeldeseite (schon bei der Erkennung).
+        // Without this header Unity answers with a redirect to the logon page (already at detection).
         _http.SetSessionHeader(ClientHeader, "true");
     }
 
-    /// <summary>Ob Unity die Anmeldung angenommen hat (Sitzung mit Cookie).</summary>
+    /// <summary>Whether Unity accepted the logon (session with cookie).</summary>
     public bool Accepted => _accepted;
 
-    /// <summary>Ob das Lesen nach einem 401 abgebrochen ist (dann geht keine Leseanfrage mehr hinaus).</summary>
+    /// <summary>Whether reading was aborted after a 401 (then no further read request goes out).</summary>
     public bool Stopped => _stopped;
 
-    /// <summary>Ob am Ende abgemeldet werden kann (Unity hat ein gültiges CSRF-Token geschickt); sonst läuft die Sitzung von selbst ab.</summary>
+    /// <summary>Whether logout is possible at the end (Unity sent a valid CSRF token); otherwise the session expires by
+    /// itself.</summary>
     public bool CanLogOut => _accepted && _csrf is not null;
 
-    /// <summary>Modell, Name und Version aus der Erkennung (ohne Kennwort), für das Dokument.</summary>
+    /// <summary>Model, name and version from detection (without password), for the document.</summary>
     public (string? Model, string? Name, string? Version) Identity { get; private set; }
 
     /// <summary>
-    /// Vor dem Kennwort: basicSystemInfo ohne Anmeldung. Nur wenn die Antwort wie Unity aussieht (Liste mit Modell und API-Version),
-    /// geht danach das Kennwort hinaus.
+    /// Before the password: basicSystemInfo without logon. Only if the response looks like Unity (list with model and API
+    /// version) does the password go out afterwards.
     /// </summary>
     public async Task IdentifyAsync(CancellationToken ct)
     {
@@ -220,15 +227,16 @@ public sealed partial class SafeUnityApi : IDisposable
         {
             sent = await _http.SendAsync(request, ct).ConfigureAwait(false);
         }
-        // Ohne Kennwort ist ein 401 kein Urteil über ein Konto, nur: Hier antwortet kein Unity (basicSystemInfo ist offen).
+        // Without a password a 401 is no verdict on an account, only: no Unity answers here (basicSystemInfo is open).
         catch (AuthenticationFailedException)
         {
-            throw new IOException("Unity: Erkennung: HTTP 401 (antwortet nicht wie Unity); kein Kennwort gesendet");
+            throw new IOException(Tr("Unity: identification: HTTP 401 (does not respond like Unity); no password sent"));
         }
         using var response = sent;
         var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         if (response.StatusCode != HttpStatusCode.OK || Entries(text) is not { } entries)
-            throw new IOException($"Unity: Erkennung: HTTP {(int)response.StatusCode} (antwortet nicht wie Unity); kein Kennwort gesendet");
+            throw new IOException(Tr($"Unity: identification: HTTP {(int)response.StatusCode} (does not respond like Unity); no "
+                                     + $"password sent"));
         foreach (var e in entries)
             if (Str(e, "model") is { } model && Str(e, "apiVersion") is not null)
             {
@@ -236,74 +244,78 @@ public sealed partial class SafeUnityApi : IDisposable
                 _identified = true;
                 return;
             }
-        throw new IOException("Unity: Erkennung ohne Modell und API-Version (antwortet nicht wie Unity); kein Kennwort gesendet");
+        throw new IOException(Tr("Unity: identification without model and API version (does not respond like Unity); no password sent"));
     }
 
     /// <summary>
-    /// Anmelden: GET loginSessionInfo mit Basic. 401 sperrt das Profil (bei einem AD-Konto zählt jeder weitere Versuch auf die
-    /// Sperre); 403 mit Unity-Fehlercode ist „Zugriff verweigert“; jede andere Antwort ohne Sitzung ist kein Unity.
+    /// Log on: GET loginSessionInfo with Basic. 401 disables the profile (with an AD account every further attempt counts
+    /// toward the lockout); 403 with a Unity error code is "access denied"; any other response without a session is not a
+    /// Unity.
     /// </summary>
     public async Task LoginAsync(CancellationToken ct)
     {
         if (_accepted) return;
-        if (!_identified) throw new InvalidOperationException("Erst IdentifyAsync");
+        if (!_identified) throw new InvalidOperationException(Tr("Call IdentifyAsync first"));
         AuthErrors.EnsureUsable(_credential);
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(_base, StorageApiPolicy.UnityLogin));
         request.Headers.Authorization = StorageApiCredentials.Basic(_credential);
         using var response = await _http.SendAsync(request, ct, loginCredential: _credential).ConfigureAwait(false);
         var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        // 403 nur mit Unity-Fehlerantwort als Ablehnung des Kontos werten; ein anderer Dienst an der Adresse sperrt nichts.
+        // Treat 403 as a rejection of the account only with a Unity error response; another service at the address disables
+        // nothing.
         if (response.StatusCode == HttpStatusCode.Forbidden && StorageApiPolicy.UnityErrorCode(text) is not null)
             throw AuthErrors.Denied(_host, "HTTP");
         if (response.StatusCode != HttpStatusCode.OK)
-            throw new IOException($"Unity: Anmeldung: HTTP {(int)response.StatusCode} (antwortet nicht wie Unity)");
+            throw new IOException(Tr($"Unity: logon: HTTP {(int)response.StatusCode} (does not respond like Unity)"));
         if (Entries(text) is not { } entries || !entries.Any(e => Str(e, "id") is not null))
-            throw new IOException("Unity: Anmeldung ohne Sitzung (antwortet nicht wie Unity)");
+            throw new IOException(Tr("Unity: logon without a session (does not respond like Unity)"));
         if (!TakeCookies(response, login: true))
-            throw new IOException("Unity: Anmeldung ohne gültiges Sitzungs-Cookie (Cookies fehlen, sind ungültig oder zu viele)");
-        // Das CSRF-Token braucht nur das Abmelden und geht nur damit hinaus; fehlt es, wird nicht abgemeldet (Hinweis im Ergebnis).
+            throw new IOException(Tr("Unity: logon without a valid session cookie (cookies are missing, invalid or too many)"));
+        // The CSRF token is needed only for logout and goes out only with it; if it is missing, there is no logout (note in
+        // the result).
         _csrf = response.Headers.TryGetValues(SafeHttp.UnityCsrfHeader, out var tokens) && tokens.FirstOrDefault()?.Trim() is { } t
                 && SessionValue().IsMatch(t) ? t : null;
         _accepted = true;
     }
 
     /// <summary>
-    /// GET einer Anfrage der Freigabeliste. Fehlende Rechte (403), unbekannte Felder (400, 422) und fehlende Typen (404) kosten nur
-    /// den Abschnitt, wenn Unity mit einer eigenen Fehlerantwort antwortet; „links“ mit rel=next heißt „mehr Einträge, nicht
-    /// nachgelesen“. Die Antwort ist die Liste der „content“-Objekte.
+    /// GET of a request from the allow list. Missing permissions (403), unknown fields (400, 422) and missing types (404) cost
+    /// only the section, if Unity answers with its own error response; "links" with rel=next means "more entries, not read
+    /// further". The response is the list of "content" objects.
     /// </summary>
     public async Task<StorageApiReply> GetAsync(string request, CancellationToken ct)
     {
         if (!StorageApiPolicy.UnityRequests.Contains(request) || request == StorageApiPolicy.UnityBasicInfo)
-            throw new ArgumentException("Anfrage steht nicht auf der Freigabeliste", nameof(request));
-        if (!_accepted) throw new InvalidOperationException("Erst LoginAsync");
-        if (_stopped) throw new IOException("Unity: Lesen abgebrochen (Sitzung abgelaufen oder beendet)");
+            throw new ArgumentException(Tr("Request is not on the allow list"), nameof(request));
+        if (!_accepted) throw new InvalidOperationException(Tr("Call LoginAsync first"));
+        if (_stopped) throw new IOException(Tr("Unity: reading canceled (session expired or ended)"));
         HttpResponseMessage sent;
         try
         {
             using var message = new HttpRequestMessage(HttpMethod.Get, new Uri(_base, request));
             sent = await _http.SendAsync(message, ct).ConfigureAwait(false);
         }
-        // Mit Sitzung heißt 401 „Sitzung abgelaufen oder beendet“, nicht „Kennwort falsch“ (das ging nur mit der Anmeldung hinaus).
+        // With a session, 401 means "session expired or ended", not "wrong password" (that only went out with the logon).
         catch (AuthenticationFailedException)
         {
             _stopped = true;
-            throw new IOException("Unity: HTTP 401 nach der Anmeldung (Sitzung abgelaufen oder beendet); weitere Anfragen nicht gesendet");
+            throw new IOException(Tr("Unity: HTTP 401 after logon (session expired or ended); no further requests sent"));
         }
         using var response = sent;
-        // Unity kann die Cookies einer Sitzung erneuern; ungültige neue Werte bleiben unbeachtet.
+        // Unity can renew the cookies of a session; invalid new values are ignored.
         TakeCookies(response, login: false);
         var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            // In Meldungen nur der Code, nie der Text des Geräts.
+            // Only the code in messages, never the device's text.
             if (StorageApiPolicy.UnityErrorCode(text) is not { } code)
-                throw new IOException($"Unity: {Short(request)}: HTTP {(int)response.StatusCode} ohne Unity-Fehlerantwort");
+                throw new IOException(Tr($"Unity: {Short(request)}: HTTP {(int)response.StatusCode} without a Unity error response"));
             return (int)response.StatusCode switch
             {
-                403 => new StorageApiReply(null, false, $"keine Leserechte (HTTP 403, Code {code}; Rolle des Kontos prüfen)"),
-                404 => new(null, false, $"in dieser Unity-Version nicht vorhanden (HTTP 404, Code {code})"),
-                400 or 422 => new(null, false, $"Anfrage von dieser Unity-Version nicht angenommen (HTTP {(int)response.StatusCode}, Code {code}; Feld unbekannt?)"),
+                403 => new StorageApiReply(null, false, Tr($"no read permissions (HTTP 403, code {code}; check the account's role)")),
+                404 => new(null, false, Tr($"not available in this Unity version (HTTP 404, code {code})")),
+                400 or 422 => new(null, false, Tr($"request not accepted by this Unity version (HTTP {(int)response.StatusCode}, code "
+                                                  + $"{code}; unknown field?)")),
                 _ => throw new IOException($"Unity: {Short(request)}: HTTP {(int)response.StatusCode}, Code {code}"),
             };
         }
@@ -318,17 +330,17 @@ public sealed partial class SafeUnityApi : IDisposable
                     if (e.ValueKind == JsonValueKind.Object && e.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.Object)
                         list.Add(c);
                 var body = JsonSerializer.SerializeToElement(list);
-                // Gekürzt: Verweis auf eine weitere Seite oder (falls „links“ fehlt) eine volle Seite.
+                // Truncated: link to a further page or (if "links" is missing) a full page.
                 return new(body, HasNext(doc.RootElement) || list.Count >= StorageApiPolicy.UnityMaxRecords, null);
             }
         }
         catch (JsonException)
         {
         }
-        throw new IOException($"Unity: {Short(request)}: Antwort ist keine Unity-Liste (antwortet nicht wie Unity)");
+        throw new IOException(Tr($"Unity: {Short(request)}: response is not a Unity list (does not respond like Unity)"));
     }
 
-    /// <summary>Abmelden (gibt die Sitzung frei); Fehler dabei sind kein Fehler des Laufs und sperren nichts.</summary>
+    /// <summary>Log out (frees the session); errors here are not an error of the run and disable nothing.</summary>
     public async Task LogoutAsync(CancellationToken ct)
     {
         if (!_accepted || _loggedOut || _csrf is null) return;
@@ -341,18 +353,18 @@ public sealed partial class SafeUnityApi : IDisposable
         }
         catch (Exception)
         {
-            // Bewusst alles: Das Abmelden läuft im finally und darf den eigentlichen Fehler nicht verdecken; der Versuch steht
-            // im Audit-Log.
+            // Deliberately everything: logout runs in the finally block and must not hide the actual error; the attempt is in
+            // the audit log.
         }
     }
 
-    /// <summary>Kurzname der Anfrage für Meldungen: Typ ohne /api/types/ und ohne Parameter.</summary>
+    /// <summary>Short name of the request for messages: type without /api/types/ and without parameters.</summary>
     internal static string Short(string request) => request.Split('?', 2)[0]["/api/types/".Length..].Split('/')[0];
 
     /// <summary>
-    /// Cookies aus Set-Cookie übernehmen: nur gültige Namen und Werte (RFC 6265), höchstens <see cref="MaxCookies"/> und
-    /// <see cref="MaxCookieLength"/> Zeichen zusammen. Ungültige Cookies (z. B. eines Load-Balancers) bleiben unbeachtet; bei der
-    /// Anmeldung muss mindestens ein gültiges kommen.
+    /// Take cookies from Set-Cookie: only valid names and values (RFC 6265), at most <see cref="MaxCookies"/> and <see
+    /// cref="MaxCookieLength"/> characters in total. Invalid cookies (e.g. of a load balancer) are ignored; at logon at least
+    /// one valid one must come.
     /// </summary>
     private bool TakeCookies(HttpResponseMessage response, bool login)
     {
@@ -374,7 +386,7 @@ public sealed partial class SafeUnityApi : IDisposable
         return true;
     }
 
-    /// <summary>Die „content“-Objekte einer Unity-Liste ({"entries":[{"content":{…}}]}); null, wenn es keine solche Liste ist.</summary>
+    /// <summary>The "content" objects of a Unity list ({"entries":[{"content":{…}}]}); null if it is not such a list.</summary>
     private static List<Dictionary<string, JsonElement>>? Entries(string text)
     {
         try
@@ -402,16 +414,17 @@ public sealed partial class SafeUnityApi : IDisposable
         && links.EnumerateArray().Any(l => l.ValueKind == JsonValueKind.Object && l.TryGetProperty("rel", out var rel)
                                            && rel.ValueKind == JsonValueKind.String && rel.GetString() == "next");
 
-    // RFC 6265: Name ein Token, Wert aus cookie-octets (ohne Leerzeichen, Anführungszeichen, Komma, Semikolon, Backslash, Steuerzeichen).
+    // RFC 6265: name a token, value of cookie-octets (without space, quotation mark, comma, semicolon, backslash, control
+    // characters).
     [GeneratedRegex(@"^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,64}\z", RegexOptions.CultureInvariant)]
     private static partial Regex CookieName();
 
-    // Auch in Anführungszeichen (RFC 6265 erlaubt sie um den Wert); sie gehen unverändert zurück.
+    // Also in quotation marks (RFC 6265 allows them around the value); they are sent back unchanged.
     [GeneratedRegex(@"^(?:[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]{1,4096}|""[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]{0,4094}"")\z",
         RegexOptions.CultureInvariant)]
     private static partial Regex CookieValue();
 
-    // CSRF-Token: Base64 (auch die URL-sichere Form). \z statt $: $ ließe einen Zeilenumbruch am Ende durch.
+    // CSRF token: Base64 (also the URL-safe form). \z instead of $: $ would let a line break at the end through.
     [GeneratedRegex(@"^[A-Za-z0-9+/=_\-]{1,4096}\z", RegexOptions.CultureInvariant)]
     private static partial Regex SessionValue();
 

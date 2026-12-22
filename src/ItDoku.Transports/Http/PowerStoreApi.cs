@@ -8,19 +8,20 @@ namespace ItDoku.Transports.Http;
 
 public static partial class StorageApiPolicy
 {
-    // ---------- Dell PowerStore (REST ab PowerStoreOS 2.0) ----------
-    // Felder nach dem OpenAPI-Spec 4.1 von Dell, nur solche, die es ab 2.0 gibt (ein unbekanntes Feld in „select“ beantwortet
-    // PowerStore mit 400); „logical_used“ (belegter Platz eines Volumes) erst ab 3.0, dafür eine eigene Anfrage.
+    // ---------- Dell PowerStore (REST from PowerStoreOS 2.0) ----------
+    // Fields according to Dell's OpenAPI spec 4.1, only those that exist from 2.0 (PowerStore answers an unknown field in
+    // "select" with 400); "logical_used" (used space of a volume) only from 3.0, with a separate request for it.
 
-    /// <summary>Höchstzahl je Liste (PowerStore kappt größere Werte); mehr meldet PowerStore mit 206, ITDoku liest nicht nach.</summary>
+    /// <summary>Maximum number per list (PowerStore caps larger values); PowerStore reports more with 206, ITDoku does not read
+    /// the rest.</summary>
     public const int PowerStoreMaxRecords = 2000;
 
     private const string PsPage = "&limit=2000";
 
-    /// <summary>Anmeldung: das einzige GET mit Kennwort (Basic); die Antwort setzt das Sitzungs-Cookie und das Token.</summary>
+    /// <summary>Logon: the only GET with a password (Basic); the response sets the session cookie and the token.</summary>
     public const string PowerStoreLogin = "/api/rest/login_session";
 
-    /// <summary>Abmelden: das einzige POST, ohne Inhalt und ohne Kennwort (Cookie und Token der Sitzung).</summary>
+    /// <summary>Logout: the only POST, without content and without password (cookie and token of the session).</summary>
     public const string PowerStoreLogout = "/api/rest/logout";
 
     public const string PowerStoreSoftware = "/api/rest/software_installed?select=id,release_version,build_version,is_cluster,appliance(name)" + PsPage;
@@ -31,19 +32,21 @@ public static partial class StorageApiPolicy
     public const string PowerStoreAppliances = "/api/rest/appliance?select=id,name,model,service_tag,express_service_code,drive_failure_tolerance_level"
         + PsPage;
 
-    /// <summary>Hardware (Knoten, Gehäuse, Laufwerke, Netzteile, Lüfter …); aus „extra_details“ übernimmt der Leser nur benannte Felder.</summary>
+    /// <summary>Hardware (nodes, enclosures, drives, power supplies, fans …); from "extra_details" the reader takes only named
+    /// fields.</summary>
     public const string PowerStoreHardware = "/api/rest/hardware?select=id,name,type,lifecycle_state,serial_number,part_number,slot,parent_id,"
         + "extra_details,appliance(name)" + PsPage;
 
-    /// <summary>Volumes ohne Belegung (PowerStoreOS 2.x).</summary>
+    /// <summary>Volumes without usage (PowerStoreOS 2.x).</summary>
     public const string PowerStoreVolumes = "/api/rest/volume?select=id,name,type,size,wwn,state,is_replication_destination,appliance(name),"
         + "protection_policy(name)&type=eq.Primary" + PsPage;
 
-    /// <summary>Volumes mit Belegung (ab PowerStoreOS 3.0).</summary>
+    /// <summary>Volumes with usage (from PowerStoreOS 3.0).</summary>
     public const string PowerStoreVolumesUsed = "/api/rest/volume?select=id,name,type,size,logical_used,wwn,state,is_replication_destination,"
         + "appliance(name),protection_policy(name)&type=eq.Primary" + PsPage;
 
-    /// <summary>Hosts mit Initiatoren (nur deren Namen übernimmt der Leser; CHAP-Kennwörter liefert PowerStore beim Lesen nicht).</summary>
+    /// <summary>Hosts with initiators (the reader takes only their names; PowerStore does not return CHAP passwords when
+    /// reading).</summary>
     public const string PowerStoreHosts = "/api/rest/host?select=id,name,os_type,host_initiators,host_group(name)" + PsPage;
 
     public const string PowerStoreMappings = "/api/rest/host_volume_mapping?select=id,logical_unit_number,host(name),host_group(name),volume(name)"
@@ -73,12 +76,13 @@ public static partial class StorageApiPolicy
     public const string PowerStorePolicies = "/api/rest/policy?select=id,name,description,snapshot_rules(name,interval,time_of_day,"
         + "desired_retention),replication_rules(name)&type=eq.Protection" + PsPage;
 
-    /// <summary>Konten: Name, Rolle, gesperrt, eingebaut, Standardkennwort (ohne Paging, laut Spec).</summary>
+    /// <summary>Accounts: name, role, locked, built in, default password (without paging, according to the spec).</summary>
     public const string PowerStoreUsers = "/api/rest/local_user?select=id,name,role_id,is_locked,is_built_in,is_default_password";
 
     public const string PowerStoreRoles = "/api/rest/role?select=id,name";
 
-    /// <summary>Aktive Alarme der Stufen Major und Critical (der Leser filtert zusätzlich, falls ein Gerät den Filter übergeht).</summary>
+    /// <summary>Active alerts of severity Major and Critical (the reader filters additionally in case a device ignores the
+    /// filter).</summary>
     public const string PowerStoreAlerts = "/api/rest/alert?select=id,severity,state,description_l10n,resource_type,resource_name,"
         + "generated_timestamp,is_acknowledged&state=eq.ACTIVE&severity=in.(Major,Critical)" + PsPage;
 
@@ -87,9 +91,10 @@ public static partial class StorageApiPolicy
     public const string PowerStoreDns = "/api/rest/dns?select=id,addresses" + PsPage;
 
     /// <summary>
-    /// Die einzigen Leseanfragen an PowerStore, wörtlich samt Parametern. Bewusst nicht: jede Anfrage ohne „select“ bzw. mit
-    /// „select=*“ (dann käme z. B. die SNMP-Community aus snmp_server), Downloads (Kerberos-Keytab, passwd/group der NAS-Server,
-    /// LDAP-Konfiguration, Schlüsselarchiv), Metriken (nur per POST), Audit-Ereignisse und jede Fortsetzung über offset/Range.
+    /// The only read requests to PowerStore, literally including parameters. Deliberately not: any request without "select" or
+    /// with "select=*" (then e.g. the SNMP community from snmp_server would come), downloads (Kerberos keytab, passwd/group of
+    /// the NAS servers, LDAP configuration, key archive), metrics (only by POST), audit events and any continuation via
+    /// offset/Range.
     /// </summary>
     public static FrozenSet<string> PowerStoreRequests { get; } = new[]
     {
@@ -99,7 +104,8 @@ public static partial class StorageApiPolicy
         PowerStoreNtp, PowerStoreDns,
     }.ToFrozenSet(StringComparer.Ordinal);
 
-    /// <summary>Fehlercode aus einer PowerStore-Fehlerantwort ({"messages":[{"code":"0xE…"}]}), nur Hex-Form; null ohne solche Antwort.</summary>
+    /// <summary>Error code from a PowerStore error response ({"messages":[{"code":"0xE…"}]}), only the hex form; null without
+    /// such a response.</summary>
     internal static string? PowerStoreErrorCode(string text)
     {
         try
@@ -123,12 +129,12 @@ public static partial class StorageApiPolicy
 }
 
 /// <summary>
-/// Dell PowerStore über die REST-API, nur lesend: Anmelden mit Basic genau einmal (GET login_session), danach nur das
-/// Sitzungs-Cookie; Abmelden am Ende per POST. Nur Anfragen der Freigabeliste (<see cref="StorageApiPolicy.PowerStoreRequests"/>).
-/// Ohne Erkennung vor dem Kennwort: Es geht nur an eingetragene Systeme, mit dem beim ersten Kontakt gespeicherten Zertifikat.
-/// Lehnt PowerStore die Anmeldung mit 401 ab, ist das Profil für den Lauf gesperrt; ein 403 mit PowerStore-Fehlercode heißt
-/// „Zugriff verweigert“ (der Runner entscheidet über die Sperre). Ein 401 mitten im Lesen (Sitzung abgelaufen oder beendet) beendet
-/// das Lesen ohne neue Anmeldung.
+/// Dell PowerStore via the REST API, read-only: logon with Basic exactly once (GET login_session), after that only the session
+/// cookie; logout at the end by POST. Only requests from the allow list (<see cref="StorageApiPolicy.PowerStoreRequests"/>).
+/// Without detection before the password: it goes only to entered systems, with the certificate stored at first contact.
+/// If PowerStore rejects the logon with 401, the profile is disabled for this run; a 403 with a PowerStore error code means
+/// "access denied" (the runner decides about disabling). A 401 in the middle of reading (session expired or ended) ends reading
+/// without a new logon.
 /// </summary>
 public sealed partial class SafePowerStoreApi : IDisposable
 {
@@ -143,28 +149,32 @@ public sealed partial class SafePowerStoreApi : IDisposable
     public SafePowerStoreApi(TransportSettings settings, CredentialProfile credential, string host, int port)
     {
         AuthErrors.EnsureUsable(credential);
-        if (credential.Kind != CredentialKind.UserPassword) throw new ArgumentException("PowerStore braucht Benutzer und Kennwort", nameof(credential));
+        if (credential.Kind != CredentialKind.UserPassword) throw new ArgumentException(Tr("PowerStore requires user and password"), nameof(credential));
         if (StorageApiCredentials.Problem(credential) is { } problem) throw new ArgumentException(problem, nameof(credential));
         if (!settings.TlsCertificates.Enforced)
-            throw new ReadOnlyViolationException("Zugangsdaten nur mit geprüftem TLS-Zertifikat (nicht mit den Einstellungen der Gerätesuche)");
+            throw new ReadOnlyViolationException(Tr("Credentials only with a verified TLS certificate (not with the discovery "
+                                                    + "settings)"));
         _credential = credential;
         _host = host;
         _base = new UriBuilder(Uri.UriSchemeHttps, host, port).Uri;
-        // Bewusst ohne basicAuth: Das Kennwort setzt nur LoginAsync auf die eine Anmelde-Anfrage (der Wächter prüft das auch).
-        // Mit basicAuth würde SafeHttp jedes 401 als Anmeldefehler werten und das Profil sperren, auch beim Lesen und Abmelden.
+        // Deliberately without basicAuth: only LoginAsync sets the password, on the single logon request (the guard checks
+        // this too).
+        // With basicAuth, SafeHttp would treat every 401 as a logon error and disable the profile, also while reading and
+        // logging out.
         _http = new SafeHttp(settings, HttpWritePolicy.ForStorage(StorageApiKind.PowerStore), target: host);
         _http.SetSessionHeader("Accept", "application/json");
     }
 
-    /// <summary>Ob PowerStore die Anmeldung angenommen hat (Sitzung mit Cookie und Token).</summary>
+    /// <summary>Whether PowerStore accepted the logon (session with cookie and token).</summary>
     public bool Accepted => _accepted;
 
-    /// <summary>Ob das Lesen nach einem 401 abgebrochen ist (dann geht keine Leseanfrage mehr hinaus).</summary>
+    /// <summary>Whether reading was aborted after a 401 (then no further read request goes out).</summary>
     public bool Stopped => _stopped;
 
     /// <summary>
-    /// Anmelden: GET login_session mit Basic. 401 sperrt das Profil (bei einem AD-Konto zählt jeder weitere Versuch auf die
-    /// Sperre); 403 mit PowerStore-Fehlercode ist „Zugriff verweigert“; jede andere Antwort ohne Sitzung ist kein PowerStore.
+    /// Log on: GET login_session with Basic. 401 disables the profile (with an AD account every further attempt counts toward
+    /// the lockout); 403 with a PowerStore error code is "access denied"; any other response without a session is not a
+    /// PowerStore.
     /// </summary>
     public async Task LoginAsync(CancellationToken ct)
     {
@@ -174,54 +184,58 @@ public sealed partial class SafePowerStoreApi : IDisposable
         request.Headers.Authorization = StorageApiCredentials.Basic(_credential);
         using var response = await _http.SendAsync(request, ct, loginCredential: _credential).ConfigureAwait(false);
         var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        // 403 nur mit PowerStore-Fehlerantwort als Ablehnung des Kontos werten; ein anderer Dienst an der Adresse sperrt nichts.
+        // Treat 403 as a rejection of the account only with a PowerStore error response; another service at the address
+        // disables nothing.
         if (response.StatusCode == HttpStatusCode.Forbidden && StorageApiPolicy.PowerStoreErrorCode(text) is not null)
             throw AuthErrors.Denied(_host, "HTTP");
         if (response.StatusCode != HttpStatusCode.OK)
-            throw new IOException($"PowerStore: Anmeldung: HTTP {(int)response.StatusCode} (antwortet nicht wie PowerStore)");
+            throw new IOException(Tr($"PowerStore: logon: HTTP {(int)response.StatusCode} (does not respond like PowerStore)"));
         var token = response.Headers.TryGetValues(SafeHttp.PowerStoreTokenHeader, out var tokens) ? tokens.FirstOrDefault()?.Trim() : null;
         var cookie = SessionCookie(response);
         if (token is null || !SessionValue().IsMatch(token) || cookie is null || !IsLoginSession(text))
-            throw new IOException("PowerStore: Anmeldung ohne Sitzung (antwortet nicht wie PowerStore)");
+            throw new IOException(Tr("PowerStore: logon without a session (does not respond like PowerStore)"));
         _http.SetStorageHeader("Cookie", "auth_cookie=" + cookie);
         _http.SetStorageHeader(SafeHttp.PowerStoreTokenHeader, token);
         _accepted = true;
     }
 
     /// <summary>
-    /// GET einer Anfrage der Freigabeliste. Fehlende Rechte (403), unbekannte Felder (400) und fehlende Endpunkte (404) kosten nur
-    /// den Abschnitt, wenn PowerStore mit einer eigenen Fehlerantwort antwortet; 206 heißt „mehr Einträge, nicht nachgelesen“.
+    /// GET of a request from the allow list. Missing permissions (403), unknown fields (400) and missing endpoints (404) cost
+    /// only the section, if PowerStore answers with its own error response; 206 means "more entries, not read further".
     /// </summary>
     public async Task<StorageApiReply> GetAsync(string request, CancellationToken ct)
     {
-        if (!StorageApiPolicy.PowerStoreRequests.Contains(request)) throw new ArgumentException("Anfrage steht nicht auf der Freigabeliste", nameof(request));
-        if (!_accepted) throw new InvalidOperationException("Erst LoginAsync");
-        if (_stopped) throw new IOException("PowerStore: Lesen abgebrochen (Sitzung abgelaufen oder beendet)");
+        if (!StorageApiPolicy.PowerStoreRequests.Contains(request)) throw new ArgumentException(Tr("Request is not on the allow list"), nameof(request));
+        if (!_accepted) throw new InvalidOperationException(Tr("Call LoginAsync first"));
+        if (_stopped) throw new IOException(Tr("PowerStore: reading canceled (session expired or ended)"));
         HttpResponseMessage sent;
         try
         {
             using var message = new HttpRequestMessage(HttpMethod.Get, new Uri(_base, request));
             sent = await _http.SendAsync(message, ct).ConfigureAwait(false);
         }
-        // Mit Sitzung heißt 401 „Sitzung abgelaufen oder beendet“, nicht „Kennwort falsch“ (das ging nur mit der Anmeldung hinaus):
-        // keine neue Anmeldung, nicht weiterlesen.
+        // With a session, 401 means "session expired or ended", not "wrong password" (that only went out with the logon): no
+        // new logon, do not read on.
         catch (AuthenticationFailedException)
         {
             _stopped = true;
-            throw new IOException("PowerStore: HTTP 401 nach der Anmeldung (Sitzung abgelaufen oder beendet); weitere Anfragen nicht gesendet");
+            throw new IOException(Tr("PowerStore: HTTP 401 after logon (session expired or ended); no further requests sent"));
         }
         using var response = sent;
         var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            // In Meldungen nur der Code, nie der Text des Geräts.
+            // Only the code in messages, never the device's text.
             if (StorageApiPolicy.PowerStoreErrorCode(text) is not { } code)
-                throw new IOException($"PowerStore: {Short(request)}: HTTP {(int)response.StatusCode} ohne PowerStore-Fehlerantwort");
+                throw new IOException(Tr($"PowerStore: {Short(request)}: HTTP {(int)response.StatusCode} without a PowerStore error "
+                                         + $"response"));
             return response.StatusCode switch
             {
-                HttpStatusCode.Forbidden => new StorageApiReply(null, false, $"keine Leserechte (HTTP 403, Code {code}; Rolle des Kontos prüfen)"),
-                HttpStatusCode.NotFound => new(null, false, $"in dieser PowerStore-Version nicht vorhanden (HTTP 404, Code {code})"),
-                HttpStatusCode.BadRequest => new(null, false, $"Anfrage von dieser PowerStore-Version nicht angenommen (HTTP 400, Code {code}; Feld unbekannt?)"),
+                HttpStatusCode.Forbidden => new StorageApiReply(null, false, Tr($"no read permissions (HTTP 403, code {code}; check the "
+                                                                         + $"account's role)")),
+                HttpStatusCode.NotFound => new(null, false, Tr($"not available in this PowerStore version (HTTP 404, code {code})")),
+                HttpStatusCode.BadRequest => new(null, false, Tr($"request not accepted by this PowerStore version (HTTP 400, code "
+                                                                 + $"{code}; unknown field?)")),
                 _ => throw new IOException($"PowerStore: {Short(request)}: HTTP {(int)response.StatusCode}, Code {code}"),
             };
         }
@@ -234,10 +248,10 @@ public sealed partial class SafePowerStoreApi : IDisposable
         catch (JsonException)
         {
         }
-        throw new IOException($"PowerStore: {Short(request)}: Antwort ist keine JSON-Liste (antwortet nicht wie PowerStore)");
+        throw new IOException(Tr($"PowerStore: {Short(request)}: response is not a JSON list (does not respond like PowerStore)"));
     }
 
-    /// <summary>Abmelden (gibt die Sitzung frei); Fehler dabei sind kein Fehler des Laufs und sperren nichts.</summary>
+    /// <summary>Log out (frees the session); errors here are not an error of the run and disable nothing.</summary>
     public async Task LogoutAsync(CancellationToken ct)
     {
         if (!_accepted || _loggedOut) return;
@@ -249,15 +263,15 @@ public sealed partial class SafePowerStoreApi : IDisposable
         }
         catch (Exception)
         {
-            // Bewusst alles: Das Abmelden läuft im finally und darf den eigentlichen Fehler nicht verdecken; der Versuch steht
-            // im Audit-Log.
+            // Deliberately everything: logout runs in the finally block and must not hide the actual error; the attempt is in
+            // the audit log.
         }
     }
 
-    /// <summary>Kurzname der Anfrage für Meldungen: Pfad ohne /api/rest/ und ohne Parameter.</summary>
+    /// <summary>Short name of the request for messages: path without /api/rest/ and without parameters.</summary>
     internal static string Short(string request) => request.Split('?', 2)[0]["/api/rest/".Length..];
 
-    /// <summary>Nur das Cookie „auth_cookie“, nur mit unbedenklichen Zeichen.</summary>
+    /// <summary>Only the cookie "auth_cookie", only with harmless characters.</summary>
     private static string? SessionCookie(HttpResponseMessage response)
     {
         if (!response.Headers.TryGetValues("Set-Cookie", out var values)) return null;
@@ -269,7 +283,7 @@ public sealed partial class SafePowerStoreApi : IDisposable
         return null;
     }
 
-    /// <summary>Antwort der Anmeldung: Liste mit einem Objekt mit Sitzungs-ID (zeigt, dass hier PowerStore antwortet).</summary>
+    /// <summary>Response of the logon: list with one object with a session ID (shows that PowerStore answers here).</summary>
     private static bool IsLoginSession(string text)
     {
         try
@@ -285,7 +299,7 @@ public sealed partial class SafePowerStoreApi : IDisposable
         }
     }
 
-    // \z statt $: $ ließe einen Zeilenumbruch am Ende durch.
+    // \z instead of $: $ would let a line break at the end through.
     [GeneratedRegex(@"^[A-Za-z0-9._~+/=\-]{1,4096}\z", RegexOptions.CultureInvariant)]
     private static partial Regex SessionValue();
 

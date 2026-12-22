@@ -3,7 +3,7 @@ using ItDoku.ViewModels;
 
 namespace ItDoku.App;
 
-/// <summary>Modales Fenster „Firmenvorlage“; schließt sich nach erfolgreichem Speichern, sonst bleibt es mit der Meldung offen.</summary>
+/// <summary>Modal window "Company template"; closes after a successful save, otherwise stays open with the message.</summary>
 public partial class CompanyTemplateWindow : Window
 {
     public CompanyTemplateWindow(CompanyTemplateViewModel vm)
@@ -13,7 +13,7 @@ public partial class CompanyTemplateWindow : Window
         vm.Saved += OnSaved;
         Closed += (_, _) => vm.Saved -= OnSaved;
         SourceInitialized += (_, _) => DarkTitleBar.Apply(this);
-        // Während des Speicherns nicht schließen (Esc, X, Abbrechen): Die Datei würde trotzdem geschrieben.
+        // Do not close while saving (Esc, X, Cancel): the file would be written anyway.
         Closing += (_, e) => e.Cancel |= vm.Busy;
     }
 

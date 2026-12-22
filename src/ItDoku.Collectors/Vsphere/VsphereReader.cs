@@ -8,12 +8,12 @@ using ItDoku.Transports.Vim;
 namespace ItDoku.Collectors.Vsphere;
 
 /// <summary>
-/// Liest vCenter oder einen einzelnen ESXi über den vSphere-Webdienst (nur lesende Methoden, siehe <see cref="SafeVim"/>).
-/// Ergebnis unter „vsphere“: Dienst, Rechenzentren, Cluster, Hosts mit Netzwerk, Datastores, Netzwerke, VMs, Lizenzen.
+/// Reads vCenter or a single ESXi via the vSphere web service (read-only methods only, see <see cref="SafeVim"/>). Result under
+/// "vsphere": service, data centers, clusters, hosts with network, datastores, networks, VMs, licenses.
 /// </summary>
 internal static class VsphereReader
 {
-    /// <summary>Schlüssel, unter dem ein vCenter die Namen und Adressen seiner Hosts für die ESXi-Aufträge hinterlegt.</summary>
+    /// <summary>Key under which a vCenter stores the names and addresses of its hosts for the ESXi jobs.</summary>
     internal const string ManagedHostsKey = "vsphere.managedHosts";
 
     internal const int MaxTextLength = CollectorText.MaxTextLength;
@@ -46,8 +46,8 @@ internal static class VsphereReader
         ],
     };
 
-    // Getrennt vom Inventar: Eine Eigenschaftsliste gilt auch für Untertypen (Cluster sind ComputeResources,
-    // verteilte Portgruppen sind Networks); in einer Abfrage überschnitten sich die Listen.
+    // Separate from the inventory: a property list also applies to subtypes (clusters are ComputeResources, distributed port
+    // groups are Networks); in one query the lists overlapped.
     private static readonly Dictionary<string, string[]> Details = new()
     {
         ["ClusterComputeResource"] =
@@ -58,35 +58,37 @@ internal static class VsphereReader
         ["DistributedVirtualPortgroup"] = ["config.defaultPortConfig", "config.distributedVirtualSwitch"],
     };
 
-    /// <summary>Liest das Ziel und hängt das Ergebnis gleich unter „vsphere“ an (bleibt bei Zeitlimit erhalten).</summary>
-    /// <param name="expectedApiType">VirtualCenter oder HostAgent: Meldet die Adresse etwas anderes, keine Anmeldung.</param>
-    /// <param name="deviceAccounts">ESXi direkt: Ablehnung nur für dieses Gerät (siehe <see cref="SafeVim"/>).</param>
-    /// <param name="port">Nur für Tests (Testserver); vSphere antwortet immer auf 443.</param>
+    /// <summary>Reads the target and attaches the result under "vsphere" right away (kept on timeout).</summary>
+    /// <param name="expectedApiType">VirtualCenter or HostAgent: if the address reports something else, no logon.</param>
+    /// <param name="deviceAccounts">ESXi direct: rejection applies to this device only (see <see cref="SafeVim"/>).</param>
+    /// <param name="port">For tests only (test server); vSphere always answers on 443.</param>
     public static async Task<JsonObject> ReadAsync(CollectContext ctx, CredentialProfile credential, string expectedApiType, bool deviceAccounts,
         CancellationToken ct, int port = 443)
     {
-        // Die Adresse aus der Erkennung, nicht der Rückwärtsname (wie bei Redfish: ein veralteter DNS-Eintrag
-        // schickte das Kennwort sonst an einen anderen Rechner).
+        // The address from discovery, not the reverse name (as with Redfish: an outdated DNS entry would otherwise send the
+        // password to a different computer).
         using var vim = new SafeVim(ctx.Transport, ctx.Target.Address, credential, deviceAccounts, port);
-        ctx.Step("vSphere-Dienst abfragen");
+        ctx.Step(Tr("Query vSphere service"));
         var about = await vim.ConnectAsync(ct).ConfigureAwait(false);
         var apiType = Text(about, "apiType");
         if (!string.Equals(apiType, expectedApiType, StringComparison.Ordinal))
-            throw new IOException($"{ctx.Target.DisplayName}: meldet sich als {apiType ?? "?"} statt {expectedApiType}; keine Anmeldung");
+            throw new IOException(Tr($"{ctx.Target.DisplayName}: identifies itself as {apiType ?? "?"} instead of {expectedApiType}; "
+                                     + $"no logon"));
 
-        ctx.Step("Anmelden");
+        ctx.Step(Tr("Log on"));
         try
         {
             await vim.LoginAsync(ctx.CredentialVerified, ct).ConfigureAwait(false);
         }
         catch (IOException) when (!ct.IsCancellationRequested)
         {
-            // Angenommen, aber ohne Sitzungs-Cookie: Die Sitzung trotzdem abmelden (wirkungslos ohne Cookie, schadet nicht).
+            // Accepted, but without a session cookie: log off the session anyway (no effect without a cookie, does no harm).
             await vim.LogoutAsync(CancellationToken.None).ConfigureAwait(false);
             throw;
         }
-        // Bewusst kein MarkAuthenticated: Das Zertifikat ist beim ersten Kontakt ungeprüft, ein fremder Dienst könnte jedes Kennwort „annehmen“.
-        // Die Profilsperre wird aber freigegeben, damit nicht alle Hosts mit demselben Profil nacheinander warten.
+        // Deliberately no MarkAuthenticated: the certificate is unchecked on first contact, a foreign service could "accept"
+        // any password. The profile block is released, however, so that all hosts with the same profile do not wait one after
+        // another.
         ctx.MarkLoginAccepted();
         var raw = new JsonObject { ["about"] = About(about) };
         ctx.Output.Data["vsphere"] = raw;
@@ -94,7 +96,7 @@ internal static class VsphereReader
         {
             await ReadInventoryAsync(ctx, vim, raw, ct).ConfigureAwait(false);
             if (vim.LicenseManager is { } lm)
-                await ctx.SectionAsync("Lizenzen lesen", async () =>
+                await ctx.SectionAsync(Tr("Read licenses"), async () =>
                 {
                     var obj = await vim.RetrieveObjectAsync(lm, ["licenses"], ct).ConfigureAwait(false);
                     raw["licenses"] = new JsonArray(Items(Prop(obj, "licenses")).Select(l => (JsonNode?)MapLicense(l)).ToArray());
@@ -102,12 +104,13 @@ internal static class VsphereReader
             if (vim.Truncated)
             {
                 raw["truncated"] = true;
-                Warn(ctx, $"Umgebung zu groß (mehr als {SafeVim.MaxObjects} Objekte, {SafeVim.MaxPages} Seiten oder {SafeVim.MaxBytesPerQuery / 1024 / 1024} MB): nur ein Teil gelesen");
+                Warn(ctx, Tr($"Environment too large (more than {SafeVim.MaxObjects} objects, {SafeVim.MaxPages} pages or "
+                             + $"{SafeVim.MaxBytesPerQuery / 1024 / 1024} MB): only part was read"));
             }
         }
         finally
         {
-            ctx.Step("Abmelden");
+            ctx.Step(Tr("Log off"));
             await vim.LogoutAsync(CancellationToken.None).ConfigureAwait(false);
         }
         return raw;
@@ -115,16 +118,16 @@ internal static class VsphereReader
 
     private static async Task ReadInventoryAsync(CollectContext ctx, SafeVim vim, JsonObject raw, CancellationToken ct)
     {
-        ctx.Step("Inventar lesen");
-        // Ein fehlerhafter Dienst kann Objekte doppelt liefern: jedes nur einmal.
+        ctx.Step(Tr("Read inventory"));
+        // A faulty service can deliver objects twice: each only once.
         var objects = (await vim.RetrieveInventoryAsync(Inventory, ct).ConfigureAwait(false)).DistinctBy(o => o.Ref).ToList();
-        // Doppelte oder unlesbare Verweise eines fehlerhaften Dienstes dürfen das Lesen nicht abbrechen: erster gewinnt.
+        // Duplicate or unreadable references from a faulty service must not abort reading: the first one wins.
         var byRef = new Dictionary<string, VimObject>(StringComparer.Ordinal);
         foreach (var o in objects) byRef.TryAdd(o.Ref.Value, o);
         string? NameOf(VimRef? r) => r is not null && byRef.TryGetValue(r.Value, out var o) ? Text(Prop(o, "name")) : null;
 
         Dictionary<string, VimObject> details = new(StringComparer.Ordinal);
-        await ctx.SectionAsync("Cluster und verteilte Portgruppen lesen", async () =>
+        await ctx.SectionAsync(Tr("Read cluster and distributed port groups"), async () =>
         {
             foreach (var d in await vim.RetrieveInventoryAsync(Details, ct).ConfigureAwait(false)) details[d.Ref.Value] = d;
         }).ConfigureAwait(false);
@@ -154,9 +157,9 @@ internal static class VsphereReader
 
         var hosts = objects.Where(o => o.Ref.Type == "HostSystem").ToList();
         raw["hosts"] = Array(hosts.Select(h => MapHost(h, byRef)));
-        // Für die ESXi-Aufträge: Diese Hosts sind schon dokumentiert und brauchen keine eigene Anmeldung.
-        // Nur ein vCenter meldet das; ein direkt gelesener ESXi verwaltet keine anderen Hosts. Getrennte oder nicht
-        // reagierende Hosts hat das vCenter nicht aktuell: Die werden direkt gelesen.
+        // For the ESXi jobs: these hosts are already documented and need no logon of their own. Only a vCenter reports this;
+        // an ESXi read directly manages no other hosts. The vCenter does not have disconnected or unresponsive hosts up to
+        // date: those are read directly.
         var isVcenter = raw["about"]?["apiType"]?.GetValue<string>() == "VirtualCenter";
         foreach (var h in isVcenter ? hosts.Where(h => Text(Prop(h, "runtime.connectionState")) == "connected") : [])
         {
@@ -187,12 +190,12 @@ internal static class VsphereReader
             {
                 ["id"] = o.Ref.Value,
                 ["name"] = Text(Prop(o, "name")),
-                ["type"] = o.Ref.Type switch { "DistributedVirtualPortgroup" => "verteilt", "OpaqueNetwork" => "NSX", _ => "Standard" },
+                ["type"] = o.Ref.Type switch { "DistributedVirtualPortgroup" => Tr("distributed"), "OpaqueNetwork" => "NSX", _ => "Standard" },
                 ["vlan"] = VlanText(vlan),
             };
         }));
 
-        // Einmal je Abfrage, nicht je VM (bei einigen Tausend VMs sonst quadratisch).
+        // Once per query, not per VM (otherwise quadratic with a few thousand VMs).
         var networkNames = objects.Where(v => v.Ref.Type is "Network" or "DistributedVirtualPortgroup" or "OpaqueNetwork")
             .DistinctBy(v => v.Ref.Value).ToDictionary(v => v.Ref.Value, v => Text(Prop(v, "name")), StringComparer.Ordinal);
         raw["vms"] = Array(objects.Where(o => o.Ref.Type == "VirtualMachine").Select(o => MapVm(o, byRef, networkNames)));
@@ -217,7 +220,7 @@ internal static class VsphereReader
             ["cluster"] = cluster,
             ["vendor"] = Text(hw, "vendor"),
             ["model"] = Text(hw, "model"),
-            // Ab 6.7 steht die Seriennummer direkt da; ältere Hosts nennen sie (und den Service-Tag) nur in den Kennungen.
+            // From 6.7 the serial number is given directly; older hosts name it (and the service tag) only in the identifiers.
             ["serialNumber"] = Text(system, "serialNumber") is { Length: > 0 } sn ? sn.Trim() : Identifier("SerialNumberTag"),
             ["serviceTag"] = Identifier("ServiceTag"),
             ["cpuModel"] = Text(hw, "cpuModel"),
@@ -298,7 +301,7 @@ internal static class VsphereReader
             ["toolsVersion"] = Text(Prop(o, "guest.toolsVersion")),
             ["uuid"] = Text(Prop(o, "config.uuid")),
             ["instanceUuid"] = Text(Prop(o, "config.instanceUuid")),
-            // Freitext (wie Hyper-V-Notizen): kann Kennwörter oder Namen enthalten, siehe Datenblatt.
+            // Free text (like Hyper-V notes): can contain passwords or names, see data sheet.
             ["annotation"] = Shorten(Text(Prop(o, "config.annotation"))),
             ["disks"] = Array(devices.Where(d => d.Element(V + "capacityInKB") is not null && d.Element(V + "backing")?.Element(V + "fileName") is not null)
                 .Select(d => new JsonObject
@@ -336,8 +339,8 @@ internal static class VsphereReader
     }
 
     /// <summary>
-    /// Der Lizenzschlüssel ist ein Geheimnis (damit ließe sich die Lizenz anderswo nutzen): nur die letzten 5 Zeichen,
-    /// wie in den vSphere-Oberflächen üblich, zum Abgleich mit dem Lizenzportal.
+    /// The license key is a secret (the license could be used elsewhere with it): only the last 5 characters, as usual in the
+    /// vSphere interfaces, for matching against the licensing portal.
     /// </summary>
     internal static JsonObject MapLicense(XElement l)
     {
@@ -371,12 +374,12 @@ internal static class VsphereReader
     private static string? VlanText(XElement? vlan)
     {
         if (vlan is null) return null;
-        if (Num(vlan, "vlanId") is { } id) return id == 0 ? "keines" : id.ToString(CultureInfo.InvariantCulture);
+        if (Num(vlan, "vlanId") is { } id) return id == 0 ? Tr("no VLAN") : id.ToString(CultureInfo.InvariantCulture);
         var ranges = vlan.Elements(V + "vlanId").Select(r => $"{Text(r, "start")}-{Text(r, "end")}").ToList();
         return ranges.Count > 0 ? "Trunk " + string.Join(", ", ranges) : null;
     }
 
-    // „key-vim.host.PhysicalNic-vmnic0“ → „vmnic0“
+    // "key-vim.host.PhysicalNic-vmnic0" → "vmnic0"
     private static string PnicName(string key) => key.Contains('-') ? key[(key.LastIndexOf('-') + 1)..] : key;
 
     private static void Warn(CollectContext ctx, string message)
@@ -388,7 +391,7 @@ internal static class VsphereReader
         }
     }
 
-    // ---------- XML-Hilfen ----------
+    // ---------- XML helpers ----------
 
     private static XElement? Prop(VimObject? o, string path) => o is not null && o.Properties.TryGetValue(path, out var v) ? v : null;
 
@@ -422,7 +425,7 @@ internal static class VsphereReader
     private static JsonArray Array(IEnumerable<JsonObject> items) => new(items.Select(i => (JsonNode?)i).ToArray());
 }
 
-/// <summary>Liest einen Objektverweis (Element mit type-Attribut) aus einer Antwort.</summary>
+/// <summary>Reads an object reference (element with a type attribute) from a response.</summary>
 internal static class SafeVimRefs
 {
     public static VimRef? Read(XElement? e) =>

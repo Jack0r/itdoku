@@ -8,56 +8,56 @@ using Lextm.SharpSnmpLib.Security;
 
 namespace ItDoku.Transports.Snmp;
 
-/// <summary>Ein gelesener Wert. <paramref name="Raw"/>: Bytes bei Octet-Strings (MAC-Adressen, Port-Bitmaps), sonst null.</summary>
+/// <summary>A value that was read. <paramref name="Raw"/>: bytes for octet strings (MAC addresses, port bitmaps), otherwise
+/// null.</summary>
 public sealed record SnmpValue(string Oid, string Value, string Type, byte[]? Raw = null)
 {
-    /// <summary>Kein Wert an dieser Stelle (noSuchObject, noSuchInstance, endOfMibView).</summary>
+    /// <summary>No value at this position (noSuchObject, noSuchInstance, endOfMibView).</summary>
     public bool IsMissing => Type is nameof(SnmpType.NoSuchObject) or nameof(SnmpType.NoSuchInstance) or nameof(SnmpType.EndOfMibView)
-        // Null: v1-artige Agenten geben bei Fehlern die Variablen leer zurück; sonst hieße ein Gerät „Null“.
+        // Null: v1-style agents return the variables empty on errors; otherwise a device would be named "Null".
         or nameof(SnmpType.Null);
 
-    /// <summary>Der Wert ist eine OID (z. B. Alarmtyp), kein Text.</summary>
+    /// <summary>The value is an OID (e.g. alarm type), not text.</summary>
     public bool IsObjectId => Type == nameof(SnmpType.ObjectIdentifier);
 }
 
-/// <summary>Ergebnis eines Walks; <see cref="Truncated"/>, wenn die Obergrenze erreicht wurde.</summary>
+/// <summary>Result of a walk; <see cref="Truncated"/> if the upper limit was reached.</summary>
 public sealed record SnmpWalk(IReadOnlyList<SnmpValue> Values, bool Truncated);
 
 /// <summary>
-/// Ergebnis eines Walks durch den Herstellerbaum (Mitschnitt). <see cref="SkippedDenied"/>: so oft lag der nächste Wert in
-/// einem gesperrten Baum; er wurde verworfen und der Walk dahinter fortgesetzt.
+/// Result of a walk through the vendor tree (capture). <see cref="SkippedDenied"/>: how often the next value was in a denied
+/// tree; it was discarded and the walk continued after that tree.
 /// </summary>
 public sealed record SnmpVendorWalk(IReadOnlyList<SnmpValue> Values, bool Truncated, int SkippedDenied);
 
-/// <summary>Das Gerät hat nicht geantwortet: kein SNMP, Port gefiltert oder (bei v2c) falsche Community.</summary>
+/// <summary>The device did not answer: no SNMP, port filtered or (with v2c) wrong community.</summary>
 public sealed class SnmpNoResponseException(string message) : System.TimeoutException(message);
 
-/// <summary>Das Gerät hat mit einem Fehlerstatus geantwortet (z. B. genErr); die Tabelle ist nicht vollständig gelesen.</summary>
+/// <summary>The device answered with an error status (e.g. genErr); the table has not been read completely.</summary>
 public sealed class SnmpErrorException(string message) : Exception(message);
 
 /// <summary>
-/// SNMP nur lesend: GET und Walk (GETBULK). Diese Klasse bietet bewusst keinen SET-Aufruf an.
-/// Unterstützt v2c (Community) und v3 (authPriv mit SHA-2/AES). Gelesen wird nur unterhalb fest erlaubter
-/// OID-Bäume (<see cref="AllowedRoots"/>): So bleiben die SNMP-Verwaltungstabellen (Communities, v3-Benutzer,
-/// Zugriffsrechte) und herstellereigene Bereiche mit Konfiguration oder Geheimnissen außen vor; aus Herstellerbäumen
-/// sind nur einzelne Mess- und Kennwert-Gruppen freigegeben (CDP, USV-Werte von APC und Eaton).
-/// Hinweis: Falsche Communities erzeugen auf manchen Geräten Authentication-Failure-Traps.
+/// SNMP read-only: GET and walk (GETBULK). This class deliberately offers no SET call. Supports v2c (community) and v3
+/// (authPriv with SHA-2/AES). Reading happens only below firmly allowed OID trees (<see cref="AllowedRoots"/>): this keeps the
+/// SNMP administration tables (communities, v3 users, access rights) and vendor-specific areas with configuration or secrets
+/// out; from vendor trees only individual measurement and identification groups are allowed (CDP, UPS values of APC and Eaton).
+/// Note: wrong communities cause authentication failure traps on some devices.
 /// </summary>
 public sealed class SafeSnmp
 {
     private const int MaxRepetitions = 20;
-    /// <summary>Längste übernommene Zeichenkette bzw. Bytefolge je Wert; mehr hat kein Standardobjekt (PortList: 512 Byte).</summary>
+    /// <summary>Longest string or byte sequence taken per value; no standard object has more (PortList: 512 bytes).</summary>
     internal const int MaxValueLength = 4096;
     internal const int MaxRawLength = 512;
-    /// <summary>Ein verlorenes UDP-Paket soll nicht als „kein SNMP“ gelten: je Anfrage ein zweiter Versuch.</summary>
+    /// <summary>A lost UDP packet shall not count as "no SNMP": a second attempt per request.</summary>
     private const int Attempts = 2;
-    /// <summary>Engine-Zeit für v3 so lange wiederverwenden; Agenten erlauben 150 s Abweichung.</summary>
+    /// <summary>Reuse the engine time for v3 for this long; agents allow 150 s of deviation.</summary>
     private static readonly TimeSpan DiscoveryMaxAge = TimeSpan.FromSeconds(60);
 
     /// <summary>
-    /// Einzelne Objekte aus Herstellerbäumen für die Geräteprofile (Collectors/Snmp/Profiles): nur genau die Skalare
-    /// (mit .0) und Tabellenspalten, die ein Profil liest, keine ganzen Teilbäume. Ein Test prüft in beide Richtungen,
-    /// dass diese Liste und die Profile übereinstimmen. Steht vor <see cref="AllowedRoots"/> (Reihenfolge der Initialisierung).
+    /// Individual objects from vendor trees for the device profiles (Collectors/Snmp/Profiles): only exactly the scalars (with
+    /// .0) and table columns a profile reads, no whole subtrees. A test checks in both directions that this list and the
+    /// profiles match. Comes before <see cref="AllowedRoots"/> (initialization order).
     /// </summary>
     internal static IReadOnlyList<string> ProfileRoots { get; } =
     [
@@ -406,28 +406,28 @@ public sealed class SafeSnmp
     ];
 
     /// <summary>
-    /// Cisco AireOS-Controller (WLAN-Kapitel, Collectors/Wlan/AireOsReader): nur einzelne Skalare und Tabellenspalten.
-    /// Die Schlüsselspalten derselben Tabellen (PSK, WEP, RADIUS-Secret, Kennwörter) stehen zusätzlich in
-    /// <see cref="DeniedRoots"/>. Ein Test gleicht diese Liste mit den Spalten des Lesers ab. Steht vor <see cref="AllowedRoots"/>.
+    /// Cisco AireOS controller (wireless chapter, Collectors/Wlan/AireOsReader): only individual scalars and table columns. The
+    /// key columns of the same tables (PSK, WEP, RADIUS secret, passwords) are additionally listed in <see
+    /// cref="DeniedRoots"/>. A test compares this list with the columns of the reader. Comes before <see cref="AllowedRoots"/>.
     /// </summary>
     internal static IReadOnlyList<string> WlanRoots { get; } =
     [
         "1.3.6.1.4.1.14179.1.1.1.3.0", // agentInventoryMachineModel
         "1.3.6.1.4.1.14179.1.1.1.4.0", // agentInventorySerialNumber
         "1.3.6.1.4.1.14179.1.1.1.14.0", // agentInventoryProductVersion
-        "1.3.6.1.4.1.14179.1.2.13.1.2", // agentInterfaceVlanId (Index: Name)
+        "1.3.6.1.4.1.14179.1.2.13.1.2", // agentInterfaceVlanId (index: name)
         "1.3.6.1.4.1.14179.2.1.1.1.2", // bsnDot11EssSsid
         "1.3.6.1.4.1.14179.2.1.1.1.6", // bsnDot11EssAdminStatus
-        "1.3.6.1.4.1.14179.2.1.1.1.8", // bsnDot11EssStaticWEPSecurity (an/aus, nicht der Schlüssel)
+        "1.3.6.1.4.1.14179.2.1.1.1.8", // bsnDot11EssStaticWEPSecurity (on/off, not the key)
         "1.3.6.1.4.1.14179.2.1.1.1.13", // bsnDot11Ess8021xSecurity
         "1.3.6.1.4.1.14179.2.1.1.1.14", // bsnDot11Ess8021xEncryptionType
         "1.3.6.1.4.1.14179.2.1.1.1.16", // bsnDot11EssWPASecurity
         "1.3.6.1.4.1.14179.2.1.1.1.29", // bsnDot11EssWebSecurity
         "1.3.6.1.4.1.14179.2.1.1.1.42", // bsnDot11EssInterfaceName
-        "1.3.6.1.4.1.14179.2.1.1.1.45", // bsnDot11EssWPAAuthKeyMgmtMode (PSK an/aus)
+        "1.3.6.1.4.1.14179.2.1.1.1.45", // bsnDot11EssWPAAuthKeyMgmtMode (PSK on/off)
         "1.3.6.1.4.1.14179.2.1.1.1.51", // bsnDot11EssBroadcastSsid
         "1.3.6.1.4.1.14179.2.1.1.1.53", // bsnDot11EssRSNSecurity
-        "1.3.6.1.4.1.14179.2.1.1.1.56", // bsnDot11EssRSNAuthKeyMgmtMode (PSK an/aus)
+        "1.3.6.1.4.1.14179.2.1.1.1.56", // bsnDot11EssRSNAuthKeyMgmtMode (PSK on/off)
         "1.3.6.1.4.1.14179.2.2.1.1.3", // bsnAPName
         "1.3.6.1.4.1.14179.2.2.1.1.5", // bsnAPMonitorOnlyMode
         "1.3.6.1.4.1.14179.2.2.1.1.6", // bsnAPOperationStatus
@@ -435,7 +435,7 @@ public sealed class SafeSnmp
         "1.3.6.1.4.1.14179.2.2.1.1.16", // bsnAPModel
         "1.3.6.1.4.1.14179.2.2.1.1.17", // bsnAPSerialNumber
         "1.3.6.1.4.1.14179.2.2.1.1.19", // bsnApIpAddress
-        "1.3.6.1.4.1.14179.2.2.1.1.30", // bsnAPGroupVlanName (AP-Gruppe)
+        "1.3.6.1.4.1.14179.2.2.1.1.30", // bsnAPGroupVlanName (AP group)
         "1.3.6.1.4.1.14179.2.2.1.1.33", // bsnAPEthernetMacAddress
         "1.3.6.1.4.1.14179.2.2.1.1.37", // bsnAPAdminStatus
         "1.3.6.1.4.1.14179.2.2.2.1.2", // bsnAPIfType
@@ -448,7 +448,7 @@ public sealed class SafeSnmp
         "1.3.6.1.4.1.14179.2.5.2.1.2", // bsnRadiusAccServerAddress
         "1.3.6.1.4.1.14179.2.5.2.1.3", // bsnRadiusAccClientServerPortNumber
         "1.3.6.1.4.1.14179.2.5.2.1.5", // bsnRadiusAccServerStatus
-        "1.3.6.1.4.1.14179.2.5.11.1.3", // bsnLocalManagementUserAccessMode (Index: Name)
+        "1.3.6.1.4.1.14179.2.5.11.1.3", // bsnLocalManagementUserAccessMode (index: name)
         "1.3.6.1.4.1.9.9.512.1.1.1.1.3", // cLWlanProfileName
         "1.3.6.1.4.1.9.9.513.1.2.1.1.23", // cLAp11ChannelBandwidth
         "1.3.6.1.4.1.9.9.521.1.1.1.1.1", // cLWSecDot11EssCckmWpaSupport
@@ -459,32 +459,32 @@ public sealed class SafeSnmp
     ];
 
     /// <summary>
-    /// Erlaubte OID-Bäume (Standard-MIBs für Netzwerkgeräte und USV). Bewusst nicht: 1.3.6.1.6.3 (SNMP-Rahmen:
-    /// Communities, USM-Benutzer, VACM), HOST-RESOURCES (Prozesslisten), herstellereigene Bäume außer CDP und den
-    /// USV-Messwerten von APC und Eaton.
+    /// Allowed OID trees (standard MIBs for network devices and UPS). Deliberately not: 1.3.6.1.6.3 (SNMP framework:
+    /// communities, USM users, VACM), HOST-RESOURCES (process lists), vendor-specific trees except CDP and the UPS measurements
+    /// of APC and Eaton.
     /// </summary>
     public static IReadOnlyList<string> AllowedRoots { get; } =
     [
         "1.3.6.1.2.1.1", // SNMPv2-MIB system
         "1.3.6.1.2.1.2", // IF-MIB interfaces
-        "1.3.6.1.2.1.4", // IP-MIB, IP-FORWARD-MIB (Adressen, ARP, Routen)
-        "1.3.6.1.2.1.17", // BRIDGE-MIB, Q-BRIDGE-MIB (VLANs, MAC-Tabelle)
+        "1.3.6.1.2.1.4", // IP-MIB, IP-FORWARD-MIB (addresses, ARP, routes)
+        "1.3.6.1.2.1.17", // BRIDGE-MIB, Q-BRIDGE-MIB (VLANs, MAC table)
         "1.3.6.1.2.1.31", // IF-MIB ifXTable
-        // Nur entityPhysical: In entLogicalTable (47.1.2) stehen bei Cisco Communities je VLAN-Kontext.
+        // Only entityPhysical: on Cisco, entLogicalTable (47.1.2) holds communities per VLAN context.
         "1.3.6.1.2.1.47.1.1", // ENTITY-MIB entityPhysical
         "1.3.6.1.2.1.105", // POWER-ETHERNET-MIB
         "1.0.8802.1.1.2", // LLDP-MIB
         "1.2.840.10006.300.43", // IEEE8023-LAG-MIB
-        "1.3.6.1.4.1.9.9.23", // CISCO-CDP-MIB (Nachbarn; viele Hersteller sprechen CDP)
-        // HOST-RESOURCES nur die Datenträgertabelle (Speichersysteme), Spalte für Spalte; Prozesse und Software bleiben gesperrt.
+        "1.3.6.1.4.1.9.9.23", // CISCO-CDP-MIB (neighbors; many vendors speak CDP)
+        // HOST-RESOURCES only the storage table (storage systems), column by column; processes and software stay denied.
         "1.3.6.1.2.1.25.2.3.1.2", // hrStorageType
         "1.3.6.1.2.1.25.2.3.1.3", // hrStorageDescr
         "1.3.6.1.2.1.25.2.3.1.4", // hrStorageAllocationUnits
         "1.3.6.1.2.1.25.2.3.1.5", // hrStorageSize
         "1.3.6.1.2.1.25.2.3.1.6", // hrStorageUsed
 
-        // USV. Nur Mess- und Kennwerte; Steuerung, Konfiguration und Test-Start bleiben außen vor (lesen könnte sie
-        // nichts auslösen, aber dort stehen z. B. bei APC das Frontpanel-Kennwort und Trap-Communities).
+        // UPS. Only measurements and identification values; control, configuration and test start stay out (reading them could
+        // not trigger anything, but e.g. on APC they hold the front panel password and trap communities).
         "1.3.6.1.2.1.33.1.1", // UPS-MIB upsIdent
         "1.3.6.1.2.1.33.1.2", // UPS-MIB upsBattery
         "1.3.6.1.2.1.33.1.3", // UPS-MIB upsInput
@@ -492,7 +492,7 @@ public sealed class SafeSnmp
         "1.3.6.1.2.1.33.1.6", // UPS-MIB upsAlarm
         "1.3.6.1.2.1.33.1.7.3", // upsTestResultsSummary
         "1.3.6.1.2.1.33.1.7.4", // upsTestResultsDetail
-        "1.3.6.1.2.1.33.1.9.5", // upsConfigOutputVA (Nennleistung)
+        "1.3.6.1.2.1.33.1.9.5", // upsConfigOutputVA (rated power)
         "1.3.6.1.2.1.33.1.9.6", // upsConfigOutputPower
         "1.3.6.1.4.1.318.1.1.1.1", // APC PowerNet upsIdent
         "1.3.6.1.4.1.318.1.1.1.2", // APC upsBattery
@@ -504,10 +504,10 @@ public sealed class SafeSnmp
         "1.3.6.1.4.1.534.1.2", // XUPS xupsBattery
         "1.3.6.1.4.1.534.1.3", // XUPS xupsInput
         "1.3.6.1.4.1.534.1.4", // XUPS xupsOutput
-        "1.3.6.1.4.1.534.1.6.1", // xupsEnvAmbientTemp (der Rest von xupsEnvironment sind Kontakt-Beschreibungen)
-        "1.3.6.1.4.1.534.1.7.1", // xupsAlarms (Anzahl; die Alarmtabelle wird nicht gelesen)
+        "1.3.6.1.4.1.534.1.6.1", // xupsEnvAmbientTemp (the rest of xupsEnvironment are contact descriptions)
+        "1.3.6.1.4.1.534.1.7.1", // xupsAlarms (count; the alarm table is not read)
         "1.3.6.1.4.1.534.1.8.2", // xupsTestBatteryStatus
-        "1.3.6.1.4.1.534.1.10.3", // xupsConfigOutputWatts (Nennleistung)
+        "1.3.6.1.4.1.534.1.10.3", // xupsConfigOutputWatts (rated power)
 
         .. ProfileRoots,
         .. WlanRoots,
@@ -527,238 +527,238 @@ public sealed class SafeSnmp
         _credential = credential;
     }
 
-    /// <param name="recorder">Mitschnitt: nimmt jeden Wert auf, den diese Verbindung zurückgibt (siehe <see cref="Record"/>).
-    /// Nur hier festzulegen; die Klasse hat bewusst keine Methode mit „Set“ im Namen (Architekturtest).</param>
+    /// <param name="recorder">Capture: records every value this connection returns (see <see cref="Record"/>).
+    /// Can only be set here; the class deliberately has no method with "Set" in its name (architecture test).</param>
     public static async Task<SafeSnmp> CreateAsync(TransportSettings ctx, string host, CredentialProfile credential, CancellationToken ct, int port = 161,
         Action<SnmpValue>? recorder = null)
     {
         if (credential.Kind is not (CredentialKind.SnmpCommunity or CredentialKind.SnmpV3))
-            throw new ArgumentException($"Profil {credential.Name} ist kein SNMP-Profil");
+            throw new ArgumentException(Tr($"Profile {credential.Name} is not an SNMP profile"));
         AuthErrors.EnsureUsable(credential);
         var ip = await ScopedResolver.ResolveAllowedAsync(host, ctx.Scope, ct).ConfigureAwait(false);
-        // Nachweis im Audit: tatsächliche Adresse, nicht nur der Name.
-        ctx.Audit.Record(host, "SNMP", $"Ziel {ip}:{port}", "ok");
+        // Evidence in the audit: the actual address, not just the name.
+        ctx.Audit.Record(host, "SNMP", Tr($"Target {ip}:{port}"), "ok");
         return new SafeSnmp(ctx, host, new IPEndPoint(ip, port), credential, recorder);
     }
 
     /// <summary>
-    /// Gesperrte Bäume, unabhängig von der Freigabe: Objekte, die schon beim Lesen etwas auslösen (Skripte, Befehle)
-    /// oder Geheimnisse enthalten. Sie gehen vor jeder Freigabe; die Geräteprofile nennen sie zusätzlich je Hersteller
-    /// (ein Test prüft, dass jede dort genannte Sperre hier steht). Ein Walk, der vor einem dieser Bäume endet, kann
-    /// sie trotzdem als Überhang streifen; deshalb lesen Profile Herstellertabellen möglichst per GET (siehe Collectors).
+    /// Denied trees, independent of the allow list: objects that already trigger something when read (scripts, commands) or
+    /// contain secrets. They take precedence over every allowance; the device profiles additionally name them per vendor (a
+    /// test checks that every block named there is listed here). A walk that ends before one of these trees can still touch it
+    /// as an overshoot; therefore profiles read vendor tables by GET where possible (see Collectors).
     /// </summary>
     public static IReadOnlyList<string> DeniedRoots { get; } =
     [
-        "1.3.6.1.4.1.8072.1.3", // NET-SNMP-EXTEND-MIB nsExtend: führt Befehle beim Lesen aus
-        "1.3.6.1.4.1.2021.2", // UCD-SNMP-MIB prTable (Prozessprüfung mit Befehl)
-        "1.3.6.1.4.1.2021.8", // UCD-SNMP-MIB extTable: führt Befehle beim Lesen aus
-        "1.3.6.1.2.1.25.1.4", // HOST-RESOURCES hrSystemInitialLoadParameters (Kernel-Befehlszeile)
-        "1.3.6.1.2.1.25.4", // HOST-RESOURCES hrSWRun (Prozesse mit Parametern)
+        "1.3.6.1.4.1.8072.1.3", // NET-SNMP-EXTEND-MIB nsExtend: executes commands when read
+        "1.3.6.1.4.1.2021.2", // UCD-SNMP-MIB prTable (process check with command)
+        "1.3.6.1.4.1.2021.8", // UCD-SNMP-MIB extTable: executes commands when read
+        "1.3.6.1.2.1.25.1.4", // HOST-RESOURCES hrSystemInitialLoadParameters (kernel command line)
+        "1.3.6.1.2.1.25.4", // HOST-RESOURCES hrSWRun (processes with parameters)
         "1.3.6.1.2.1.25.5", // hrSWRunPerf
         "1.3.6.1.2.1.25.6", // hrSWInstalled
-        "1.3.6.1.6.3", // SNMP-Rahmen: Communities, USM-Benutzer, VACM
+        "1.3.6.1.6.3", // SNMP framework: communities, USM users, VACM
 
-        // Aus den Geräteprofilen (je Hersteller recherchiert; Wirkung beim Lesen, Geheimnisse, Steuerung):
-        "1.3.6.1.4.1.9.9.10", // cisco ciscoFlashMIB: Steuerung
+        // From the device profiles (researched per vendor; effect on reading, secrets, control):
+        "1.3.6.1.4.1.9.9.10", // cisco ciscoFlashMIB: control
         "1.3.6.1.4.1.9.9.41", // cisco ciscoSyslogMIB: Log
-        "1.3.6.1.4.1.9.9.43", // cisco ciscoConfigManMIB: Konfiguration
-        "1.3.6.1.4.1.9.9.96", // cisco ciscoConfigCopyMIB: Kennwort
+        "1.3.6.1.4.1.9.9.43", // cisco ciscoConfigManMIB: configuration
+        "1.3.6.1.4.1.9.9.96", // cisco ciscoConfigCopyMIB: password
         "1.3.6.1.4.1.9.9.171", // cisco ciscoIpSecFlowMonitorMIB: VPN
-        "1.3.6.1.4.1.9.10.56", // cisco ciscoAAAServerMIB: Kennwort
-        "1.3.6.1.4.1.11.2.14.4", // hpe-procurve icfSecurity: Kennwort
-        "1.3.6.1.4.1.11.2.14.11.5.1.7", // hpe-procurve hpConfig: Steuerung
-        "1.3.6.1.4.1.11.2.14.11.5.1.19", // hpe-procurve hpicfUsrAuthMIB: Kennwort
+        "1.3.6.1.4.1.9.10.56", // cisco ciscoAAAServerMIB: password
+        "1.3.6.1.4.1.11.2.14.4", // hpe-procurve icfSecurity: password
+        "1.3.6.1.4.1.11.2.14.11.5.1.7", // hpe-procurve hpConfig: control
+        "1.3.6.1.4.1.11.2.14.11.5.1.19", // hpe-procurve hpicfUsrAuthMIB: password
         "1.3.6.1.4.1.11.2.14.11.5.1.38", // hpe-procurve hpicfSnmpMIB: Community
-        "1.3.6.1.4.1.674.10895.5000.2.6132.1.1.1.2", // dell-powerconnect agentConfigGroup (Dell-FASTPATH, nicht belegt): Kennwort
+        "1.3.6.1.4.1.674.10895.5000.2.6132.1.1.1.2", // dell-powerconnect agentConfigGroup (Dell FASTPATH, not confirmed): password
         "1.3.6.1.4.1.890.1.6.22.2", // zyxel zldIpSecVPN: VPN
-        "1.3.6.1.4.1.890.1.15.3.2.1", // zyxel sysMgmtReboot: Steuerung
-        "1.3.6.1.4.1.890.1.15.3.2.2", // zyxel sysMgmtConfigSave: Steuerung
-        "1.3.6.1.4.1.890.1.15.3.2.3", // zyxel sysMgmtRestoreDefaultConfig: Steuerung
-        "1.3.6.1.4.1.890.1.15.3.2.16", // zyxel sysMgmtUsers: Benutzer
-        "1.3.6.1.4.1.890.1.15.3.26.4", // zyxel zyxelHwMonitorSetup: Steuerung
-        // Cisco AireOS (AIRESPACE- und CISCO-LWAPP-MIBs, nach den MIB-Dateien): Schlüssel, Kennwörter, Clients, Rogues, Sitzungen.
-        "1.3.6.1.4.1.9.9.512.1.10.2", // cLAPGroupNtpAuthKeyConfigTable: Schlüssel
-        "1.3.6.1.4.1.9.9.513.1.1.1.1.37", // cLApNsiKey: Schlüssel
-        "1.3.6.1.4.1.9.9.513.1.1.1.1.87", // cLApCtsSxpDefaultPassword: Kennwort
-        "1.3.6.1.4.1.9.9.513.1.4", // CISCO-LWAPP-AP-MIB Zugangsdaten der APs: Kennwort
-        "1.3.6.1.4.1.9.9.513.1.7", // 802.1X-Supplicant der APs: Kennwort
-        "1.3.6.1.4.1.9.9.513.1.8", // cLApSeClientTable: Clients mit Benutzer und Adresse
-        "1.3.6.1.4.1.9.9.513.1.11", // ciscoLwappPacketDumpInfo: FTP-Benutzer und -Kennwort
-        "1.3.6.1.4.1.9.9.513.1.16.1.1.3", // cLApProfileCredentialGlobalUserName: Benutzer
-        "1.3.6.1.4.1.9.9.513.1.16.1.1.4", // cLApProfileCredentialGlobalPassword: Kennwort
-        "1.3.6.1.4.1.9.9.513.1.16.1.1.5", // cLApProfileCredentialGlobalSecret: Kennwort
-        "1.3.6.1.4.1.9.9.513.1.16.1.1.39", // cLApProfile802dot1xSupplicantUsername: Benutzer
-        "1.3.6.1.4.1.9.9.513.1.16.1.1.40", // cLApProfile802dot1xSupplicantPassword: Kennwort
-        "1.3.6.1.4.1.9.9.513.1.17", // Paketmitschnitt-Profile der APs: FTP-Benutzer und -Kennwort
+        "1.3.6.1.4.1.890.1.15.3.2.1", // zyxel sysMgmtReboot: control
+        "1.3.6.1.4.1.890.1.15.3.2.2", // zyxel sysMgmtConfigSave: control
+        "1.3.6.1.4.1.890.1.15.3.2.3", // zyxel sysMgmtRestoreDefaultConfig: control
+        "1.3.6.1.4.1.890.1.15.3.2.16", // zyxel sysMgmtUsers: users
+        "1.3.6.1.4.1.890.1.15.3.26.4", // zyxel zyxelHwMonitorSetup: control
+        // Cisco AireOS (AIRESPACE and CISCO-LWAPP MIBs, according to the MIB files): keys, passwords, clients, rogues,
+        // sessions.
+        "1.3.6.1.4.1.9.9.512.1.10.2", // cLAPGroupNtpAuthKeyConfigTable: keys
+        "1.3.6.1.4.1.9.9.513.1.1.1.1.37", // cLApNsiKey: key
+        "1.3.6.1.4.1.9.9.513.1.1.1.1.87", // cLApCtsSxpDefaultPassword: password
+        "1.3.6.1.4.1.9.9.513.1.4", // CISCO-LWAPP-AP-MIB credentials of the APs: password
+        "1.3.6.1.4.1.9.9.513.1.7", // 802.1X supplicant of the APs: password
+        "1.3.6.1.4.1.9.9.513.1.8", // cLApSeClientTable: clients with user and address
+        "1.3.6.1.4.1.9.9.513.1.11", // ciscoLwappPacketDumpInfo: FTP user and password
+        "1.3.6.1.4.1.9.9.513.1.16.1.1.3", // cLApProfileCredentialGlobalUserName: users
+        "1.3.6.1.4.1.9.9.513.1.16.1.1.4", // cLApProfileCredentialGlobalPassword: password
+        "1.3.6.1.4.1.9.9.513.1.16.1.1.5", // cLApProfileCredentialGlobalSecret: password
+        "1.3.6.1.4.1.9.9.513.1.16.1.1.39", // cLApProfile802dot1xSupplicantUsername: users
+        "1.3.6.1.4.1.9.9.513.1.16.1.1.40", // cLApProfile802dot1xSupplicantPassword: password
+        "1.3.6.1.4.1.9.9.513.1.17", // Packet capture profiles of the APs: FTP user and password
         "1.3.6.1.4.1.9.9.521.1.1.1.1.8", // cLWSecDot11EssPsk: PSK
-        "1.3.6.1.4.1.9.9.521.1.1.2.1.5", // cLWSecDot11EssCkipKey: Schlüssel
-        "1.3.6.1.4.1.9.9.521.1.1.5", // cLWSecMPskKeysTable: Schlüssel
-        "1.3.6.1.4.1.9.9.618.1.1", // CISCO-LWAPP-SYS-MIB Übertragungen: Schlüssel, Kennwörter
-        "1.3.6.1.4.1.14179.1.1.2.4", // agentTrapLogTable: Ereignistexte (Benutzer, Adressen)
-        "1.3.6.1.4.1.14179.1.2.1.1", // agentLoginSessionTable: Sitzungen mit Benutzer und Adresse
-        "1.3.6.1.4.1.14179.1.2.3.18", // agentNetworkSecureWebPassword: Kennwort
-        "1.3.6.1.4.1.14179.1.2.5.5", // agentSnmpCommunityConfigTable: Communities
-        "1.3.6.1.4.1.14179.1.2.5.6", // agentSnmpTrapReceiverConfigTable: Trap-Empfänger mit Community
-        "1.3.6.1.4.1.14179.1.2.6.2", // agentSnmpV3UserConfigTable: Kennwörter
-        "1.3.6.1.4.1.14179.1.2.9", // agentTransfer: Ziele, Schlüssel der Konfigurationsdatei, Steuerung
-        "1.3.6.1.4.1.14179.2.1.1.1.10", // bsnDot11EssStaticWEPDefaultKey: WEP-Schlüssel
-        "1.3.6.1.4.1.14179.2.1.1.1.22", // bsnDot11EssVpnSharedKey: Schlüssel
+        "1.3.6.1.4.1.9.9.521.1.1.2.1.5", // cLWSecDot11EssCkipKey: key
+        "1.3.6.1.4.1.9.9.521.1.1.5", // cLWSecMPskKeysTable: keys
+        "1.3.6.1.4.1.9.9.618.1.1", // CISCO-LWAPP-SYS-MIB transfers: keys, passwords
+        "1.3.6.1.4.1.14179.1.1.2.4", // agentTrapLogTable: event texts (users, addresses)
+        "1.3.6.1.4.1.14179.1.2.1.1", // agentLoginSessionTable: sessions with user and address
+        "1.3.6.1.4.1.14179.1.2.3.18", // agentNetworkSecureWebPassword: password
+        "1.3.6.1.4.1.14179.1.2.5.5", // agentSnmpCommunityConfigTable: communities
+        "1.3.6.1.4.1.14179.1.2.5.6", // agentSnmpTrapReceiverConfigTable: trap receivers with community
+        "1.3.6.1.4.1.14179.1.2.6.2", // agentSnmpV3UserConfigTable: passwords
+        "1.3.6.1.4.1.14179.1.2.9", // agentTransfer: destinations, key of the configuration file, control
+        "1.3.6.1.4.1.14179.2.1.1.1.10", // bsnDot11EssStaticWEPDefaultKey: WEP key
+        "1.3.6.1.4.1.14179.2.1.1.1.22", // bsnDot11EssVpnSharedKey: key
         "1.3.6.1.4.1.14179.2.1.1.1.46", // bsnDot11EssWPAAuthPresharedKey: PSK
         "1.3.6.1.4.1.14179.2.1.1.1.50", // bsnDot11EssWPAAuthPresharedKeyHex: PSK
         "1.3.6.1.4.1.14179.2.1.1.1.57", // bsnDot11EssRSNAuthPresharedKey: PSK
         "1.3.6.1.4.1.14179.2.1.1.1.58", // bsnDot11EssRSNAuthPresharedKeyHex: PSK
-        "1.3.6.1.4.1.14179.2.1.4", // bsnMobileStationTable: Clients
-        "1.3.6.1.4.1.14179.2.1.5", // bsnMobileStationPerRadioPerVapTable: Clients
-        "1.3.6.1.4.1.14179.2.1.6", // bsnMobileStationStatsTable: Clients
-        "1.3.6.1.4.1.14179.2.1.7", // bsnRogueAPTable: fremde Geräte
-        "1.3.6.1.4.1.14179.2.1.8", // bsnRogueAPAirespaceAPTable: fremde Geräte
-        "1.3.6.1.4.1.14179.2.1.10", // bsnMobileStationByIpTable: Clients
-        "1.3.6.1.4.1.14179.2.1.11", // bsnMobileStationRssiDataTable: Clients
-        "1.3.6.1.4.1.14179.2.1.12", // bsnWatchListClientTable: Clients
-        "1.3.6.1.4.1.14179.2.1.13", // bsnMobileStationByUsernameTable: Clients
-        "1.3.6.1.4.1.14179.2.1.14", // bsnRogueClientTable: fremde Clients
-        "1.3.6.1.4.1.14179.2.1.15", // bsnRogueClientAirespaceAPTable: fremde Clients
-        "1.3.6.1.4.1.14179.2.1.16", // bsnRogueClientPerRogueAPTable: fremde Clients
-        "1.3.6.1.4.1.14179.2.1.21", // bsnMobileStationExtStatsTable: Clients
-        "1.3.6.1.4.1.14179.2.3.1.47.2", // bsnBridgingSharedSecretKey: Schlüssel
-        "1.3.6.1.4.1.14179.2.5.1.1.4", // bsnRadiusAuthServerKey: RADIUS-Secret
-        "1.3.6.1.4.1.14179.2.5.1.1.18", // bsnRadiusAuthServerKeyWrapKEKkey: Schlüssel
-        "1.3.6.1.4.1.14179.2.5.1.1.19", // bsnRadiusAuthServerKeyWrapMACKkey: Schlüssel
-        "1.3.6.1.4.1.14179.2.5.2.1.4", // bsnRadiusAccServerKey: RADIUS-Secret
-        "1.3.6.1.4.1.14179.2.5.5", // bsnUsersTable: Kennwörter
-        "1.3.6.1.4.1.14179.2.5.6", // bsnBlackListClientTable: Clients
-        "1.3.6.1.4.1.14179.2.5.9", // bsnMacFilterTable: Clients mit Beschreibung
-        "1.3.6.1.4.1.14179.2.5.10", // bsnLocalNetUserTable: Kennwörter
-        "1.3.6.1.4.1.14179.2.5.11.1.2", // bsnLocalManagementUserPassword: Kennwort
-        "1.3.6.1.4.1.14179.2.5.19", // bsnExternalPolicyServerTable: Schlüssel
-        "1.3.6.1.4.1.14179.2.5.22", // bsnAPAuthorizationTable: Schlüssel
-        "1.3.6.1.4.1.14179.2.9", // bsnIpsec: Zertifikate, Kennwort
-        "1.3.6.1.4.1.1916.1.1.1.6", // extreme extremeConfigToUseOnReboot: Steuerung
-        "1.3.6.1.4.1.1916.1.1.1.42", // extreme extremeRebootTable: Steuerung
-        "1.3.6.1.4.1.1916.1.1.1.43", // extreme extremeDownloadImageTable: Steuerung
-        "1.3.6.1.4.1.1916.1.1.1.44", // extreme extremeInstallImageTable: Steuerung
-        "1.3.6.1.4.1.1916.1.1.1.53", // extreme extremeAutoSave: Konfiguration
-        "1.3.6.1.4.1.1916.1.10", // extreme extremeFileTransfer: Steuerung
-        "1.3.6.1.4.1.1916.1.23", // extreme extremeSnmpv3: Schlüssel
-        "1.3.6.1.4.1.1916.1.33.2.1.11", // extreme extremeStackMemberCurConfig: Konfiguration
-        "1.3.6.1.4.1.2011.5.2", // huawei hwAaa: Kennwort
-        "1.3.6.1.4.1.2011.5.25.31.1.1.3.1.19", // huawei hwEntityOpticalUserEeprom: Steuerung
-        "1.3.6.1.4.1.2011.5.25.31.1.1.5", // huawei hwMonitorOutputTable: Schlüssel
-        "1.3.6.1.4.1.2011.5.25.31.1.1.7", // huawei hwVirtualCableTestTable: Steuerung
-        "1.3.6.1.4.1.2011.5.25.31.1.1.29", // huawei hwUploadDiagnosticsTable: Steuerung
-        "1.3.6.1.4.1.2011.5.25.31.1.1.30", // huawei hwDownloadDiagnosticsTable: Steuerung
+        "1.3.6.1.4.1.14179.2.1.4", // bsnMobileStationTable: clients
+        "1.3.6.1.4.1.14179.2.1.5", // bsnMobileStationPerRadioPerVapTable: clients
+        "1.3.6.1.4.1.14179.2.1.6", // bsnMobileStationStatsTable: clients
+        "1.3.6.1.4.1.14179.2.1.7", // bsnRogueAPTable: foreign devices
+        "1.3.6.1.4.1.14179.2.1.8", // bsnRogueAPAirespaceAPTable: foreign devices
+        "1.3.6.1.4.1.14179.2.1.10", // bsnMobileStationByIpTable: clients
+        "1.3.6.1.4.1.14179.2.1.11", // bsnMobileStationRssiDataTable: clients
+        "1.3.6.1.4.1.14179.2.1.12", // bsnWatchListClientTable: clients
+        "1.3.6.1.4.1.14179.2.1.13", // bsnMobileStationByUsernameTable: clients
+        "1.3.6.1.4.1.14179.2.1.14", // bsnRogueClientTable: foreign clients
+        "1.3.6.1.4.1.14179.2.1.15", // bsnRogueClientAirespaceAPTable: foreign clients
+        "1.3.6.1.4.1.14179.2.1.16", // bsnRogueClientPerRogueAPTable: foreign clients
+        "1.3.6.1.4.1.14179.2.1.21", // bsnMobileStationExtStatsTable: clients
+        "1.3.6.1.4.1.14179.2.3.1.47.2", // bsnBridgingSharedSecretKey: key
+        "1.3.6.1.4.1.14179.2.5.1.1.4", // bsnRadiusAuthServerKey: RADIUS secret
+        "1.3.6.1.4.1.14179.2.5.1.1.18", // bsnRadiusAuthServerKeyWrapKEKkey: key
+        "1.3.6.1.4.1.14179.2.5.1.1.19", // bsnRadiusAuthServerKeyWrapMACKkey: key
+        "1.3.6.1.4.1.14179.2.5.2.1.4", // bsnRadiusAccServerKey: RADIUS secret
+        "1.3.6.1.4.1.14179.2.5.5", // bsnUsersTable: passwords
+        "1.3.6.1.4.1.14179.2.5.6", // bsnBlackListClientTable: clients
+        "1.3.6.1.4.1.14179.2.5.9", // bsnMacFilterTable: clients with description
+        "1.3.6.1.4.1.14179.2.5.10", // bsnLocalNetUserTable: passwords
+        "1.3.6.1.4.1.14179.2.5.11.1.2", // bsnLocalManagementUserPassword: password
+        "1.3.6.1.4.1.14179.2.5.19", // bsnExternalPolicyServerTable: keys
+        "1.3.6.1.4.1.14179.2.5.22", // bsnAPAuthorizationTable: keys
+        "1.3.6.1.4.1.14179.2.9", // bsnIpsec: certificates, password
+        "1.3.6.1.4.1.1916.1.1.1.6", // extreme extremeConfigToUseOnReboot: control
+        "1.3.6.1.4.1.1916.1.1.1.42", // extreme extremeRebootTable: control
+        "1.3.6.1.4.1.1916.1.1.1.43", // extreme extremeDownloadImageTable: control
+        "1.3.6.1.4.1.1916.1.1.1.44", // extreme extremeInstallImageTable: control
+        "1.3.6.1.4.1.1916.1.1.1.53", // extreme extremeAutoSave: configuration
+        "1.3.6.1.4.1.1916.1.10", // extreme extremeFileTransfer: control
+        "1.3.6.1.4.1.1916.1.23", // extreme extremeSnmpv3: key
+        "1.3.6.1.4.1.1916.1.33.2.1.11", // extreme extremeStackMemberCurConfig: configuration
+        "1.3.6.1.4.1.2011.5.2", // huawei hwAaa: password
+        "1.3.6.1.4.1.2011.5.25.31.1.1.3.1.19", // huawei hwEntityOpticalUserEeprom: control
+        "1.3.6.1.4.1.2011.5.25.31.1.1.5", // huawei hwMonitorOutputTable: keys
+        "1.3.6.1.4.1.2011.5.25.31.1.1.7", // huawei hwVirtualCableTestTable: control
+        "1.3.6.1.4.1.2011.5.25.31.1.1.29", // huawei hwUploadDiagnosticsTable: control
+        "1.3.6.1.4.1.2011.5.25.31.1.1.30", // huawei hwDownloadDiagnosticsTable: control
         "1.3.6.1.4.1.2011.5.25.164", // huawei hwSnmpExtMIB: Community
-        "1.3.6.1.4.1.2011.5.25.183.1.30", // huawei hwStackUpgradeTable: Kennwort
+        "1.3.6.1.4.1.2011.5.25.183.1.30", // huawei hwStackUpgradeTable: password
         "1.3.6.1.4.1.2011.6.3", // huawei hwDev: Community
-        "1.3.6.1.4.1.2011.6.9", // huawei hwFlash: Steuerung
-        "1.3.6.1.4.1.2011.6.10", // huawei hwConfig: Konfiguration
+        "1.3.6.1.4.1.2011.6.9", // huawei hwFlash: control
+        "1.3.6.1.4.1.2011.6.10", // huawei hwConfig: configuration
         "1.3.6.1.4.1.2011.6.35", // huawei hwSyslog (HUAWEI-SYSLOG-MIB): Log
-        "1.3.6.1.4.1.2356.11.1.46", // lancom lcsStatusIeee8021x: Clients
-        "1.3.6.1.4.1.2356.11.1.56", // lancom lcsStatusAccounting: Benutzer
-        "1.3.6.1.4.1.2356.11.1.301", // lancom lcsStatusLastAdminLoginsTable: Benutzer
-        "1.3.6.1.4.1.2356.11.2", // lancom lcsSetup: Kennwort
-        "1.3.6.1.4.1.2356.11.4", // lancom lcsOther: Steuerung
-        "1.3.6.1.4.1.2356.14.1.3", // lancom-sx lcsSystemAccount: Kennwort
+        "1.3.6.1.4.1.2356.11.1.46", // lancom lcsStatusIeee8021x: clients
+        "1.3.6.1.4.1.2356.11.1.56", // lancom lcsStatusAccounting: users
+        "1.3.6.1.4.1.2356.11.1.301", // lancom lcsStatusLastAdminLoginsTable: users
+        "1.3.6.1.4.1.2356.11.2", // lancom lcsSetup: password
+        "1.3.6.1.4.1.2356.11.4", // lancom lcsOther: control
+        "1.3.6.1.4.1.2356.14.1.3", // lancom-sx lcsSystemAccount: password
         "1.3.6.1.4.1.2356.14.1.5", // lancom-sx lcsSyslog: Log
         "1.3.6.1.4.1.2356.14.1.6", // lancom-sx lcsSnmp: Community
-        "1.3.6.1.4.1.2356.14.2", // lancom-sx lcsConfiguration: Kennwort
-        "1.3.6.1.4.1.2356.14.3", // lancom-sx lcsSecurity: Benutzer
-        "1.3.6.1.4.1.2356.14.4", // lancom-sx lcsMaintenance: Steuerung
-        "1.3.6.1.4.1.2356.100.2", // lancom-sx lcsConfiguration: Konfiguration
-        "1.3.6.1.4.1.2604.5.1.1.4", // sophos-xg sfosDeviceAppKey: Schlüssel
-        "1.3.6.1.4.1.2604.5.1.2.6", // sophos-xg sfosLiveUsersCount: Benutzer
-        "1.3.6.1.4.1.2604.5.1.4.2", // sophos-xg sfosDeviceCurrentAppKey: Schlüssel
-        "1.3.6.1.4.1.2604.5.1.4.3", // sophos-xg sfosDevicePeerAppKey: Schlüssel
-        "1.3.6.1.4.1.2604.5.1.4.8", // sophos-xg sfosDeviceHAPort: Konfiguration
-        "1.3.6.1.4.1.2604.5.1.4.9", // sophos-xg sfosDeviceHACurrentIP: Konfiguration
-        "1.3.6.1.4.1.2604.5.1.4.10", // sophos-xg sfosDeviceHAPeerIP: Konfiguration
-        "1.3.6.1.4.1.2604.5.1.4.11", // sophos-xg sfosDeviceHAMonitoringPort: Konfiguration
+        "1.3.6.1.4.1.2356.14.2", // lancom-sx lcsConfiguration: password
+        "1.3.6.1.4.1.2356.14.3", // lancom-sx lcsSecurity: users
+        "1.3.6.1.4.1.2356.14.4", // lancom-sx lcsMaintenance: control
+        "1.3.6.1.4.1.2356.100.2", // lancom-sx lcsConfiguration: configuration
+        "1.3.6.1.4.1.2604.5.1.1.4", // sophos-xg sfosDeviceAppKey: key
+        "1.3.6.1.4.1.2604.5.1.2.6", // sophos-xg sfosLiveUsersCount: users
+        "1.3.6.1.4.1.2604.5.1.4.2", // sophos-xg sfosDeviceCurrentAppKey: key
+        "1.3.6.1.4.1.2604.5.1.4.3", // sophos-xg sfosDevicePeerAppKey: key
+        "1.3.6.1.4.1.2604.5.1.4.8", // sophos-xg sfosDeviceHAPort: configuration
+        "1.3.6.1.4.1.2604.5.1.4.9", // sophos-xg sfosDeviceHACurrentIP: configuration
+        "1.3.6.1.4.1.2604.5.1.4.10", // sophos-xg sfosDeviceHAPeerIP: configuration
+        "1.3.6.1.4.1.2604.5.1.4.11", // sophos-xg sfosDeviceHAMonitoringPort: configuration
         "1.3.6.1.4.1.2604.5.1.6", // sophos-xg sfosXGTunnelInfo: VPN
-        "1.3.6.1.4.1.2604.5.1.7", // sophos-xg sfosXGWiFiInfo: Clients
+        "1.3.6.1.4.1.2604.5.1.7", // sophos-xg sfosXGWiFiInfo: clients
         "1.3.6.1.4.1.2604.5.1.8", // sophos-xg sfosXGTrap: Log
-        "1.3.6.1.4.1.2636.3.18", // juniper jnxCfgMgmt: Konfiguration
+        "1.3.6.1.4.1.2636.3.18", // juniper jnxCfgMgmt: configuration
         "1.3.6.1.4.1.2636.3.35", // juniper jnxSyslog: Log
-        "1.3.6.1.4.1.2636.3.51.1", // juniper jnxUserAAAMib: Benutzer
-        "1.3.6.1.4.1.2636.3.63.1", // juniper jnxLicenseMIB: Schlüssel
+        "1.3.6.1.4.1.2636.3.51.1", // juniper jnxUserAAAMib: users
+        "1.3.6.1.4.1.2636.3.63.1", // juniper jnxLicenseMIB: key
         "1.3.6.1.4.1.4413.1.1.1.1.2", // ubiquiti-edgeswitch agentTrapLogGroup: Log
-        "1.3.6.1.4.1.4413.1.1.1.2", // ubiquiti-edgeswitch agentConfigGroup: Kennwort
-        "1.3.6.1.4.1.4413.1.1.1.3", // ubiquiti-edgeswitch agentSystemGroup: Steuerung
-        "1.3.6.1.4.1.4413.1.1.43.4", // ubiquiti-edgeswitch boxsLocatorLedConfigGroup: Steuerung
+        "1.3.6.1.4.1.4413.1.1.1.2", // ubiquiti-edgeswitch agentConfigGroup: password
+        "1.3.6.1.4.1.4413.1.1.1.3", // ubiquiti-edgeswitch agentSystemGroup: control
+        "1.3.6.1.4.1.4413.1.1.43.4", // ubiquiti-edgeswitch boxsLocatorLedConfigGroup: control
         "1.3.6.1.4.1.4526.10.1.1.2", // netgear agentTrapLogGroup: Log
-        "1.3.6.1.4.1.4526.10.1.2", // netgear agentConfigGroup: Kennwort
-        "1.3.6.1.4.1.4526.10.1.3", // netgear agentSystemGroup: Steuerung
-        "1.3.6.1.4.1.6027.3.5", // dell-os9 f10CopyConfigMib: Konfiguration
+        "1.3.6.1.4.1.4526.10.1.2", // netgear agentConfigGroup: password
+        "1.3.6.1.4.1.4526.10.1.3", // netgear agentSystemGroup: control
+        "1.3.6.1.4.1.6027.3.5", // dell-os9 f10CopyConfigMib: configuration
         "1.3.6.1.4.1.6027.3.30", // dell-os9 dellNetSyslogMib: Log
-        "1.3.6.1.4.1.6574.4", // synology SYNOLOGY-UPS-MIB (Teilbaum): USV am NAS; die USV selbst steht im eigenen Kapitel
-        "1.3.6.1.4.1.6574.6", // synology SYNOLOGY-SERVICES-MIB (Teilbaum): Dienste mit angemeldeten Benutzern
-        "1.3.6.1.4.1.6574.201", // synology Teilbaum 201 (Recherche): nicht nötig, Inhalt nicht dokumentiert
-        "1.3.6.1.4.1.12356.100.1.2.100", // fortinet fnAdmin: Benutzer
-        "1.3.6.1.4.1.12356.101.3.2.2", // fortinet fgVdTpTable: Konfiguration
-        "1.3.6.1.4.1.12356.101.5", // fortinet fgFirewall: Konfiguration
-        "1.3.6.1.4.1.12356.101.6", // fortinet fgMgmt: Benutzer
+        "1.3.6.1.4.1.6574.4", // synology SYNOLOGY-UPS-MIB (subtree): UPS on the NAS; the UPS itself is in its own chapter
+        "1.3.6.1.4.1.6574.6", // synology SYNOLOGY-SERVICES-MIB (subtree): services with signed-in users
+        "1.3.6.1.4.1.6574.201", // synology subtree 201 (research): not needed, content not documented
+        "1.3.6.1.4.1.12356.100.1.2.100", // fortinet fnAdmin: users
+        "1.3.6.1.4.1.12356.101.3.2.2", // fortinet fgVdTpTable: configuration
+        "1.3.6.1.4.1.12356.101.5", // fortinet fgFirewall: configuration
+        "1.3.6.1.4.1.12356.101.6", // fortinet fgMgmt: users
         "1.3.6.1.4.1.12356.101.12", // fortinet fgVpn: VPN
-        "1.3.6.1.4.1.12356.101.18", // fortinet fgDevice: Clients
+        "1.3.6.1.4.1.12356.101.18", // fortinet fgDevice: clients
         "1.3.6.1.4.1.12356.101.21", // fortinet fgLog: Log
-        "1.3.6.1.4.1.12356.101.22", // fortinet fgConfig: Konfiguration
-        "1.3.6.1.4.1.12356.101.23", // fortinet fgDhcp: Clients
-        "1.3.6.1.4.1.14823.2.2.1.1.1.8", // aruba-controller wlsxSwitchLicenseTable: Schlüssel
-        "1.3.6.1.4.1.14823.2.2.1.1.2", // aruba-controller wlsxUserInfoGroup: Benutzer
-        "1.3.6.1.4.1.14823.2.2.1.1.5.4.1.1", // aruba-controller iapBranchKey: Schlüssel
-        "1.3.6.1.4.1.14823.2.2.1.2.1.20", // aruba-controller wlsxSysExtSwitchLicenseTable: Schlüssel
-        "1.3.6.1.4.1.14823.2.2.1.4", // aruba-controller wlsxUserMIB: Benutzer
-        "1.3.6.1.4.1.14823.2.2.1.8", // aruba-controller wlsxAuthMIB: Benutzer
-        "1.3.6.1.4.1.14988.1.1.1", // mikrotik mtxrWireless: Clients
-        "1.3.6.1.4.1.14988.1.1.5", // mikrotik mtxrHotspot: Benutzer
-        "1.3.6.1.4.1.14988.1.1.6", // mikrotik mtxrDHCP: Clients
-        "1.3.6.1.4.1.14988.1.1.7.1", // mikrotik mtxrSystemReboot: Steuerung
-        "1.3.6.1.4.1.14988.1.1.7.2", // mikrotik mtxrUSBPowerReset: Steuerung
-        "1.3.6.1.4.1.14988.1.1.7.5", // mikrotik mtxrNote: Freitext
-        "1.3.6.1.4.1.14988.1.1.8", // mikrotik mtxrScripts: Skript
-        "1.3.6.1.4.1.14988.1.1.12", // mikrotik mtxrGps: Standort
-        "1.3.6.1.4.1.14988.1.1.16", // mikrotik mtxrLTEModem: Teilnehmerdaten
-        "1.3.6.1.4.1.14988.1.1.18", // mikrotik mtxrScriptRun: führt beim Lesen ein Skript aus
+        "1.3.6.1.4.1.12356.101.22", // fortinet fgConfig: configuration
+        "1.3.6.1.4.1.12356.101.23", // fortinet fgDhcp: clients
+        "1.3.6.1.4.1.14823.2.2.1.1.1.8", // aruba-controller wlsxSwitchLicenseTable: keys
+        "1.3.6.1.4.1.14823.2.2.1.1.2", // aruba-controller wlsxUserInfoGroup: users
+        "1.3.6.1.4.1.14823.2.2.1.1.5.4.1.1", // aruba-controller iapBranchKey: key
+        "1.3.6.1.4.1.14823.2.2.1.2.1.20", // aruba-controller wlsxSysExtSwitchLicenseTable: keys
+        "1.3.6.1.4.1.14823.2.2.1.4", // aruba-controller wlsxUserMIB: users
+        "1.3.6.1.4.1.14823.2.2.1.8", // aruba-controller wlsxAuthMIB: users
+        "1.3.6.1.4.1.14988.1.1.1", // mikrotik mtxrWireless: clients
+        "1.3.6.1.4.1.14988.1.1.5", // mikrotik mtxrHotspot: users
+        "1.3.6.1.4.1.14988.1.1.6", // mikrotik mtxrDHCP: clients
+        "1.3.6.1.4.1.14988.1.1.7.1", // mikrotik mtxrSystemReboot: control
+        "1.3.6.1.4.1.14988.1.1.7.2", // mikrotik mtxrUSBPowerReset: control
+        "1.3.6.1.4.1.14988.1.1.7.5", // mikrotik mtxrNote: free text
+        "1.3.6.1.4.1.14988.1.1.8", // mikrotik mtxrScripts: script
+        "1.3.6.1.4.1.14988.1.1.12", // mikrotik mtxrGps: location
+        "1.3.6.1.4.1.14988.1.1.16", // mikrotik mtxrLTEModem: subscriber data
+        "1.3.6.1.4.1.14988.1.1.18", // mikrotik mtxrScriptRun: runs a script when read
         "1.3.6.1.4.1.14988.1.1.20", // mikrotik mtxrIPSec: VPN
-        "1.3.6.1.4.1.24681.1.1", // qnap systemEventMsg: Ereignistexte (Benutzernamen, Adressen)
-        "1.3.6.1.4.1.25461.2.1.2.3", // paloalto panSession: Sitzungen
-        "1.3.6.1.4.1.25461.2.1.2.4", // paloalto panMgmt: Steuerung
+        "1.3.6.1.4.1.24681.1.1", // qnap systemEventMsg: event texts (user names, addresses)
+        "1.3.6.1.4.1.25461.2.1.2.3", // paloalto panSession: sessions
+        "1.3.6.1.4.1.25461.2.1.2.4", // paloalto panMgmt: control
         "1.3.6.1.4.1.25461.2.1.2.5", // paloalto panGlobalProtect: VPN
         "1.3.6.1.4.1.25461.2.1.2.6", // paloalto panLogCollector: Log
         "1.3.6.1.4.1.25461.2.1.2.7", // paloalto panDeviceLogging: Log
-        "1.3.6.1.4.1.25461.2.1.2.8", // paloalto panSSLBroker: Schlüssel
-        "1.3.6.1.4.1.41112.1.4.5", // ubiquiti-airos ubntWlStatTable: Clients/Netze
-        "1.3.6.1.4.1.41112.1.4.7", // ubiquiti-airos ubntStaTable: Clients
-        "1.3.6.1.4.1.41112.1.4.9", // ubiquiti-airos ubntGpsInfo: Standort
-        "1.3.6.1.4.1.41112.1.6.1.2", // ubiquiti-unifi unifiVapTable: Clients/Netze
-        "1.3.6.1.4.1.47196.4.1.1.3.16", // aruba-cx arubaWiredAAAMIB: Kennwort
-        "1.3.6.1.4.1.47196.4.1.1.3.17", // aruba-cx arubaWiredPortAccessMIB: Benutzer
-        "1.3.6.1.4.1.47196.4.1.1.3.19", // aruba-cx arubaWiredMacNotifyMIB: Clients
-        "1.3.6.1.4.1.47196.4.1.1.3.20", // aruba-cx arubaWiredConfigMIB: Konfiguration
-        "1.3.6.1.4.1.47196.4.1.1.3.21", // aruba-cx arubaWiredPortSecurityMIB: Clients
-        "1.3.6.1.4.1.47196.4.1.1.3.26", // aruba-cx arubaWiredSwitchImage: Steuerung
-        "1.3.6.1.4.1.55062.1.14", // qnap QTS-MIB (Teilbaum Dienste): Dienste und Freigaben
+        "1.3.6.1.4.1.25461.2.1.2.8", // paloalto panSSLBroker: key
+        "1.3.6.1.4.1.41112.1.4.5", // ubiquiti-airos ubntWlStatTable: clients/networks
+        "1.3.6.1.4.1.41112.1.4.7", // ubiquiti-airos ubntStaTable: clients
+        "1.3.6.1.4.1.41112.1.4.9", // ubiquiti-airos ubntGpsInfo: location
+        "1.3.6.1.4.1.41112.1.6.1.2", // ubiquiti-unifi unifiVapTable: clients/networks
+        "1.3.6.1.4.1.47196.4.1.1.3.16", // aruba-cx arubaWiredAAAMIB: password
+        "1.3.6.1.4.1.47196.4.1.1.3.17", // aruba-cx arubaWiredPortAccessMIB: users
+        "1.3.6.1.4.1.47196.4.1.1.3.19", // aruba-cx arubaWiredMacNotifyMIB: clients
+        "1.3.6.1.4.1.47196.4.1.1.3.20", // aruba-cx arubaWiredConfigMIB: configuration
+        "1.3.6.1.4.1.47196.4.1.1.3.21", // aruba-cx arubaWiredPortSecurityMIB: clients
+        "1.3.6.1.4.1.47196.4.1.1.3.26", // aruba-cx arubaWiredSwitchImage: control
+        "1.3.6.1.4.1.55062.1.14", // qnap QTS-MIB (services subtree): services and shares
     ];
 
     /// <summary>
-    /// Liegt die OID in einem erlaubten und keinem gesperrten Baum? (Punktgrenze: „1.3.6.1.2.1.10“ liegt nicht unter
-    /// „1.3.6.1.2.1.1“.)
+    /// Is the OID in an allowed and in no denied tree? (Dot boundary: "1.3.6.1.2.1.10" is not below "1.3.6.1.2.1.1".)
     /// </summary>
     public static bool IsAllowed(string oid) => IsAllowed(oid, AllowedRoots, DeniedRoots);
 
-    /// <summary>Die Regel selbst: Sperre vor Freigabe.</summary>
+    /// <summary>The rule itself: block before allowance.</summary>
     internal static bool IsAllowed(string oid, IEnumerable<string> allowed, IEnumerable<string> denied) =>
         !denied.Any(r => IsUnder(oid, r)) && allowed.Any(r => IsUnder(oid, r));
 
-    /// <summary>OID gleich oder unterhalb von <paramref name="root"/>, an Punktgrenzen.</summary>
+    /// <summary>OID equal to or below <paramref name="root"/>, at dot boundaries.</summary>
     public static bool IsUnder(string oid, string root) => oid == root || oid.StartsWith(root + ".", StringComparison.Ordinal);
 
     private static void EnsureAllowed(string oid)
     {
-        if (!IsAllowed(oid)) throw new ReadOnlyViolationException($"SNMP-OID {oid} liegt außerhalb der freigegebenen Bereiche");
+        if (!IsAllowed(oid)) throw new ReadOnlyViolationException(Tr($"SNMP OID {oid} is outside the permitted ranges"));
     }
 
     /// <summary>
-    /// Ein Walk darf keine Sperre unter sich haben: Er holt alles unterhalb der Wurzel, die Prüfung der Wurzel allein
-    /// ließe eine künftige breite Freigabe still an einer Sperre vorbeilesen.
+    /// A walk must not have a block below it: it fetches everything below the root, and checking the root alone would silently
+    /// let a future broad allowance read past a block.
     /// </summary>
     internal static bool CanWalk(string rootOid, IEnumerable<string> allowed, IEnumerable<string> denied) =>
         IsAllowed(rootOid, allowed, denied) && !denied.Any(d => IsUnder(d, rootOid));
@@ -781,52 +781,53 @@ public sealed class SafeSnmp
                 return await request.GetResponseAsync(_endpoint, token).ConfigureAwait(false);
             }, opText, ct).ConfigureAwait(false);
             var status = reply.Pdu().ErrorStatus.ToInt32();
-            if (status != 0) throw new SnmpErrorException($"{Host}: Gerät meldet Fehler {(ErrorCode)status} bei GET");
-            // Nur die angefragten Objekte, je eines: Was ein Gerät darüber hinaus schickt, liegt womöglich außerhalb der Freigabe.
+            if (status != 0) throw new SnmpErrorException(Tr($"{Host}: device reports error {(ErrorCode)status} on GET"));
+            // Only the requested objects, one each: whatever a device sends beyond that may lie outside the allowance.
             var asked = list.ToHashSet(StringComparer.Ordinal);
             var answered = reply.Pdu().Variables.Where(v => asked.Remove(v.Id.ToString())).ToArray();
             var result = answered.Select(Convert).ToArray();
             foreach (var v in answered) Record(v);
-            _ctx.Audit.Record(Host, "SNMP", opText, $"{result.Length} Werte");
+            _ctx.Audit.Record(Host, "SNMP", opText, Tr($"{result.Length} values"));
             return result;
         }
         catch (Exception ex) when (IsForeign(ex))
         {
-            _ctx.Audit.Record(Host, "SNMP", opText, "Fehler", ex.GetType().Name);
+            _ctx.Audit.Record(Host, "SNMP", opText, Tr("Error"), ex.GetType().Name);
             throw Shielded(ex, "GET");
         }
     }
 
-    /// <summary>Fehler der Bibliothek (nicht eigene, nicht Abbruch).</summary>
+    /// <summary>Error of the library (not our own, not a cancellation).</summary>
     private static bool IsForeign(Exception ex) =>
         ex is not (AuthenticationFailedException or ReadOnlyViolationException or ScopeViolationException or SnmpNoResponseException
             or SnmpErrorException or OperationCanceledException);
 
     /// <summary>
-    /// Fester Text statt der Meldung der Bibliothek: Die könnte Teile der Nachricht (Community, Rohbytes) enthalten und
-    /// ginge sonst über die Hinweise ins Dokument. Ohne InnerException aus demselben Grund.
+    /// Fixed text instead of the library's message: that one could contain parts of the message (community, raw bytes) and
+    /// would otherwise reach the document through the notes. Without InnerException for the same reason.
     /// </summary>
-    private SnmpErrorException Shielded(Exception ex, string op) => new($"{Host}: SNMP-Antwort nicht lesbar ({op}, {ex.GetType().Name})");
+    private SnmpErrorException Shielded(Exception ex, string op) => new(Tr($"{Host}: SNMP response not readable ({op}, "
+                                                                         + $"{ex.GetType().Name})"));
 
     /// <summary>
-    /// Liest einen Teilbaum mit GETBULK, höchstens <paramref name="maxValues"/> Werte (MAC- und ARP-Tabellen können
-    /// sehr groß sein). Bricht ab, wenn der Agent nicht vorankommt (fehlerhafte Agenten liefern dieselbe OID erneut).
-    /// <paramref name="singleSteps"/>: jede Runde nur eine Zeile, damit am Ende höchstens ein Objekt hinter dem Baum
-    /// vom Gerät geholt wird (für Herstellerbäume, in deren Nachbarschaft Objekte mit Wirkung beim Lesen liegen können).
+    /// Reads a subtree with GETBULK, at most <paramref name="maxValues"/> values (MAC and ARP tables can be very large). Stops
+    /// if the agent makes no progress (faulty agents return the same OID again).
+    /// <paramref name="singleSteps"/>: only one row per round, so that at the end at most one object beyond the tree is fetched
+    /// from the device (for vendor trees whose neighborhood may hold objects with an effect on reading).
     /// </summary>
     public async Task<SnmpWalk> WalkAsync(string rootOid, CancellationToken ct, int maxValues = 10_000, bool singleSteps = false)
     {
         AuthErrors.EnsureUsable(_credential);
         EnsureAllowed(rootOid);
         if (!CanWalk(rootOid, AllowedRoots, DeniedRoots))
-            throw new ReadOnlyViolationException($"SNMP-Walk ab {rootOid} würde einen gesperrten Bereich einschließen");
+            throw new ReadOnlyViolationException(Tr($"SNMP walk from {rootOid} would include a blocked range"));
         var root = new ObjectIdentifier(rootOid);
         var list = new List<SnmpValue>();
         var current = root;
         var truncated = false;
         var shrunk = false;
-        // Erste Runde mit einer Zeile: Ist die Tabelle leer, kommt so nur ein Wert hinter dem Baum zurück statt 20
-        // (GETBULK liefert stets die folgenden Objekte, auch außerhalb der Freigabe; sie werden verworfen).
+        // First round with one row: if the table is empty, only one value beyond the tree comes back instead of 20 (GETBULK
+        // always returns the following objects, also outside the allowance; they are discarded).
         var repetitions = 1;
         try
         {
@@ -847,13 +848,14 @@ public sealed class SafeSnmp
                 var status = pdu.ErrorStatus.ToInt32();
                 if (status == (int)ErrorCode.TooBig && repetitions > 1)
                 {
-                    // Antwort zu groß für das Gerät: mit weniger Zeilen je Runde erneut, danach nicht wieder hoch.
+                    // Answer too large for the device: again with fewer rows per round, then do not go up again.
                     repetitions = Math.Max(1, repetitions / 4);
                     shrunk = true;
                     continue;
                 }
-                // Sonst nicht still enden: Eine halb gelesene Tabelle sähe vollständig aus.
-                if (status != 0) throw new SnmpErrorException($"{Host}: Gerät meldet Fehler {(ErrorCode)status} beim Lesen von {rootOid}");
+                // Otherwise do not end silently: a half-read table would look complete.
+                if (status != 0) throw new SnmpErrorException(Tr($"{Host}: device reports error {(ErrorCode)status} while reading "
+                                                                 + $"{rootOid}"));
                 var progressed = false;
                 var done = pdu.Variables.Count == 0;
                 foreach (var v in pdu.Variables)
@@ -877,13 +879,13 @@ public sealed class SafeSnmp
                 if (done || !progressed) break;
                 if (!shrunk && !singleSteps) repetitions = MaxRepetitions;
             }
-            _ctx.Audit.Record(Host, "SNMP", $"WALK {rootOid}", $"{list.Count} Werte{(truncated ? " (gekürzt)" : "")}");
+            _ctx.Audit.Record(Host, "SNMP", $"WALK {rootOid}", Tr($"{list.Count} values{(truncated ? Tr(" (truncated)") : "")}"));
             return new SnmpWalk(list, truncated);
         }
         catch (Exception ex) when (ex is not (AuthenticationFailedException or ReadOnlyViolationException or SnmpNoResponseException
                                        or ScopeViolationException or OperationCanceledException))
         {
-            _ctx.Audit.Record(Host, "SNMP", $"WALK {rootOid}", "Fehler", ex.GetType().Name);
+            _ctx.Audit.Record(Host, "SNMP", $"WALK {rootOid}", Tr("Error"), ex.GetType().Name);
             if (IsForeign(ex)) throw Shielded(ex, "WALK");
             throw;
         }
@@ -892,9 +894,9 @@ public sealed class SafeSnmp
     private readonly Action<SnmpValue>? _recorder;
 
     /// <summary>
-    /// Gibt jeden Wert, den diese Instanz an den Aufrufer zurückgibt (GET, Walk, Herstellerbaum), an den Mitschnitt weiter,
-    /// mit den Bytes von Octet-Strings bis <see cref="MaxValueLength"/>; fehlende Werte nicht. So enthält er genau das
-    /// Gelesene, nach denselben Freigaben und Sperren.
+    /// Passes every value this instance returns to the caller (GET, walk, vendor tree) on to the capture, with the bytes of
+    /// octet strings up to <see cref="MaxValueLength"/>; not missing values. So it contains exactly what was read, under the
+    /// same allowances and blocks.
     /// </summary>
     private void Record(Variable v)
     {
@@ -906,9 +908,9 @@ public sealed class SafeSnmp
     }
 
     /// <summary>
-    /// Gesperrte Bäume, deren Objekte schon beim Lesen etwas ausführen. Ein Walk nähert sich einem gesperrten Baum immer
-    /// bis zu dessen erstem Objekt (GETNEXT holt das nächste vorhandene, wo immer es liegt); bei diesen Bäumen wäre schon
-    /// das zu viel. Ein Herstellerbaum, der einen davon enthält, wird deshalb gar nicht gelesen.
+    /// Denied trees whose objects already execute something when read. A walk always approaches a denied tree up to its first
+    /// object (GETNEXT fetches the next existing one, wherever it is); with these trees even that would be too much. A vendor
+    /// tree containing one of them is therefore not read at all.
     /// </summary>
     public static IReadOnlyList<string> ReadEffectRoots { get; } =
     [
@@ -919,53 +921,54 @@ public sealed class SafeSnmp
     ];
 
     /// <summary>
-    /// Hersteller, deren Baum Zugangsdaten im Klartext lesbar ablegt (Benutzer, Kennwörter, Communities, Mail- und
-    /// Trap-Ziele der Netzwerkkarte) und für die keine vollständige Sperrliste recherchiert ist: Ihr Herstellerbaum wird
-    /// nicht gelesen. Die gelesenen Werte (Modell, Seriennummer, Zustand) kommen weiter in den Mitschnitt.
+    /// Vendors whose tree stores credentials readable in clear text (users, passwords, communities, mail and trap targets of
+    /// the network card) and for which no complete block list has been researched: their vendor tree is not read. The values
+    /// that are read (model, serial number, state) still go into the capture.
     /// </summary>
     public static IReadOnlyList<string> SecretVendorRoots { get; } =
     [
         "1.3.6.1.4.1.318", // APC PowerNet
         "1.3.6.1.4.1.534", // Eaton XUPS
-        "1.3.6.1.4.1.705", // MGE (heute Eaton)
-        "1.3.6.1.4.1.14179", // Airespace (Cisco AireOS): PSKs, RADIUS-Secrets, Kennwörter; nur die gesperrten sind recherchiert
+        "1.3.6.1.4.1.705", // MGE (today Eaton)
+        "1.3.6.1.4.1.14179", // Airespace (Cisco AireOS): PSKs, RADIUS secrets, passwords; only the denied ones are researched
     ];
 
-    /// <summary>Höchstzahl Werte je Herstellerbaum; Cisco- oder Huawei-Bäume können sehr groß sein.</summary>
+    /// <summary>Maximum number of values per vendor tree; Cisco or Huawei trees can be very large.</summary>
     public const int VendorWalkMaxValues = 20_000;
 
     private static readonly System.Text.RegularExpressions.Regex VendorRootPattern = new(@"^1\.3\.6\.1\.4\.1\.[1-9][0-9]{0,8}$");
 
-    /// <summary>Warum der Herstellerbaum unter <paramref name="root"/> nicht gelesen wird, oder null.</summary>
+    /// <summary>Why the vendor tree under <paramref name="root"/> is not read, or null.</summary>
     public static string? VendorWalkRefusal(string root)
     {
-        if (!VendorRootPattern.IsMatch(root)) return "keine Herstellerkennung (erwartet 1.3.6.1.4.1.<Nummer>)";
-        if (ReadEffectRoots.Any(r => IsUnder(r, root))) return "der Baum enthält Objekte, die beim Lesen Befehle oder Skripte ausführen";
-        if (DeniedRoots.Any(d => IsUnder(root, d))) return "der Baum ist gesperrt";
-        if (SecretVendorRoots.Any(r => IsUnder(root, r))) return "der Hersteller legt Zugangsdaten in seinem Baum ab";
+        if (!VendorRootPattern.IsMatch(root)) return Tr("no vendor identifier (expected 1.3.6.1.4.1.<number>)");
+        if (ReadEffectRoots.Any(r => IsUnder(r, root))) return Tr("the tree contains objects that execute commands or scripts when "
+                                                                  + "read");
+        if (DeniedRoots.Any(d => IsUnder(root, d))) return Tr("the tree is blocked");
+        if (SecretVendorRoots.Any(r => IsUnder(root, r))) return Tr("the vendor stores credentials in its tree");
         return null;
     }
 
     /// <summary>
-    /// Liest den Baum eines Herstellers (genau 1.3.6.1.4.1.&lt;Nummer&gt;, aus sysObjectID) für den Mitschnitt, auch außerhalb
-    /// von <see cref="AllowedRoots"/>. Nur wenn der Lauf es ausdrücklich erlaubt (<see cref="TransportSettings.AllowSnmpVendorWalk"/>).
-    /// Die Sperren gelten weiter: Jede Runde holt nur ein Objekt; liegt es in einem gesperrten Baum, wird es verworfen und
-    /// der Walk hinter diesem Baum fortgesetzt. Das Gerät hat damit höchstens ein Objekt je gesperrtem Baum gelesen.
+    /// Reads the tree of a vendor (exactly 1.3.6.1.4.1.&lt;number&gt;, from sysObjectID) for the capture, also outside <see
+    /// cref="AllowedRoots"/>. Only if the run explicitly allows it (<see cref="TransportSettings.AllowSnmpVendorWalk"/>). The
+    /// blocks still apply: each round fetches only one object; if it is in a denied tree, it is discarded and the walk
+    /// continues after that tree. The device has thus read at most one object per denied tree.
     /// </summary>
     public async Task<SnmpVendorWalk> WalkVendorTreeAsync(string root, CancellationToken ct, int maxValues = VendorWalkMaxValues)
     {
         AuthErrors.EnsureUsable(_credential);
         if (!_ctx.AllowSnmpVendorWalk)
-            throw new ReadOnlyViolationException("SNMP-Herstellerbaum nur mit ausdrücklich gewähltem Mitschnitt");
+            throw new ReadOnlyViolationException(Tr("SNMP vendor tree only with an explicitly selected capture"));
         if (VendorWalkRefusal(root) is { } reason)
-            throw new ReadOnlyViolationException($"SNMP-Herstellerbaum {root} wird nicht gelesen: {reason}");
+            throw new ReadOnlyViolationException(Tr($"SNMP vendor tree {root} is not read: {reason}"));
         var rootId = new ObjectIdentifier(root);
         var denied = DeniedRoots.Where(d => IsUnder(d, root)).ToList();
         var list = new List<SnmpValue>();
         var current = rootId;
         var truncated = false;
         var skipped = 0;
-        var opText = $"WALK {root} (Herstellerbaum)";
+        var opText = Tr($"WALK {root} (vendor tree)");
         try
         {
             while (true)
@@ -982,15 +985,16 @@ public sealed class SafeSnmp
                 }, opText, ct).ConfigureAwait(false);
                 var pdu = reply.Pdu();
                 var status = pdu.ErrorStatus.ToInt32();
-                if (status != 0) throw new SnmpErrorException($"{Host}: Gerät meldet Fehler {(ErrorCode)status} beim Lesen von {root}");
+                if (status != 0) throw new SnmpErrorException(Tr($"{Host}: device reports error {(ErrorCode)status} while reading "
+                                                                 + $"{root}"));
                 if (pdu.Variables.Count == 0) break;
                 var v = pdu.Variables[0];
                 if (v.Data.TypeCode == SnmpType.EndOfMibView || !IsBelow(v.Id, rootId) || v.Id.CompareTo(current) <= 0) break;
                 var id = v.Id.ToString();
                 if (denied.Where(d => IsUnder(id, d)).MinBy(d => d.Length) is { } hit)
                 {
-                    // Verwerfen (weder zurückgeben noch mitschneiden) und hinter dem gesperrten Baum weiter: GETNEXT ab dem
-                    // folgenden Geschwisterknoten liefert das erste Objekt nach dem ganzen Teilbaum.
+                    // Discard (neither return nor capture) and continue after the denied tree: GETNEXT from the following
+                    // sibling node returns the first object after the whole subtree.
                     skipped++;
                     current = new ObjectIdentifier(Successor(hit));
                     continue;
@@ -1004,25 +1008,26 @@ public sealed class SafeSnmp
                 Record(v);
                 current = v.Id;
             }
-            _ctx.Audit.Record(Host, "SNMP", opText, $"{list.Count} Werte{(truncated ? " (gekürzt)" : "")}, {skipped} gesperrte Bäume übersprungen");
+            _ctx.Audit.Record(Host, "SNMP", opText, Tr($"{list.Count} values{(truncated ? Tr(" (truncated)") : "")}, {skipped} "
+                                                       + $"blocked trees skipped"));
             return new SnmpVendorWalk(list, truncated, skipped);
         }
         catch (OperationCanceledException)
         {
-            // Zeitbudget oder Abbruch des Laufs: Im Audit steht, wie weit gelesen wurde.
-            _ctx.Audit.Record(Host, "SNMP", opText, $"abgebrochen nach {list.Count} Werten, {skipped} gesperrte Bäume übersprungen");
+            // Time budget or cancellation of the run: the audit records how far reading got.
+            _ctx.Audit.Record(Host, "SNMP", opText, Tr($"canceled after {list.Count} values, {skipped} blocked trees skipped"));
             throw;
         }
         catch (Exception ex) when (ex is not (AuthenticationFailedException or ReadOnlyViolationException or SnmpNoResponseException
                                        or ScopeViolationException or OperationCanceledException))
         {
-            _ctx.Audit.Record(Host, "SNMP", opText, "Fehler", ex.GetType().Name);
+            _ctx.Audit.Record(Host, "SNMP", opText, Tr("Error"), ex.GetType().Name);
             if (IsForeign(ex)) throw Shielded(ex, "WALK");
             throw;
         }
     }
 
-    /// <summary>Nächster Geschwisterknoten (letzte Stelle + 1): liegt hinter dem ganzen Teilbaum von <paramref name="oid"/>.</summary>
+    /// <summary>Next sibling node (last position + 1): lies after the whole subtree of <paramref name="oid"/>.</summary>
     internal static string Successor(string oid)
     {
         var dot = oid.LastIndexOf('.');
@@ -1040,8 +1045,8 @@ public sealed class SafeSnmp
     private (IPrivacyProvider Priv, ISnmpMessage Report, DateTimeOffset At)? _v3;
 
     /// <summary>
-    /// Eine Anfrage mit Zeitlimit und einem zweiten Versuch. Bei v3 zuerst die Engine-Erkennung (ohne Geheimnis):
-    /// Antwortet dort niemand, geht auch keine Anmeldung hinaus.
+    /// A request with time limit and a second attempt. With v3 first the engine discovery (without secret): if nobody answers
+    /// there, no logon goes out either.
     /// </summary>
     private async Task<ISnmpMessage> SendAsync(Func<IPrivacyProvider?, ISnmpMessage?, CancellationToken, Task<ISnmpMessage>> send, string opText,
         CancellationToken ct)
@@ -1057,9 +1062,9 @@ public sealed class SafeSnmp
                 var reply = await send(priv, report, cts.Token).ConfigureAwait(false);
                 if (IsNotInTimeWindow(reply))
                 {
-                    // RFC 3414, 3.2 Schritt 7: Gerät neu gestartet (oder Uhr abgelaufen). Keine Ablehnung: Sonst gälte nach
-                    // jedem Neustart das richtige Profil hier als falsch. Der Report trägt die aktuelle Engine-Zeit (manche
-                    // Engines nennen sie erst dort, nicht schon bei der Erkennung); erst wenn das nicht reicht, neu erkennen.
+                    // RFC 3414, 3.2 step 7: device restarted (or clock expired). No rejection: otherwise the correct profile
+                    // would count as wrong here after every restart. The report carries the current engine time (some engines
+                    // state it only there, not already at discovery); only if that is not enough, discover again.
                     _v3 = (priv, reply, DateTimeOffset.UtcNow);
                     reply = await send(priv, reply, cts.Token).ConfigureAwait(false);
                     if (IsNotInTimeWindow(reply))
@@ -1075,14 +1080,14 @@ public sealed class SafeSnmp
             catch (SocketException ex) when (ex.SocketErrorCode is SocketError.ConnectionReset or SocketError.HostUnreachable
                                                  or SocketError.NetworkUnreachable)
             {
-                // ICMP „Port bzw. Host nicht erreichbar“: eindeutig kein SNMP, ohne zweiten Versuch.
-                _ctx.Audit.Record(Host, "SNMP", opText, "keine Antwort", ex.SocketErrorCode.ToString());
-                throw new SnmpNoResponseException($"{Host}: {SnmpTexts.NoAnswer} ({opText.Split(' ')[0]}, Port nicht erreichbar)");
+                // ICMP "port or host unreachable": clearly no SNMP, without a second attempt.
+                _ctx.Audit.Record(Host, "SNMP", opText, Tr("no response"), ex.SocketErrorCode.ToString());
+                throw new SnmpNoResponseException(Tr($"{Host}: {SnmpTexts.NoAnswer} ({opText.Split(' ')[0]}, port unreachable)"));
             }
             catch (OperationCanceledException) when (cts.IsCancellationRequested && !ct.IsCancellationRequested)
             {
                 if (attempt < Attempts) continue;
-                _ctx.Audit.Record(Host, "SNMP", opText, "keine Antwort");
+                _ctx.Audit.Record(Host, "SNMP", opText, Tr("no response"));
                 throw new SnmpNoResponseException($"{Host}: {SnmpTexts.NoAnswer} ({opText.Split(' ')[0]})");
             }
         }
@@ -1096,7 +1101,7 @@ public sealed class SafeSnmp
         IAuthenticationProvider auth = _credential.SnmpAuth switch
         {
             SnmpAuthProtocol.None => DefaultAuthenticationProvider.Instance,
-#pragma warning disable CS0618 // MD5/SHA-1 sind veraltet, aber auf vielen Bestandsgeräten die einzige Option
+#pragma warning disable CS0618 // MD5/SHA-1 are outdated, but the only option on many existing devices
             SnmpAuthProtocol.Md5 => new MD5AuthenticationProvider(new OctetString(_credential.RevealSecret())),
             SnmpAuthProtocol.Sha1 => new SHA1AuthenticationProvider(new OctetString(_credential.RevealSecret())),
 #pragma warning restore CS0618
@@ -1109,7 +1114,7 @@ public sealed class SafeSnmp
         IPrivacyProvider priv = _credential.SnmpPriv switch
         {
             SnmpPrivProtocol.None => new DefaultPrivacyProvider(auth),
-#pragma warning disable CS0618 // DES ist veraltet, aber auf Altgeräten noch im Einsatz
+#pragma warning disable CS0618 // DES is outdated, but still in use on old devices
             SnmpPrivProtocol.Des => new DESPrivacyProvider(privPhrase, auth),
 #pragma warning restore CS0618
             SnmpPrivProtocol.Aes128 => new AESPrivacyProvider(privPhrase, auth),
@@ -1127,8 +1132,8 @@ public sealed class SafeSnmp
         reply.Pdu().TypeCode == SnmpType.ReportPdu && reply.Pdu().Variables.Any(v => v.Id.ToString() == NotInTimeWindows);
 
     /// <summary>
-    /// USM-Reports, die „dieses Profil passt hier nicht“ heißen (RFC 3414): unsupportedSecLevels, unknownUserNames,
-    /// wrongDigests, decryptionErrors. Andere Reports (z. B. unknownEngineIDs) sind keine Ablehnung des Profils.
+    /// USM reports that mean "this profile does not fit here" (RFC 3414): unsupportedSecLevels, unknownUserNames, wrongDigests,
+    /// decryptionErrors. Other reports (e.g. unknownEngineIDs) are no rejection of the profile.
     /// </summary>
     private static readonly HashSet<string> RejectionReports =
         ["1.3.6.1.6.3.15.1.1.1.0", "1.3.6.1.6.3.15.1.1.3.0", "1.3.6.1.6.3.15.1.1.5.0", "1.3.6.1.6.3.15.1.1.6.0"];
@@ -1139,24 +1144,25 @@ public sealed class SafeSnmp
         _v3 = null;
         if (!reply.Pdu().Variables.Any(v => RejectionReports.Contains(v.Id.ToString())))
         {
-            _ctx.Audit.Record(Host, "SNMP", "v3-Anmeldung", "Report");
-            throw new SnmpErrorException($"{Host}: SNMPv3-Gerät meldet einen Fehler (Report {string.Join(",", reply.Pdu().Variables.Select(v => v.Id))})");
+            _ctx.Audit.Record(Host, "SNMP", Tr("v3 logon"), "Report");
+            throw new SnmpErrorException(Tr($"{Host}: SNMPv3 device reports an error (report "
+                                            + $"{string.Join(",", reply.Pdu().Variables.Select(v => v.Id))})"));
         }
-        // v3-Konten gehören dem Gerät: Die Ablehnung gilt nur hier (wie bei BMCs), das Profil bleibt für die übrigen
-        // Geräte nutzbar. Reports sind nicht authentifiziert; ein gefälschter wirkt deshalb auch nur an diesem Gerät.
-        _ctx.Audit.Record(Host, "SNMP", "v3-Anmeldung", "abgelehnt");
+        // v3 accounts belong to the device: the rejection applies only here (as with BMCs), the profile stays usable for the
+        // other devices. Reports are not authenticated; a forged one therefore also affects only this device.
+        _ctx.Audit.Record(Host, "SNMP", Tr("v3 logon"), Tr("rejected"));
         throw AuthErrors.RejectedHere(Host, "SNMPv3");
     }
 
     private OctetString? _community;
 
-    /// <summary>Einmal je Instanz: jede Anfrage eine neue Klartext-Kopie hinterließe tausende im Speicher.</summary>
+    /// <summary>Once per instance: a new plain-text copy per request would leave thousands in memory.</summary>
     private OctetString Community() => _community ??= new(_credential.RevealSecret());
 
     private OctetString User() => new(_credential.UserName ?? "");
 
-    // TimeTicks als Zahl (Hundertstelsekunden): ToString() der Bibliothek liefert einen formatierten Text.
-    // Längen begrenzt: Ein Gerät, das riesige Werte schickt, soll nicht den Speicher des ganzen Laufs füllen.
+    // TimeTicks as a number (hundredths of a second): the library's ToString() returns a formatted text.
+    // Lengths limited: a device sending huge values shall not fill the memory of the whole run.
     private static SnmpValue Convert(Variable v)
     {
         var text = v.Data is TimeTicks t ? t.ToUInt32().ToString(System.Globalization.CultureInfo.InvariantCulture) : v.Data.ToString();

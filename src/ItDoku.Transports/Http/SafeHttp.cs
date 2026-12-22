@@ -11,23 +11,24 @@ using ItDoku.Core.Scope;
 namespace ItDoku.Transports.Http;
 
 /// <summary>
-/// HTTP-Zugriff für Collectors, eine Instanz je Ziel und Zugangsprofil. Erzwingt:
-/// - nur GET/HEAD (Ausnahmen über <see cref="HttpWritePolicy"/>), keine Methoden-Override-Header,
-/// - Zielbereich-Prüfung beim Verbindungsaufbau (ConnectCallback, gegen die tatsächlich verbundene IP),
-/// - nur HTTP/1.1 (der QUIC-Weg von HTTP/3 ginge am ConnectCallback vorbei),
-/// - keinen Proxy (ein Firmen-Proxy wie Zscaler würde Verkehr aus dem Netz leiten),
-/// - keine Weiterleitungen, kein Nachladen von Zertifikaten oder Sperrlisten aus dem Internet,
-/// - Zugangsdaten nur über HTTPS; 401 sperrt das Profil (außer beim Abmelden und bei Geräte-Konten, siehe <see cref="SendAsync"/>),
-/// - Audit-Eintrag je Anfrage (ohne Query-Werte, die Tokens enthalten können).
-/// Das HttpClient-Objekt wird bewusst nicht herausgegeben.
+/// HTTP access for collectors, one instance per target and credential profile. Enforces:
+/// - only GET/HEAD (exceptions via <see cref="HttpWritePolicy"/>), no method override headers,
+/// - target range check when connecting (ConnectCallback, against the IP actually connected),
+/// - only HTTP/1.1 (the QUIC path of HTTP/3 would bypass the ConnectCallback),
+/// - no proxy (a corporate proxy such as Zscaler would route traffic out of the network),
+/// - no redirects, no fetching of certificates or revocation lists from the internet,
+/// - credentials only over HTTPS; 401 disables the profile (except on logout and with device accounts, see <see
+/// cref="SendAsync"/>),
+/// - an audit entry per request (without query values, which can contain tokens).
+/// The HttpClient object is deliberately not handed out.
 /// </summary>
 public sealed class SafeHttp : IDisposable
 {
     private static readonly HashSet<string> AllowedSessionHeaders = new(StringComparer.OrdinalIgnoreCase)
     {
         "X-Auth-Token", "Accept", "Accept-Language", "OData-Version", "vmware-api-session-id",
-        "x-api-version", // Veeam: Pflichtangabe der API-Revision
-        "X-EMC-REST-CLIENT", // Dell Unity: kennzeichnet einen API-Client (sonst Umleitung auf die Anmeldeseite)
+        "x-api-version", // Veeam: mandatory API revision
+        "X-EMC-REST-CLIENT", // Dell Unity: marks an API client (otherwise redirect to the logon page)
     };
 
     internal const int MaxResponseBytes = 32 * 1024 * 1024;
@@ -39,20 +40,21 @@ public sealed class SafeHttp : IDisposable
     private readonly bool _deviceAccounts;
     private readonly TlsCertificateStore _certificates;
 
-    /// <param name="basicAuth">Benutzer und Kennwort (Basic) oder ein Proxmox-API-Token (<see cref="CredentialKind.ApiToken"/>).</param>
+    /// <param name="basicAuth">User and password (Basic) or a Proxmox API token (<see cref="CredentialKind.ApiToken"/>).</param>
     /// <param name="deviceAccounts">
-    /// Das Ziel hat eigene Konten (BMC): Ein 401 sperrt das Profil dann nicht für den Lauf, sondern gilt nur
-    /// für dieses Ziel (<see cref="AuthErrors.RejectedHere"/>). Nur für Collectors, die keine Domänenkonten annehmen.
+    /// The target has its own accounts (BMC): a 401 then does not disable the profile for this run but applies only to this
+    /// target (<see cref="AuthErrors.RejectedHere"/>). Only for collectors that accept no domain accounts.
     /// </param>
     public SafeHttp(TransportSettings settings, HttpWritePolicy? writePolicy = null, CredentialProfile? basicAuth = null, string target = "",
         bool deviceAccounts = false)
     {
         AuthErrors.EnsureUsable(basicAuth);
-        // API-Schlüssel gehen nur über SafeFirewallApi, SafeUniFiApi bzw. SafeOmadaApi (Freigabeliste je Hersteller), nie als Basic-Anmeldung.
+        // API keys go only via SafeFirewallApi, SafeUniFiApi or SafeOmadaApi (allow list per vendor), never as a Basic logon.
         if (basicAuth?.Kind == CredentialKind.ApiKey)
-            throw new ArgumentException("API-Schlüssel nur über SafeFirewallApi, SafeUniFiApi bzw. SafeOmadaApi", nameof(basicAuth));
+            throw new ArgumentException(Tr("API keys only via SafeFirewallApi, SafeUniFiApi or SafeOmadaApi"), nameof(basicAuth));
         if (basicAuth is not null && !settings.TlsCertificates.Enforced)
-            throw new ReadOnlyViolationException("Zugangsdaten nur mit geprüftem TLS-Zertifikat (nicht mit den Einstellungen der Gerätesuche)");
+            throw new ReadOnlyViolationException(Tr("Credentials only with a verified TLS certificate (not with the discovery "
+                                                    + "settings)"));
         _policy = writePolicy ?? HttpWritePolicy.ReadOnly;
         _deviceAccounts = deviceAccounts;
         _credential = basicAuth;
@@ -64,15 +66,15 @@ public sealed class SafeHttp : IDisposable
             Timeout = settings.Timeout,
             DefaultRequestVersion = HttpVersion.Version11,
             DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact,
-            // Schutz vor übergroßen Antworten eines fremden Dienstes (Speicher); echte API-Antworten sind weit kleiner.
+            // Protection against oversized responses of a foreign service (memory); real API responses are far smaller.
             MaxResponseContentBufferSize = MaxResponseBytes,
         };
         _client.DefaultRequestHeaders.UserAgent.ParseAdd("ItDoku/0.1");
         if (basicAuth is { Kind: CredentialKind.ApiToken })
         {
-            // Proxmox: „Authorization: PVEAPIToken=benutzer@realm!name=UUID“. Die Form ist kein gültiges
-            // Authentifizierungsschema (kein Leerzeichen nach dem Schema), daher ohne Validierung gesetzt;
-            // deshalb hier noch einmal geprüft, damit nichts anderes als Token-ID und UUID im Header landet.
+            // Proxmox: "Authorization: PVEAPIToken=user@realm!name=UUID". The form is not a valid authentication scheme (no
+            // space after the scheme), therefore set without validation; so it is checked here once more so that nothing but
+            // token ID and UUID ends up in the header.
             if (ProxmoxTokens.IdProblem(basicAuth.UserName) is { } problem) throw new ArgumentException(problem, nameof(basicAuth));
             var secret = basicAuth.RevealSecret();
             if (!ProxmoxTokens.IsValidSecret(secret)) throw new ArgumentException(ProxmoxTokens.SecretProblem, nameof(basicAuth));
@@ -91,37 +93,37 @@ public sealed class SafeHttp : IDisposable
         Proxy = null,
         AllowAutoRedirect = false,
         UseCookies = false,
-        Credentials = null, // keine automatische Windows-Anmeldung (NTLM/Kerberos) an Geräte
+        Credentials = null, // no automatic Windows logon (NTLM/Kerberos) to devices
         ConnectTimeout = settings.Timeout,
         PooledConnectionLifetime = TimeSpan.FromMinutes(2),
         ConnectCallback = async (context, ct) =>
         {
             var socket = await ScopedResolver.ConnectTcpAsync(context.DnsEndPoint.Host, context.DnsEndPoint.Port, settings.Scope, ct).ConfigureAwait(false);
-            // Nachweis im Audit: tatsächlich verbundene Adresse, nicht nur der Name.
-            settings.Audit.Record(context.DnsEndPoint.Host, "TCP", $"Verbindung {socket.RemoteEndPoint}", "ok");
+            // Evidence in the audit: the address actually connected, not just the name.
+            settings.Audit.Record(context.DnsEndPoint.Host, "TCP", Tr($"Connection {socket.RemoteEndPoint}"), "ok");
             return new TargetStream(socket, context.DnsEndPoint.Host, context.DnsEndPoint.Port);
         },
         SslOptions = new SslClientAuthenticationOptions
         {
-            // Kein Abruf von Zwischenzertifikaten (AIA), Sperrlisten oder OCSP: das wären Verbindungen
-            // an Adressen, die das Zertifikat des Geräts vorgibt, also am Zielbereich vorbei.
+            // No fetching of intermediate certificates (AIA), revocation lists or OCSP: these would be connections to
+            // addresses dictated by the device's certificate, i.e. bypassing the target range.
             CertificateChainPolicy = new X509ChainPolicy
             {
                 DisableCertificateDownloads = true,
                 RevocationMode = X509RevocationMode.NoCheck,
             },
             CertificateRevocationCheckMode = X509RevocationMode.NoCheck,
-            // BMCs, Switches und Storage haben fast immer selbstsignierte Zertifikate: Geprüft wird nach dem ersten
-            // Kontakt (Fingerabdruck je Kunde), ein abweichendes Zertifikat bricht den Handshake ab.
+            // BMCs, switches and storage almost always have self-signed certificates: they are checked after first contact
+            // (fingerprint per customer); a differing certificate aborts the handshake.
             RemoteCertificateValidationCallback = TlsCertificateStore.Callback(settings),
         },
     };
 
-    /// <summary>Sitzungs-Token nach dem Login setzen (z. B. X-Auth-Token bei Redfish). Nur bekannte Header.</summary>
+    /// <summary>Set the session token after login (e.g. X-Auth-Token with Redfish). Only known headers.</summary>
     public void SetSessionHeader(string name, string value)
     {
         if (!AllowedSessionHeaders.Contains(name))
-            throw new ReadOnlyViolationException($"Header '{name}' ist nicht freigegeben");
+            throw new ReadOnlyViolationException(Tr($"Header '{name}' is not permitted"));
         _client.DefaultRequestHeaders.Remove(name);
         _client.DefaultRequestHeaders.TryAddWithoutValidation(name, value);
     }
@@ -129,7 +131,7 @@ public sealed class SafeHttp : IDisposable
     public void SetBearer(string token) =>
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-    /// <summary>PAN-OS-Schlüssel als Header (nie in der Adresse); Add prüft den Wert (keine Zeilenumbrüche).</summary>
+    /// <summary>PAN-OS key as header (never in the address); Add checks the value (no line breaks).</summary>
     internal void SetPanKey(string key)
     {
         _client.DefaultRequestHeaders.Remove(PanKeyHeader);
@@ -138,31 +140,33 @@ public sealed class SafeHttp : IDisposable
 
     internal const string PanKeyHeader = "X-PAN-KEY";
 
-    /// <summary>UniFi-Integration-API: Schlüssel im Header (Name nach verbreiteten Clients, nicht aus einer Herstellerquelle bestätigt).</summary>
+    /// <summary>UniFi integration API: key in the header (name according to widespread clients, not confirmed from a vendor
+    /// source).</summary>
     internal const string UniFiKeyHeader = "X-API-KEY";
 
     private static readonly HashSet<string> WlanHeaders = new(StringComparer.OrdinalIgnoreCase) { UniFiKeyHeader, "Cookie", "X-CSRF-Token" };
 
     /// <summary>
-    /// Header der WLAN-Controller (Schlüssel, Sitzungs-Cookie, CSRF-Token), nur über <see cref="SafeUniFiApi"/>. Add prüft den
-    /// Wert (keine Zeilenumbrüche); alle drei gelten im Wächter als Zugangsdaten (nur HTTPS, nie bei der Gerätesuche).
+    /// Headers of the WLAN controllers (key, session cookie, CSRF token), only via <see cref="SafeUniFiApi"/>. Add checks the
+    /// value (no line breaks); the guard treats all three as credentials (only HTTPS, never during discovery).
     /// </summary>
     internal void SetWlanHeader(string name, string value)
     {
-        if (!WlanHeaders.Contains(name)) throw new ReadOnlyViolationException($"Header '{name}' ist nicht freigegeben");
+        if (!WlanHeaders.Contains(name)) throw new ReadOnlyViolationException(Tr($"Header '{name}' is not permitted"));
         _client.DefaultRequestHeaders.Remove(name);
         _client.DefaultRequestHeaders.Add(name, value);
     }
 
-    /// <summary>Sitzungs-Token von Dell PowerStore (für Abmelden und andere Anfragen außer GET).</summary>
+    /// <summary>Session token of Dell PowerStore (for logout and other requests except GET).</summary>
     internal const string PowerStoreTokenHeader = "DELL-EMC-TOKEN";
 
     internal const string UnityCsrfHeader = "EMC-CSRF-TOKEN";
 
-    /// <summary>Sitzungsschlüssel von HPE WSAPI (wirkt wie ein Kennwort, solange die Sitzung lebt).</summary>
+    /// <summary>Session key of HPE WSAPI (works like a password as long as the session lives).</summary>
     internal const string HpeSessionHeader = "X-HP3PAR-WSAPI-SessionKey";
 
-    /// <summary>Sitzungs-Header je Speicher-API (das CSRF-Token von Unity geht nur mit dem Abmelden hinaus, nicht als Standard).</summary>
+    /// <summary>Session headers per storage API (the CSRF token of Unity goes out only with the logout, not by
+    /// default).</summary>
     private static readonly Dictionary<StorageApiKind, HashSet<string>> StorageHeaders = new()
     {
         [StorageApiKind.PowerStore] = new(StringComparer.OrdinalIgnoreCase) { "Cookie", PowerStoreTokenHeader },
@@ -171,44 +175,44 @@ public sealed class SafeHttp : IDisposable
     };
 
     /// <summary>
-    /// Sitzungs-Header einer Speicher-API (Cookie, Token), nur an einer Verbindung mit Speicher-Freigabeliste. Add prüft den Wert
-    /// (keine Zeilenumbrüche); beide gelten im Wächter als Zugangsdaten (nur HTTPS, nie bei der Gerätesuche).
+    /// Session headers of a storage API (cookie, token), only on a connection with a storage allow list. Add checks the value
+    /// (no line breaks); the guard treats both as credentials (only HTTPS, never during discovery).
     /// </summary>
     internal void SetStorageHeader(string name, string value)
     {
-        // Nur PowerStore, Unity und HPE WSAPI haben eine Sitzung; ONTAP schickt Basic bei jeder Anfrage und braucht keine Sitzungs-Header.
+        // Only PowerStore, Unity and HPE WSAPI have a session; ONTAP sends Basic on every request and needs no session headers.
         if (_policy.Storage is not { } kind || !StorageHeaders.TryGetValue(kind, out var allowed))
-            throw new ReadOnlyViolationException("Sitzungs-Header nur an einer Speicher-API mit Sitzung");
-        if (!allowed.Contains(name)) throw new ReadOnlyViolationException($"Header '{name}' ist nicht freigegeben");
+            throw new ReadOnlyViolationException(Tr("Session headers only on a storage API with a session"));
+        if (!allowed.Contains(name)) throw new ReadOnlyViolationException(Tr($"Header '{name}' is not permitted"));
         _client.DefaultRequestHeaders.Remove(name);
         _client.DefaultRequestHeaders.Add(name, value);
     }
 
-    /// <summary>Header eines WLAN-Controllers wieder entfernen (z. B. ein CSRF-Token einer abgelaufenen Sitzung).</summary>
+    /// <summary>Remove headers of a WLAN controller again (e.g. a CSRF token of an expired session).</summary>
     internal void RemoveWlanHeader(string name)
     {
-        if (!WlanHeaders.Contains(name)) throw new ReadOnlyViolationException($"Header '{name}' ist nicht freigegeben");
+        if (!WlanHeaders.Contains(name)) throw new ReadOnlyViolationException(Tr($"Header '{name}' is not permitted"));
         _client.DefaultRequestHeaders.Remove(name);
     }
 
     /// <summary>
-    /// Omada Open API: „Authorization: Bearer &lt;API-Schlüssel&gt;“ bzw. „AccessToken=&lt;Token&gt;“, nur über <see cref="SafeOmadaApi"/>
-    /// und nur an einer Verbindung mit Omada-Freigabeliste. Die Form „AccessToken=…“ ist kein gültiges Schema für .NET, daher
-    /// ohne dessen Prüfung, aber nur mit druckbaren ASCII-Zeichen (keine Zeilenumbrüche, kein zweiter Header).
+    /// Omada Open API: "Authorization: Bearer &lt;API key&gt;" or "AccessToken=&lt;token&gt;", only via <see
+    /// cref="SafeOmadaApi"/> and only on a connection with an Omada allow list. The form "AccessToken=…" is not a valid scheme
+    /// for .NET, therefore without its validation, but only with printable ASCII characters (no line breaks, no second header).
     /// </summary>
     internal void SetWlanAuthorization(string value)
     {
-        if (_policy.Wlan != WlanApiKind.Omada) throw new ReadOnlyViolationException("Authorization-Header nur an der Omada-API");
-        if (!WlanApiPolicy.IsOmadaAuthorization(value)) throw new ReadOnlyViolationException("Authorization-Header mit unzulässigen Zeichen");
+        if (_policy.Wlan != WlanApiKind.Omada) throw new ReadOnlyViolationException(Tr("Authorization header only on the Omada API"));
+        if (!WlanApiPolicy.IsOmadaAuthorization(value)) throw new ReadOnlyViolationException(Tr("Authorization header with characters that are not permitted"));
         _client.DefaultRequestHeaders.Remove("Authorization");
         _client.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", value);
     }
 
     /// <summary>
-    /// Sendet eine Anfrage. 401 sperrt das Profil und führt zu <see cref="AuthenticationFailedException"/>; bei Geräte-Konten
-    /// (<c>deviceAccounts</c>) sperrt es nicht, sondern gilt nur für dieses Ziel (<see cref="AuthErrors.RejectedHere"/>).
-    /// Beim Login-POST: 403 heißt „Konto ohne Rechte“ (der Runner entscheidet über die Sperre), 400 sperrt nur
-    /// mit OAuth-Fehlercode für falsche Zugangsdaten; ein 400 eines fremden Dienstes ist kein Anmeldefehler.
+    /// Sends a request. 401 disables the profile and leads to <see cref="AuthenticationFailedException"/>; with device accounts
+    /// (<c>deviceAccounts</c>) it does not disable but applies only to this target (<see cref="AuthErrors.RejectedHere"/>).
+    /// On the login POST: 403 means "account without permissions" (the runner decides about disabling), 400 disables only with
+    /// an OAuth error code for wrong credentials; a 400 from a foreign service is not a logon error.
     /// </summary>
     public async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct, CredentialProfile? loginCredential = null,
         bool credentialVerified = false)
@@ -229,19 +233,19 @@ public sealed class SafeHttp : IDisposable
         }
         catch (HttpRequestException ex) when (FirstScopeViolation(ex) is { } scope)
         {
-            // HttpClient packt den Verstoß aus dem Verbindungsaufbau ein; der Runner soll ihn als solchen erkennen.
+            // HttpClient wraps the violation from connection setup; the runner should recognize it as such.
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(scope).Throw();
             throw;
         }
-        // Abmelden mit abgelaufenem Token: kein Anmeldefehler, das Profil bleibt nutzbar.
+        // Logout with an expired token: not a logon error, the profile remains usable.
         var rejected = !isLogout && response.StatusCode == HttpStatusCode.Unauthorized
                        || isLogin && response.StatusCode == HttpStatusCode.BadRequest && await IsOAuthCredentialError(response, ct).ConfigureAwait(false);
         if (rejected)
         {
             response.Dispose();
             if (_deviceAccounts && !isLogin) throw AuthErrors.RejectedHere(target, "HTTP");
-            // Ein in diesem Lauf schon bestätigtes Kennwort kann nicht falsch sein: Das Konto hat hier keine Rechte.
-            // Ob trotzdem gesperrt wird, entscheidet der Runner (wie bei „Zugriff verweigert“ unter Windows).
+            // A password already confirmed in this run cannot be wrong: the account has no permissions here.
+            // Whether to disable anyway is decided by the runner (as with "access denied" on Windows).
             throw isLogin && credentialVerified ? AuthErrors.Denied(target, "HTTP") : AuthErrors.Fail(credential, target, "HTTP");
         }
         if (isLogin && response.StatusCode == HttpStatusCode.Forbidden)
@@ -259,7 +263,7 @@ public sealed class SafeHttp : IDisposable
         return null;
     }
 
-    /// <summary>RFC 6749: falsche Zugangsdaten melden „invalid_grant“ bzw. „invalid_client“ im JSON-Rumpf.</summary>
+    /// <summary>RFC 6749: wrong credentials report "invalid_grant" or "invalid_client" in the JSON body.</summary>
     private static async Task<bool> IsOAuthCredentialError(HttpResponseMessage response, CancellationToken ct)
     {
         try
@@ -276,21 +280,21 @@ public sealed class SafeHttp : IDisposable
         }
     }
 
-    /// <summary>Höchstens so viel Antworttext liest die Erkennung (<see cref="ProbeAsync"/>).</summary>
+    /// <summary>Detection (<see cref="ProbeAsync"/>) reads at most this much response text.</summary>
     internal const int MaxProbeBodyBytes = 64 * 1024;
 
     /// <summary>
-    /// Erkennung ohne Anmeldung: GET und nur Statuscode, Server-Kennung und bei Erfolg den Antworttext (gekürzt auf
-    /// <see cref="MaxProbeBodyBytes"/>) zurück, auch bei 401 ohne Profilsperre.
-    /// Nur an einer Instanz ohne Zugangsdaten, damit hierüber nie ein Kennwort oder Token geht.
+    /// Detection without logon: GET, returning only status code, server identification and, on success, the response text (cut
+    /// to <see cref="MaxProbeBodyBytes"/>), also on 401 without disabling a profile.
+    /// Only on an instance without credentials, so that no password or token ever goes through here.
     /// </summary>
     public async Task<(int Status, string? Server, string? Body)> ProbeAsync(Uri uri, CancellationToken ct)
     {
-        // Auch keine Sitzungs-Header (SetBearer, SetSessionHeader), nicht nur kein Profil.
+        // No session headers either (SetBearer, SetSessionHeader), not just no profile.
         if (_credential is not null || ReadOnlyGuardHandler.CredentialHeaders.Any(h => _client.DefaultRequestHeaders.NonValidated.Contains(h)))
-            throw new InvalidOperationException("Erkennung nur ohne Zugangsdaten");
-        // Das Zeitlimit des Clients endet mit den Headern (ResponseHeadersRead): Für das Lesen des Rumpfs gilt es hier eigens,
-        // sonst hielte ein Gerät, das den Rumpf nie schickt, die Suche an.
+            throw new InvalidOperationException(Tr("Identification only without credentials"));
+        // The client's time limit ends with the headers (ResponseHeadersRead): for reading the body it is applied separately
+        // here, otherwise a device that never sends the body would stall discovery.
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(_client.Timeout);
         try
@@ -299,7 +303,7 @@ public sealed class SafeHttp : IDisposable
         }
         catch (OperationCanceledException) when (limit.IsCancellationRequested && !ct.IsCancellationRequested)
         {
-            throw new TimeoutException($"Keine vollständige Antwort von {uri.Host} in {_client.Timeout.TotalSeconds:0} s");
+            throw new TimeoutException(Tr($"No complete response from {uri.Host} within {_client.Timeout.TotalSeconds:0} s"));
         }
     }
 
@@ -337,17 +341,19 @@ public sealed class SafeHttp : IDisposable
         }
     }
 
-    /// <summary>HTTP-Status einer gescheiterten Anfrage (z. B. 403), damit Collectors ohne Netzwerktypen eigene Texte geben können.</summary>
+    /// <summary>HTTP status of a failed request (e.g. 403), so that collectors can give their own texts without network
+    /// types.</summary>
     public static int? StatusOf(Exception ex) => ex is HttpRequestException { StatusCode: { } code } ? (int)code : null;
 
     public Task<HttpResponseMessage> GetAsync(Uri uri, CancellationToken ct) =>
         SendAsync(new HttpRequestMessage(HttpMethod.Get, uri), ct);
 
-    /// <summary>GET und JSON lesen.</summary>
+    /// <summary>GET and read JSON.</summary>
     public async Task<JsonDocument> GetJsonAsync(Uri uri, CancellationToken ct) =>
-        await GetJsonOrNullAsync(uri, ct, notFoundAsNull: false).ConfigureAwait(false) ?? throw new InvalidOperationException("unerreichbar");
+        await GetJsonOrNullAsync(uri, ct, notFoundAsNull: false).ConfigureAwait(false) ?? throw new InvalidOperationException(Tr("unreachable"));
 
-    /// <summary>GET und JSON lesen; null, wenn es die Ressource nicht gibt (404). So brauchen Collectors keine Netzwerktypen.</summary>
+    /// <summary>GET and read JSON; null if the resource does not exist (404). This way collectors need no network
+    /// types.</summary>
     public Task<JsonDocument?> GetJsonOrNullAsync(Uri uri, CancellationToken ct) => GetJsonOrNullAsync(uri, ct, notFoundAsNull: true);
 
     private async Task<JsonDocument?> GetJsonOrNullAsync(Uri uri, CancellationToken ct, bool notFoundAsNull)
@@ -360,11 +366,12 @@ public sealed class SafeHttp : IDisposable
     }
 
     /// <summary>
-    /// OAuth2-Anmeldung mit Kennwort (RFC 6749, „password grant“, z. B. Veeam). Das Kennwort verlässt die
-    /// Transport-Schicht nur im Rumpf dieser Anfrage, und die geht nur über HTTPS an einen freigegebenen Anmelde-Endpunkt.
-    /// Ablehnung sperrt das Profil (<see cref="AuthenticationFailedException"/>); andere Fehler als <see cref="IOException"/>.
+    /// OAuth2 logon with password (RFC 6749, "password grant", e.g. Veeam). The password leaves the transport layer only in the
+    /// body of this request, and that goes only over HTTPS to an allowed logon endpoint.
+    /// Rejection disables the profile (<see cref="AuthenticationFailedException"/>); other errors as <see cref="IOException"/>.
     /// </summary>
-    /// <param name="credentialVerified">Profil hat sich in diesem Lauf schon angemeldet: Ablehnung sperrt dann nicht selbst.</param>
+    /// <param name="credentialVerified">The profile has already logged on in this run: a rejection then does not disable by
+    /// itself.</param>
     public async Task<JsonDocument> PasswordGrantAsync(Uri tokenUri, CredentialProfile credential, CancellationToken ct, bool credentialVerified = false)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, tokenUri)
@@ -378,12 +385,12 @@ public sealed class SafeHttp : IDisposable
         };
         using var response = await SendAsync(request, ct, credential, credentialVerified).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
-            throw new IOException($"Anmeldung an {tokenUri.AbsolutePath}: HTTP {(int)response.StatusCode}");
+            throw new IOException(Tr($"Logon at {tokenUri.AbsolutePath}: HTTP {(int)response.StatusCode}"));
         await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         return await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
     }
 
-    /// <summary>POST ohne Inhalt, z. B. Abmelden (nur an freigegebene Endpunkte). Liefert den Statuscode.</summary>
+    /// <summary>POST without content, e.g. logout (only to allowed endpoints). Returns the status code.</summary>
     public async Task<int> PostAsync(Uri uri, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, uri);
@@ -395,8 +402,8 @@ public sealed class SafeHttp : IDisposable
 }
 
 /// <param name="certificatesChecked">
-/// false nur mit den Einstellungen der Gerätesuche (Zertifikat ungeprüft): Dann geht nichts hinaus, was Zugangsdaten tragen
-/// kann (Anmelde-Header, Cookies, ein Rumpf). Technisch erzwungen, nicht nur dadurch, dass die Suche keine Profile kennt.
+/// false only with the settings of discovery (certificate unchecked): then nothing goes out that can carry credentials (logon
+/// headers, cookies, a body). Technically enforced, not only by the fact that discovery knows no profiles.
 /// </param>
 internal sealed class ReadOnlyGuardHandler(HttpWritePolicy policy, IAuditSink audit, bool certificatesChecked = true) : DelegatingHandler
 {
@@ -407,44 +414,44 @@ internal sealed class ReadOnlyGuardHandler(HttpWritePolicy policy, IAuditSink au
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
-        var uri = request.RequestUri ?? throw new InvalidOperationException("Anfrage ohne Ziel");
-        // Bei HPE WSAPI steht beim Abmelden der Sitzungsschlüssel im Pfad: im Audit nur ersetzt.
+        var uri = request.RequestUri ?? throw new InvalidOperationException(Tr("Request without a target"));
+        // With HPE WSAPI the session key is in the path on logout: replaced in the audit.
         var operation = $"{request.Method} {StorageApiPolicy.AuditPath(policy.Storage, uri)}";
 
         string? reason = null;
         if (!policy.IsAllowed(request.Method, uri, out var policyReason))
             reason = policyReason;
         else if (OverrideHeaders.Any(h => request.Headers.Contains(h)))
-            reason = "Methoden-Override-Header sind nicht erlaubt";
-        // Grob nach Teilstring. Ausnahme Speicher-APIs: Dort geht nur eine wörtliche Liste durch (geprüft weiter unten, ohne
-        // einen Parameter _method), und ONTAP-Felder wie „authentication_methods“ enthalten das Wort.
+            reason = Tr("Method override headers are not allowed");
+        // Rough substring match. Exception storage APIs: only a literal list passes there (checked further below, without a
+        // parameter _method), and ONTAP fields such as "authentication_methods" contain the word.
         else if (policy.Storage is null && uri.Query.Contains("_method", StringComparison.OrdinalIgnoreCase))
-            reason = "Methoden-Override über '_method' ist nicht erlaubt";
-        // NonValidated: Ein Header, den .NET nicht als Schema erkennt (Proxmox-Token), wäre über Authorization unsichtbar.
-        // Sitzungs-Header (Redfish, vSphere) tragen nach dem Login dieselbe Berechtigung wie das Kennwort.
+            reason = Tr("Method override via '_method' is not allowed");
+        // NonValidated: a header that .NET does not recognize as a scheme (Proxmox token) would be invisible via Authorization.
+        // Session headers (Redfish, vSphere) carry the same permission as the password after login.
         else if (CredentialHeaders.Any(h => request.Headers.NonValidated.Contains(h)) && uri.Scheme != Uri.UriSchemeHttps)
-            reason = "Zugangsdaten werden nur über HTTPS gesendet";
-        // Einen Rumpf gibt es nur bei Anmelde-POSTs (Benutzername und Kennwort): nie unverschlüsselt.
+            reason = Tr("Credentials are only sent over HTTPS");
+        // A body exists only on logon POSTs (user name and password): never unencrypted.
         else if (request.Content is not null && uri.Scheme != Uri.UriSchemeHttps)
-            reason = "Anfragen mit Inhalt (Zugangsdaten) werden nur über HTTPS gesendet";
+            reason = Tr("Requests with content (credentials) are only sent over HTTPS");
         else if (!certificatesChecked && (request.Content is not null || CredentialHeaders.Any(h => request.Headers.NonValidated.Contains(h))))
-            reason = "Zugangsdaten nur mit geprüftem TLS-Zertifikat (nicht mit den Einstellungen der Gerätesuche)";
-        // Firewall-APIs: Pfad, Parameter und Inhalt gegen die Freigabeliste (die Methode allein sagt dort nichts).
+            reason = Tr("Credentials only with a verified TLS certificate (not with the discovery settings)");
+        // Firewall APIs: path, parameters and content against the allow list (the method alone says nothing there).
         else if (policy.Firewall is { } firewall)
             reason = await FirewallApiPolicy.CheckAsync(firewall, request, ct).ConfigureAwait(false);
-        // WLAN-Controller ebenso: Pfad, Parameter und beim Anmelden der Inhalt gegen die Freigabeliste.
+        // WLAN controllers likewise: path, parameters and, on logon, the content against the allow list.
         else if (policy.Wlan is { } wlan)
             reason = await WlanApiPolicy.CheckAsync(wlan, request, ct).ConfigureAwait(false);
-        // Speicher-APIs: Pfad und Parameter wörtlich gegen die Freigabeliste.
+        // Storage APIs: path and parameters literally against the allow list.
         else if (policy.Storage is { } storage)
             reason = StorageApiPolicy.Check(storage, request);
         if (reason is not null)
         {
-            audit.Record(uri.Host, "HTTP", operation, "blockiert", reason);
+            audit.Record(uri.Host, "HTTP", operation, Tr("blocked"), reason);
             throw new ReadOnlyViolationException(reason);
         }
 
-        // Nur HTTP/1.1: HTTP/3 (QUIC) würde den geprüften Verbindungsaufbau umgehen.
+        // Only HTTP/1.1: HTTP/3 (QUIC) would bypass the checked connection setup.
         request.Version = HttpVersion.Version11;
         request.VersionPolicy = HttpVersionPolicy.RequestVersionExact;
         try
@@ -459,7 +466,7 @@ internal sealed class ReadOnlyGuardHandler(HttpWritePolicy policy, IAuditSink au
         }
         catch (Exception ex)
         {
-            audit.Record(uri.Host, "HTTP", operation, "Fehler", ex.Innermost().GetType().Name);
+            audit.Record(uri.Host, "HTTP", operation, Tr("Error"), ex.Innermost().GetType().Name);
             throw;
         }
     }

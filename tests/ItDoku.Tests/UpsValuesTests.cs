@@ -17,9 +17,9 @@ public sealed class UpsValuesTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("unknown")]
-    [InlineData("15.03.2021")] // Tag zuerst: nicht eindeutig je Hersteller, lieber kein Alter
-    [InlineData("31/12/2019")] // dd/mm ergibt keinen gültigen Monat
-    [InlineData("01/01/00")] // Platzhalter
+    [InlineData("15.03.2021")] // day first: ambiguous per vendor, better no age
+    [InlineData("31/12/2019")] // dd/mm gives no valid month
+    [InlineData("01/01/00")] // placeholder
     [InlineData("01/01/1970")]
     [InlineData("13/01/21")]
     public void Unreadable_or_placeholder_dates_give_no_date(string? text) => Assert.Null(UpsValues.ParseDate(text));
@@ -30,7 +30,7 @@ public sealed class UpsValuesTests
         var today = new DateOnly(2026, 11, 29);
         Assert.Equal(365, UpsValues.AgeDays(new DateOnly(2025, 11, 29), today));
         Assert.Equal(0, UpsValues.AgeDays(today, today));
-        // Datum in der Zukunft: Uhr der USV falsch, kein Alter.
+        // Date in the future: UPS clock wrong, no age.
         Assert.Null(UpsValues.AgeDays(today.AddDays(1), today));
     }
 }

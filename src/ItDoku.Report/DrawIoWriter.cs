@@ -4,8 +4,8 @@ using System.Xml.Linq;
 namespace ItDoku.Report;
 
 /// <summary>
-/// Karte als draw.io-Datei (unkomprimiertes mxfile, eine Seite je Ansicht) mit denselben Positionen wie im Dokument.
-/// Beschriftungen als reiner Text (html=0): Gerätenamen aus dem Kundennetz dürfen in draw.io kein HTML werden.
+/// Map as a draw.io file (uncompressed mxfile, one page per view) with the same positions as in the document. Labels as plain
+/// text (html=0): device names from the customer network must not become HTML in draw.io.
 /// </summary>
 internal static class DrawIoWriter
 {
@@ -23,7 +23,7 @@ internal static class DrawIoWriter
                 var b = d.Boxes[i];
                 var id = ids[b.Id] = $"n{i + 1}";
                 var (fill, stroke) = MapSvg.Colors(b.Kind);
-                var label = string.Join("\n", new[] { b.Label, b.Detail, b.StpRoot ? "STP-Root" : null, b.Endpoints > 0 ? $"{b.Endpoints} Endgeräte" : null }
+                var label = string.Join("\n", new[] { b.Label, b.Detail, b.StpRoot ? Tr("STP root") : null, b.Endpoints > 0 ? Tr($"{b.Endpoints} end devices") : null }
                     .Where(t => t is not null));
                 var style = $"rounded=1;whiteSpace=wrap;html=0;align=left;verticalAlign=top;spacingLeft=6;fontSize=11;fillColor={fill};strokeColor={stroke};"
                             + (b.Kind == MapNodeKind.Unread ? "dashed=1;" : "") + (b.StpRoot ? "strokeWidth=2.5;" : "");
@@ -58,12 +58,13 @@ internal static class DrawIoWriter
 
     private static string F(double v) => Math.Round(v, 1).ToString("0.#", CultureInfo.InvariantCulture);
 
-    /// <summary>XDocument maskiert &lt; &amp; und Anführungszeichen selbst; in XML verbotene Zeichen würfe es als Fehler.</summary>
+    /// <summary>XDocument escapes &lt; &amp; and quotation marks itself; characters forbidden in XML would make it throw an
+    /// error.</summary>
     private static string Clean(string text) => string.Concat(MapSvg.XmlPieces(text).Where(p => p != "\t"));
 
     /// <summary>
-    /// draw.io zeigt Tooltips wahrscheinlich als HTML an (unabhängig von html=0 der Beschriftung). Fremde Texte bekommen
-    /// deshalb keine spitzen Klammern: Aus „&lt;b&gt;“ wird „‹b›“, nie ein Element.
+    /// draw.io probably shows tooltips as HTML (regardless of html=0 of the label). Foreign texts therefore get no angle
+    /// brackets: "&lt;b&gt;" becomes "‹b›", never an element.
     /// </summary>
     internal static string Tip(string text) => Clean(text).Replace('<', '‹').Replace('>', '›');
 }

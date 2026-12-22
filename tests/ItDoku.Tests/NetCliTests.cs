@@ -11,7 +11,7 @@ using static ItDoku.Tests.NetCliFixtures;
 
 namespace ItDoku.Tests;
 
-/// <summary>Netzwerkgeräte per SSH-CLI: Schwärzung, Parser, Erkennung, Zuordnung der Profile, Dokument und Karte.</summary>
+/// <summary>Network devices via SSH CLI: redaction, parsers, detection, assignment of profiles, document and map.</summary>
 public sealed class NetCliTests
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 29, 10, 0, 0, TimeSpan.FromHours(1));
@@ -23,14 +23,14 @@ public sealed class NetCliTests
         { NetPlatforms.ProCurve, ProCurveConfig },
         { NetPlatforms.Comware, ComwareConfig },
         { NetPlatforms.DellOs10, Os10Config },
-        { "cisco-9800", C9800Config }, // dieselbe Schwärzung für cisco-ios und cisco-9800-cli
+        { "cisco-9800", C9800Config }, // the same redaction for cisco-ios and cisco-9800-cli
     };
 
     [Fact]
     public void C9800_redaction_keeps_wlan_structure()
     {
         var (text, _) = ConfigRedactor.Redact(C9800Config);
-        // Jeder Lockvogel einzeln (der Sammeltest prüft nur das Präfix).
+        // Every decoy individually (the collective test only checks the prefix).
         for (var i = 20; i <= 43; i++)
             Assert.DoesNotContain($"ZZZCANARY{i}", text, StringComparison.Ordinal);
         foreach (var line in new[]
@@ -44,18 +44,18 @@ public sealed class NetCliTests
             Assert.Contains(line + "\n", text, StringComparison.Ordinal);
     }
 
-    // ---------- Schwärzung ----------
+    // ---------- Redaction ----------
 
     [Theory]
     [MemberData(nameof(Configs))]
     public void No_secret_survives_redaction(string platform, string config)
     {
-        Assert.Contains(Canary, config, StringComparison.Ordinal); // Gegenprobe: Die Lockvögel stehen drin.
+        Assert.Contains(Canary, config, StringComparison.Ordinal); // Counter-check: the decoys are in it.
         var (text, count) = ConfigRedactor.Redact(config);
         Assert.DoesNotContain(Canary, text, StringComparison.Ordinal);
         Assert.True(count >= 4, $"{platform}: nur {count} Stellen geschwärzt");
         Assert.Contains(ConfigRedactor.Mark, text, StringComparison.Ordinal);
-        // Nichts davon darf in die Zusammenfassung oder die Auswertung geraten.
+        // None of it may get into the summary or the evaluation.
         Assert.DoesNotContain(Canary, NetCliParser.Summary(text).ToJsonString(), StringComparison.Ordinal);
     }
 
@@ -74,16 +74,16 @@ public sealed class NetCliTests
             Assert.Contains(line + "\n", text, StringComparison.Ordinal);
         Assert.Contains("enable secret " + ConfigRedactor.Mark, text, StringComparison.Ordinal);
         Assert.Contains("snmp-server host 198.51.100.77 " + ConfigRedactor.Mark, text, StringComparison.Ordinal);
-        // Der Zertifikatsblock ist bis „quit“ weg, danach geht es normal weiter.
+        // The certificate block is gone up to "quit", after that it continues normally.
         Assert.DoesNotContain("A0030201", text, StringComparison.Ordinal);
         Assert.Contains("line vty 0 4", text, StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData("description Server password policy", "description Server password " + ConfigRedactor.Mark)] // lieber zu viel
+    [InlineData("description Server password policy", "description Server password " + ConfigRedactor.Mark)] // rather too much
     [InlineData(" key-string ZZZ", " key-string " + ConfigRedactor.Mark)]
     [InlineData("ip ospf message-digest-key 1 md5 ZZZ", "ip ospf message-digest-key " + ConfigRedactor.Mark)]
-    [InlineData("foo $1$abc$def bar", "foo " + ConfigRedactor.Mark + " bar")] // nur das Hash-Wort
+    [InlineData("foo $1$abc$def bar", "foo " + ConfigRedactor.Mark + " bar")] // only the hash word
     [InlineData("x AAAAB3NzaC1yc2EAAAADAQABAAABAQ== y", "x " + ConfigRedactor.Mark + " y")]
     [InlineData("vlan 10", "vlan 10")]
     [InlineData("service password-encryption", "service password-encryption")]
@@ -107,14 +107,14 @@ public sealed class NetCliTests
     [Fact]
     public void Only_cisco_certificate_data_starts_a_certificate_block()
     {
-        // Dell OS10 / Comware: „certificate NAME“ ohne Hex-Daten danach ist eine gewöhnliche Zeile.
+        // Dell OS10 / Comware: "certificate NAME" without hex data after it is an ordinary line.
         foreach (var config in new[]
                  {
                      "crypto security-profile p\n certificate dev-cert\ninterface ethernet1/1/1\n",
                      "pki domain d\n certificate request entity e1\n#\ninterface ethernet1/1/1\n",
                  })
             Assert.Contains("interface ethernet1/1/1", ConfigRedactor.Redact(config).Text, StringComparison.Ordinal);
-        // Gegenprobe: Cisco-Zertifikatsdaten bleiben bis „quit“ weg.
+        // Counter-check: Cisco certificate data stays removed up to "quit".
         var cisco = ConfigRedactor.Redact("crypto pki certificate chain t\n certificate 01\n  3082022B ZZZCANARY 30820194\n  quit\nline vty 0 4\n").Text;
         Assert.DoesNotContain(Canary, cisco, StringComparison.Ordinal);
         Assert.Contains("line vty 0 4", cisco, StringComparison.Ordinal);
@@ -129,7 +129,7 @@ public sealed class NetCliTests
         Assert.Contains("hostname a", text, StringComparison.Ordinal);
     }
 
-    // ---------- Parser ----------
+    // ---------- Parsers ----------
 
     private static JsonObject Parse(string platform, Dictionary<string, string> outputs, string config, string prompt) =>
         NetCliParser.Parse(NetPlatforms.Find(platform)!, outputs, ConfigRedactor.Redact(config).Text, prompt);
@@ -218,7 +218,7 @@ public sealed class NetCliTests
         Assert.Equal(("zzzqa-h3c01", "5130-24G-4SFP+ EI JG932A", "CN0ZZZQ0C1", "7.1.070, Release 3208P08"),
             ((string?)sys["hostname"], (string?)sys["model"], (string?)sys["serial"], (string?)sys["version"]));
         var ports = d["interfaces"]!.AsArray();
-        Assert.Equal(["GE1/0/1", "GE1/0/2"], ports.Select(p => (string?)p!["name"])); // nur Bridge-Modus, nicht „Vlan10“
+        Assert.Equal(["GE1/0/1", "GE1/0/2"], ports.Select(p => (string?)p!["name"])); // bridge mode only, not "Vlan10"
         Assert.Equal(("UP", "1", "Uplink zzzqa-sw01"), ((string?)ports[0]!["status"], (string?)ports[0]!["vlan"], (string?)ports[0]!["description"]));
         Assert.Equal([(1, "VLAN 0001"), (10, "Server")], d["vlans"]!.AsArray().Select(v => ((int)v!["id"]!, (string?)v["name"])));
         var n = Assert.Single(d["neighbors"]!.AsArray())!;
@@ -268,7 +268,7 @@ public sealed class NetCliTests
         Assert.Equal(["192.0.2.99", "2001:db8::5"], Values(s, "syslog"));
         Assert.Equal(["192.0.2.53", "2001:db8::53"], Values(s, "dns"));
 
-        // Server ohne erkennbare Adresse: nicht „kein Server“ behaupten. Gegenprobe: ganz ohne Zeile bleibt es leer.
+        // Server without a recognizable address: do not claim "no server". Counter-check: with no line at all it stays empty.
         Assert.Equal(["(nicht erkannt)"], Values(NetCliParser.Summary("ntp server ntp1\n"), "ntp"));
         Assert.Empty(Values(NetCliParser.Summary("hostname zzzqa\nlogging buffered 4096\n"), "ntp"));
         Assert.Empty(Values(NetCliParser.Summary("hostname zzzqa\nlogging buffered 4096\n"), "syslog"));
@@ -279,7 +279,7 @@ public sealed class NetCliTests
     {
         Assert.Empty(Values(NetCliParser.Summary("ip access-list extended RADIUS\n permit udp host 192.0.2.9 any eq 1812\n"), "aaa"));
         Assert.Empty(Values(NetCliParser.Summary("radius scheme zzzqa\n nas-ip 192.0.2.1\n"), "aaa"));
-        // Gegenprobe: echte Serverzeilen.
+        // Counter-check: real server lines.
         Assert.Equal(["192.0.2.6 (RADIUS)"], Values(NetCliParser.Summary("radius-server host 192.0.2.6 key x\n"), "aaa"));
         Assert.Equal(["192.0.2.6 (RADIUS)"], Values(NetCliParser.Summary("radius scheme zzzqa\n primary authentication 192.0.2.6\n"), "aaa"));
         Assert.Equal(["192.0.2.5 (TACACS+)"], Values(NetCliParser.Summary("tacacs server zzzqa\n address ipv4 192.0.2.5\n"), "aaa"));
@@ -289,8 +289,8 @@ public sealed class NetCliTests
     [InlineData("ip telnet server enable", null, true, false)] // Dell OS10
     [InlineData("ip http enable", null, false, true)] // Comware
     [InlineData("https-server vrf mgmt", null, false, true)] // Aruba-CX
-    [InlineData("hostname zzzqa", null, false, false)] // Gegenprobe
-    [InlineData("hostname zzzqa", NetPlatforms.ProCurve, true, true)] // ProCurve: ab Werk an
+    [InlineData("hostname zzzqa", null, false, false)] // Counter-check
+    [InlineData("hostname zzzqa", NetPlatforms.ProCurve, true, true)] // ProCurve: on by factory default
     [InlineData("no telnet-server\nno web-management", NetPlatforms.ProCurve, false, false)]
     public void Summary_flags_telnet_and_web_per_platform(string config, string? platform, bool telnet, bool web)
     {
@@ -313,7 +313,7 @@ public sealed class NetCliTests
     [InlineData("Building configuration...\nhostname x\n", false)]
     public void Rejected_outputs(string output, bool rejected) => Assert.Equal(rejected, NetCliCollector.IsRejected(output));
 
-    // ---------- Befehle ----------
+    // ---------- Commands ----------
 
     [Fact]
     public void Every_platform_command_is_a_fixed_read_command_that_passes_the_policy()
@@ -328,14 +328,14 @@ public sealed class NetCliTests
                 Assert.True(reads.Any(r => c.StartsWith(r, StringComparison.Ordinal)) || setup.Contains(c), $"{p.Id}: {c}");
                 Assert.Equal(c, SshCommandPolicy.Validate(c, allowed));
             }
-            // Gegenproben: Schreibendes, Umleitungen und Abwandlungen gehen nicht durch.
+            // Counter-checks: writing commands, redirections and variations do not get through.
             foreach (var bad in new[] { "configure terminal", "system-view", "write memory", "reload", "copy running-config tftp://192.0.2.1/x",
                          p.ConfigCommand + " | redirect flash:x", p.ConfigCommand + " > flash:x", "show tech-support", p.ConfigCommand + " all" })
                 Assert.Throws<ReadOnlyViolationException>(() => SshCommandPolicy.Validate(bad, allowed));
         }
     }
 
-    // ---------- Erkennung ----------
+    // ---------- Detection ----------
 
     [Theory]
     [InlineData("1.3.6.1.4.1.9.1.2494", "Cisco IOS Software [Cupertino], Catalyst L3 Switch Software", NetPlatforms.CiscoIos)]
@@ -356,7 +356,7 @@ public sealed class NetCliTests
     [InlineData("SSH-2.0-Cisco-1.25", NetPlatforms.CiscoIos)]
     [InlineData("SSH-1.99-Cisco-1.25", NetPlatforms.CiscoIos)]
     [InlineData("SSH-2.0-Comware-7.1.064", NetPlatforms.Comware)]
-    [InlineData("SSH-2.0-OpenSSH_8.9", null)] // Aruba-CX, Dell OS10, Linux: nicht unterscheidbar
+    [InlineData("SSH-2.0-OpenSSH_8.9", null)] // Aruba-CX, Dell OS10, Linux: indistinguishable
     [InlineData("SSH-2.0-dropbear_2022.83", null)]
     [InlineData("SSH-2.0-Mocana SSH 6.3", null)]
     public void Platform_from_banner(string banner, string? expected) => Assert.Equal(expected, NetPlatforms.FromBanner(banner));
@@ -375,11 +375,11 @@ public sealed class NetCliTests
         shared.Publish(NetPlatforms.SnmpPublishedKey, "192.0.2.21|" + NetPlatforms.ArubaCx, "snmp");
         var cx = SshTarget("192.0.2.21");
         Assert.Equal((NetPlatforms.ArubaCx, "SNMP"), Pick(cx));
-        // Liste schlägt SNMP.
+        // The list beats SNMP.
         cx.Fingerprints[NetPlatforms.ListedFingerprint] = NetPlatforms.DellOs10;
         Assert.Equal((NetPlatforms.DellOs10, "eingetragen"), Pick(cx));
         Assert.Equal((NetPlatforms.CiscoIos, "SSH-Banner"), Pick(SshTarget("192.0.2.10", "SSH-2.0-Cisco-1.25")));
-        // Gegenproben: andere Adresse (auch nur mit gleichem Anfang) und ein Linux-Server ohne alles.
+        // Counter-checks: another address (even with only the same beginning) and a Linux server without anything.
         Assert.Null(NetPlatforms.Detect(SshTarget("192.0.2.2"), shared.Published(NetPlatforms.SnmpPublishedKey)));
         Assert.Null(NetPlatforms.Detect(SshTarget("192.0.2.210"), shared.Published(NetPlatforms.SnmpPublishedKey)));
 
@@ -397,20 +397,20 @@ public sealed class NetCliTests
         var switchTarget = SshTarget("192.0.2.21");
         var server = SshTarget("192.0.2.70");
 
-        // Beide warten auf SNMP, sonst wäre die Kennung noch nicht da.
+        // Both wait for SNMP, otherwise the identification would not be there yet.
         Assert.Equal(("snmp", "snmp"), (((ICollector)linux).RunsAfter, ((ICollector)cli).RunsAfter));
         Assert.Contains("Netzwerkgerät", ((ICollector)linux).SkipReason(switchTarget, shared), StringComparison.Ordinal);
         Assert.Null(((ICollector)cli).SkipReason(switchTarget, shared));
-        // Gegenprobe: der Linux-Server.
+        // Counter-check: the Linux server.
         Assert.Null(((ICollector)linux).SkipReason(server, shared));
         Assert.NotNull(((ICollector)cli).SkipReason(server, shared));
-        // Ein eingetragenes Gerät ist für Linux schon bei der Planung keins.
+        // An entered device is not one for Linux already at planning time.
         var listed = DeviceList.Apply([SshTarget("192.0.2.22")], [new NetworkDeviceEntry("192.0.2.22", NetPlatforms.ArubaCx)]);
         Assert.False(linux.AppliesTo(listed[0]));
         Assert.True(cli.AppliesTo(listed[0]));
     }
 
-    // ---------- Profile ----------
+    // ---------- Profiles ----------
 
     private static CredentialProfile Profile(CredentialPurpose purpose, CredentialKind kind = CredentialKind.UserPassword, string? enable = null) => new()
     {
@@ -428,12 +428,12 @@ public sealed class NetCliTests
 
         Assert.Equal([network], Assert.Single(jobs, j => j.Collector.Name == "netcli").Credentials);
         Assert.Equal(["netcli"], CollectorCatalog.All.Where(c => CollectorCatalog.Fits(c, network)).Select(c => c.Name));
-        // Weder „alle Systeme“ noch Linux gehen an Switches; ein Netzwerk-Schlüssel nur dorthin.
+        // Neither "all systems" nor Linux go to switches; a network key only there.
         Assert.False(CollectorCatalog.Fits(new NetCliCollector(), users.Single(u => u.Purpose == CredentialPurpose.All)));
         Assert.False(CollectorCatalog.Fits(new NetCliCollector(), users.Single(u => u.Purpose == CredentialPurpose.Linux)));
         Assert.Equal(["netcli"], CollectorCatalog.All.Where(c => CollectorCatalog.Fits(c, Profile(CredentialPurpose.Network, CredentialKind.SshKey))).Select(c => c.Name));
         Assert.True(new NetCliCollector().StopAfterRejection);
-        // Gegenprobe: Ein Windows-Ziel bekommt keinen CLI-Auftrag.
+        // Counter-check: a Windows target gets no CLI job.
         Assert.DoesNotContain(CollectorCatalog.Plan([SshTarget("192.0.2.80", "SSH-2.0-OpenSSH_for_Windows_9.5")], users), j => j.Collector.Name == "netcli");
     }
 
@@ -451,7 +451,7 @@ public sealed class NetCliTests
             Assert.Null(CollectorCatalog.ProfileProblem(Key(CredentialPurpose.Network)));
             Assert.Null(CollectorCatalog.ProfileProblem(Key(CredentialPurpose.Linux)));
             Assert.NotNull(CollectorCatalog.ProfileProblem(Key(CredentialPurpose.Windows)));
-            // Auch beim Schlüssel-Profil: enable nur für Netzwerkgeräte.
+            // With the key profile too: enable only for network devices.
             var linuxWithEnable = new CredentialProfile
             {
                 Name = "ZZZ QA Key enable", Kind = CredentialKind.SshKey, UserName = "zzzqa", Purpose = CredentialPurpose.Linux, KeyFile = key,
@@ -466,13 +466,13 @@ public sealed class NetCliTests
     }
 
     [Theory]
-    [InlineData("netzwerk", CredentialPurpose.Network)]
+    [InlineData("network", CredentialPurpose.Network)]
     [InlineData(" Network ", CredentialPurpose.Network)]
     [InlineData("netz", null)]
     public void Purpose_network_on_the_command_line(string text, CredentialPurpose? expected) =>
         Assert.Equal(expected, CredentialPurposes.Parse(text));
 
-    // ---------- Projektliste ----------
+    // ---------- Project list ----------
 
     [Fact]
     public void Device_list_parsing_validation_and_targets()
@@ -489,11 +489,11 @@ public sealed class NetCliTests
         var excluded = SshTarget("192.0.2.30");
         excluded.Excluded = true;
         var targets = DeviceList.Apply([SshTarget("192.0.2.21"), excluded, SshTarget("192.0.2.70")], entries);
-        Assert.Equal(4, targets.Count); // zzzqa-sw9 ergänzt
+        Assert.Equal(4, targets.Count); // zzzqa-sw9 added
         Assert.Equal(TargetKind.NetworkDevice, targets[0].Kind);
         Assert.True(targets[1].Excluded);
         Assert.Equal(NetPlatforms.CiscoIos, targets[3].Fingerprint(NetPlatforms.ListedFingerprint));
-        Assert.Null(targets[2].Fingerprint(NetPlatforms.ListedFingerprint)); // Gegenprobe
+        Assert.Null(targets[2].Fingerprint(NetPlatforms.ListedFingerprint)); // Counter-check
     }
 
     [Fact]
@@ -503,16 +503,16 @@ public sealed class NetCliTests
         var original = SshTarget("192.0.2.21");
         var targets = DeviceList.Apply([original], entries, deselected: ["192.0.2.22 "]);
 
-        // Das Ziel des Assistenten bleibt unverändert; der nächste Lauf ohne Eintrag sieht kein „eingetragen“ mehr.
+        // The wizard's target remains unchanged; the next run without the entry no longer sees "entered".
         Assert.Null(original.Fingerprint(NetPlatforms.ListedFingerprint));
         Assert.NotEqual(TargetKind.NetworkDevice, original.Kind);
         Assert.Equal(NetPlatforms.ArubaCx, targets.Single(t => t.Address == "192.0.2.21").Fingerprint(NetPlatforms.ListedFingerprint));
-        // Abgewählt: nicht wieder hinzugefügt. Gegenprobe: ohne Abwahl kommt es dazu.
+        // Deselected: not added again. Counter-check: without deselection it is added.
         Assert.DoesNotContain(targets, t => t.Address == "192.0.2.22");
         Assert.Contains(DeviceList.Apply([original], entries), t => t.Address == "192.0.2.22");
     }
 
-    // ---------- Dokument und Karte ----------
+    // ---------- Document and map ----------
 
     internal static CollectorOutput Output(string target, JsonObject data) => new()
     {
@@ -544,11 +544,11 @@ public sealed class NetCliTests
         var text = string.Join("\n", Texts(chapter));
         Assert.Contains("Telnet ist erlaubt", text, StringComparison.Ordinal);
         Assert.Contains("SNMPv2c-Community", text, StringComparison.Ordinal);
-        Assert.Contains("Konfigurationen/zzzqa-sw01_192.0.2.10.txt", text, StringComparison.Ordinal);
+        Assert.Contains("Configurations/zzzqa-sw01_192.0.2.10.txt", text, StringComparison.Ordinal);
         Assert.DoesNotContain(Canary, text, StringComparison.Ordinal);
         Assert.Equal("zzzqa-sw01_192.0.2.10.txt", DocumentBuilder.ConfigFileName(o));
         Assert.NotNull(device);
-        // Gegenprobe: ohne CLI-Ausgabe kein Kapitel.
+        // Counter-check: without CLI output no chapter.
         Assert.DoesNotContain(DocumentBuilder.Build("ZZZ QA Kunde", [], Now).Sections, s => s.Title == "Netzwerkgeräte (SSH-CLI)");
     }
 
@@ -600,16 +600,16 @@ public sealed class NetCliTests
             Directory.CreateDirectory(outside);
             using var store = RunStore.Create(dir, "ZZZ QA Kunde", Now);
             store.WriteRaw(Output("192.0.2.10", CiscoData()));
-            // Ein vorab angelegter Ordner „Konfigurationen“, der woandershin zeigt: lieber nichts als außerhalb schreiben.
+            // A "Configurations" folder created in advance that points elsewhere: rather nothing than writing outside.
             TestJunction.Create(Path.Combine(store.Directory, DocumentBuilder.ConfigFolder), outside);
             Assert.Throws<IOException>(() => ReportWriter.WriteAll(store.Directory, "ZZZ QA Kunde", Now));
             Assert.Empty(Directory.GetFileSystemEntries(outside));
-            // Positivkontrolle: Ohne die Junction landen die Konfigurationen im Laufordner.
+            // Positive control: without the junction the configurations end up in the run folder.
             Directory.Delete(Path.Combine(store.Directory, DocumentBuilder.ConfigFolder));
             ReportWriter.WriteAll(store.Directory, "ZZZ QA Kunde", Now);
             var config = Path.Combine(store.Directory, DocumentBuilder.ConfigFolder, "zzzqa-sw01_192.0.2.10.txt");
             Assert.True(File.Exists(config));
-            // Eine einzelne Konfigurationsdatei als Hardlink nach außen: ersetzt, nicht durchgeschrieben.
+            // A single configuration file as a hard link to outside: replaced, not written through.
             var outsideFile = Path.Combine(outside, "fremd.txt");
             File.WriteAllText(outsideFile, "ZZZ QA außerhalb");
             File.Delete(config);
@@ -632,7 +632,7 @@ public sealed class NetCliTests
         Assert.Equal(MapNodeKind.Network, node.Kind);
         var neighbor = Assert.Single(g.Nodes, n => n.Label.StartsWith("zzzqa-sw02", StringComparison.Ordinal));
         Assert.Contains(g.Links, l => (l.A == node.Id && l.B == neighbor.Id || l.B == node.Id && l.A == neighbor.Id) && (l.PortA == "Gi1/0/1" || l.PortB == "Gi1/0/1"));
-        // Gegenprobe: ohne Nachbarn keine Verbindung.
+        // Counter-check: without neighbors no connection.
         var lonely = CiscoData();
         lonely["neighbors"] = new JsonArray();
         Assert.Empty(NetworkMap.Build([Output("192.0.2.10", lonely)]).Links);

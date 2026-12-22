@@ -8,7 +8,7 @@ using ItDoku.Report.Compare;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Kundenprofil (kunde.json) und Laufliste: nie Geheimnisse, nie eine unlesbare oder fremde Datei überschreiben, Läufe nur
+/// Kundenprofil (customer.json) und Laufliste: nie Geheimnisse, nie eine unlesbare oder fremde Datei überschreiben, Läufe nur
 /// mit passender run.json (Kunde und Lauf-ID) als gefunden werten. Testdaten anonymisiert (ZZZ QA, 192.0.2.x).
 /// </summary>
 public sealed class CustomerProfileTests : IDisposable
@@ -30,7 +30,7 @@ public sealed class CustomerProfileTests : IDisposable
     private static readonly DateTimeOffset Start1 = new(2026, 4, 6, 9, 0, 0, TimeSpan.FromHours(2));
     private static readonly DateTimeOffset Start2 = new(2026, 4, 13, 9, 0, 0, TimeSpan.FromHours(2));
 
-    /// <summary>Laufordner mit run.json und (für den Vergleich) einer Rohdatei.</summary>
+    /// <summary>Run folder with run.json and (for the comparison) a raw file.</summary>
     private static string MakeRun(string dir, string customer, DateTimeOffset started, Guid? runId)
     {
         Directory.CreateDirectory(Path.Combine(dir, "raw", "srv"));
@@ -39,7 +39,7 @@ public sealed class CustomerProfileTests : IDisposable
         return dir;
     }
 
-    // ---------- Speichern und Laden ----------
+    // ---------- Saving and loading ----------
 
     [Fact]
     public void Profile_round_trips_and_appears_in_the_customer_list()
@@ -52,18 +52,18 @@ public sealed class CustomerProfileTests : IDisposable
             p.DevicePlatforms = [new NetworkDeviceEntry("192.0.2.5", "aruba-cx")];
             p.Saved = Start1;
         });
-        Assert.Null(before); // neu angelegt
+        Assert.Null(before); // newly created
 
-        var loaded = CustomerProfiles.Load(Output, Customer.ToUpperInvariant())!; // Kundenname ohne Rücksicht auf Groß/klein
+        var loaded = CustomerProfiles.Load(Output, Customer.ToUpperInvariant())!; // Customer name regardless of upper/lower case
         Assert.Equal(Customer, loaded.Customer);
         Assert.Equal(["192.0.2.0/24"], loaded.Ranges);
         Assert.Equal(["192.0.2.99"], loaded.Exclusions);
         Assert.Equal(3, loaded.Parallelism);
         Assert.Equal("aruba-cx", loaded.DevicePlatforms.Single().Platform);
         Assert.Equal(CustomerProfile.CurrentVersion, loaded.Version);
-        Assert.Empty(Directory.GetFiles(CustomerDir, "*.tmp")); // Zwischendatei ist weg
+        Assert.Empty(Directory.GetFiles(CustomerDir, "*.tmp")); // temporary file is gone
 
-        // Gegenprobe Kundenliste: Ordner ohne Profil und mit kaputtem Profil erscheinen nicht, das gültige schon.
+        // Counter-check customer list: folders without a profile and with a broken profile do not appear, the valid one does.
         Directory.CreateDirectory(Path.Combine(Output, "ZZZ QA ohne Profil"));
         Directory.CreateDirectory(Path.Combine(Output, "ZZZ QA kaputt"));
         File.WriteAllText(Path.Combine(Output, "ZZZ QA kaputt", CustomerProfile.FileName), "{ kaputt");
@@ -97,7 +97,7 @@ public sealed class CustomerProfileTests : IDisposable
         Assert.Throws<IOException>(() => CustomerProfiles.Update(Output, Customer, p => p.Ranges = ["192.0.2.0/24"]));
         Assert.Equal(broken, File.ReadAllText(ProfilePath));
 
-        // Gegenprobe: Eine lesbare Datei wird aktualisiert.
+        // Counter-check: a readable file is updated.
         File.WriteAllText(ProfilePath, "{ \"Customer\": \"ZZZ QA Kunde\" }");
         CustomerProfiles.Update(Output, Customer, p => p.Ranges = ["192.0.2.0/24"]);
         Assert.Equal(["192.0.2.0/24"], CustomerProfiles.Load(Output, Customer)!.Ranges);
@@ -106,7 +106,7 @@ public sealed class CustomerProfileTests : IDisposable
     [Fact]
     public void Profile_of_another_customer_in_the_same_folder_is_refused()
     {
-        // Zwei Kundennamen können denselben Ordnernamen ergeben (Sonderzeichen werden ersetzt).
+        // Two customer names can yield the same folder name (special characters are replaced).
         const string a = "ZZZ QA/Kunde", b = "ZZZ QA:Kunde";
         Assert.Equal(RunStore.CustomerDirectory(Output, a), RunStore.CustomerDirectory(Output, b));
         CustomerProfiles.Update(Output, a, p => p.Ranges = ["192.0.2.0/24"]);
@@ -116,7 +116,7 @@ public sealed class CustomerProfileTests : IDisposable
         Assert.Throws<IOException>(() => CustomerProfiles.Load(Output, b));
         Assert.Throws<IOException>(() => CustomerProfiles.Update(Output, b, p => p.Ranges = ["198.51.100.0/24"]));
         Assert.Equal(written, File.ReadAllText(path));
-        // Gegenprobe: Der eigentliche Kunde lädt und speichert.
+        // Counter-check: the actual customer loads and saves.
         Assert.Equal(a, CustomerProfiles.Load(Output, a)!.Customer);
         CustomerProfiles.Update(Output, a, p => p.Ranges = ["198.51.100.0/24"]);
         Assert.Equal(["198.51.100.0/24"], CustomerProfiles.Load(Output, a)!.Ranges);
@@ -126,17 +126,17 @@ public sealed class CustomerProfileTests : IDisposable
     public void Profile_of_a_newer_version_is_not_overwritten()
     {
         Directory.CreateDirectory(CustomerDir);
-        // Immer eine Version über der aktuellen: Mit jedem neuen Feld steigt CurrentVersion (2: DNS-Server).
+        // Always one version above the current one: CurrentVersion rises with every new field (2: DNS servers).
         var newer = $"{{ \"Version\": {CustomerProfile.CurrentVersion + 1}, \"Customer\": \"ZZZ QA Kunde\", \"Tresor\": {{ \"Datei\": \"tresor.bin\" }} }}";
         File.WriteAllText(ProfilePath, newer);
-        Assert.NotNull(CustomerProfiles.Load(Output, Customer)); // Anzeigen geht
+        Assert.NotNull(CustomerProfiles.Load(Output, Customer)); // Displaying works
         Assert.Throws<IOException>(() => CustomerProfiles.Update(Output, Customer, p => p.Ranges = ["192.0.2.0/24"]));
         Assert.Equal(newer, File.ReadAllText(ProfilePath));
-        // Gegenprobe: Aufbau 1 wird aktualisiert.
+        // Counter-check: format 1 is updated.
         File.WriteAllText(ProfilePath, "{ \"Version\": 1, \"Customer\": \"ZZZ QA Kunde\" }");
         CustomerProfiles.Update(Output, Customer, p => p.Ranges = ["192.0.2.0/24"]);
         Assert.Equal(["192.0.2.0/24"], CustomerProfiles.Load(Output, Customer)!.Ranges);
-        Assert.Empty(Directory.GetFiles(CustomerDir, "*.tmp")); // keine Zwischendatei bleibt liegen
+        Assert.Empty(Directory.GetFiles(CustomerDir, "*.tmp")); // no temporary file is left behind
     }
 
     [Fact]
@@ -150,7 +150,7 @@ public sealed class CustomerProfileTests : IDisposable
         Assert.NotNull(p.Ups);
     }
 
-    // ---------- Keine Geheimnisse ----------
+    // ---------- No secrets ----------
 
     [Fact]
     public void Profile_never_contains_secrets()
@@ -176,7 +176,7 @@ public sealed class CustomerProfileTests : IDisposable
         var text = File.ReadAllText(ProfilePath);
 
         Assert.DoesNotContain("ZZZ-GEHEIM", text);
-        // Positivkontrolle: Die Suche findet, was im Profil stehen soll (sonst bewiese sie nichts).
+        // Positive control: the search finds what should be in the profile (otherwise it would prove nothing).
         Assert.Contains(@"ZZZQA\\pruefer", text);
         Assert.Contains("id_ed25519", text);
         var loaded = CustomerProfiles.Load(Output, Customer)!.Credentials;
@@ -187,31 +187,32 @@ public sealed class CustomerProfileTests : IDisposable
     [Fact]
     public void Profile_types_have_no_field_for_a_secret()
     {
-        // Allowlist statt Kopie des CredentialProfile: Ein neues Geheimnis-Feld dort darf nicht still ins Profil wandern.
+        // Allow list instead of a copy of the CredentialProfile: a new secret field there must not silently move into the
+        // profile.
         var suspicious = new Regex("Secret|Password|Passwort|Kennwort|Community|Token|Passphrase|Key(?!File)", RegexOptions.IgnoreCase);
         var types = new[] { typeof(CustomerProfile), typeof(SavedCredential), typeof(RunEntry) };
         var props = types.SelectMany(t => t.GetProperties(BindingFlags.Public | BindingFlags.Instance)).ToList();
         Assert.DoesNotContain(props, p => p.PropertyType == typeof(SecureString));
         Assert.DoesNotContain(props, p => suspicious.IsMatch(p.Name));
-        // Gegenprobe: Das Muster erkennt die Felder des CredentialProfile.
+        // Counter-check: the pattern recognizes the fields of the CredentialProfile.
         Assert.Contains(typeof(CredentialProfile).GetProperties(), p => suspicious.IsMatch(p.Name));
         Assert.Contains(props, p => p.Name == "KeyFile");
     }
 
-    // ---------- Änderungshinweis ----------
+    // ---------- Change note ----------
 
     [Fact]
     public void Change_note_names_what_changed()
     {
         var a = new CustomerProfile { Ranges = ["192.0.2.0/24"], Deselected = ["192.0.2.5", "192.0.2.6"] };
         Assert.Contains("angelegt", ProfileChanges.Describe(null, a));
-        var same = new CustomerProfile { Ranges = ["192.0.2.0/24"], Deselected = ["192.0.2.6", "192.0.2.5"] }; // Reihenfolge egal
+        var same = new CustomerProfile { Ranges = ["192.0.2.0/24"], Deselected = ["192.0.2.6", "192.0.2.5"] }; // order does not matter
         Assert.Contains("unverändert", ProfileChanges.Describe(a, same));
         var changed = new CustomerProfile { Ranges = ["192.0.2.0/25"], Deselected = ["192.0.2.5", "192.0.2.6"], Parallelism = 2 };
         Assert.Equal(["Zielbereiche", "Einstellungen"], ProfileChanges.Changed(a, changed));
     }
 
-    // ---------- Laufliste ----------
+    // ---------- Run list ----------
 
     [Fact]
     public void Run_is_found_only_with_matching_customer_and_run_id()
@@ -222,11 +223,11 @@ public sealed class CustomerProfileTests : IDisposable
 
         Assert.Equal(Path.GetFullPath(dir), RunLocator.FullPath(CustomerDir, entry));
         Assert.True(RunLocator.Matches(dir, Customer, entry));
-        // Gegenproben: andere Lauf-ID, anderer Kunde, kein Ordner.
+        // Counter-checks: different run ID, different customer, no folder.
         Assert.False(RunLocator.Matches(dir, Customer, entry with { RunId = Guid.NewGuid() }));
         Assert.False(RunLocator.Matches(dir, "ZZZ QA Anderer", entry));
         Assert.False(RunLocator.Matches(Path.Combine(CustomerDir, "fehlt"), Customer, entry));
-        // Ältere Läufe ohne ID: gleiche Startzeit.
+        // Older runs without an ID: same start time.
         var old = MakeRun(Path.Combine(CustomerDir, "alt"), Customer, Start1, null);
         Assert.True(RunLocator.Matches(old, Customer, new RunEntry(null, Start1, "alt")));
         Assert.False(RunLocator.Matches(old, Customer, new RunEntry(null, Start2, "alt")));
@@ -239,7 +240,7 @@ public sealed class CustomerProfileTests : IDisposable
         var outside = Path.Combine(_dir, "Archiv", "2026-04-06_090000");
         Assert.Equal("2026-04-06_090000", RunLocator.StoredPath(CustomerDir, inside));
         Assert.Equal(Path.GetFullPath(outside), RunLocator.StoredPath(CustomerDir, outside));
-        // Ein Nachbarordner mit gleichem Anfang ist nicht „im Kundenordner“.
+        // A neighboring folder with the same beginning is not "in the customer folder".
         Assert.True(Path.IsPathRooted(RunLocator.StoredPath(CustomerDir, CustomerDir + " 2\\lauf")));
     }
 
@@ -249,7 +250,7 @@ public sealed class CustomerProfileTests : IDisposable
         var id = Guid.NewGuid();
         MakeRun(Path.Combine(CustomerDir, "2026-04-13_090000"), Customer, Start2, id);
         MakeRun(Path.Combine(CustomerDir, "fremd"), "ZZZ QA Anderer", Start2, Guid.NewGuid());
-        // Vor dem Auslesen abgebrochen: nur run.json, keine Rohdaten.
+        // Canceled before reading: only run.json, no raw data.
         var aborted = Path.Combine(CustomerDir, "abgebrochen");
         Directory.CreateDirectory(aborted);
         File.WriteAllText(Path.Combine(aborted, "run.json"), System.Text.Json.JsonSerializer.Serialize(new RunInfo(Customer, Start1.AddDays(1), Guid.NewGuid()), RunStore.Json));
@@ -257,9 +258,9 @@ public sealed class CustomerProfileTests : IDisposable
 
         var list = RunLocator.WithFolderRuns([missing], CustomerDir, Customer);
 
-        Assert.Equal([id, missing.RunId], list.Select(e => e.RunId)); // jüngster zuerst, fremder Kunde nicht
+        Assert.Equal([id, missing.RunId], list.Select(e => e.RunId)); // newest first, not a foreign customer
         Assert.Equal("2026-04-13_090000", list[0].Path);
-        // Schon gelistet: kein zweiter Eintrag.
+        // Already listed: no second entry.
         Assert.Equal(2, RunLocator.WithFolderRuns(list, CustomerDir, Customer).Count);
     }
 
@@ -269,11 +270,11 @@ public sealed class CustomerProfileTests : IDisposable
         var id = Guid.NewGuid();
         var archive = Path.Combine(_dir, "Archiv");
         var moved = MakeRun(Path.Combine(archive, Customer, "2026-04-06_090000"), Customer, Start1, id);
-        // Gleiche Startzeit, andere ID: darf nicht verwechselt werden.
+        // Same start time, different ID: must not be confused.
         MakeRun(Path.Combine(archive, "kopie-anderer-lauf"), Customer, Start1, Guid.NewGuid());
         var entry = new RunEntry(id, Start1, "2026-04-06_090000");
 
-        // Gegenprobe: ohne Ablageort nicht gefunden.
+        // Counter-check: without a storage location not found.
         Assert.Null(RunLocator.Search(CustomerDir, Customer, entry, []));
         Assert.Equal(moved, RunLocator.Search(CustomerDir, Customer, entry, [archive]));
     }
@@ -288,10 +289,10 @@ public sealed class CustomerProfileTests : IDisposable
     [InlineData(@"\\192.0.2.10\arch~1\lauf")]
     public void Network_paths_from_the_profile_are_never_touched(string path)
     {
-        // Schon das Prüfen wäre eine Anmeldung des Technikers an diesem Host (SMB/WebDAV) ohne Zielbereich-Prüfung.
+        // Even checking would be a logon by the technician to this host (SMB/WebDAV) without the target range check.
         Assert.False(LocalPaths.IsLocal(path));
         var entry = new RunEntry(Guid.NewGuid(), Start1, path);
-        // Unverändert: GetFullPath löste „~“ über das Dateisystem auf.
+        // Unchanged: GetFullPath would resolve "~" via the file system.
         Assert.Equal(path.Trim(), RunLocator.FullPath(CustomerDir, entry));
         Assert.False(RunLocator.Matches(path, Customer, entry));
         Assert.Null(RunLocator.Search(CustomerDir, Customer, entry, [path]));
@@ -300,7 +301,7 @@ public sealed class CustomerProfileTests : IDisposable
     [Fact]
     public void A_reachable_run_behind_a_device_path_is_not_accepted()
     {
-        // Echte Gegenprobe: Der Lauf ist erreichbar, über \\?\ (Gerätepfad, gleiche Form wie Freigaben) aber nicht zulässig.
+        // Real counter-check: the run is reachable, but not allowed via \\?\ (device path, same form as shares).
         var id = Guid.NewGuid();
         var dir = MakeRun(Path.Combine(CustomerDir, "2026-04-06_090000"), Customer, Start1, id);
         var entry = new RunEntry(id, Start1, dir);
@@ -311,20 +312,21 @@ public sealed class CustomerProfileTests : IDisposable
     [Fact]
     public void A_run_behind_a_junction_is_not_accepted()
     {
-        // Verknüpfungen lassen sich ohne Auflösen nicht sicher beurteilen (Ketten, relative Ziele): jeder Weg darüber gilt als nicht lokal.
+        // Links cannot be judged safely without resolving (chains, relative targets): any path through them counts as not
+        // local.
         var id = Guid.NewGuid();
         var real = MakeRun(Path.Combine(_dir, "echt", "2026-04-06_090000"), Customer, Start1, id);
         var junction = Path.Combine(_dir, "verknuepft");
-        // Junctions gehen ohne Administratorrechte (anders als symbolische Links).
+        // Junctions work without administrator rights (unlike symbolic links).
         TestJunction.Create(junction, Path.Combine(_dir, "echt"));
         var through = Path.Combine(junction, "2026-04-06_090000");
         var entry = new RunEntry(id, Start1, through);
-        Assert.True(File.Exists(Path.Combine(through, "run.json"))); // erreichbar …
-        Assert.False(LocalPaths.IsLocal(through));                   // … aber nicht zulässig
+        Assert.True(File.Exists(Path.Combine(through, "run.json"))); // reachable …
+        Assert.False(LocalPaths.IsLocal(through));                   // … but not allowed
         Assert.False(RunLocator.Matches(through, Customer, entry));
         Assert.Null(RunLocator.Search(CustomerDir, Customer, entry, [junction]));
-        Assert.True(RunLocator.Matches(real, Customer, entry)); // Gegenprobe: direkter Weg
-        Directory.Delete(junction); // nur die Verknüpfung, nicht ihr Ziel
+        Assert.True(RunLocator.Matches(real, Customer, entry)); // Counter-check: direct path
+        Directory.Delete(junction); // only the link, not its target
     }
 
     [Fact]
@@ -340,7 +342,7 @@ public sealed class CustomerProfileTests : IDisposable
         Assert.Empty(CustomerProfiles.Customers(Output));
         Assert.Equal("{ \"Customer\": \"ZZZ QA Kunde\" }", File.ReadAllText(Path.Combine(target, CustomerProfile.FileName)));
         Directory.Delete(CustomerDir);
-        // Gegenprobe: als echter Ordner geht es.
+        // Counter-check: as a real folder it works.
         CustomerProfiles.Update(Output, Customer, p => p.Ranges = ["192.0.2.0/24"]);
         Assert.Equal(["192.0.2.0/24"], CustomerProfiles.Load(Output, Customer)!.Ranges);
     }
@@ -348,7 +350,7 @@ public sealed class CustomerProfileTests : IDisposable
     [Fact]
     public void Local_paths_count_as_local()
     {
-        // Gegenprobe zu den Netzwerkpfaden: lokale Ordner, auch noch nicht vorhandene, bleiben erlaubt.
+        // Counter-check to the network paths: local folders, including not yet existing ones, stay allowed.
         Assert.True(LocalPaths.IsLocal(_dir));
         Assert.True(LocalPaths.IsLocal(Path.Combine(_dir, "gibt-es-noch-nicht", "lauf")));
     }
@@ -360,7 +362,7 @@ public sealed class CustomerProfileTests : IDisposable
         File.WriteAllText(ProfilePath + ".tmp", "alt");
         CustomerProfiles.Update(Output, Customer, p => p.Ranges = ["192.0.2.0/24"]);
         Assert.Equal(["192.0.2.0/24"], CustomerProfiles.Load(Output, Customer)!.Ranges);
-        Assert.Equal("alt", File.ReadAllText(ProfilePath + ".tmp")); // fremde Datei nicht angefasst
+        Assert.Equal("alt", File.ReadAllText(ProfilePath + ".tmp")); // foreign file not touched
     }
 
     [Fact]
@@ -371,12 +373,12 @@ public sealed class CustomerProfileTests : IDisposable
         var info = RunInfo.Read(session.Store.Directory)!;
         Assert.Equal(session.RunId, info.RunId);
         Assert.NotEqual(Guid.Empty, session.RunId);
-        // Ältere run.json ohne ID bleibt lesbar.
+        // Older run.json without an ID stays readable.
         File.WriteAllText(Path.Combine(session.Store.Directory, "run.json"), "{ \"Customer\": \"ZZZ QA Kunde\", \"Started\": \"2026-04-06T09:00:00+02:00\" }");
         Assert.Null(RunInfo.Read(session.Store.Directory)!.RunId);
     }
 
-    // ---------- Vergleich mit Läufen aus dem Profil ----------
+    // ---------- Comparison with runs from the profile ----------
 
     [Fact]
     public void Earlier_runs_include_profile_directories_once_and_only_for_this_customer()
@@ -389,7 +391,7 @@ public sealed class CustomerProfileTests : IDisposable
         var foreign = MakeRun(Path.Combine(_dir, "Fremd", "2026-04-06_090000"), "ZZZ QA Anderer", Start1, Guid.NewGuid());
         var currentCopy = MakeRun(Path.Combine(_dir, "Kopie", "aktuell"), Customer, Start1, currentId);
 
-        // Gegenprobe: ohne Profil-Ordner nur Nachbarn (keine).
+        // Counter-check: without a profile folder only neighbors (none).
         Assert.Empty(CompareWriter.EarlierRuns(current));
         var runs = CompareWriter.EarlierRuns(current, [archived, copy, foreign, currentCopy, Path.Combine(_dir, "fehlt")]);
         Assert.Equal([Path.GetFullPath(archived)], runs.Select(r => r.Directory));

@@ -4,16 +4,18 @@ using System.Text.Json;
 namespace ItDoku.Core.Model;
 
 /// <summary>
-/// Redaktion des Dokuments je Kunde (redaktion.json im Kundenordner neben kunde.json): was der Techniker am Dokument von Hand
-/// festlegt und was jeder neue Lauf übernimmt. Gespeichert neben, nicht im Dokument, damit ein Neulauf die Arbeit nicht überschreibt.
-/// Keine Geheimnisse; Ansprechpartner sind personenbezogen und bleiben wie alle Kundendaten im Kundenordner.
+/// Document edits per customer (edits.json in the customer folder next to customer.json): what the technician sets on the
+/// document by hand and what every new run takes over. Stored next to, not inside the document, so that a new run does not
+/// overwrite the work.
+/// No secrets; contact persons are personal data and, like all customer data, stay in the customer folder.
 /// </summary>
 public sealed class CustomerRedaction
 {
-    public const string FileName = "redaktion.json";
+    public const string FileName = "edits.json";
     /// <summary>
-    /// 2: mit Firmenangaben je Kunde (<see cref="Company"/>); 3: zusätzlich mit „kein Vermerk“ oder „kein Firmenlogo“. Ein älteres
-    /// ITDoku überschreibt die Datei dann nicht (es kennte die Angaben nicht und verlöre sie). Ohne sie bleibt 1 bzw. 2.
+    /// 2: with company details per customer (<see cref="Company"/>); 3: additionally with "no notice" or "no company logo". An
+    /// older ITDoku then does not overwrite the file (it would not know the details and would lose them). Without them it
+    /// remains 1 or 2.
     /// </summary>
     public const int CurrentVersion = 3;
 
@@ -21,26 +23,28 @@ public sealed class CustomerRedaction
     public string Customer { get; set; } = "";
     public DateTimeOffset? Saved { get; set; }
 
-    /// <summary>Text am Anfang des Dokuments (Kapitel „Einleitung“); leer: kein Kapitel.</summary>
+    /// <summary>Text at the start of the document (chapter "Introduction"); empty: no chapter.</summary>
     public string? Introduction { get; set; }
-    /// <summary>Je Kapitel (feste Kennung, siehe DocumentBuilder): ausgeblendet, eigene Einleitung und Bewertung.</summary>
+    /// <summary>Per chapter (fixed ID, see DocumentBuilder): hidden, own introduction and assessment.</summary>
     public List<ChapterRedaction> Chapters { get; set; } = [];
-    /// <summary>Ausgeblendete Geräte mit den Merkmalen, an denen sie in späteren Läufen wiedererkannt werden.</summary>
+    /// <summary>Hidden devices with the attributes by which they are recognized again in later runs.</summary>
     public List<HiddenDevice> HiddenDevices { get; set; } = [];
     public List<RedactionContact> Contacts { get; set; } = [];
-    /// <summary>Dateiname des Logos im Kundenordner (nur <see cref="CustomerRedactions.LogoNames"/>); null: kein Logo.</summary>
+    /// <summary>File name of the logo in the customer folder (only <see cref="CustomerRedactions.LogoNames"/>); null: no
+    /// logo.</summary>
     public string? Logo { get; set; }
 
-    /// <summary>Entscheidungen zu Befundvorschlägen je Schlüssel (übernommen oder verworfen); offene stehen nicht darin.</summary>
+    /// <summary>Decisions on suggested findings per key (accepted or dismissed); open ones are not listed.</summary>
     public List<FindingChoice> Findings { get; set; } = [];
-    /// <summary>Befunde, die der Techniker selbst einträgt (ohne Regel).</summary>
+    /// <summary>Findings the technician enters themselves (without a rule).</summary>
     public List<ManualFinding> ManualFindings { get; set; } = [];
-    /// <summary>Schwellen der Befundregeln für diesen Kunden; leer: Standard.</summary>
+    /// <summary>Thresholds of the finding rules for this customer; empty: default.</summary>
     public FindingThresholds Thresholds { get; set; } = new();
     /// <summary>
-    /// Firmenangaben nur für diesen Kunden; jedes leere Feld gilt als Wert der Firmenvorlage im Ausgabeordner. Ein eigenes
-    /// Firmenlogo gilt nur, wenn <see cref="CompanyTemplate.Logo"/> es nennt und es als firmenlogo.png/.jpg im Kundenordner liegt.
-    /// null: alles wie die Firmenvorlage.
+    /// Company details for this customer only; every empty field counts as the value of the company template in the output
+    /// folder. An own company logo only applies if <see cref="CompanyTemplate.Logo"/> names it and it lies as
+    /// company-logo.png/.jpg in the customer folder.
+    /// null: everything like the company template.
     /// </summary>
     public CompanyTemplate? Company { get; set; }
 
@@ -51,10 +55,10 @@ public sealed class CustomerRedaction
     public string ToJson() => JsonSerializer.Serialize(this, RunStore.Json);
 
     /// <summary>
-    /// Überschrittene Grenzen (<see cref="RedactionLimits"/>) als Meldungen, je Feldart eine; leer, wenn alles passt. Längen
-    /// werden nur bei Eingaben geprüft: Schlüssel von Vorschlägen sowie Bezeichnung und Merkmale ausgeblendeter Geräte stammen
-    /// vom Gerät, ein überlanger Wert dort würde sonst jedes Speichern verhindern, ohne dass man etwas tun kann. Für sie gilt
-    /// nur die Größe der Datei.
+    /// Exceeded limits (<see cref="RedactionLimits"/>) as messages, one per kind of field; empty if everything fits. Lengths
+    /// are only checked for input: keys of suggestions as well as label and attributes of hidden devices come from the device,
+    /// an overlong value there would otherwise prevent every save without anything one can do. For them only the size of the
+    /// file applies.
     /// </summary>
     public IReadOnlyList<string> LimitProblems()
     {
@@ -62,65 +66,66 @@ public sealed class CustomerRedaction
         var tooLong = new Dictionary<string, (int Count, int Max)>();
         void Count(string what, int count, int max)
         {
-            if (count > max) problems.Add($"{what}: {count} Einträge, höchstens {max}.");
+            if (count > max) problems.Add(Tr($"{what}: {count} entries, at most {max}."));
         }
         void Text(string what, string? text, int max)
         {
             if (text is null || text.Length <= max) return;
             tooLong[what] = (tooLong.GetValueOrDefault(what).Count + 1, max);
         }
-        Text("Einleitung", Introduction, RedactionLimits.MaxLongText);
-        Count("Kapitel", Chapters.Count, RedactionLimits.MaxChapters);
+        Text(Tr("Introduction"), Introduction, RedactionLimits.MaxLongText);
+        Count(Tr("Chapter"), Chapters.Count, RedactionLimits.MaxChapters);
         foreach (var c in Chapters)
         {
-            Text("Kennung eines Kapitels", c.Id, RedactionLimits.MaxShortText);
-            Text("Einleitung eines Kapitels", c.Introduction, RedactionLimits.MaxLongText);
-            Text("Bewertung eines Kapitels", c.Assessment, RedactionLimits.MaxLongText);
+            Text(Tr("Identifier of a chapter"), c.Id, RedactionLimits.MaxShortText);
+            Text(Tr("Introduction of a chapter"), c.Introduction, RedactionLimits.MaxLongText);
+            Text(Tr("Assessment of a chapter"), c.Assessment, RedactionLimits.MaxLongText);
         }
-        Count("Ausgeblendete Geräte", HiddenDevices.Count, RedactionLimits.MaxHiddenDevices);
+        Count(Tr("Hidden devices"), HiddenDevices.Count, RedactionLimits.MaxHiddenDevices);
         if (HiddenDevices.Any(d => new[] { d.Serials, d.Macs, d.Names, d.Addresses }.Any(l => l.Count > RedactionLimits.MaxDeviceFacts)))
-            problems.Add($"Ein ausgeblendetes Gerät hat mehr als {RedactionLimits.MaxDeviceFacts} Merkmale einer Art.");
-        Count("Ansprechpartner", Contacts.Count, RedactionLimits.MaxContacts);
+            problems.Add(Tr($"A hidden device has more than {RedactionLimits.MaxDeviceFacts} attributes of one kind."));
+        Count(Tr("Contacts"), Contacts.Count, RedactionLimits.MaxContacts);
         foreach (var c in Contacts)
             foreach (var v in new[] { c.Name, c.Role, c.Phone, c.Email })
-                Text("Angabe eines Ansprechpartners", v, RedactionLimits.MaxShortText);
+                Text(Tr("Detail of a contact"), v, RedactionLimits.MaxShortText);
         Text("Logo", Logo, RedactionLimits.MaxShortText);
-        Count("Entscheidungen zu Befundvorschlägen", Findings.Count, RedactionLimits.MaxFindingChoices);
+        Count(Tr("Decisions on suggested findings"), Findings.Count, RedactionLimits.MaxFindingChoices);
         foreach (var f in Findings)
-            Text("Empfehlung zu einem Befundvorschlag", f.Recommendation, RedactionLimits.MaxFindingText);
-        Count("Eigene Befunde", ManualFindings.Count, RedactionLimits.MaxManualFindings);
+            Text(Tr("Recommendation for a suggested finding"), f.Recommendation, RedactionLimits.MaxFindingText);
+        Count(Tr("Own findings"), ManualFindings.Count, RedactionLimits.MaxManualFindings);
         foreach (var m in ManualFindings)
         {
-            Text("Text eines eigenen Befunds", m.Text, RedactionLimits.MaxFindingText);
-            Text("Betreff eines eigenen Befunds", m.Subject, RedactionLimits.MaxShortText);
-            Text("Empfehlung eines eigenen Befunds", m.Recommendation, RedactionLimits.MaxFindingText);
+            Text(Tr("Text of an own finding"), m.Text, RedactionLimits.MaxFindingText);
+            Text(Tr("Subject of an own finding"), m.Subject, RedactionLimits.MaxShortText);
+            Text(Tr("Recommendation of an own finding"), m.Recommendation, RedactionLimits.MaxFindingText);
         }
-        if (Company is not null) problems.AddRange(Company.Problems().Select(p => "Firmenangaben des Kunden – " + p));
+        if (Company is not null) problems.AddRange(Company.Problems().Select(p => Tr($"Customer's company details – {p}")));
         foreach (var (what, (count, max)) in tooLong)
-            problems.Add(count == 1 ? $"{what}: länger als {max} Zeichen, bitte kürzen." : $"{what}: {count}-mal länger als {max} Zeichen, bitte kürzen.");
+            problems.Add(count == 1 ? Tr($"{what}: longer than {max} characters, shorten it.") : Tr($"{what}: {count} entries longer than {max} characters, "
+                                                                         + $"shorten them."));
         return problems;
     }
 }
 
 /// <summary>
-/// Grenzen der Redaktion: Die Datei ist von Hand bearbeitbar und wird in jedes Dokument übernommen; eine riesige oder
-/// beschädigte Datei soll Speicher und Dokument nicht sprengen. Großzügig gewählt, weit über normalem Gebrauch; bewusst keine
-/// Einstellung (Schutzgrenze wie die Größe des Logos).
+/// Limits of the document edits: the file can be edited by hand and is taken into every document; a huge or damaged file should
+/// not blow up memory and document. Generously chosen, far beyond normal use; deliberately not a setting (protective limit like
+/// the size of the logo).
 /// </summary>
 public static class RedactionLimits
 {
     public const int MaxFileBytes = 8 * 1024 * 1024;
-    /// <summary>Einleitung des Dokuments, Einleitung und Bewertung je Kapitel.</summary>
+    /// <summary>Introduction of the document, introduction and assessment per chapter.</summary>
     public const int MaxLongText = 20_000;
-    /// <summary>Text und Empfehlung eines Befunds.</summary>
+    /// <summary>Text and recommendation of a finding.</summary>
     public const int MaxFindingText = 4_000;
-    /// <summary>Ansprechpartner, Betreff, Kennung eines Kapitels.</summary>
+    /// <summary>Contact person, subject, ID of a chapter.</summary>
     public const int MaxShortText = 500;
     public const int MaxChapters = 100;
     public const int MaxHiddenDevices = 5_000;
     public const int MaxDeviceFacts = 100;
     public const int MaxContacts = 50;
-    /// <summary>Eine Entscheidung braucht eingerückt etwa 150–300 Bytes: So bleibt die Datei unter <see cref="MaxFileBytes"/>.</summary>
+    /// <summary>A decision needs about 150–300 bytes indented: so the file stays below <see cref="MaxFileBytes"/>.</summary>
     public const int MaxFindingChoices = 20_000;
     public const int MaxManualFindings = 1_000;
 }
@@ -129,18 +134,18 @@ public sealed class ChapterRedaction
 {
     public string Id { get; set; } = "";
     public bool Hidden { get; set; }
-    /// <summary>Steht am Anfang des Kapitels.</summary>
+    /// <summary>Appears at the start of the chapter.</summary>
     public string? Introduction { get; set; }
-    /// <summary>Steht am Ende des Kapitels unter „Bewertung“.</summary>
+    /// <summary>Appears at the end of the chapter under "Assessment".</summary>
     public string? Assessment { get; set; }
 
     public bool IsEmpty => !Hidden && string.IsNullOrWhiteSpace(Introduction) && string.IsNullOrWhiteSpace(Assessment);
 }
 
-/// <summary>Merkmale wie im Laufvergleich: Seriennummer vor MAC vor Name vor Adresse.</summary>
+/// <summary>Attributes as in the run comparison: serial number before MAC before name before address.</summary>
 public sealed class HiddenDevice
 {
-    /// <summary>Anzeigename beim Ausblenden (nur für die Liste, nie zum Wiedererkennen).</summary>
+    /// <summary>Display name at the time of hiding (only for the list, never for recognition).</summary>
     public string Label { get; set; } = "";
     public List<string> Serials { get; set; } = [];
     public List<string> Macs { get; set; } = [];
@@ -154,14 +159,14 @@ public enum FindingPriority { High, Medium, Low }
 
 public enum FindingDecision { Accepted, Rejected }
 
-/// <summary>Entscheidung zu einem Vorschlag; gilt über Läufe hinweg, weil der Schlüssel nur Regel, Gerät und Objekt enthält.</summary>
+/// <summary>Decision on a suggestion; applies across runs because the key contains only rule, device and object.</summary>
 public sealed class FindingChoice
 {
     public string Key { get; set; } = "";
     public FindingDecision Decision { get; set; }
-    /// <summary>Eigene Priorität; null: die der Regel.</summary>
+    /// <summary>Own priority; null: that of the rule.</summary>
     public FindingPriority? Priority { get; set; }
-    /// <summary>Eigene Empfehlung; null: die der Regel.</summary>
+    /// <summary>Own recommendation; null: that of the rule.</summary>
     public string? Recommendation { get; set; }
 }
 
@@ -174,8 +179,8 @@ public sealed class ManualFinding
 }
 
 /// <summary>
-/// Schwellen der Befundregeln je Kunde; null: Standard. Die Standards entsprechen den Hinweisen, die das Dokument schon gibt
-/// (10 % frei; USV-Batteriealter aus dem Lauf), sonst üblichen Werten.
+/// Thresholds of the finding rules per customer; null: default. The defaults match the notes the document already gives (10%
+/// free; UPS battery age from the run), otherwise common values.
 /// </summary>
 public sealed class FindingThresholds
 {
@@ -189,7 +194,7 @@ public sealed class FindingThresholds
     public const int DefaultDefenderDays = 7;
 
     public int? SnapshotDays { get; set; }
-    /// <summary>null: die USV-Schwelle des Laufs (wie der Hinweis im USV-Kapitel).</summary>
+    /// <summary>null: the UPS threshold of the run (like the note in the UPS chapter).</summary>
     public int? UpsBatteryYears { get; set; }
     public int? CertificateDays { get; set; }
     public int? LicenseDays { get; set; }
@@ -199,26 +204,27 @@ public sealed class FindingThresholds
     public int? HotfixDays { get; set; }
     public int? DefenderDays { get; set; }
 
-    /// <summary>Alle Schwellen mit Grenzen: eine Stelle für Prüfung, Bereinigung und Oberfläche.</summary>
-    /// <remarks>Default null: beim USV-Batteriealter die Schwelle des Laufs.</remarks>
-    public static readonly IReadOnlyList<(string Label, string Unit, int? Default, int Min, int Max, Func<FindingThresholds, int?> Get, Action<FindingThresholds, int?> Set)> Fields =
-    [
-        ("Snapshot-Alter", "Tage", DefaultSnapshotDays, 1, 3650, t => t.SnapshotDays, (t, v) => t.SnapshotDays = v),
-        ("USV-Batteriealter", "Jahre", null, 1, 15, t => t.UpsBatteryYears, (t, v) => t.UpsBatteryYears = v),
-        ("Zertifikatsablauf", "Tage", DefaultCertificateDays, 1, 3650, t => t.CertificateDays, (t, v) => t.CertificateDays = v),
-        ("Lizenzablauf", "Tage", DefaultLicenseDays, 1, 3650, t => t.LicenseDays, (t, v) => t.LicenseDays = v),
-        ("Freier Platz", "%", DefaultFreePercent, 1, 99, t => t.FreePercent, (t, v) => t.FreePercent = v),
-        ("Konfigurationssicherung", "Tage", DefaultConfigBackupDays, 1, 3650, t => t.ConfigBackupDays, (t, v) => t.ConfigBackupDays = v),
-        ("krbtgt-Kennwort", "Tage", DefaultKrbtgtDays, 1, 3650, t => t.KrbtgtDays, (t, v) => t.KrbtgtDays = v),
-        ("Windows-Updates", "Tage", DefaultHotfixDays, 1, 3650, t => t.HotfixDays, (t, v) => t.HotfixDays = v),
-        ("Defender-Signaturen", "Tage", DefaultDefenderDays, 1, 3650, t => t.DefenderDays, (t, v) => t.DefenderDays = v),
-    ];
+    /// <summary>All thresholds with limits: one place for checking, cleanup and user interface.</summary>
+    /// <remarks>Default null: for UPS battery age the threshold of the run.</remarks>
+    public static IReadOnlyList<(string Label, string Unit, int? Default, int Min, int Max, Func<FindingThresholds, int?> Get, Action<FindingThresholds, int?> Set)> Fields => FieldsByLanguage.Value;
 
-    /// <summary>Fehler als Text; leer: gültig.</summary>
+    private static readonly PerLanguage<IReadOnlyList<(string Label, string Unit, int? Default, int Min, int Max, Func<FindingThresholds, int?> Get, Action<FindingThresholds, int?> Set)>> FieldsByLanguage = new(() => [
+        (Tr("Snapshot age"), Tr("days"), DefaultSnapshotDays, 1, 3650, t => t.SnapshotDays, (t, v) => t.SnapshotDays = v),
+        (Tr("UPS battery age"), Tr("years"), null, 1, 15, t => t.UpsBatteryYears, (t, v) => t.UpsBatteryYears = v),
+        (Tr("Certificate expiry"), Tr("days"), DefaultCertificateDays, 1, 3650, t => t.CertificateDays, (t, v) => t.CertificateDays = v),
+        (Tr("License expiry"), Tr("days"), DefaultLicenseDays, 1, 3650, t => t.LicenseDays, (t, v) => t.LicenseDays = v),
+        (Tr("Free space"), "%", DefaultFreePercent, 1, 99, t => t.FreePercent, (t, v) => t.FreePercent = v),
+        (Tr("Configuration backup"), Tr("days"), DefaultConfigBackupDays, 1, 3650, t => t.ConfigBackupDays, (t, v) => t.ConfigBackupDays = v),
+        (Tr("krbtgt password"), Tr("days"), DefaultKrbtgtDays, 1, 3650, t => t.KrbtgtDays, (t, v) => t.KrbtgtDays = v),
+        (Tr("Windows updates"), Tr("days"), DefaultHotfixDays, 1, 3650, t => t.HotfixDays, (t, v) => t.HotfixDays = v),
+        (Tr("Defender signatures"), Tr("days"), DefaultDefenderDays, 1, 3650, t => t.DefenderDays, (t, v) => t.DefenderDays = v),
+    ]);
+
+    /// <summary>Errors as text; empty: valid.</summary>
     public IEnumerable<string> Validate() =>
-        Fields.Where(f => f.Get(this) is { } v && (v < f.Min || v > f.Max)).Select(f => $"{f.Label}: {f.Min} bis {f.Max} {f.Unit}.");
+        Fields.Where(f => f.Get(this) is { } v && (v < f.Min || v > f.Max)).Select(f => Tr($"{f.Label}: {f.Min} to {f.Max} {f.Unit}."));
 
-    /// <summary>Werte außerhalb der Grenzen gelten als Standard.</summary>
+    /// <summary>Values outside the limits count as default.</summary>
     public void Sanitize()
     {
         foreach (var f in Fields)
@@ -235,35 +241,35 @@ public sealed class RedactionContact
     public string? Email { get; set; }
 }
 
-/// <summary>Lesen und Schreiben von redaktion.json und des Logos; dieselben Regeln wie bei kunde.json.</summary>
+/// <summary>Reading and writing edits.json and the logo; the same rules as for customer.json.</summary>
 public static class CustomerRedactions
 {
     private static readonly Lock WriteLock = new();
 
-    /// <summary>Feste Dateinamen: Das Logo liegt immer im Kundenordner, nie ein Pfad aus der Datei.</summary>
+    /// <summary>Fixed file names: the logo always lies in the customer folder, never a path taken from the file.</summary>
     public static readonly IReadOnlyList<string> LogoNames = ["logo.png", "logo.jpg"];
 
-    /// <summary>Obergrenze fürs Logo: Es steht in jedem Dokument (Word und als Daten in der HTML-Datei).</summary>
+    /// <summary>Upper limit for the logo: it is in every document (Word and as data in the HTML file).</summary>
     public const int MaxLogoBytes = 2 * 1024 * 1024;
 
     public static string PathIn(string customerDirectory) => Path.Combine(customerDirectory, CustomerRedaction.FileName);
 
-    /// <summary>Redaktion des Kunden; null, wenn es keine gibt. Unlesbar oder fremd: IOException.</summary>
+    /// <summary>Document edits of the customer; null if there are none. Unreadable or foreign: IOException.</summary>
     public static CustomerRedaction? Load(string outputRoot, string customer) => LoadFrom(RunStore.CustomerDirectory(outputRoot, customer), customer);
 
-    /// <summary>Wie <see cref="Load"/>, aus einem Ordner: dem Kundenordner oder der Kopie im Laufordner.</summary>
+    /// <summary>Like <see cref="Load"/>, from a folder: the customer folder or the copy in the run folder.</summary>
     public static CustomerRedaction? LoadFrom(string dir, string customer)
     {
-        // Wie beim Kundenprofil: Ein Ordner als Verknüpfung kann auf eine Freigabe zeigen.
-        if (LocalPaths.IsLink(dir)) throw new IOException($"{dir} ist eine Verknüpfung: Redaktion nicht gelesen.");
+        // As with the customer profile: a folder that is a link may point to a share.
+        if (LocalPaths.IsLink(dir)) throw new IOException(Tr($"{dir} is a link: document edits not read."));
         var path = PathIn(dir);
         var redaction = Read(path);
         if (redaction is not null && !CustomerProfiles.SameCustomer(redaction.Customer, customer))
-            throw new IOException($"{path} gehört zum Kunden „{redaction.Customer}“ (gleicher Ordnername).");
+            throw new IOException(Tr($"{path} belongs to the customer \"{redaction.Customer}\" (same folder name)."));
         return redaction;
     }
 
-    /// <summary>Liest frisch, ändert und schreibt als Ganzes; eine unlesbare oder neuere Datei wird nie überschrieben.</summary>
+    /// <summary>Reads fresh, changes and writes as a whole; an unreadable or newer file is never overwritten.</summary>
     public static CustomerRedaction Update(string outputRoot, string customer, Action<CustomerRedaction> change)
     {
         var dir = RunStore.CustomerDirectory(outputRoot, customer);
@@ -271,15 +277,17 @@ public static class CustomerRedactions
         {
             var redaction = Load(outputRoot, customer) ?? new CustomerRedaction { Customer = customer };
             if (redaction.Version > CustomerRedaction.CurrentVersion)
-                throw new IOException($"{PathIn(dir)} stammt von einer neueren ITDoku-Version (Aufbau {redaction.Version}): nicht überschrieben.");
+                throw new IOException(Tr($"{PathIn(dir)} comes from a newer ITDoku version (schema {redaction.Version}): not "
+                                         + $"overwritten."));
             var name = redaction.Customer.Length > 0 ? redaction.Customer : customer;
             change(redaction);
             redaction.Customer = name;
             redaction.Chapters = redaction.Chapters.Where(c => !c.IsEmpty).ToList();
             redaction.Company = CompanyTemplate.CleanOverride(redaction.Company);
             if (redaction.LimitProblems() is { Count: > 0 } problems)
-                throw new InvalidDataException("Ungültige Redaktion: " + string.Join(" ", problems));
-            // Aufbau 2 nur mit Firmenangaben: Nur dann verlöre ein älteres ITDoku beim Speichern etwas und darf nicht überschreiben.
+                throw new InvalidDataException(Tr($"Invalid document edits: {string.Join(" ", problems)}"));
+            // Structure 2 only with company details: only then would an older ITDoku lose something when saving and must not
+            // overwrite.
             redaction.Version = redaction.Company switch
             {
                 null => 1,
@@ -288,9 +296,10 @@ public static class CustomerRedactions
             };
             redaction.Saved = DateTimeOffset.Now;
             var json = redaction.ToJson();
-            // Nie eine Datei schreiben, die das Lesen danach ablehnt: Die Redaktion wäre dann gesperrt.
+            // Never write a file that reading rejects afterwards: the document edits would then be blocked.
             if (Encoding.UTF8.GetByteCount(json) > RedactionLimits.MaxFileBytes)
-                throw new InvalidDataException($"Zu groß für die Redaktion: Die Datei würde größer als {RedactionLimits.MaxFileBytes / 1024 / 1024} MB.");
+                throw new InvalidDataException(Tr($"Too large for the document edits: the file would be larger than "
+                                                  + $"{RedactionLimits.MaxFileBytes / 1024 / 1024} MB."));
             AtomicFile.CreateDirectory(dir);
             AtomicFile.RemoveStaleTemps(dir);
             AtomicFile.WriteText(PathIn(dir), json);
@@ -299,17 +308,17 @@ public static class CustomerRedactions
     }
 
     /// <summary>
-    /// Übernimmt ein Logo (PNG oder JPEG, geprüft am Dateikopf, nicht an der Endung) in den Kundenordner und liefert den
-    /// Dateinamen für <see cref="CustomerRedaction.Logo"/>. Das andere Format wird entfernt, damit nur ein Logo daliegt.
+    /// Imports a logo (PNG or JPEG, checked by the file header, not by the extension) into the customer folder and returns the
+    /// file name for <see cref="CustomerRedaction.Logo"/>. The other format is removed so that only one logo is there.
     /// </summary>
     public static string ImportLogo(string outputRoot, string customer, byte[] content)
     {
-        var name = LogoName(content) ?? throw new InvalidDataException("Das Logo muss ein PNG- oder JPEG-Bild sein.");
-        if (content.Length > MaxLogoBytes) throw new InvalidDataException($"Das Logo ist größer als {MaxLogoBytes / 1024 / 1024} MB.");
-        // Gespeichert wird nur bereinigt, gleich über welchen Weg das Logo kommt.
-        content = ImageMetadata.Strip(content) ?? throw new InvalidDataException("Das Logo ist kein vollständiges PNG- oder JPEG-Bild.");
+        var name = LogoName(content) ?? throw new InvalidDataException(Tr("The logo must be a PNG or JPEG image."));
+        if (content.Length > MaxLogoBytes) throw new InvalidDataException(Tr($"The logo is larger than {MaxLogoBytes / 1024 / 1024} MB."));
+        // Only the cleaned version is saved, no matter by which route the logo arrives.
+        content = ImageMetadata.Strip(content) ?? throw new InvalidDataException(Tr("The logo is not a complete PNG or JPEG image."));
         var dir = RunStore.CustomerDirectory(outputRoot, customer);
-        if (LocalPaths.IsLink(dir)) throw new IOException($"{dir} ist eine Verknüpfung: Logo nicht gespeichert.");
+        if (LocalPaths.IsLink(dir)) throw new IOException(Tr($"{dir} is a link: logo not saved."));
         AtomicFile.CreateDirectory(dir);
         AtomicFile.Write(Path.Combine(dir, name), content);
         RemoveOtherLogos(dir, name);
@@ -317,8 +326,8 @@ public static class CustomerRedactions
     }
 
     /// <summary>
-    /// Kopie der beim Erzeugen angewandten Redaktion samt Logo im Laufordner: Ein späteres Neuschreiben (Laufvergleich,
-    /// <c>report</c>) zeigt dasselbe Dokument, auch wenn sich die Redaktion des Kunden inzwischen geändert hat.
+    /// Copy of the document edits applied at creation time including logo in the run folder: a later rewrite (run comparison,
+    /// <c>report</c>) shows the same document, even if the customer's document edits have changed in the meantime.
     /// </summary>
     public static void WriteCopy(string runDirectory, CustomerRedaction redaction, byte[]? logo)
     {
@@ -330,7 +339,7 @@ public static class CustomerRedactions
         RemoveOtherLogos(runDirectory, name);
     }
 
-    /// <summary>Nur eine gewöhnliche Datei löschen; eine Verknüpfung unter dem Namen wird nie angefasst.</summary>
+    /// <summary>Delete only a regular file; a link under the name is never touched.</summary>
     private static void RemoveOtherLogos(string dir, string? keep)
     {
         foreach (var other in LogoNames.Where(n => n != keep))
@@ -340,7 +349,7 @@ public static class CustomerRedactions
         }
     }
 
-    /// <summary>Das Logo des Kunden; null, wenn keins eingetragen, keins da oder es nicht (mehr) gültig ist.</summary>
+    /// <summary>The customer's logo; null if none is entered, none is there or it is not (or no longer) valid.</summary>
     public static byte[]? ReadLogo(string customerDirectory, CustomerRedaction redaction)
     {
         if (redaction.Logo is not { } name || !LogoNames.Contains(name)) return null;
@@ -349,24 +358,24 @@ public static class CustomerRedactions
         try
         {
             var bytes = ReadAtMost(path, MaxLogoBytes);
-            // Auch früher übernommene Logos ohne Metadaten ins Dokument; ein nicht lesbarer Aufbau gilt als ungültig (sonst
-            // kämen gerade dann die Metadaten mit).
+            // Logos imported earlier also go into the document without metadata; an unreadable structure counts as invalid
+            // (otherwise the metadata would come along precisely then).
             return bytes is not null && LogoName(bytes) == name ? ImageMetadata.Strip(bytes) : null;
         }
         catch (UnauthorizedAccessException ex)
         {
-            throw new IOException($"{path}: kein Zugriff ({ex.Message}).", ex);
+            throw new IOException(Tr($"{path}: no access ({ex.Message})."), ex);
         }
     }
 
     /// <summary>
-    /// Liest eine Datei in einem Zug und höchstens <paramref name="max"/> Bytes; null, wenn sie größer ist. Die Größe wird beim
-    /// Lesen geprüft, nicht vorher: Die Datei kann sich dazwischen ändern.
+    /// Reads a file in one go and at most <paramref name="max"/> bytes; null if it is larger. The size is checked while
+    /// reading, not before: the file may change in between.
     /// </summary>
     public static byte[]? ReadAtMost(string path, int max)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        // Puffer nach der aktuellen Größe, nicht nach der Grenze: sonst jedes Mal 8 MB für eine kleine Datei.
+        // Buffer by the current size, not by the limit: otherwise 8 MB every time for a small file.
         using var content = new MemoryStream((int)Math.Min(stream.Length, max) + 1);
         var chunk = new byte[81_920];
         int read;
@@ -379,8 +388,8 @@ public static class CustomerRedactions
     }
 
     /// <summary>
-    /// Text nach Byte-Order-Mark (UTF-8, UTF-16, UTF-32), sonst UTF-8: Von Hand mit Windows PowerShell 5.1 gespeicherte Dateien
-    /// sind UTF-16 und sollen lesbar bleiben.
+    /// Text according to the byte order mark (UTF-8, UTF-16, UTF-32), otherwise UTF-8: files saved by hand with Windows
+    /// PowerShell 5.1 are UTF-16 and should stay readable.
     /// </summary>
     internal static string DecodeText(byte[] bytes)
     {
@@ -388,7 +397,7 @@ public static class CustomerRedactions
         return reader.ReadToEnd();
     }
 
-    /// <summary>Dateiname nach dem Dateikopf; null: weder PNG noch JPEG.</summary>
+    /// <summary>File name according to the file header; null: neither PNG nor JPEG.</summary>
     public static string? LogoName(ReadOnlySpan<byte> content) =>
         content.StartsWith((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) ? "logo.png"
         : content.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF]) ? "logo.jpg"
@@ -396,31 +405,32 @@ public static class CustomerRedactions
 
     private static CustomerRedaction? Read(string path)
     {
-        if (LocalPaths.IsLink(path)) throw new IOException($"{path} ist eine Verknüpfung: nicht gelesen.");
+        if (LocalPaths.IsLink(path)) throw new IOException(Tr($"{path} is a link: not read."));
         if (!File.Exists(path)) return null;
         try
         {
             var bytes = ReadAtMost(path, RedactionLimits.MaxFileBytes)
-                        ?? throw new IOException($"{path} ist größer als {RedactionLimits.MaxFileBytes / 1024 / 1024} MB: nicht gelesen. Die Datei bleibt unverändert; bitte prüfen oder umbenennen.");
+                        ?? throw new IOException(Tr($"{path} is larger than {RedactionLimits.MaxFileBytes / 1024 / 1024} MB: not "
+                                                    + $"read. The file remains unchanged; check or rename it."));
             var redaction = JsonSerializer.Deserialize<CustomerRedaction>(DecodeText(bytes), RunStore.Json)
-                            ?? throw new IOException($"{path} ist leer.");
+                            ?? throw new IOException(Tr($"{path} is empty."));
             Normalize(redaction);
-            // Zu lange Texte nicht still kürzen: Beim nächsten Speichern gingen sie verloren.
+            // Do not silently truncate texts that are too long: they would be lost at the next save.
             if (redaction.LimitProblems() is { Count: > 0 } problems)
-                throw new IOException($"{path} überschreitet Grenzen: {string.Join(" ", problems)} Die Datei bleibt unverändert.");
+                throw new IOException(Tr($"{path} exceeds limits: {string.Join(" ", problems)} The file remains unchanged."));
             return redaction;
         }
         catch (JsonException ex)
         {
-            throw new IOException($"{path} ist nicht lesbar ({ex.Message}). Die Datei bleibt unverändert; bitte prüfen oder umbenennen.", ex);
+            throw new IOException(Tr($"{path} is not readable ({ex.Message}). The file remains unchanged; check or rename it."), ex);
         }
         catch (UnauthorizedAccessException ex)
         {
-            throw new IOException($"{path}: kein Zugriff ({ex.Message}).", ex);
+            throw new IOException(Tr($"{path}: no access ({ex.Message})."), ex);
         }
     }
 
-    /// <summary>Von Hand bearbeitete Dateien können null-Listen und leere Einträge enthalten.</summary>
+    /// <summary>Files edited by hand may contain null lists and empty entries.</summary>
     private static void Normalize(CustomerRedaction r)
     {
         r.Customer ??= "";
@@ -434,19 +444,19 @@ public static class CustomerRedactions
             d.Names = CustomerProfiles.Clean(d.Names);
             d.Addresses = CustomerProfiles.Clean(d.Addresses);
         }
-        // Ohne ein einziges Merkmal ließe sich der Eintrag nie zuordnen.
+        // Without a single attribute the entry could never be matched.
         r.HiddenDevices.RemoveAll(d => d.Serials.Count + d.Macs.Count + d.Names.Count + d.Addresses.Count == 0);
         r.Contacts = (r.Contacts ?? []).Where(c => c is not null && !string.IsNullOrWhiteSpace(c.Name)).ToList();
         r.Company = CompanyTemplate.CleanOverride(r.Company);
-        // Von Hand eingetragene Werte: unbekannte Entscheidungen fallen weg, unbekannte Prioritäten gelten als die der Regel,
-        // doppelte Schlüssel zählen einmal (der erste, wie beim Nachschlagen).
+        // Values entered by hand: unknown decisions are dropped, unknown priorities count as that of the rule, duplicate keys
+        // count once (the first, as when looking up).
         r.Findings = (r.Findings ?? []).Where(f => f is not null && !string.IsNullOrWhiteSpace(f.Key) && Enum.IsDefined(f.Decision))
             .DistinctBy(f => f.Key, StringComparer.OrdinalIgnoreCase).ToList();
         foreach (var f in r.Findings.Where(f => f.Priority is { } p && !Enum.IsDefined(p))) f.Priority = null;
         r.ManualFindings = (r.ManualFindings ?? []).Where(f => f is not null && !string.IsNullOrWhiteSpace(f.Text)).ToList();
         foreach (var m in r.ManualFindings.Where(m => !Enum.IsDefined(m.Priority))) m.Priority = FindingPriority.Medium;
         r.Thresholds ??= new FindingThresholds();
-        // Ungültige Schwellen (von Hand eingetragen) gelten als Standard, statt Regeln still abzuschalten.
+        // Invalid thresholds (entered by hand) count as default instead of silently switching rules off.
         r.Thresholds.Sanitize();
     }
 }

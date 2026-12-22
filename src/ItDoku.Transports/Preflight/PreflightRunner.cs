@@ -7,9 +7,9 @@ using Microsoft.Win32;
 namespace ItDoku.Transports.Preflight;
 
 /// <summary>
-/// Prüft beim Start, was auf diesem Rechner möglich ist, damit ein Lauf nicht
-/// mittendrin an Sperren (AppLocker, Sprachmodus, Schreibrechte) scheitert.
-/// Liest nur; ändert nichts am System.
+/// Checks at startup what is possible on this computer, so that a run does not fail midway on blocks (AppLocker, language mode,
+/// write permissions).
+/// Only reads; changes nothing on the system.
 /// </summary>
 public static class PreflightRunner
 {
@@ -17,7 +17,7 @@ public static class PreflightRunner
     {
         var results = new List<PreflightResult>
         {
-            new("Betriebssystem", CheckStatus.Info, Environment.OSVersion.VersionString),
+            new(Tr("Operating system"), CheckStatus.Info, Environment.OSVersion.VersionString),
             CheckDomain(),
             CheckOutput(outputDirectory),
             CheckAppLocker(),
@@ -33,12 +33,12 @@ public static class PreflightRunner
         try
         {
             var domain = System.DirectoryServices.ActiveDirectory.Domain.GetComputerDomain();
-            return new("Domäne", CheckStatus.Ok, $"Rechner in Domäne {domain.Name}, angemeldet als {user}");
+            return new(Tr("Domain"), CheckStatus.Ok, Tr($"Computer in domain {domain.Name}, signed in as {user}"));
         }
         catch (Exception)
         {
-            return new("Domäne", CheckStatus.Warning,
-                $"Rechner ist nicht in einer Domäne (angemeldet als {user}). Kerberos-Anmeldung an Windows-Systemen nur mit 'runas /netonly'.");
+            return new(Tr("Domain"), CheckStatus.Warning,
+                Tr($"Computer is not in a domain (signed in as {user}). Kerberos logon to Windows systems only with 'runas /netonly'."));
         }
     }
 
@@ -53,24 +53,25 @@ public static class PreflightRunner
             var root = Path.GetPathRoot(Path.GetFullPath(dir));
             var drive = root is null ? null : new DriveInfo(root);
             if (drive is { DriveType: DriveType.Removable })
-                return new("Ausgabeordner", CheckStatus.Ok, $"{dir} (Wechseldatenträger)");
-            return new("Ausgabeordner", CheckStatus.Warning,
-                $"{dir} liegt nicht auf einem Wechseldatenträger. Ergebnisse enthalten Kundendaten: nach dem Lauf vom Rechner entfernen.");
+                return new(Tr("Output folder"), CheckStatus.Ok, Tr($"{dir} (removable drive)"));
+            return new(Tr("Output folder"), CheckStatus.Warning,
+                Tr($"{dir} is not on a removable drive. Results contain customer data: remove them from the computer after the run."));
         }
         catch (Exception ex)
         {
-            return new("Ausgabeordner", CheckStatus.Error, $"{dir} ist nicht beschreibbar: {ex.Message}");
+            return new(Tr("Output folder"), CheckStatus.Error, Tr($"{dir} is not writable: {ex.Message}"));
         }
     }
 
     private static PreflightResult CheckAppLocker()
     {
-        // AppLocker-Richtlinien liegen unter SrpV2; vorhandene Unterschlüssel = konfigurierte Regelsammlungen.
+        // AppLocker policies are under SrpV2; existing subkeys = configured rule collections.
         using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\SrpV2");
         var collections = key?.GetSubKeyNames().Where(n => key.OpenSubKey(n)?.ValueCount > 0 || key.OpenSubKey(n)?.SubKeyCount > 0).ToArray() ?? [];
         return collections.Length == 0
-            ? new("AppLocker", CheckStatus.Ok, "Keine AppLocker-Regeln konfiguriert")
-            : new("AppLocker", CheckStatus.Warning, $"AppLocker-Regeln aktiv ({string.Join(", ", collections)}). Ohne Freigabe der Herausgeber-Signatur können Teile blockiert werden.");
+            ? new("AppLocker", CheckStatus.Ok, Tr("No AppLocker rules configured"))
+            : new("AppLocker", CheckStatus.Warning, Tr($"AppLocker rules active ({string.Join(", ", collections)}). Unless the "
+                                                       + $"publisher signature is allowed, parts may be blocked."));
     }
 
     private static PreflightResult CheckLanguageMode()
@@ -81,12 +82,13 @@ public static class PreflightRunner
             rs.Open();
             var mode = rs.SessionStateProxy.LanguageMode;
             return mode == PSLanguageMode.FullLanguage
-                ? new("PowerShell", CheckStatus.Ok, $"Eingebettetes PowerShell {PSVersionInfo()} im Modus {mode}")
-                : new("PowerShell", CheckStatus.Warning, $"Eingebettetes PowerShell läuft im Modus {mode}. Lokale Skripte eingeschränkt; Remote-Abfragen laufen im Modus des Zielservers.");
+                ? new("PowerShell", CheckStatus.Ok, Tr($"Embedded PowerShell {PSVersionInfo()} in {mode} mode"))
+                : new("PowerShell", CheckStatus.Warning, Tr($"Embedded PowerShell is running in {mode} mode. Local scripts are "
+                                                            + $"restricted; remote queries run in the mode of the target server."));
         }
         catch (Exception ex)
         {
-            return new("PowerShell", CheckStatus.Error, $"Eingebettetes PowerShell startet nicht: {ex.Message}");
+            return new("PowerShell", CheckStatus.Error, Tr($"Embedded PowerShell does not start: {ex.Message}"));
         }
     }
 
@@ -95,15 +97,15 @@ public static class PreflightRunner
 
     private static PreflightResult CheckWinRmClient()
     {
-        // Der WinRM-Client braucht den lokalen Dienst nicht zwingend; der Status hilft aber bei Fehlersuche.
+        // The WinRM client does not necessarily need the local service; the status helps with troubleshooting though.
         try
         {
             using var sc = new ServiceController("WinRM");
-            return new("WinRM-Dienst (lokal)", CheckStatus.Info, $"Status: {sc.Status}");
+            return new(Tr("WinRM service (local)"), CheckStatus.Info, $"Status: {sc.Status}");
         }
         catch (Exception ex)
         {
-            return new("WinRM-Dienst (lokal)", CheckStatus.Info, $"nicht ermittelbar: {ex.Message}");
+            return new(Tr("WinRM service (local)"), CheckStatus.Info, Tr($"cannot be determined: {ex.Message}"));
         }
     }
 }

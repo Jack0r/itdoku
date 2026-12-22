@@ -1,0 +1,93 @@
+itdoku-cli preflight [<Ordner> | --output <Ordner>]
+    Vorabprüfung dieses Rechners.
+itdoku-cli run --customer <Name> --range <CIDR> [--range …] [--exclude <IP>] [--target <Host> …]
+               [--user <Benutzer> [--purpose all|windows|bmc|virtualization|linux|network|storage|firewall|wlan]
+                [--ssh-key <Datei>] [--enable yes|no]]
+               [--linux-sudo yes|no] [--network-device <Adresse=Plattform> …]
+               [--storage-device <Adresse=Plattform[:Port]> …] [--firewall-device <Adresse=Plattform[:Port]> …]
+               [--firewall-key fortigate|panos …] [--wlan-device <Adresse=Plattform[:Port][@ID]> …]
+               [--wlan-key unifi|omada …] [--output <Ordner>]
+               [--token <benutzer@realm!name> …] [--rvtools <Datei.xlsx> …]
+               [--snmp-user <Benutzer> … [--snmp-auth sha256|sha384|sha512|sha1|md5]
+                [--snmp-priv aes128|aes192|aes256|des]] [--snmp-community <Bezeichnung> …]
+               [--ups-runtime <Minuten>] [--ups-load <Prozent>] [--ups-battery-age <Jahre>]
+               [--uplink-macs <Anzahl>] [--capture read|vendor] [--dns <IP> …] [--excel yes] [--lang en|de]
+    Systeme suchen (oder nur --target abfragen), auslesen und Dokumente erzeugen.
+itdoku-cli run --profile <Name> [--output <Ordner>] [--confirm yes|no] [weitere Optionen von run außer --customer]
+    Wiederholungslauf aus dem Kundenprofil (customer.json im Kundenordner; legt der Assistent beim ersten Lauf
+    eines Kunden an, ein Lauf mit --customer nicht). Aus dem Profil kommen Bereiche, Ausnahmen, Systeme von
+    Hand, Geräteliste, DNS-Server, Einstellungen, Abwahl und je Gerät gewählte Plattformen. --range, --exclude, --target
+    und die Geräte-Optionen ergänzen sie, Schwellen überschreiben sie; alles wird ins Profil übernommen.
+    Gesucht wird, wenn das Profil es vorsieht oder --range angegeben ist, dann in allen Bereichen (--target
+    schaltet die Suche hier nicht ab). Vor jeder Kennworteingabe zeigt ITDoku, was aus dem Profil kommt, und
+    fragt nach (--confirm no: ohne Nachfrage). Zugangsdaten: Gibt es einen Tresor, wird sein
+    Hauptkennwort abgefragt (leer: ohne Tresor; er wird nur gelesen); für die übrigen Vorlagen wird das
+    Geheimnis abgefragt (leer oder Esc: auslassen; bei SSH-Schlüsseln leer = ohne Passphrase). Vorlagen nur
+    für bestimmte Geräte werden nicht verwendet. Beim Start wird das Profil wie im Assistenten aktualisiert
+    (Angaben dieses Laufs, Vorlagen ergänzt, Laufliste).
+    Ohne --user wird das angemeldete Konto verwendet (Kerberos). --purpose: wo das Profil
+    versucht wird (Standard all; bmc = nur Management-Boards, Konto ohne Domäne;
+    virtualization (oder vsphere) = nur vCenter und ESXi; linux = nur Linux per SSH; network = nur
+    Switches und Router per SSH-CLI; storage = nur Speichersysteme per SSH-CLI oder API; „all“ geht nie per SSH
+    hinaus). --ssh-key: privater Schlüssel für das Profil aus --user (linux, network oder storage; ohne
+    --purpose linux); die Passphrase wird abgefragt. --enable yes: zusätzlich ein enable-Kennwort für
+    Cisco IOS abfragen (nur mit --purpose network).
+    Linux wird nur an Systemen gelesen, die die Suche (--range) mit einem Linux-SSH-Banner gefunden hat.
+    --network-device / --storage-device <Adresse=Plattform>: Gerät für die SSH-CLI eintragen (auch ohne
+    Suche). Netzwerk: {netPlatforms};
+    Speicher: {storagePlatforms}.
+    Ohne Eintrag erkennt ITDoku die Plattform über SNMP oder (Cisco, Comware) den SSH-Banner.
+    --storage-device <Adresse=Plattform[:Port]> mit {storageApiPlatforms}:
+    Speichersystem für das Lesen über seine API eintragen (Port 443, wenn keiner angegeben ist); die API
+    wird nur an eingetragenen Systemen gelesen, mit einem Profil für storage (Benutzer und Kennwort).
+    --firewall-device <Adresse=Plattform[:Port]>: Firewall für das Lesen über ihre API eintragen
+    ({firewallPlatforms}). Firewalls werden nur
+    gelesen, wenn sie eingetragen sind. --firewall-key fortigate|panos: API-Schlüssel für diese Plattform (wird
+    abgefragt); Sophos: --user mit --purpose firewall. Firewall-Profile gehen nur an eingetragene Firewalls.
+    --wlan-device <Adresse=Plattform[:Port][@ID]>: WLAN-Controller eintragen
+    ({wlanPlatforms}; selbst betriebener UniFi-Controller meist
+    unifi:8443, Omada-Hardware-Controller meist omada:443; nennt der Omada-Controller seine Omada-ID nicht ohne
+    Anmeldung, sie anhängen: omada:443@<Omada-ID>; Aruba Instant mit der IPv4-Adresse des Conductor-AP).
+    Ein Controller auf einem Windows- oder Linux-Server wird dort weiter wie bisher gelesen.
+    --wlan-key unifi: API-Schlüssel (UniFi Network ab 10 für SSIDs und Netze; wird abgefragt); ältere Controller:
+    --user (lokales Lesekonto ohne Zwei-Faktor) mit --purpose wlan. --wlan-key omada: API-Schlüssel mit Recht
+    „View“ (ab Controller 6.4) oder Client-ID:Client-Secret einer Open-API-Anwendung mit Leserolle (wird abgefragt).
+    Aruba (aruba-os8, aruba-instant): --user (lokales Konto mit Rolle read-only) mit --purpose wlan; an Instant
+    nur, wenn die REST-API (allow-rest-api) antwortet. Cisco Catalyst 9800 (cisco-9800, RESTCONF): --user
+    (lokales Konto, ab IOS-XE 17.5 Privilege 1 mit NACM-Leseregeln) mit --purpose wlan. Geht nur an
+    eingetragene Controller.
+    --linux-sudo yes: einzelne Lesebefehle mit „sudo -n“ (Firewall-Regeln, LVM, Seriennummer, Crontabs,
+    Container); Standard no. Ohne Eintrag in sudoers meldet sudo jeden Versuch an root.
+    --token: Proxmox-API-Token (Secret wird abgefragt), geht nur an Proxmox-Server.
+    --snmp-user: SNMPv3-Benutzer (Auth- und Privacy-Passphrase werden abgefragt; Standard
+    sha256/aes128). --snmp-community: SNMPv2c mit einer Bezeichnung (nicht der Community selbst);
+    die Community wird abgefragt; unverschlüsselt.
+    SNMP-Profile gehen nur an Netzwerkgeräte und nicht erkannte Systeme, v3 vor v2c.
+    --rvtools: RVTools-Export übernehmen; ohne --range und --target nur der Import.
+    --dns: DNS-Server des Kunden (IP-Adresse im Zielbereich) für die Namen der Geräte, mehrfach möglich, in
+    dieser Reihenfolge gefragt; mit --profile ersetzt es die Server des Profils. Ohne: Windows-Resolver, aber nur,
+    wenn dieser Rechner private DNS-Server nutzt.
+    --ups-runtime <Minuten> (Standard {upsRuntime}), --ups-load <Prozent> ({upsLoad}), --ups-battery-age <Jahre> ({upsBatteryAge}):
+    ab wann das Dokument bei USVs auf knappe Laufzeit, hohe Last oder alte Batterien hinweist.
+    --uplink-macs <Anzahl> (Standard {uplinkMacs}): Netzwerkkarte; ein Port ohne LLDP/CDP-Nachbarn mit so
+    vielen MAC-Adressen gilt als Uplink (bekannte Systeme werden ihm nur zugeordnet, wenn es keinen anderen Port gibt).
+    --capture: SNMP-Werte jedes SNMP-Geräts (Netzwerk, USV, Speicher) pseudonymisiert als snmprec-Datei im
+    Laufordner (capture\) ablegen, für neue Geräteprofile. read = nur was ITDoku ohnehin liest;
+    vendor = zusätzlich der ganze Herstellerbaum ohne die gesperrten Bereiche (liest mehr als sonst;
+    nur mit Zustimmung des Kunden).
+    --lang: Sprache der Ausgabe und der Dokumente (Standard en); mit --profile die Sprache des Profils.
+itdoku-cli report --run <Laufordner> [--customer <Name>] [--excel yes]
+    Dokumente aus vorhandenen Rohdaten neu erzeugen, in der Sprache des Laufs.
+    --excel yes (auch bei run): zusätzlich alle Tabellen als Excel-Datei; gleiche Tabellen aller Geräte
+    stehen auf einem Blatt. Eine vorhandene Excel-Datei wird bei jedem Neuerzeugen mitgeschrieben; was
+    von Hand nur im Word-Dokument gelöscht wurde, steht weiter in ihr.
+itdoku-cli compare --run <Laufordner> [--old <früherer Laufordner>] [--excel yes]
+    Änderungsbericht (Word und HTML, auf Wunsch Excel) zwischen zwei Läufen desselben Kunden im Ordner von --run anlegen.
+    Ohne --old: der vorherige Lauf im selben Kundenordner. Was in einem der Läufe nicht gelesen wurde,
+    gilt als „nicht vergleichbar“, nie als entfernt. --excel yes: zusätzlich als Excel-Datei (Grundlage,
+    alle Änderungen als Liste, geänderte Konfigurationszeilen); eine vorhandene wird mitgeschrieben.
+itdoku-cli forget --customer <Name> [--output <Ordner>] [--target <Adresse[:Port]> …]
+    Gespeicherte TLS-Zertifikate und SSH-Host-Schlüssel des Kunden auflisten (ohne --target) oder
+    vergessen. Adresse:Port trifft ein Zertifikat, eine bloße Adresse alle Zertifikate dieser Adresse und
+    ihren SSH-Host-Schlüssel. Nur bei bekanntem Wechsel (Firmware-Update, neues Zertifikat, HA-Partner):
+    beim nächsten Kontakt gilt das Gerät wieder als neu. Nicht während eines Laufs desselben Kunden.

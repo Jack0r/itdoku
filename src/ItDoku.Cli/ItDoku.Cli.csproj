@@ -5,6 +5,9 @@
     <AssemblyName>itdoku-cli</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Help\*.txt" LogicalName="ItDoku.Cli.Help.%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\ItDoku.Core\ItDoku.Core.csproj" />
     <ProjectReference Include="..\ItDoku.Transports\ItDoku.Transports.csproj" />
     <ProjectReference Include="..\ItDoku.Collectors\ItDoku.Collectors.csproj" />

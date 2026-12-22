@@ -9,53 +9,54 @@ using ItDoku.Transports.Http;
 namespace ItDoku.Collectors.Redfish;
 
 /// <summary>
-/// Liest ausgewählte Redfish-Ressourcen (kein freies Durchlaufen aller Verweise). Jeder Teil ist ein eigener
-/// Abschnitt: Fehlt ihn ein BMC oder verweigert es ihn, bleiben die übrigen Teile erhalten.
+/// Reads selected Redfish resources (no free traversal of all links). Each part is its own section: if a BMC lacks it or
+/// refuses it, the other parts are kept.
 /// </summary>
 internal static partial class RedfishReader
 {
-    // Schutz gegen ausufernde oder endlose Listen (z. B. ein Ereignisprotokoll mit Zehntausenden Einträgen).
+    // Protection against runaway or endless lists (e.g. an event log with tens of thousands of entries).
     internal const int MaxMembers = 1000;
     internal const int MaxPages = 20;
-    /// <summary>Höchstzahl der Anfragen je Gerät; ein BMC mit vielen Gehäusen und Laufwerken braucht wenige Hundert.</summary>
+    /// <summary>Maximum number of requests per device; a BMC with many chassis and drives needs a few hundred.</summary>
     internal const int MaxRequests = 2000;
-    /// <summary>So viele der jüngsten Warnungen und Fehler aus den Ereignisprotokollen kommen ins Dokument.</summary>
+    /// <summary>This many of the most recent warnings and errors from the event logs go into the document.</summary>
     internal const int MaxEvents = 50;
 
-    /// <summary>Längere Texte vom Gerät werden gekürzt (Schutz vor übergroßen Antworten in Rohdaten und Dokument).</summary>
+    /// <summary>Longer texts from the device are truncated (protection against oversized responses in raw data and
+    /// document).</summary>
     internal const int MaxTextLength = 4000;
 
     private const string Root = "/redfish/v1";
 
     public static Uri BaseUri(string host) => new UriBuilder(Uri.UriSchemeHttps, host).Uri;
 
-    /// <summary>Ein Lesevorgang an einem BMC: Verbindung, Anfragezähler, Hinweise.</summary>
+    /// <summary>One read operation on a BMC: connection, request counter, hints.</summary>
     private sealed class Session(SafeHttp http, Uri baseUri, CollectContext ctx, CancellationToken ct)
     {
         private int _requests;
         public Uri BaseUri => baseUri;
-        /// <summary>Die Anmeldeprobe ist durch: Ein späteres 401 betrifft eine einzelne Ressource, nicht das Kennwort.</summary>
+        /// <summary>The logon probe has passed: a later 401 concerns a single resource, not the password.</summary>
         public bool LoggedIn { get; set; }
-        /// <summary>Protokolldienste von Systemen und BMCs, gelesen am Ende in einem eigenen Abschnitt.</summary>
+        /// <summary>Log services of systems and BMCs, read at the end in a section of their own.</summary>
         public List<(string Source, JsonNode Link)> LogServices { get; } = [];
         public CancellationToken Ct => ct;
-        /// <summary>Ein Protokoll wurde wegen einer Grenze nicht vollständig gelesen (Zählung und „jüngste“ dann unsicher).</summary>
+        /// <summary>A log was not read completely because of a limit (the count and "most recent" are then uncertain).</summary>
         public bool Truncated { get; set; }
         private bool _stopped;
         public bool Stopped => _stopped;
 
         public async Task<JsonNode> GetAsync(Uri uri) =>
-            await GetAsync(uri, notFoundAsNull: false).ConfigureAwait(false) ?? throw new InvalidOperationException("unerreichbar");
+            await GetAsync(uri, notFoundAsNull: false).ConfigureAwait(false) ?? throw new InvalidOperationException(Tr("unreachable"));
 
         public async Task<JsonNode?> GetAsync(Uri uri, bool notFoundAsNull)
         {
-            // Nach einem 401 keine weiteren Anfragen: Jede abgelehnte Basic-Anfrage zählt am BMC als Fehlversuch.
-            if (_stopped) throw new IOException("übersprungen (Lesen nach einer Ablehnung oder an der Anfragegrenze beendet)");
+            // No further requests after a 401: every rejected Basic request counts as a failed attempt on the BMC.
+            if (_stopped) throw new IOException(Tr("skipped (reading ended after a rejection or at the request limit)"));
             if (Interlocked.Increment(ref _requests) > MaxRequests)
             {
                 _stopped = true;
-                Warn($"Mehr als {MaxRequests} Anfragen an dieses Gerät, Lesen abgebrochen");
-                throw new IOException("Anfragegrenze erreicht");
+                Warn(Tr($"More than {MaxRequests} requests to this device, reading stopped"));
+                throw new IOException(Tr("Request limit reached"));
             }
             try
             {
@@ -68,13 +69,13 @@ internal static partial class RedfishReader
             catch (AuthenticationFailedException) when (LoggedIn)
             {
                 _stopped = true;
-                // Sonst verwürfe der Runner alles Gelesene und versuchte das nächste Profil (ein weiterer Fehlversuch).
-                // Ohne innere Ausnahme, sonst gälte sie als fatal.
-                throw new IOException($"{uri.AbsolutePath}: abgelehnt (HTTP 401)");
+                // Otherwise the runner would discard everything read and try the next profile (another failed attempt).
+                // Without inner exception, otherwise it would count as fatal.
+                throw new IOException(Tr($"{uri.AbsolutePath}: rejected (HTTP 401)"));
             }
         }
 
-        /// <summary>Folgt einem Verweis; null, wenn keiner da ist oder er nicht zu diesem Dienst gehört.</summary>
+        /// <summary>Follows a link; null if there is none or it does not belong to this service.</summary>
         public async Task<JsonNode?> FollowAsync(JsonNode? link)
         {
             var id = Text(link, "@odata.id");
@@ -82,7 +83,7 @@ internal static partial class RedfishReader
             var uri = Resolve(baseUri, id);
             if (uri is null)
             {
-                Warn($"Verweis außerhalb des Redfish-Dienstes nicht verfolgt: {Shorten(id)}");
+                Warn(Tr($"Link outside the Redfish service not followed: {Shorten(id)}"));
                 return null;
             }
             return await GetAsync(uri).ConfigureAwait(false);
@@ -98,28 +99,29 @@ internal static partial class RedfishReader
         }
     }
 
-    /// <summary>Hängt das Ergebnis gleich zu Beginn unter „redfish“ in die Ausgabe (bleibt bei Zeitlimit erhalten).</summary>
+    /// <summary>Attaches the result under "redfish" to the output right at the start (kept on timeout).</summary>
     public static async Task<JsonObject> ReadAsync(CollectContext ctx, CredentialProfile credential, Uri baseUri, CancellationToken ct)
     {
-        // Geräte-Konten: Ein 401 sperrt das Profil nur für dieses BMC (der Runner versucht dort das nächste).
+        // Device accounts: a 401 disables the profile only for this BMC (the runner tries the next one there).
         using var http = new SafeHttp(ctx.Transport, HttpWritePolicy.ReadOnly, credential, ctx.Target.ConnectName, deviceAccounts: true);
         http.SetSessionHeader("Accept", "application/json");
         http.SetSessionHeader("OData-Version", "4.0");
         var s = new Session(http, baseUri, ctx, ct);
 
-        // Erste Anfrage mit Anmeldung, allein und vor allem anderen: Lehnt das BMC ab, endet der Auftrag hier
-        // mit genau einem Fehlversuch (BMCs sperren Konten oft schon nach wenigen).
-        ctx.Step("Anmeldung am BMC prüfen");
-        // null: Redfish-Gerät ohne Server (z. B. Gehäuse-Management).
+        // First request with logon, on its own and before everything else: if the BMC rejects it, the job ends here with
+        // exactly one failed attempt (BMCs often lock accounts after just a few).
+        ctx.Step(Tr("Check logon to the BMC"));
+        // null: Redfish device without a server (e.g. enclosure management).
         var systems = await s.GetAsync(new Uri(baseUri, Root + "/Systems"), notFoundAsNull: true).ConfigureAwait(false);
         s.LoggedIn = true;
-        // Bewusst kein MarkAuthenticated: Das Zertifikat ist beim ersten Kontakt ungeprüft, ein fremder Dienst könnte jedes Kennwort „annehmen“.
+        // Deliberately no MarkAuthenticated: the certificate is unverified on first contact, a foreign service could "accept"
+        // any password.
 
-        // Gleich anhängen: Bei Zeitlimit oder Abbruch bleibt das schon Gelesene erhalten.
+        // Attach right away: on timeout or cancellation, what has already been read is kept.
         var raw = new JsonObject();
         ctx.Output.Data["redfish"] = raw;
         JsonNode? root = null;
-        await ctx.SectionAsync("Redfish-Dienst lesen", async () =>
+        await ctx.SectionAsync(Tr("Read Redfish service"), async () =>
         {
             root = await s.GetAsync(new Uri(baseUri, Root + "/")).ConfigureAwait(false);
             raw["service"] = new JsonObject
@@ -135,24 +137,24 @@ internal static partial class RedfishReader
         raw["systems"] = systemList;
         var members = new List<JsonNode>();
         if (systems is not null)
-            await ctx.SectionAsync("Systeme lesen", async () => members = await MembersAsync(s, systems, "Systeme").ConfigureAwait(false)).ConfigureAwait(false);
+            await ctx.SectionAsync(Tr("Read systems"), async () => members = await MembersAsync(s, systems, Tr("Systems")).ConfigureAwait(false)).ConfigureAwait(false);
         foreach (var member in members)
-            await ctx.SectionAsync($"System lesen ({Text(member, "Id") ?? "?"})", async () =>
+            await ctx.SectionAsync(Tr($"Read system ({Text(member, "Id") ?? "?"})"), async () =>
                 systemList.Add(await ReadSystemAsync(ctx, s, member).ConfigureAwait(false))).ConfigureAwait(false);
         if (systemList.Count == 0 && ctx.Output.Warnings.Count == 0)
-            s.Warn("Das Gerät meldet keine Server-Systeme (z. B. Gehäuse-Management ohne eigenen Server).");
+            s.Warn(Tr("The device reports no server systems (e.g. enclosure management without its own server)."));
 
-        // Zuweisen erst nach dem Lesen der Sammlung: Fehlt der Schlüssel, ist der Teil gescheitert; leer heißt „keine“.
-        await ctx.SectionAsync("Gehäuse lesen", async () =>
+        // Assign only after reading the collection: if the key is missing, the part failed; empty means "none".
+        await ctx.SectionAsync(Tr("Read enclosures"), async () =>
         {
             var collection = await s.GetAsync(new Uri(baseUri, Root + "/Chassis")).ConfigureAwait(false);
             var list = new JsonArray();
-            foreach (var member in await MembersAsync(s, collection, "Gehäuse").ConfigureAwait(false))
+            foreach (var member in await MembersAsync(s, collection, Tr("Enclosure")).ConfigureAwait(false))
                 list.Add(await ReadChassisAsync(ctx, s, member).ConfigureAwait(false));
             raw["chassis"] = list;
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("BMC lesen", async () =>
+        await ctx.SectionAsync(Tr("Read BMC"), async () =>
         {
             var collection = await s.GetAsync(new Uri(baseUri, Root + "/Managers")).ConfigureAwait(false);
             var list = new JsonArray();
@@ -161,46 +163,46 @@ internal static partial class RedfishReader
             raw["managers"] = list;
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("Firmware-Inventar lesen", async () =>
+        await ctx.SectionAsync(Tr("Read firmware inventory"), async () =>
         {
             root ??= await s.GetAsync(new Uri(baseUri, Root + "/")).ConfigureAwait(false);
             var update = await s.FollowAsync(Child(root, "UpdateService")).ConfigureAwait(false);
             if (await s.FollowAsync(Child(update, "FirmwareInventory")).ConfigureAwait(false) is not { } inventory) return;
-            // Dell führt neben „Installed-…“ auch „Previous-…“ (Vorversion) und „Available-…“ (bereitgestellt, nicht aktiv).
-            raw["firmware"] = new JsonArray((await MembersAsync(s, inventory, "Firmware-Inventar").ConfigureAwait(false))
+            // Besides "Installed-…", Dell also lists "Previous-…" (previous version) and "Available-…" (staged, not active).
+            raw["firmware"] = new JsonArray((await MembersAsync(s, inventory, Tr("Firmware inventory")).ConfigureAwait(false))
                 .Where(f => Text(f, "Id") is not { } id || !(id.StartsWith("Previous-", StringComparison.OrdinalIgnoreCase) || id.StartsWith("Available-", StringComparison.OrdinalIgnoreCase)))
                 .Select(f => (JsonNode?)MapFirmware(f)).ToArray());
         }).ConfigureAwait(false);
 
-        await ctx.SectionAsync("Ereignisprotokolle lesen", async () =>
+        await ctx.SectionAsync(Tr("Read event logs"), async () =>
             raw["events"] = await ReadEventsAsync(s).ConfigureAwait(false)).ConfigureAwait(false);
 
         return raw;
     }
 
-    // ---------- Verweise und Listen ----------
+    // ---------- Links and lists ----------
 
     /// <summary>
-    /// Nur relative Pfade unterhalb von /redfish/v1 auf demselben Dienst. Der Basic-Header ginge sonst an jeden
-    /// Rechner, auf den ein (manipuliertes) Gerät verweist, auch an einen im Zielbereich.
+    /// Only relative paths below /redfish/v1 on the same service. Otherwise the Basic header would go to every machine that a
+    /// (tampered) device links to, even one inside the target range.
     /// </summary>
     internal static Uri? Resolve(Uri baseUri, string odataId)
     {
         var id = odataId.Split('#', 2)[0];
         if (!id.StartsWith(Root, StringComparison.Ordinal) || id.Length > Root.Length && id[Root.Length] is not ('/' or '?')) return null;
-        // Kodierte Punkte und Backslashes legt mancher Webserver anders aus als .NET: lieber nicht folgen.
+        // Some web servers interpret encoded dots and backslashes differently from .NET: better not to follow.
         if (id.Contains('\\', StringComparison.Ordinal) || id.Contains("%2e", StringComparison.OrdinalIgnoreCase)
             || id.Contains("%2f", StringComparison.OrdinalIgnoreCase) || id.Contains("%5c", StringComparison.OrdinalIgnoreCase)) return null;
         if (!Uri.TryCreate(baseUri, id, out var uri)) return null;
-        // Nach dem Auflösen erneut prüfen: „..“, kodierte Zeichen und Backslashes werden erst hier normalisiert.
+        // Check again after resolving: "..", encoded characters and backslashes are only normalized here.
         if (uri.Scheme != baseUri.Scheme || !string.Equals(uri.Authority, baseUri.Authority, StringComparison.OrdinalIgnoreCase)) return null;
         var path = uri.AbsolutePath;
         return path == Root || path.StartsWith(Root + "/", StringComparison.Ordinal) ? uri : null;
     }
 
     /// <summary>
-    /// Mitglieder einer Sammlung, seitenweise über nextLink. Eingebettete Mitglieder (z. B. Protokolleinträge)
-    /// werden übernommen, reine Verweise einzeln gelesen.
+    /// Members of a collection, page by page via nextLink. Embedded members (e.g. log entries) are taken over, pure links are
+    /// read individually.
     /// </summary>
     private static async Task<List<JsonNode>> MembersAsync(Session s, JsonNode collection, string what, bool inlineOnly = false)
     {
@@ -216,11 +218,11 @@ internal static partial class RedfishReader
                 if (member is not JsonObject obj) continue;
                 if (result.Count >= MaxMembers)
                 {
-                    s.Warn($"{what}: mehr als {MaxMembers} Einträge, nur die ersten gelesen");
+                    s.Warn(Tr($"{what}: more than {MaxMembers} entries, only the first ones read"));
                     s.Truncated = true;
                     return result;
                 }
-                // Manche BMCs schicken zum Verweis noch @odata.type mit: Das ist kein eingebetteter Inhalt.
+                // Some BMCs also send @odata.type along with the link: that is not embedded content.
                 var embedded = obj.Any(p => !p.Key.StartsWith("@odata.", StringComparison.Ordinal));
                 if (embedded) result.Add(obj);
                 else if (inlineOnly) references++;
@@ -232,15 +234,15 @@ internal static partial class RedfishReader
                     }
                     catch (Exception ex) when (!CollectContext.IsFatal(ex) && !s.Stopped)
                     {
-                        // Ein defektes Mitglied (404, 500) soll nicht die ganze Liste kosten.
-                        s.Warn($"{what}: {Shorten(Text(obj, "@odata.id") ?? "?")} nicht lesbar ({ex.Message})");
+                        // A broken member (404, 500) should not cost the whole list.
+                        s.Warn(Tr($"{what}: {Shorten(Text(obj, "@odata.id") ?? "?")} not readable ({ex.Message})"));
                     }
                 }
             }
             if (references > 0)
             {
-                // Einträge einzeln nachzuladen wären bis zu MaxMembers Anfragen je Protokoll.
-                s.Warn($"{what}: Einträge nur als Verweise geliefert, nicht gelesen");
+                // Loading entries individually would mean up to MaxMembers requests per log.
+                s.Warn(Tr($"{what}: entries delivered only as links, not read"));
                 return result;
             }
             var next = Text(page, "Members@odata.nextLink") ?? Text(page, "@odata.nextLink");
@@ -249,7 +251,7 @@ internal static partial class RedfishReader
             if (uri is null || !seen.Add(uri.PathAndQuery)) return result;
             if (pages >= MaxPages)
             {
-                s.Warn($"{what}: mehr als {MaxPages} Seiten, nur die ersten gelesen");
+                s.Warn(Tr($"{what}: more than {MaxPages} pages, only the first ones read"));
                 s.Truncated = true;
                 return result;
             }
@@ -286,15 +288,15 @@ internal static partial class RedfishReader
             ["processorCount"] = Value(Child(sys, "ProcessorSummary"), "Count"),
             ["processorModel"] = Value(Child(sys, "ProcessorSummary"), "Model"),
             ["memoryGiB"] = Value(Child(sys, "MemorySummary"), "TotalSystemMemoryGiB"),
-            // Dell: Service-Tag und Express Service Code (für den Support); sonst steht der Service-Tag im SKU.
+            // Dell: service tag and Express Service Code (for support); otherwise the service tag is in SKU.
             ["serviceTag"] = Value(oemDell, "ChassisServiceTag"),
             ["expressServiceCode"] = Value(oemDell, "ExpressServiceCode"),
-            // Zuordnung im Dokument bei Blade- und Mehrknoten-Gehäusen (sonst bekäme jeder Server alle Gehäuse).
+            // Assignment in the document for blade and multi-node enclosures (otherwise every server would get all enclosures).
             ["chassisIds"] = new JsonArray(LinkIds(Child(Child(sys, "Links"), "Chassis")).Select(id => (JsonNode?)id).ToArray()),
         };
 
-        await ctx.SectionAsync($"Prozessoren lesen ({name})", async () =>
-            result["processors"] = new JsonArray((await FollowMembersAsync(s, Child(sys, "Processors"), "Prozessoren").ConfigureAwait(false))
+        await ctx.SectionAsync(Tr($"Read processors ({name})"), async () =>
+            result["processors"] = new JsonArray((await FollowMembersAsync(s, Child(sys, "Processors"), Tr("Processors")).ConfigureAwait(false))
                 .Where(p => Present(p) && Text(p, "ProcessorType") is null or "CPU").Select(p => (JsonNode?)new JsonObject
                 {
                     ["socket"] = Value(p, "Socket") ?? Value(p, "Id"),
@@ -307,8 +309,8 @@ internal static partial class RedfishReader
                     ["health"] = Health(p),
                 }).ToArray())).ConfigureAwait(false);
 
-        await ctx.SectionAsync($"Arbeitsspeicher lesen ({name})", async () =>
-            result["memory"] = new JsonArray((await FollowMembersAsync(s, Child(sys, "Memory"), "Arbeitsspeicher").ConfigureAwait(false))
+        await ctx.SectionAsync(Tr($"Read memory ({name})"), async () =>
+            result["memory"] = new JsonArray((await FollowMembersAsync(s, Child(sys, "Memory"), Tr("Memory")).ConfigureAwait(false))
                 .Where(Present).Select(m => (JsonNode?)new JsonObject
                 {
                     ["slot"] = Value(m, "DeviceLocator") ?? Value(m, "Name") ?? Value(m, "Id"),
@@ -322,15 +324,15 @@ internal static partial class RedfishReader
                     ["health"] = Health(m),
                 }).ToArray())).ConfigureAwait(false);
 
-        await ctx.SectionAsync($"Netzwerkkarten lesen ({name})", async () =>
-            result["ethernet"] = new JsonArray((await FollowMembersAsync(s, Child(sys, "EthernetInterfaces"), "Netzwerkkarten").ConfigureAwait(false))
+        await ctx.SectionAsync(Tr($"Read network cards ({name})"), async () =>
+            result["ethernet"] = new JsonArray((await FollowMembersAsync(s, Child(sys, "EthernetInterfaces"), Tr("Network cards")).ConfigureAwait(false))
                 .Select(n => (JsonNode?)MapEthernet(n)).ToArray())).ConfigureAwait(false);
 
-        await ctx.SectionAsync($"Speicher-Controller lesen ({name})", async () =>
+        await ctx.SectionAsync(Tr($"Read storage controllers ({name})"), async () =>
         {
             var list = new JsonArray();
             result["storage"] = list;
-            foreach (var st in await FollowMembersAsync(s, Child(sys, "Storage"), "Speicher").ConfigureAwait(false))
+            foreach (var st in await FollowMembersAsync(s, Child(sys, "Storage"), Tr("Storage")).ConfigureAwait(false))
                 list.Add(await ReadStorageAsync(s, st).ConfigureAwait(false));
         }).ConfigureAwait(false);
 
@@ -340,13 +342,13 @@ internal static partial class RedfishReader
 
     private static async Task<JsonObject> ReadStorageAsync(Session s, JsonNode st)
     {
-        // Ältere Schemas betten die Controller ein, neuere (Storage v1.15) verweisen auf eine eigene Sammlung.
+        // Older schemas embed the controllers, newer ones (Storage v1.15) link to a collection of their own.
         var controllers = Child(st, "StorageControllers") is JsonArray embedded
             ? embedded.Where(c => c is not null).Select(c => c!).ToList()
             : await FollowMembersAsync(s, Child(st, "Controllers"), "Controller").ConfigureAwait(false);
         var drives = new JsonArray();
         var driveLinks = Child(st, "Drives") as JsonArray ?? [];
-        if (driveLinks.Count > MaxMembers) s.Warn($"Laufwerke: mehr als {MaxMembers}, nur die ersten gelesen");
+        if (driveLinks.Count > MaxMembers) s.Warn(Tr($"Drives: more than {MaxMembers}, only the first ones read"));
         foreach (var link in driveLinks.Take(MaxMembers))
         {
             JsonNode? d;
@@ -356,8 +358,8 @@ internal static partial class RedfishReader
             }
             catch (Exception ex) when (!CollectContext.IsFatal(ex))
             {
-                // Ein defektes Laufwerk (404, 500) soll nicht den ganzen Controller kosten.
-                s.Warn($"Laufwerk {Shorten(Text(link, "@odata.id") ?? "?")} nicht lesbar ({ex.Message})");
+                // A broken drive (404, 500) should not cost the whole controller.
+                s.Warn(Tr($"Drive {Shorten(Text(link, "@odata.id") ?? "?")} not readable ({ex.Message})"));
                 continue;
             }
             if (d is not null && Present(d))
@@ -405,7 +407,7 @@ internal static partial class RedfishReader
         };
     }
 
-    // ---------- Gehäuse: Netzteile, Lüfter, Temperaturen ----------
+    // ---------- Chassis: power supplies, fans, temperatures ----------
 
     private static async Task<JsonObject> ReadChassisAsync(CollectContext ctx, Session s, JsonNode ch)
     {
@@ -423,7 +425,7 @@ internal static partial class RedfishReader
             ["partNumber"] = Value(ch, "PartNumber"),
             ["assetTag"] = Value(ch, "AssetTag"),
             ["health"] = Health(ch),
-            // Nur der Platz im Rechenzentrum, nicht die Postanschrift.
+            // Only the location in the data center, not the postal address.
             ["placement"] = placement is null ? null : new JsonObject
             {
                 ["room"] = Value(placement, "Room") ?? Value(Child(Child(ch, "Location"), "PostalAddress"), "Room"),
@@ -433,16 +435,16 @@ internal static partial class RedfishReader
             },
         };
 
-        // Netzteile: neues Schema (PowerSubsystem) zuerst, sonst das ältere Power.
+        // Power supplies: new schema (PowerSubsystem) first, otherwise the older Power.
         if (Child(ch, "PowerSubsystem") is not null || Child(ch, "Power") is not null)
-            await ctx.SectionAsync($"Netzteile lesen ({name})", async () =>
+            await ctx.SectionAsync(Tr($"Read power supplies ({name})"), async () =>
             {
                 if (await s.FollowAsync(Child(ch, "PowerSubsystem")).ConfigureAwait(false) is { } sub)
                 {
-                    result["powerSupplies"] = new JsonArray((await FollowMembersAsync(s, Child(sub, "PowerSupplies"), "Netzteile").ConfigureAwait(false))
+                    result["powerSupplies"] = new JsonArray((await FollowMembersAsync(s, Child(sub, "PowerSupplies"), Tr("Power supplies")).ConfigureAwait(false))
                         .Where(Present).Select(p => (JsonNode?)MapPowerSupply(p)).ToArray());
                     result["powerCapacityWatts"] = Value(sub, "CapacityWatts");
-                    // Die Leistungsaufnahme steht im neuen Schema nur in Sensoren; das ältere Power liefern die meisten BMCs mit.
+                    // In the new schema power consumption is only in sensors; most BMCs also provide the older Power.
                     if (Child(ch, "Power") is not null && await s.FollowAsync(Child(ch, "Power")).ConfigureAwait(false) is { } legacy)
                         result["powerConsumedWatts"] = Value(Embedded(legacy, "PowerControl").FirstOrDefault(), "PowerConsumedWatts");
                 }
@@ -455,10 +457,10 @@ internal static partial class RedfishReader
                 }
             }).ConfigureAwait(false);
 
-        // Temperaturen: das ältere Thermal zuerst, weil es Schwellwerte und Zustand je Sensor mitliefert
-        // (im neuen Schema stehen sie nur in den einzelnen Sensoren, also eine Anfrage je Sensor).
+        // Temperatures: the older Thermal first, because it includes thresholds and state per sensor (in the new schema they
+        // are only in the individual sensors, i.e. one request per sensor).
         if (Child(ch, "Thermal") is not null || Child(ch, "ThermalSubsystem") is not null)
-            await ctx.SectionAsync($"Lüfter und Temperaturen lesen ({name})", async () =>
+            await ctx.SectionAsync(Tr($"Read fans and temperatures ({name})"), async () =>
             {
                 if (await s.FollowAsync(Child(ch, "Thermal")).ConfigureAwait(false) is { } thermal)
                 {
@@ -479,7 +481,7 @@ internal static partial class RedfishReader
                 }
                 else if (await s.FollowAsync(Child(ch, "ThermalSubsystem")).ConfigureAwait(false) is { } sub)
                 {
-                    result["fans"] = new JsonArray((await FollowMembersAsync(s, Child(sub, "Fans"), "Lüfter").ConfigureAwait(false)).Where(Present).Select(f =>
+                    result["fans"] = new JsonArray((await FollowMembersAsync(s, Child(sub, "Fans"), Tr("Fans")).ConfigureAwait(false)).Where(Present).Select(f =>
                     {
                         var rpm = Value(Child(f, "SpeedPercent"), "SpeedRPM");
                         return (JsonNode?)new JsonObject
@@ -512,7 +514,7 @@ internal static partial class RedfishReader
         ["firmwareVersion"] = Value(p, "FirmwareVersion"),
         ["capacityWatts"] = Value(p, "PowerCapacityWatts"),
         ["health"] = Health(p),
-        // Neues Schema: Grund des Zustands (z. B. „vorhergesagter Ausfall“).
+        // New schema: reason for the state (e.g. "predicted failure").
         ["conditions"] = Child(Child(p, "Status"), "Conditions") is JsonArray conditions
             ? new JsonArray(conditions.Select(c => Value(c, "Message")).Where(m => m is not null).ToArray())
             : null,
@@ -530,8 +532,8 @@ internal static partial class RedfishReader
             ["firmwareVersion"] = Value(m, "FirmwareVersion"),
             ["health"] = Health(m),
         };
-        await ctx.SectionAsync($"BMC-Netzwerk lesen ({Text(m, "Id") ?? "?"})", async () =>
-            result["ethernet"] = new JsonArray((await FollowMembersAsync(s, Child(m, "EthernetInterfaces"), "BMC-Netzwerk").ConfigureAwait(false))
+        await ctx.SectionAsync(Tr($"Read BMC network ({Text(m, "Id") ?? "?"})"), async () =>
+            result["ethernet"] = new JsonArray((await FollowMembersAsync(s, Child(m, "EthernetInterfaces"), Tr("BMC network")).ConfigureAwait(false))
                 .Select(n => (JsonNode?)MapEthernet(n)).ToArray())).ConfigureAwait(false);
         if (Child(m, "LogServices") is { } logs) s.LogServices.Add(("bmc", logs));
         return result;
@@ -567,18 +569,18 @@ internal static partial class RedfishReader
         ["health"] = Health(f),
     };
 
-    // ---------- Ereignisprotokolle ----------
+    // ---------- Event logs ----------
 
     /// <summary>
-    /// Protokolle mit Anmeldungen und Konfigurationsänderungen (Dell Lifecycle-Log, iLO Event Log, Audit) werden
-    /// nicht gelesen: viel Umfang, wenig Hardware, dafür Benutzernamen und Adressen.
+    /// Logs with logons and configuration changes (Dell Lifecycle log, iLO Event Log, Audit) are not read: large volume, little
+    /// hardware, but user names and addresses.
     /// </summary>
     [GeneratedRegex(@"^(lclog|iel|sl|journal)$|lifecycle|audit|security", RegexOptions.IgnoreCase)]
     private static partial Regex SkippedLog();
 
     /// <summary>
-    /// Anmelde- und Sitzungsmeldungen in allgemeinen Protokollen (z. B. XCC, iRMC, OpenBMC, Dell „USR…“), soweit an
-    /// Kennung oder Text erkennbar: Sie nennen Benutzer und Quelladressen, auch die der eigenen Fehlversuche.
+    /// Logon and session messages in general logs (e.g. XCC, iRMC, OpenBMC, Dell "USR…"), as far as recognizable by ID or text:
+    /// they name users and source addresses, including those of our own failed attempts.
     /// </summary>
     [GeneratedRegex(@"(^|\W)(USR\d|Security|Login|Logon|Session|Account|Authentication)|\b(log ?in|log ?on|logged (in|on|out)|password|passwort|kennwort|sessions?|anmeld\w*)\b", RegexOptions.IgnoreCase)]
     private static partial Regex AccountEvent();
@@ -590,14 +592,14 @@ internal static partial class RedfishReader
         long critical = 0, warning = 0;
         foreach (var (source, link) in s.LogServices)
         {
-            foreach (var service in await FollowMembersAsync(s, link, "Protokolldienste").ConfigureAwait(false))
+            foreach (var service in await FollowMembersAsync(s, link, Tr("Log services")).ConfigureAwait(false))
             {
                 var id = Text(service, "Id") ?? "";
                 var name = Text(service, "Name") ?? id;
                 if (SkippedLog().IsMatch(id) || SkippedLog().IsMatch(name)) continue;
                 logs.Add(name);
                 if (await s.FollowAsync(Child(service, "Entries")).ConfigureAwait(false) is not { } collection) continue;
-                foreach (var e in await MembersAsync(s, collection, $"Protokoll {name}", inlineOnly: true).ConfigureAwait(false))
+                foreach (var e in await MembersAsync(s, collection, Tr($"Log {name}"), inlineOnly: true).ConfigureAwait(false))
                 {
                     var severity = Text(e, "Severity");
                     if (AccountEvent().IsMatch(Text(e, "MessageId") ?? "") || AccountEvent().IsMatch(Text(e, "Message") ?? "")) continue;
@@ -622,7 +624,7 @@ internal static partial class RedfishReader
             ["logs"] = logs,
             ["critical"] = critical,
             ["warning"] = warning,
-            // Die jüngsten zuerst; ohne Zeitstempel ans Ende.
+            // Most recent first; those without a timestamp at the end.
             ["entries"] = new JsonArray(entries
                 .OrderByDescending(e => Created(e) ?? DateTimeOffset.MinValue)
                 .Take(MaxEvents).Select(e => (JsonNode?)e).ToArray()),
@@ -632,12 +634,12 @@ internal static partial class RedfishReader
     private static DateTimeOffset? Created(JsonNode e) =>
         DateTimeOffset.TryParse(Text(e, "created"), CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null;
 
-    // ---------- Hilfen ----------
+    // ---------- Helpers ----------
 
-    /// <summary>Leere Steckplätze (State „Absent“) stehen bei vielen BMCs mit in der Liste.</summary>
+    /// <summary>Empty slots (State "Absent") are included in the list by many BMCs.</summary>
     private static bool Present(JsonNode? n) => !string.Equals(Text(Child(n, "Status"), "State"), "Absent", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Letztes Pfadstück der Verweise einer Liste („/redfish/v1/Chassis/1U“ → „1U“).</summary>
+    /// <summary>Last path segment of the links of a list ("/redfish/v1/Chassis/1U" → "1U").</summary>
     private static IEnumerable<string> LinkIds(JsonNode? links) =>
         (links as JsonArray ?? []).Select(l => Text(l, "@odata.id")?.TrimEnd('/').Split('/')[^1]).Where(id => !string.IsNullOrEmpty(id)).Select(id => id!);
 
@@ -646,7 +648,7 @@ internal static partial class RedfishReader
 
     private static JsonNode? Health(JsonNode? n) => Value(Child(n, "Status"), "Health");
 
-    /// <summary>Kind eines Objekts; null auch dann, wenn das Gerät an dieser Stelle kein Objekt liefert (z. B. "Oem": []).</summary>
+    /// <summary>Child of an object; null also if the device does not supply an object at this point (e.g. "Oem": []).</summary>
     private static JsonNode? Child(JsonNode? node, string key) => (node as JsonObject)?[key];
 
     private static JsonNode? Value(JsonNode? node, string key) => Child(node, key) is JsonValue v

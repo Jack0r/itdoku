@@ -1,18 +1,18 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  Misst, was die Dateiauswahl der Oberflaeche (Logo waehlen) im Benutzerprofil hinterlaesst: Registry (HKCU, z. B.
-  ComDlg32-Verlaeufe und ShellBags) sowie Dateien unter "Zuletzt verwendet" und im Vorschaubild-Speicher des Explorers.
+  Measures what the file picker of the UI (choose logo) leaves behind in the user profile: registry (HKCU, e.g.
+  ComDlg32 histories and ShellBags) as well as files under "Recent" and in the thumbnail cache of Explorer.
 .DESCRIPTION
-  Braucht echte Bedienung: Das Skript kopiert das Paket in einen Wegwerf-Ordner, legt dort ein Test-Logo in einem Ordner mit
-  eindeutigem Namen an, startet ITDoku und wartet, bis es beendet ist. Dazwischen waehlt der Bediener einmal dieses Logo
-  (Anleitung erscheint). Vorher und nachher wird HKCU nach "itdoku", dem Wegwerf-Ordner und dem Ordnernamen des Logos
-  durchsucht (wie build/test-traces.ps1); gemeldet wird, was neu ist. Exit 1, wenn Spuren gefunden wurden.
+  Needs real interaction: the script copies the package into a throwaway folder, puts a test logo there in a folder with a
+  unique name, starts ITDoku and waits until it has exited. In between, the operator chooses this logo once
+  (instructions appear). Before and after, HKCU is searched for "itdoku", the throwaway folder and the folder name of the
+  logo (like build/test-traces.ps1); what is new is reported. Exit 1 if traces were found.
 
-  Gegenprobe: -SelfTest startet ITDoku nicht, sondern legt selbst einen Wert mit dem Ordnernamen des Logos unter HKCU\Software
-  an (wie eine Spur); er muss gefunden werden (Exit 1) und wird danach geloescht.
+  Counter-check: -SelfTest does not start ITDoku but creates a value with the folder name of the logo under HKCU\Software
+  itself (like a trace); it must be found (exit 1) and is deleted afterwards.
 
-  Nicht aus einer laufenden PowerShell 7 (pwsh) starten (siehe test-traces.ps1). Nur auf dem Entwicklungsrechner, nie beim Kunden.
+  Do not start from a running PowerShell 7 (pwsh) (see test-traces.ps1). Only on the development machine, never at a customer's.
 #>
 param(
     [string]$Package = (Join-Path $PSScriptRoot '..\publish\ITDoku'),
@@ -21,68 +21,68 @@ param(
 $ErrorActionPreference = 'Stop'
 Add-Type -Path (Join-Path $PSScriptRoot 'RegistryTraces.cs')
 
-# Ohne "itdoku" im Namen: So prueft die Gegenprobe wirklich die Suche nach Ordner und Logo-Ordner, nicht nur nach "itdoku".
+# Without "itdoku" in the name: this way the counter-check really tests the search for folder and logo folder, not just "itdoku".
 $runDir = Join-Path ([IO.Path]::GetTempPath()) ("zzzqa-dialog-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $runDir | Out-Null
-# Langer Pfad: GetTempPath() kann Kurznamen (8.3) liefern, der Dialog speichert den langen.
+# Long path: GetTempPath() can return short (8.3) names, the dialog stores the long one.
 $runDir = (Get-Item $runDir).FullName
-Copy-Item (Join-Path $Package '*') $runDir -Recurse -Exclude 'Ausgabe'
-$marker = 'ZZZQALogoOrdner' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+Copy-Item (Join-Path $Package '*') $runDir -Recurse -Exclude 'Output'
+$marker = 'ZZZQALogoFolder' + [guid]::NewGuid().ToString('N').Substring(0, 8)
 $logoDir = Join-Path $runDir $marker
 New-Item -ItemType Directory -Path $logoDir | Out-Null
 $logo = Join-Path $logoDir 'zzzqa-logo.png'
-# 1 x 1 Pixel, vollstaendiges PNG.
+# 1 x 1 pixel, complete PNG.
 [IO.File]::WriteAllBytes($logo, [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='))
-$output = Join-Path $runDir 'ZZZQA-Ausgabe'
+$output = Join-Path $runDir 'ZZZQA-Output'
 New-Item -ItemType Directory -Path $output | Out-Null
 
-# "itdoku" fuer Programmnamen (z. B. LastVisitedPidlMRU), der Ordnername fuer Ordnerverlaeufe und ShellBags.
+# "itdoku" for program names (e.g. LastVisitedPidlMRU), the folder name for folder histories and ShellBags.
 $needles = @('itdoku', $runDir.TrimEnd('\'), $marker)
 $fileWatch = @(
     (Join-Path $env:APPDATA 'Microsoft\Windows\Recent'),
     (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Explorer')
 )
-"Durchsuche HKCU (vorher) ..."
+"Searching HKCU (before) ..."
 $regBefore = [RegistryTraces]::Find($needles)
 $selfKey = 'HKCU:\Software\ZZZQA-DialogSelfTest-' + [guid]::NewGuid().ToString('N')
 $start = Get-Date
 try {
     if ($SelfTest) {
         New-Item -Path $selfKey | Out-Null
-        # Nur der Ordnername des Logos, wie in einem ShellBag-Eintrag (ohne "itdoku" und ohne den Paketordner).
-        New-ItemProperty -Path $selfKey -Name 'Ordner' -Value $marker | Out-Null
+        # Only the folder name of the logo, as in a ShellBag entry (without "itdoku" and without the package folder).
+        New-ItemProperty -Path $selfKey -Name 'Folder' -Value $marker | Out-Null
     } else {
         ""
-        "ITDoku startet jetzt. Bitte:"
-        "  1. Im Schritt Projekt als Ausgabeordner eintragen:  $output"
-        "  2. 'Firmenvorlage ...' -> 'Logo waehlen ...' -> diese Datei waehlen:  $logo"
-        "  3. Im Fenster 'Abbrechen' und ITDoku schliessen (nichts speichern)."
-        "Das Skript wartet, bis ITDoku beendet ist (hoechstens 15 Minuten)."
+        "ITDoku is starting now. Please:"
+        "  1. In the Project step, enter this as the output folder:  $output"
+        "  2. 'Company template ...' -> 'Choose logo ...' -> choose this file:  $logo"
+        "  3. Click 'Cancel' in the window and close ITDoku (save nothing)."
+        "The script waits until ITDoku has exited (15 minutes at most)."
         $gui = Start-Process (Join-Path $runDir 'ITDoku.exe') -WorkingDirectory $runDir -PassThru
-        if (-not $gui.WaitForExit(15 * 60 * 1000)) { taskkill /PID $gui.Id /T /F | Out-Null; "ITDoku nach 15 Minuten nicht beendet: abgebrochen."; exit 2 }
+        if (-not $gui.WaitForExit(15 * 60 * 1000)) { taskkill /PID $gui.Id /T /F | Out-Null; "ITDoku did not exit within 15 minutes: aborted."; exit 2 }
     }
-    "Durchsuche HKCU (nachher) ..."
+    "Searching HKCU (after) ..."
     $regAfter = [RegistryTraces]::Find($needles)
     $regHits = @($regAfter.Keys | Where-Object { -not $regBefore.ContainsKey($_) } | ForEach-Object { $regAfter[$_] })
-    # Diese Ordner beschreibt Windows auch bei anderer Bedienung: alles Geaenderte nennen, mit dem Logo-Namen markiert.
+    # Windows writes to these folders during other activity too: list everything changed, marked by the logo name.
     $fileHits = foreach ($dir in $fileWatch) {
         if (-not (Test-Path $dir)) { continue }
         Get-ChildItem $dir -Recurse -Force -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $start }
     }
     $found = $false
     if ($regHits.Count -gt 0) {
-        "SPUREN GEFUNDEN (Registry):"
+        "TRACES FOUND (registry):"
         $regHits | Sort-Object | ForEach-Object { "  $_" }
         $found = $true
     } else {
-        "Keine neuen Eintraege in HKCU mit ITDoku, dem Paketordner oder dem Logo-Ordner."
+        "No new entries in HKCU with ITDoku, the package folder or the logo folder."
     }
     if ($fileHits) {
-        "Seit dem Start geaendert (kann auch von anderer Bedienung stammen; Namen mit 'zzzqa' sind sicher vom Test):"
+        "Changed since the start (can also come from other activity; names with 'zzzqa' are certainly from the test):"
         $fileHits | ForEach-Object { "  $($_.FullName)" }
         if ($fileHits | Where-Object { $_.Name -match '(?i)zzzqa' }) { $found = $true }
     } else {
-        "Keine Aenderungen unter 'Zuletzt verwendet' und im Vorschaubild-Speicher."
+        "No changes under 'Recent' and in the thumbnail cache."
     }
     if ($found) { exit 1 }
 } finally {

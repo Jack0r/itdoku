@@ -13,11 +13,11 @@ using ItDoku.Transports.Http;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// HPE 3PAR, Primera und Alletra 9000/MP über WSAPI v1 gegen ein nachgebautes System: Wächter (Erkennung ohne Kennwort, Anmelden nur
-/// per POST mit festem Inhalt, Abmelden nur der eigenen Sitzung, nur GET der Liste, Schlüssel nie im Audit), Abbildung ins Modell,
-/// keine Geheimnisse in Daten, Hinweisen, Dokument und Audit, Ablehnung (403 mit Code 5), Sitzungsende (Code 6), fehlende Rechte,
-/// fehlende Lizenz und gekürzte Listen. Nicht lokal testbar: ein echtes System (Felder je Version, Rechte der Rolle browse, Port bei
-/// B10000, ob die Sammlung /hosts die Pfade enthält, Größe der Antworten ohne Paging).
+/// HPE 3PAR, Primera and Alletra 9000/MP via WSAPI v1 against a simulated system: guards (detection without password, logon
+/// only via POST with fixed content, log off only the own session, only GET of the list, key never in the audit), mapping into
+/// the model, no secrets in data, notes, document and audit, rejection (403 with code 5), session end (code 6), missing
+/// permissions, missing license and truncated lists. Not testable locally: a real system (fields per version, permissions of
+/// the browse role, port on B10000, whether the /hosts collection contains the paths, size of responses without paging).
 /// </summary>
 public sealed class HpeWsapiTests
 {
@@ -73,7 +73,7 @@ public sealed class HpeWsapiTests
 
     private static string Target(string path, string query) => path + (query.Length > 0 ? "?" + query : "");
 
-    // ---------- Wächter ----------
+    // ---------- Guards ----------
 
     private static string? Check(HttpMethod method, string pathAndQuery, HttpContent? content = null, string? session = null, bool password = false,
         StorageApiKind kind = StorageApiKind.HpeWsapi)
@@ -92,11 +92,12 @@ public sealed class HpeWsapiTests
     [MemberData(nameof(Allowed))]
     public void Requests_on_the_list_pass_unchanged(string request)
     {
-        // Genau so gebaut wie in SafeHpeApi: .NET darf an der Adresse (z. B. am Doppelpunkt in eventlog/minutes:1440) nichts ändern.
+        // Built exactly as in SafeHpeApi: .NET must not change anything in the address (e.g. at the colon in
+        // eventlog/minutes:1440).
         Assert.Equal(request, new Uri(new UriBuilder(Uri.UriSchemeHttps, "192.0.2.9", 443).Uri, request).PathAndQuery);
         Assert.Null(Check(HttpMethod.Get, request, session: HpeWsapiFake.Key));
         Assert.DoesNotContain("?", request, StringComparison.Ordinal);
-        // Gegenprobe: Basic geht nie hinaus (WSAPI kennt es nicht), und keine Leseanfrage per POST.
+        // Counter-check: Basic is never sent (WSAPI does not know it), and no read request via POST.
         Assert.NotNull(Check(HttpMethod.Get, request, session: HpeWsapiFake.Key, password: true));
         Assert.NotNull(Check(HttpMethod.Post, request, Login()));
     }
@@ -105,11 +106,11 @@ public sealed class HpeWsapiTests
     public async Task Login_and_logout_of_the_own_session_are_the_only_exceptions()
     {
         const string key = HpeWsapiFake.Key;
-        // Erkennung ohne Sitzung; Anmelden nur mit dem festen Inhalt; Abmelden nur auf den eigenen Schlüssel.
+        // Detection without a session; logon only with the fixed content; log off only on the own key.
         Assert.Null(Check(HttpMethod.Get, StorageApiPolicy.HpeVersion));
         Assert.Null(Check(HttpMethod.Post, StorageApiPolicy.HpeCredentials, Login()));
         Assert.Null(Check(HttpMethod.Delete, StorageApiPolicy.HpeCredentials + "/" + key, session: key));
-        // Gleicher Text, aber nicht der feste Inhalt: abgelehnt (der Wächter prüft die Herkunft, nicht den Text).
+        // Same text, but not the fixed content: rejected (the guard checks the origin, not the text).
         var text = await Login().ReadAsStringAsync(Ct);
         Assert.NotNull(Check(HttpMethod.Post, StorageApiPolicy.HpeCredentials, new StringContent(text, Encoding.UTF8, "application/json")));
         Assert.NotNull(Check(HttpMethod.Post, StorageApiPolicy.HpeCredentials));
@@ -118,7 +119,7 @@ public sealed class HpeWsapiTests
         Assert.NotNull(Check(HttpMethod.Post, StorageApiPolicy.HpeCredentials + "?x=1", Login()));
         Assert.NotNull(Check(HttpMethod.Post, "/api/v1/ports/0:2:1", Login()));
         Assert.NotNull(Check(HttpMethod.Post, "/api/v1/spacereporter", Login()));
-        // Abmelden: nur der eigene Schlüssel, ohne Inhalt, ohne Parameter; nie ein anderes DELETE.
+        // Log off: only the own key, without content, without parameters; never any other DELETE.
         Assert.NotNull(Check(HttpMethod.Delete, StorageApiPolicy.HpeCredentials + "/1-ZZZQAfremd", session: key));
         Assert.NotNull(Check(HttpMethod.Delete, StorageApiPolicy.HpeCredentials + "/" + key));
         Assert.NotNull(Check(HttpMethod.Delete, StorageApiPolicy.HpeCredentials, session: key));
@@ -129,7 +130,7 @@ public sealed class HpeWsapiTests
         Assert.NotNull(Check(HttpMethod.Delete, StorageApiPolicy.HpeCredentials + "/a.b", session: "a.b"));
         Assert.NotNull(Check(HttpMethod.Put, StorageApiPolicy.HpeCredentials + "/" + key, session: key));
         Assert.NotNull(Check(HttpMethod.Get, StorageApiPolicy.HpeCredentials, session: key));
-        // Die Ausnahmen gelten nur für WSAPI: Unity und PowerStore nehmen weder DELETE noch den Anmelde-Inhalt.
+        // The exceptions apply only to WSAPI: Unity and PowerStore accept neither DELETE nor the logon content.
         foreach (var other in new[] { StorageApiKind.Unity, StorageApiKind.PowerStore, StorageApiKind.Ontap })
         {
             Assert.False(StorageApiPolicy.MethodAllowed(other, HttpMethod.Delete));
@@ -159,7 +160,7 @@ public sealed class HpeWsapiTests
     {
         var uri = new Uri("https://192.0.2.9/api/v1/credentials/" + HpeWsapiFake.Key);
         Assert.Equal("/api/v1/credentials/***", StorageApiPolicy.AuditPath(StorageApiKind.HpeWsapi, uri));
-        // Gegenprobe: andere Pfade und andere APIs bleiben unverändert.
+        // Counter-check: other paths and other APIs remain unchanged.
         Assert.Equal("/api/v1/system", StorageApiPolicy.AuditPath(StorageApiKind.HpeWsapi, new Uri("https://192.0.2.9/api/v1/system")));
         Assert.Equal("/api/v1/credentials", StorageApiPolicy.AuditPath(StorageApiKind.HpeWsapi, new Uri("https://192.0.2.9/api/v1/credentials")));
         Assert.Equal(uri.AbsolutePath, StorageApiPolicy.AuditPath(StorageApiKind.Unity, uri));
@@ -177,7 +178,7 @@ public sealed class HpeWsapiTests
         Assert.Throws<ArgumentException>(() => new SafeHpeApi(settings, Profile(password: "Kennwört"), "127.0.0.1", 443));
         Assert.Throws<ReadOnlyViolationException>(() => new SafeHpeApi(settings.ForDiscovery(TimeSpan.FromSeconds(3)), Profile(), "127.0.0.1", 443));
         using var api = new SafeHpeApi(settings, Profile(), "127.0.0.1", 443);
-        // Ohne Erkennung keine Anmeldung, ohne Anmeldung nichts lesen, und die Erkennung ist keine Leseanfrage.
+        // No logon without detection, nothing read without logon, and detection is not a read request.
         Assert.Throws<InvalidOperationException>(() => api.LoginAsync(Ct).GetAwaiter().GetResult());
         Assert.Throws<InvalidOperationException>(() => api.GetAsync(StorageApiPolicy.HpeSystem, Ct).GetAwaiter().GetResult());
         Assert.Throws<ArgumentException>(() => api.GetAsync(StorageApiPolicy.HpeVersion, Ct).GetAwaiter().GetResult());
@@ -195,7 +196,7 @@ public sealed class HpeWsapiTests
         Assert.Throws<ReadOnlyViolationException>(() => unity.SetStorageHeader(SafeHttp.HpeSessionHeader, HpeWsapiFake.Key));
     }
 
-    // ---------- Lesen ----------
+    // ---------- Reading ----------
 
     [Fact]
     public async Task Reads_a_system_into_the_storage_model()
@@ -217,16 +218,16 @@ public sealed class HpeWsapiTests
         Assert.Equal(("2 von 2 online", "10 TB gesamt, 5 TB frei", "192.0.2.10", "ZZZQA IT, it@example.invalid", "1", "gestartet, normal"),
             (Str(s, "nodes"), Str(s, "capacity"), Str(s, "syslog"), Str(s, "contact"), Str(s, "snapshots"), Str(s, "remoteCopy")));
         Assert.StartsWith("ZZZQA Keller", Str(s, "location"), StringComparison.Ordinal);
-        // Nie „OK“: WSAPI v1 meldet keinen Hardware-Zustand.
+        // Never "OK": WSAPI v1 reports no hardware state.
         Assert.Equal("Probleme gemeldet", Str(s, "health"));
 
         var cpg = Named(d, "pools", "name", "zzzqa-ssd-r6");
         Assert.Equal(("4 TB", "3 TB", "1 TB", "75 %", "3", "normal"),
             (Str(cpg, "size"), Str(cpg, "used"), Str(cpg, "free"), Str(cpg, "usedPercent"), Str(cpg, "volumes"), Str(cpg, "status")));
-        // Ältere Form ohne totalSpaceMiB: Summe aus Nutzer-, Admin- und Snapshot-Bereich.
+        // Older form without totalSpaceMiB: sum of user, admin and snapshot space.
         Assert.Equal(("3 GB", "1,5 GB", "beeinträchtigt"), (Str(Named(d, "pools", "name", "zzzqa-alt"), "size"),
             Str(Named(d, "pools", "name", "zzzqa-alt"), "used"), Str(Named(d, "pools", "name", "zzzqa-alt"), "status")));
-        // Nur Basis-Volumes: kein Snapshot, kein Systemvolume.
+        // Only base volumes: no snapshot, no system volume.
         Assert.Equal(["zzzqa-vmfs01", "zzzqa-alt01"], d["volumes"]!.AsArray().Select(v => Str(v, "name")));
         var vol = Named(d, "volumes", "name", "zzzqa-vmfs01");
         Assert.Equal(("zzzqa-ssd-r6", "thin", "2 TB", "512 GB", "25 %", "Deduplizierung", "zzzqa-rcg", "normal"),
@@ -240,7 +241,7 @@ public sealed class HpeWsapiTests
         Assert.Equal(("WindowsServer", "iqn.1991-05.com.microsoft:zzzqa-win01", "Initiator"), (Str(win, "type"), Str(win, "ids"), Str(win, "chap")));
         Assert.Equal(("Persona 99", null), (Str(Named(d, "hosts", "name", "zzzqa-alt"), "type"), Str(Named(d, "hosts", "name", "zzzqa-alt"), "chap")));
         Assert.Equal("zzzqa-esx01", Str(Named(d, "hostSets", "name", "zzzqa-cluster"), "members"));
-        // Zuordnungen aus der Vorlage, nicht je Pfad.
+        // Mappings from the template, not per path.
         var map = Assert.Single(d["mappings"]!.AsArray())!;
         Assert.Equal(("zzzqa-vmfs01", "set:zzzqa-cluster", "1", "Host-Set"), (Str(map, "volume"), Str(map, "host"), Str(map, "lun"), Str(map, "type")));
 
@@ -265,7 +266,7 @@ public sealed class HpeWsapiTests
         Assert.Equal("all: browse, zzzqa: edit", Str(Named(d, "accounts", "name", "zzzqa-browse"), "role"));
         Assert.Equal(("unbefristet", "2027-01-01T00:00:00Z"), (Str(Named(d, "licenses", "name", "Remote Copy"), "expiry"),
             Str(Named(d, "licenses", "name", "Peer Persistence"), "expiry")));
-        // Nur Fatal bis Schwer, die neuesten zuerst; Freitexte geschwärzt.
+        // Only fatal to major, newest first; free texts redacted.
         var events = d["events"]!.AsArray();
         Assert.Equal(["Kritisch", "Schwer"], events.Select(e => Str(e, "severity")));
         Assert.Equal("Port 1:2:1", Str(events[0], "node"));
@@ -280,7 +281,7 @@ public sealed class HpeWsapiTests
                      "1 Remote-Copy-Verbindung(en) nicht in Ordnung: zzzqa-dr (unterbrochen)", "2 Ereignisse der Stufen Fatal, Kritisch oder Schwer",
                  })
             Assert.Contains(expected, problems, StringComparison.Ordinal);
-        // Gegenprobe: Gesundes und Normales (Port ohne Signal, bereites Ziel, alle Knoten online) ist kein Problem.
+        // Counter-check: healthy and normal things (port without signal, ready target, all nodes online) are not a problem.
         Assert.DoesNotContain("0:3:1", problems, StringComparison.Ordinal);
         Assert.DoesNotContain("Remote-Copy-Ziel", problems, StringComparison.Ordinal);
         Assert.DoesNotContain("Knoten", problems, StringComparison.Ordinal);
@@ -289,13 +290,14 @@ public sealed class HpeWsapiTests
         var all = Everything(output, audit);
         foreach (var secret in HpeWsapiFake.Secrets.Append(HpeWsapiFake.Password).Append(HpeWsapiFake.Key))
             Assert.DoesNotContain(secret, all, StringComparison.Ordinal);
-        // Gegenprobe: Die Lockvögel kamen tatsächlich an, und das Abmelden steht (ohne Schlüssel) im Audit.
+        // Counter-check: the decoys actually arrived, and the logoff is in the audit (without key).
         var responses = string.Join("\n", fake.Responses);
         Assert.All(HpeWsapiFake.Secrets.Where(x => x != "ZZZQA-echo-geheim"), x => Assert.Contains(x, responses, StringComparison.Ordinal));
         Assert.Contains(HpeWsapiFake.Key, responses, StringComparison.Ordinal);
         Assert.Contains(audit.Entries, e => e.Operation == "DELETE /api/v1/credentials/***" && e.Outcome == "200");
 
-        // Ablauf: Erkennung ohne alles, Anmeldung mit Kennwort im Inhalt, jede Leseanfrage einmal mit Schlüssel, zuletzt das Abmelden.
+        // Sequence: detection without anything, logon with password in the content, each read request once with key, finally
+        // the logoff.
         var requests = fake.Requests.ToList();
         Assert.Equal(("GET", StorageApiPolicy.HpeVersion), (requests[0].Method, requests[0].Path));
         Assert.DoesNotContain("SessionKey", requests[0].Raw, StringComparison.OrdinalIgnoreCase);
@@ -304,7 +306,8 @@ public sealed class HpeWsapiTests
         var login = System.Text.Json.JsonDocument.Parse(requests[1].Raw.Split("\r\n\r\n", 2)[1]).RootElement;
         Assert.Equal(["password", "user"], login.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
         Assert.Equal((HpeWsapiFake.User, HpeWsapiFake.Password), (login.GetProperty("user").GetString(), login.GetProperty("password").GetString()));
-        // Wörtlich: „&“ unverändert, nur Anführungszeichen und Backslash escapt (Gegenprobe: der Standard von .NET machte & daraus).
+        // Verbatim: "&" unchanged, only quotation marks and backslash escaped (counter-check: the .NET default would turn &
+        // into \u0026).
         Assert.Equal("""{"user":"zzzqa-browse","password":"ZZZQA-Hpe:\"Kennwort&\\"}""", requests[1].Raw.Split("\r\n\r\n", 2)[1]);
         Assert.Contains("\\u0026", System.Text.Json.JsonSerializer.Serialize(HpeWsapiFake.Password), StringComparison.Ordinal);
         Assert.Equal(("DELETE", "/api/v1/credentials/" + HpeWsapiFake.Key), (requests[^1].Method, requests[^1].Path));
@@ -323,7 +326,7 @@ public sealed class HpeWsapiTests
     [Fact]
     public async Task Without_problems_the_health_stays_open()
     {
-        // Ein System ohne gemeldete Probleme bekommt trotzdem kein „OK“ (Hardware-Zustand fehlt in WSAPI v1).
+        // A system without reported problems still gets no "OK" (WSAPI v1 lacks hardware state).
         var fake = new HpeWsapiFake
         {
             Override = key => key switch
@@ -338,7 +341,7 @@ public sealed class HpeWsapiTests
         var d = output.Data["storageapi"]!;
         Assert.Empty(d["problems"]!.AsArray());
         Assert.Null(Str(d["system"], "health"));
-        // Gegenprobe: Fehlt ein Knoten, ist das ein Problem.
+        // Counter-check: a missing node is a problem.
         var missing = new HpeWsapiFake
         {
             Override = key => key == "system" ? HpeWsapiFake.Json(200, """{"name":"zzzqa","serialNumber":"ZZZQA0002","totalNodes":2,"onlineNodes":[0]}""") : null,
@@ -390,41 +393,41 @@ public sealed class HpeWsapiTests
         Assert.Null(error);
         var d = output.Data["storageapi"]!;
 
-        // Physische Kopie ist ein eigenes Volume, nur der virtuelle Snapshot zählt; Komprimierung auch bei den Werten 5 und 6.
+        // A physical copy is a volume of its own, only the virtual snapshot counts; compression also for values 5 and 6.
         Assert.Equal(["zzzqa-base", "zzzqa-clone"], d["volumes"]!.AsArray().Select(v => Str(v, "name")));
         Assert.Equal("1", Str(d["system"], "snapshots"));
         Assert.Equal(("voll", "Komprimierung"), (Str(Named(d, "volumes", "name", "zzzqa-base"), "type"), Str(Named(d, "volumes", "name", "zzzqa-base"), "efficiency")));
         Assert.Equal(("thin, physische Kopie", "Komprimierung"),
             (Str(Named(d, "volumes", "name", "zzzqa-clone"), "type"), Str(Named(d, "volumes", "name", "zzzqa-clone"), "efficiency")));
 
-        // Ohne Vorlagen: je Volume, Host und LUN eine Zeile mit allen Ports (jeder Port einmal).
+        // Without templates: one row per volume, host and LUN with all ports (each port once).
         var mappings = d["mappings"]!.AsArray();
         Assert.Equal(2, mappings.Count);
         Assert.Equal(("7", "0:2:1, 1:2:1", "Host und Port"), (Str(mappings[0], "lun"), Str(mappings[0], "port"), Str(mappings[0], "type")));
         Assert.Equal(("8", "0:2:1"), (Str(mappings[1], "lun"), Str(mappings[1], "port")));
 
-        // Unbekannte Nummer bleibt lesbar; „übernimmt Partner“ ist kein Problem, „neu“ bei Laufwerken auch nicht.
+        // An unknown number stays readable; "taking over partner" is not a problem, neither is "new" for drives.
         var p0 = Named(d, "ports", "name", "0:2:1");
         Assert.Equal(("Wert 77", "übernimmt Partner"), (Str(p0, "status"), Str(p0, "failover")));
         Assert.Equal("unbekannt (XXX)", Str(Named(d, "ports", "name", "1:2:1"), "status"));
         Assert.Equal(("neu", "100"), (Str(Named(d, "disks", "location", "0:5:0"), "status"), Str(Named(d, "disks", "location", "0:5:0"), "rpm")));
 
-        // Umgekehrte Rollen; eine Gruppe ohne Ziel steht trotzdem einmal da.
+        // Reversed roles; a group without a target is still listed once.
         Assert.Equal(("primär (umgekehrt)", null, "0"), (Str(Named(d, "replication", "name", "zzzqa-rev1"), "role"),
             Str(Named(d, "replication", "name", "zzzqa-rev1"), "partner"), Str(Named(d, "replication", "name", "zzzqa-rev1"), "volumes")));
         Assert.Equal("sekundär (umgekehrt)", Str(Named(d, "replication", "name", "zzzqa-rev2"), "role"));
 
-        // Ablauf ohne ISO-Angabe aus den Sekunden.
+        // Expiry without ISO value from the seconds.
         Assert.Equal("2027-01-01 00:00 UTC", Str(Named(d, "licenses", "name", "Virtual Copy"), "expiry"));
 
-        // Mehr als MaxEvents: gezeigt die neuesten, gezählt alle.
+        // More than MaxEvents: the newest are shown, all are counted.
         var shown = d["events"]!.AsArray();
         Assert.Equal(HpeWsapiReader.MaxEvents, shown.Count);
         Assert.Equal("t060", Str(shown[0], "time"));
         var problems = d["problems"]!.AsArray().Select(p => p!.ToString()).ToList();
         Assert.Contains($"{HpeWsapiReader.MaxEvents + 10} Ereignisse der Stufen Fatal, Kritisch oder Schwer in den letzten 24 Stunden (die neuesten {HpeWsapiReader.MaxEvents} im Abschnitt Ereignisse)",
             problems);
-        // Gegenprobe zu den Zuständen: nur die Ereignisse sind ein Problem.
+        // Counter-check for the states: only the events are a problem.
         Assert.Single(problems);
     }
 
@@ -452,13 +455,13 @@ public sealed class HpeWsapiTests
     [Fact]
     public async Task A_b10000_without_open_version_is_still_recognised()
     {
-        // B10000 ab OS 10.3 nennt die Version erst nach der Anmeldung: 403 mit Code 6 ist trotzdem WSAPI.
+        // B10000 from OS 10.3 reports the version only after logon: 403 with code 6 is still WSAPI.
         var fake = new HpeWsapiFake { Override = key => key == "api" ? HpeWsapiFake.Error(403, 6) : null };
         var (output, error, _) = await Collect(fake);
         Assert.Null(error);
         Assert.Equal(CollectStatus.Ok, output.Status);
         Assert.Equal("HPE WSAPI 1.10.0 (Sitzung, nur GET; Abmelden per DELETE)", Str(output.Data["storageapi"], "api"));
-        // Ohne lesbare Konfiguration bleibt die Version offen (kein Hinweis: nur Hilfsdaten).
+        // Without a readable configuration the version stays open (no note: auxiliary data only).
         var quiet = new HpeWsapiFake
         {
             Override = key => key switch { "api" => HpeWsapiFake.Error(403, 6), "wsapiconfiguration" => HpeWsapiFake.Error(403, 13), _ => null },
@@ -481,12 +484,12 @@ public sealed class HpeWsapiTests
         Assert.False(auth.AccessDenied);
         Assert.True(profile.IsDisabled);
         Assert.Equal(0, logins);
-        // Erkennung und Anmeldung, kein Abmelden ohne Sitzung.
+        // Detection and logon, no logoff without a session.
         Assert.Equal(2, fake.Requests.Count);
         Assert.Null(output.Data["storageapi"]);
         Assert.DoesNotContain("ZZZQA-falsch", Everything(output, audit, error), StringComparison.Ordinal);
         Assert.DoesNotContain("ZZZQA-echo-geheim", Everything(output, audit, error), StringComparison.Ordinal);
-        // Ein 401 auf die Anmeldung (nicht dokumentiert, aber denkbar) und ein 403 mit anderem WSAPI-Code sperren im Zweifel ebenso.
+        // A 401 on logon (not documented, but conceivable) and a 403 with another WSAPI code also disable in case of doubt.
         foreach (var answer in new[] { HpeWsapiFake.Error(401, 5), HpeWsapiFake.Error(403, 22), HpeWsapiFake.Error(403, 29) })
         {
             var other = Profile();
@@ -513,7 +516,7 @@ public sealed class HpeWsapiTests
         Assert.Equal(2, fake.Requests.Count);
         if (code == 31) Assert.Contains("alle Sitzungen", error!.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("ZZZQA-echo-geheim", error!.ToString(), StringComparison.Ordinal);
-        // Gegenprobe: 403 ohne WSAPI-Fehlerantwort (anderer Dienst) ist kein Urteil über das Konto.
+        // Counter-check: 403 without a WSAPI error response (other service) is no verdict on the account.
         var foreign = new HpeWsapiFake { Override = key => key == "credentials" ? TestHttpServer.Response(403, "<html>verboten</html>") : null };
         var other = Profile();
         var (_, error2, _) = await Collect(foreign, other);
@@ -540,7 +543,7 @@ public sealed class HpeWsapiTests
         var (output, error, _) = await Collect(fake, profile);
         Assert.IsType<IOException>(error);
         Assert.False(profile.IsDisabled);
-        // Kein Lesen und kein DELETE auf einen fremden Pfad.
+        // No reading and no DELETE on a foreign path.
         Assert.Equal(2, fake.Requests.Count);
         Assert.Null(output.Data["storageapi"]);
     }
@@ -550,7 +553,7 @@ public sealed class HpeWsapiTests
     [InlineData(true)]
     public async Task A_session_ending_while_reading_stops_without_new_login_and_without_locking(bool unauthorized)
     {
-        // Anfrage 1 Erkennung, 2 Anmeldung, 3–5 gelesen, ab 6 Sitzung ungültig (403 mit Code 6, oder 401).
+        // Request 1 detection, 2 logon, 3–5 read, from 6 on session invalid (403 with code 6, or 401).
         var fake = new HpeWsapiFake { ExpireFrom = unauthorized ? 0 : 6 };
         if (unauthorized) fake.Override = key => fake.Requests.Count >= 6 && key != "logout" ? HpeWsapiFake.Error(401, 6) : null;
         var profile = Profile();
@@ -560,7 +563,7 @@ public sealed class HpeWsapiTests
         Assert.Contains(output.Warnings.Concat(output.Errors), w => w.Contains(unauthorized ? "HTTP 401 nach der Anmeldung" : "Sitzung abgelaufen", StringComparison.Ordinal));
         Assert.False(profile.IsDisabled);
         var requests = fake.Requests.ToList();
-        // Fünf Anfragen, die eine abgelehnte, dann nur noch das Abmelden.
+        // Five requests, the one rejected, then only the logoff.
         Assert.Equal(7, requests.Count);
         Assert.Single(requests, r => r.Method == "POST");
         Assert.Equal("DELETE", requests[^1].Method);
@@ -581,7 +584,7 @@ public sealed class HpeWsapiTests
         Assert.Empty(output.Data["storageapi"]!["accounts"]!.AsArray());
         Assert.NotEmpty(output.Data["storageapi"]!["hosts"]!.AsArray());
         Assert.DoesNotContain("ZZZQA-echo-geheim", Everything(output, audit), StringComparison.Ordinal);
-        // Gegenprobe: ohne WSAPI-Fehlerantwort ist es kein fehlender Abschnitt, sondern ein Fehler des Systems.
+        // Counter-check: without a WSAPI error response it is not a missing section but a system error.
         var foreign = new HpeWsapiFake { Override = key => key == "users" ? TestHttpServer.Response(status, "<html>x</html>") : null };
         var (output2, error2, _) = await Collect(foreign);
         Assert.Null(error2);
@@ -599,7 +602,7 @@ public sealed class HpeWsapiTests
         var d = output.Data["storageapi"]!;
         Assert.Equal("Remote Copy", Str(d["system"], "unlicensed"));
         Assert.Empty(d["replication"]!.AsArray());
-        // Ohne Lizenz fragt ITDoku Ziele, Gruppen und Verbindungen gar nicht erst.
+        // Without a license ITDoku does not even ask for targets, groups and links.
         var unlicensed = new HpeWsapiFake { Override = Unlicensed };
         await Collect(unlicensed);
         var paths = unlicensed.Requests.Select(r => r.Path).ToList();
@@ -607,7 +610,8 @@ public sealed class HpeWsapiTests
         Assert.DoesNotContain(StorageApiPolicy.HpeRemoteCopyTargets, paths);
         Assert.DoesNotContain(StorageApiPolicy.HpeRemoteCopyGroups, paths);
         Assert.DoesNotContain(StorageApiPolicy.HpeRemoteCopyLinks, paths);
-        // Gegenprobe: Code 13 an derselben Stelle ist ein fehlendes Recht (Hinweis, Teilergebnis), und die übrigen Abfragen folgen.
+        // Counter-check: code 13 at the same point is a missing permission (note, partial result), and the remaining queries
+        // follow.
         var deniedFake = new HpeWsapiFake { Override = key => key == "remotecopy" ? HpeWsapiFake.Error(403, 13) : null };
         var (denied, error2, _) = await Collect(deniedFake);
         Assert.Null(error2);
@@ -625,7 +629,7 @@ public sealed class HpeWsapiTests
         Assert.Contains(cut.Warnings, w => w.StartsWith("Volumes: weniger Einträge geliefert als gemeldet", StringComparison.Ordinal));
         Assert.Equal(CollectStatus.Partial, cut.Status);
         Assert.Single(short1.Requests, r => r.Path == StorageApiPolicy.HpeVolumes);
-        // Gegenprobe: Ereignisse sind ohnehin ein Ausschnitt.
+        // Counter-check: events are an excerpt anyway.
         var events = new HpeWsapiFake
         {
             Override = key => key == "eventlog/minutes:1440"
@@ -685,7 +689,7 @@ public sealed class HpeWsapiTests
         Assert.Null(e2);
         Assert.NotNull(first.Data["storageapi"]);
         Assert.Equal(CollectStatus.Covered, second.Status);
-        // Gegenprobe: eine andere Seriennummer ist ein anderes System (unter derselben Testadresse, also zählt die Nummer).
+        // Counter-check: a different serial number is a different system (under the same test address, so the number counts).
         var (third, e3, _) = await Collect(new HpeWsapiFake { SystemSerial = "ZZZQA0002" }, shared: shared);
         Assert.Null(e3);
         Assert.NotEqual(CollectStatus.Covered, third.Status);
@@ -714,7 +718,7 @@ public sealed class HpeWsapiTests
     [InlineData("<html>5</html>", null)]
     public void Only_numeric_error_codes_of_wsapi_count(string body, int? code) => Assert.Equal(code, StorageApiPolicy.HpeErrorCode(body));
 
-    // ---------- Planung und Dokument ----------
+    // ---------- Planning and document ----------
 
     [Fact]
     public void Both_platform_ids_are_listed_with_their_ports()
@@ -731,7 +735,7 @@ public sealed class HpeWsapiTests
         Assert.Equal("storage-device", DeviceList.CliOption("hpe-3par")?.Option);
         Assert.Contains("hpe-alletra", DeviceList.Ids);
         Assert.Equal(8443, StorageApiPlatforms.Parse("hpe-3par:8443")!.Value.Port);
-        // Gegenprobe: nicht eingetragen heißt nicht gelesen.
+        // Counter-check: not entered means not read.
         Assert.False(collector.AppliesTo(new Target { Address = "192.0.2.150", Kind = TargetKind.Storage, OpenPorts = new SortedSet<int> { 443, 8080 } }));
     }
 
@@ -749,14 +753,14 @@ public sealed class HpeWsapiTests
         foreach (var title in new[] { "CPGs (Common Provisioning Groups)", "Volumes", "Hosts", "Host-Sets", "Zuordnungen (VLUNs)", "Ports", "Laufwerke",
                      "Remote-Copy-Ziele", "Remote-Copy-Gruppen", "Remote-Copy-Verbindungen", "Lizenzen", "Konten", "Ereignisse (letzte 24 Stunden, Fatal bis Schwer)" })
             Assert.Contains(title, titles);
-        // Gegenprobe: keine Begriffe von ONTAP, PowerStore oder Unity.
+        // Counter-check: no terms from ONTAP, PowerStore or Unity.
         Assert.DoesNotContain("Aggregates", titles);
         Assert.DoesNotContain("Appliances", titles);
         Assert.DoesNotContain("Storage-Prozessoren", titles);
         Assert.Contains("Vom System gemeldet: 1 CPG(s) nicht in Ordnung", text, StringComparison.Ordinal);
         Assert.Contains("liefert WSAPI v1 nicht", text, StringComparison.Ordinal);
         Assert.Contains("2 von 2 online", text, StringComparison.Ordinal);
-        // Gegenprobe: Der Hinweis auf fehlende Hardware-Daten steht nur bei WSAPI.
+        // Counter-check: the note about missing hardware data appears only for WSAPI.
         var (unity, error2) = await UnityCollect();
         Assert.Null(error2);
         Assert.DoesNotContain("liefert WSAPI v1 nicht", string.Join("\n", UniFiTests.Texts(DocumentBuilder.Build("ZZZ QA", [unity], DateTimeOffset.Now).Sections)),

@@ -4,21 +4,21 @@ using ItDoku.Core.Model;
 
 namespace ItDoku.Collectors.StorageCli;
 
-/// <summary>Wie die Befehle das Speichersystem erreichen.</summary>
+/// <summary>How the commands reach the storage system.</summary>
 public enum StorageAccess
 {
-    /// <summary>Interaktive Geräte-Shell (MSA/ME, ETERNUS): Die CLI nimmt Befehle nur im Dialog an.</summary>
+    /// <summary>Interactive device shell (MSA/ME, ETERNUS): the CLI accepts commands only in a dialog.</summary>
     Shell,
-    /// <summary>Je Befehl ein eigener Exec-Kanal (Nimble: eingeschränkte Linux-Shell).</summary>
+    /// <summary>One exec channel per command (Nimble: restricted Linux shell).</summary>
     Exec,
 }
 
 /// <summary>
-/// Ein Speichersystem für die SSH-CLI: feste Befehle (wörtlich, keine Muster), damit die Freigabeliste genau das enthält, was
-/// gesendet wird. Keine Befehle, die Einstellungen ändern, auch nicht für die Sitzung: „set cli-parameters“ (MSA) speichert
-/// die Einstellung beim Benutzer; deshalb blättert ITDoku mit Leerzeichen.
+/// A storage system for the SSH CLI: fixed commands (literal, no patterns), so that the allow list contains exactly what is
+/// sent. No commands that change settings, not even for the session: "set cli-parameters" (MSA) saves the setting with the
+/// user; therefore ITDoku pages with spaces.
 /// </summary>
-/// <param name="Prompt">Prompt-Muster der Geräte-Shell (nur <see cref="StorageAccess.Shell"/>).</param>
+/// <param name="Prompt">Prompt pattern of the device shell (only <see cref="StorageAccess.Shell"/>).</param>
 public sealed record StoragePlatform(string Id, string Vendor, string Family, StorageAccess Access, string? Prompt, IReadOnlyList<NetRead> Reads)
 {
     public string Name => $"{Vendor} {Family}";
@@ -30,7 +30,7 @@ public sealed record StoragePlatform(string Id, string Vendor, string Family, St
     public Regex? PromptRegex => Prompt is null ? null : new Regex(Prompt, RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 }
 
-/// <summary>Die unterstützten Speichersysteme und die Erkennung aus Liste und SNMP (SSH-Banner sind hier nicht eindeutig).</summary>
+/// <summary>The supported storage systems and detection from the list and SNMP (SSH banners are not unambiguous here).</summary>
 public static partial class StoragePlatforms
 {
     public const string HpeMsa = "hpe-msa";
@@ -38,13 +38,13 @@ public static partial class StoragePlatforms
     public const string Nimble = "hpe-nimble";
     public const string Eternus = "fujitsu-eternus";
 
-    /// <summary>Merkmal am Ziel für eingetragene Speichersysteme (aus der Projektliste).</summary>
+    /// <summary>Attribute on the target for listed storage systems (from the project list).</summary>
     public const string ListedFingerprint = "storagecli.platform";
 
-    /// <summary>Hinterlegter Wert „Adresse|Plattform“ aus dem SNMP-Lauf.</summary>
+    /// <summary>Stored value "address|platform" from the SNMP run.</summary>
     public const string SnmpPublishedKey = "storagecli.snmp-platform";
 
-    /// <summary>MSA und PowerVault ME haben dieselbe CLI (gleicher Hersteller der Controller).</summary>
+    /// <summary>MSA and PowerVault ME have the same CLI (same manufacturer of the controllers).</summary>
     private static readonly IReadOnlyList<NetRead> MsaReads =
     [
         new("system", "show system"),
@@ -61,7 +61,7 @@ public static partial class StoragePlatforms
         new("events", "show events last 50"),
     ];
 
-    /// <summary>MSA/ME: Standard-Prompt „#“; mit „set prompt“ kann ein Name davor stehen.</summary>
+    /// <summary>MSA/ME: default prompt "#"; with "set prompt" a name can precede it.</summary>
     private const string MsaPrompt = @"^[\w.\-]{0,32}#$";
 
     public static IReadOnlyList<StoragePlatform> All { get; } =
@@ -99,9 +99,9 @@ public static partial class StoragePlatforms
     public static IReadOnlyList<string> Ids => All.Select(p => p.Id).ToArray();
 
     /// <summary>
-    /// Plattform aus sysObjectID und sysDescr. Die Texte entscheiden (MSA/ME melden je nach Firmware verschiedene Kennungen);
-    /// Nimble zusätzlich über seine Enterprise-Nummer. Die Namen müssen allein stehen: „Linux msa2040-mgmt“ oder
-    /// „nimblestorage-bkp“ als Rechnername sind kein Speichersystem; ETERNUS nur DX/AF (nicht LT, CS).
+    /// Platform from sysObjectID and sysDescr. The texts decide (MSA/ME report different identifiers depending on firmware);
+    /// Nimble additionally via its enterprise number. The names must stand alone: "Linux msa2040-mgmt" or "nimblestorage-bkp"
+    /// as a host name are not a storage system; ETERNUS only DX/AF (not LT, CS).
     /// </summary>
     public static string? FromSnmp(string? objectId, string? description)
     {
@@ -126,7 +126,7 @@ public static partial class StoragePlatforms
     [GeneratedRegex(@"(?<![\w.\-])ETERNUS\s*(?:DX|AF)\d", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex EternusText();
 
-    /// <summary>Welche Plattform ein Ziel hat: eingetragen vor SNMP. Null heißt „kein bekanntes Speichersystem“.</summary>
+    /// <summary>Which platform a target has: listed before SNMP. Null means "no known storage system".</summary>
     public static (StoragePlatform Platform, string Source)? Detect(Target target, IReadOnlyDictionary<string, string> snmpPublished)
     {
         if (Find(target.Fingerprint(ListedFingerprint)) is { } listed) return (listed, NetPlatforms.SourceListed);

@@ -8,9 +8,8 @@ namespace ItDoku.Transports.Windows;
 public enum CimProtocol { WsMan, Dcom }
 
 /// <summary>
-/// Lesender CIM-Zugriff, wie ihn die Collectors sehen. Einzige echte Umsetzung ist <see cref="SafeCim"/>
-/// (Read-only-, Klassen- und Methodenprüfung, Audit); die Schnittstelle gibt es, damit die Auswertung
-/// mit aufgezeichneten Beispieldaten getestet werden kann.
+/// Read-only CIM access as the collectors see it. The only real implementation is <see cref="SafeCim"/> (read-only, class and
+/// method check, audit); the interface exists so that the evaluation can be tested with recorded sample data.
 /// </summary>
 public interface ICimReader
 {
@@ -20,10 +19,9 @@ public interface ICimReader
 }
 
 /// <summary>
-/// CIM/WMI nur lesend: WQL-SELECT-Abfragen und eine feste Liste lesender Methoden
-/// (StdRegProv-Leseaufrufe, weil installierte Software in der Registry steht).
-/// Win32_Product ist gesperrt: Die Abfrage löst auf dem Ziel eine MSI-Konsistenzprüfung
-/// mit möglicher Reparatur aus, also eine Änderung.
+/// CIM/WMI read-only: WQL SELECT queries and a fixed list of read methods (StdRegProv read calls, because installed software is
+/// in the registry).
+/// Win32_Product is blocked: the query triggers an MSI consistency check with possible repair on the target, i.e. a change.
 /// </summary>
 public sealed partial class SafeCim : ICimReader, IDisposable
 {
@@ -37,12 +35,12 @@ public sealed partial class SafeCim : ICimReader, IDisposable
         "StdRegProv.GetDWORDValue",
         "StdRegProv.GetQWORDValue",
         "StdRegProv.GetBinaryValue",
-        // Bewusst nicht: CheckAccess (öffnet Schlüssel mit angefragten, auch schreibenden Rechten; wird nicht gebraucht).
+        // Deliberately not: CheckAccess (opens keys with requested, including write, permissions; not needed).
     };
 
     private readonly CimSession _session;
     private readonly TransportSettings _ctx;
-    // Abbruch und Zeitlimit des Auftrags gelten für alle Abfragen dieser Verbindung.
+    // Cancellation and time limit of the job apply to all queries of this connection.
     private readonly CancellationToken _ct;
     private readonly CredentialProfile? _credential;
     public string Computer { get; }
@@ -57,10 +55,9 @@ public sealed partial class SafeCim : ICimReader, IDisposable
     }
 
     /// <summary>
-    /// Verbindet sich mit einem Windows-System. "localhost" fragt den eigenen Rechner ohne Netzwerk ab.
-    /// Hinweis: WinRM/DCOM verbinden über den Windows-Netzwerkstapel per Name (Kerberos braucht ihn).
-    /// Geprüft wird die aufgelöste Adresse direkt davor; eine DNS-Änderung genau dazwischen ist ein
-    /// bekanntes Restrisiko (siehe Datenblatt).
+    /// Connects to a Windows system. "localhost" queries the own computer without network.
+    /// Note: WinRM/DCOM connect by name via the Windows network stack (Kerberos needs it). The resolved address is checked
+    /// directly before; a DNS change exactly in between is a known residual risk (see data sheet).
     /// </summary>
     public static async Task<SafeCim> ConnectAsync(TransportSettings ctx, string computer, CimProtocol protocol, CredentialProfile? credential, CancellationToken ct)
     {
@@ -79,19 +76,19 @@ public sealed partial class SafeCim : ICimReader, IDisposable
         var session = await Task.Run(() => CimSession.Create(isLocal ? null : computer, options), ct).ConfigureAwait(false);
         try
         {
-            // Erste echte Anfrage prüft Erreichbarkeit und Anmeldung. TestConnection() ohne Parameter
-            // liefert nur false und wirft nicht; ohne Ausnahme würde ein falsches Kennwort nicht erkannt.
+            // The first real request checks reachability and logon. TestConnection() without parameters only returns false and
+            // does not throw; without an exception a wrong password would not be detected.
             await Task.Run(() =>
             {
                 if (!session.TestConnection(out var instance, out var error))
-                    throw (Exception?)error ?? new IOException($"{computer}: keine CIM-Verbindung");
+                    throw (Exception?)error ?? new IOException(Tr($"{computer}: no CIM connection"));
                 instance?.Dispose();
             }, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (AuthErrors.IsAuthFailure(ex))
         {
             session.Dispose();
-            ctx.Audit.Record(computer, $"CIM/{protocol}", "Verbindung", "Anmeldung abgelehnt");
+            ctx.Audit.Record(computer, $"CIM/{protocol}", Tr("Connection"), Tr("Logon rejected"));
             throw AuthErrors.Fail(credential, computer, $"CIM/{protocol}", ex);
         }
         catch
@@ -99,7 +96,7 @@ public sealed partial class SafeCim : ICimReader, IDisposable
             session.Dispose();
             throw;
         }
-        ctx.Audit.Record(computer, $"CIM/{protocol}", "Verbindung", "ok");
+        ctx.Audit.Record(computer, $"CIM/{protocol}", Tr("Connection"), "ok");
         return new SafeCim(session, ctx, computer, credential, ct);
     }
 
@@ -111,7 +108,7 @@ public sealed partial class SafeCim : ICimReader, IDisposable
         }
         catch (ReadOnlyViolationException ex)
         {
-            _ctx.Audit.Record(Computer, "CIM", $"{cimNamespace}: {wql}", "blockiert", ex.Message);
+            _ctx.Audit.Record(Computer, "CIM", $"{cimNamespace}: {wql}", Tr("blocked"), ex.Message);
             throw;
         }
         _ct.ThrowIfCancellationRequested();
@@ -121,21 +118,21 @@ public sealed partial class SafeCim : ICimReader, IDisposable
             var result = _session.QueryInstances(cimNamespace, "WQL", wql, options)
                 .Select(CimConvert.ToDictionary)
                 .ToArray();
-            _ctx.Audit.Record(Computer, "CIM", $"{cimNamespace}: {wql}", $"{result.Length} Objekte");
+            _ctx.Audit.Record(Computer, "CIM", $"{cimNamespace}: {wql}", Tr($"{result.Length} objects"));
             return result;
         }
         catch (Exception ex)
         {
-            _ctx.Audit.Record(Computer, "CIM", $"{cimNamespace}: {wql}", "Fehler", ex.GetType().Name);
+            _ctx.Audit.Record(Computer, "CIM", $"{cimNamespace}: {wql}", Tr("Error"), ex.GetType().Name);
             ThrowIfLogonFailure(ex);
             throw;
         }
     }
 
     /// <summary>
-    /// Ein echter Anmeldefehler mitten im Lesen (z. B. Kennwort während des Laufs geändert) darf nicht als
-    /// Hinweis untergehen, sonst folgt je Abfrage ein weiterer Fehlversuch. Reines „Zugriff verweigert“
-    /// (z. B. ein geschützter Namespace) bleibt ein Hinweis des Abschnitts.
+    /// A real logon error in the middle of reading (e.g. password changed during the run) must not get lost as a note,
+    /// otherwise another failed attempt follows per query. A plain "access denied" (e.g. a protected namespace) stays a note of
+    /// the section.
     /// </summary>
     private void ThrowIfLogonFailure(Exception ex)
     {
@@ -143,16 +140,16 @@ public sealed partial class SafeCim : ICimReader, IDisposable
             throw AuthErrors.Fail(_credential, Computer, "CIM", ex);
     }
 
-    /// <summary>Ruft eine der freigegebenen, lesenden Methoden auf (z. B. StdRegProv.GetStringValue).</summary>
+    /// <summary>Calls one of the allowed read methods (e.g. StdRegProv.GetStringValue).</summary>
     public IReadOnlyDictionary<string, object?> InvokeReadMethod(string cimNamespace, string className, string methodName, IReadOnlyDictionary<string, object> parameters)
     {
-        // Im Audit steht, was gelesen wurde (Schlüssel und Wertname), nie der Wert selbst.
+        // The audit records what was read (key and value name), never the value itself.
         var key = $"{className}.{methodName}";
-        var what = $"Methode {key}";
+        var what = Tr($"Method {key}");
         try
         {
-            // WMI behandelt Parameternamen ohne Rücksicht auf Groß-/Kleinschreibung: Prüfung und Aufruf
-            // arbeiten deshalb auf derselben, so normalisierten Kopie ("SSUBKEYNAME" darf nicht vorbeigehen).
+            // WMI treats parameter names case-insensitively: check and call therefore work on the same copy normalized that
+            // way ("SSUBKEYNAME" must not slip past).
             parameters = NormalizeParameters(parameters);
             if (parameters.TryGetValue("sSubKeyName", out var sub))
                 what += $" {sub}" + (parameters.TryGetValue("sValueName", out var val) ? $" [{val}]" : "");
@@ -160,7 +157,7 @@ public sealed partial class SafeCim : ICimReader, IDisposable
         }
         catch (ReadOnlyViolationException ex)
         {
-            _ctx.Audit.Record(Computer, "CIM", what, "blockiert", ex.Message);
+            _ctx.Audit.Record(Computer, "CIM", what, Tr("blocked"), ex.Message);
             throw;
         }
         _ct.ThrowIfCancellationRequested();
@@ -175,7 +172,7 @@ public sealed partial class SafeCim : ICimReader, IDisposable
         }
         catch (Exception ex)
         {
-            _ctx.Audit.Record(Computer, "CIM", what, "Fehler", ex.GetType().Name);
+            _ctx.Audit.Record(Computer, "CIM", what, Tr("Error"), ex.GetType().Name);
             ThrowIfLogonFailure(ex);
             throw;
         }
@@ -189,20 +186,20 @@ public sealed partial class SafeCim : ICimReader, IDisposable
     private const uint Hklm = 0x80000002;
 
     /// <summary>
-    /// Registry-Stellen, an denen Geheimnisse liegen. Die Collectors brauchen sie nie; die Sperre hier
-    /// verhindert, dass ein künftiger Lesepfad sie versehentlich in Rohdaten bringt.
-    /// Gesperrte Schlüssel (ganze Namen, mit allen Unterschlüsseln): LSA-Geheimnisse, Kontodatenbank und
-    /// SNMP-Community-Namen (ValidCommunities; bei TrapConfiguration sind die Unterschlüssel selbst die
-    /// Communities), auch über ControlSet001 usw. und per Gruppenrichtlinie verteilt.
+    /// Registry locations that hold secrets. The collectors never need them; the block here prevents a future read path from
+    /// accidentally bringing them into raw data.
+    /// Blocked keys (whole names, with all subkeys): LSA secrets, account database and SNMP community names (ValidCommunities;
+    /// with TrapConfiguration the subkeys themselves are the communities), also via ControlSet001 etc. and distributed by group
+    /// policy.
     /// </summary>
     [GeneratedRegex(@"^(SECURITY|SAM|SYSTEM\\(CurrentControlSet|ControlSet\d+)\\Services\\SNMP\\Parameters\\(ValidCommunities|TrapConfiguration)|SOFTWARE\\Policies\\SNMP\\Parameters\\(ValidCommunities|TrapConfiguration))(\\|$)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SecretKey();
 
     /// <summary>
-    /// Gesperrte Wertnamen, egal unter welchem Schlüssel: Winlogon-Autologon, ODBC-Kennwörter (PWD/Password),
-    /// VNC-Kennwörter (nur verschleiert gespeichert), TeamViewer-Kennwörter und -Schlüssel.
-    /// Kein Doku-Inhalt liest solche Werte; die Sperre schützt vor künftigen Lesepfaden.
+    /// Blocked value names, no matter under which key: Winlogon autologon, ODBC passwords (PWD/Password), VNC passwords (stored
+    /// only obfuscated), TeamViewer passwords and keys.
+    /// No documentation content reads such values; the block protects against future read paths.
     /// </summary>
     [GeneratedRegex(@"^(DefaultPassword|AltDefaultPassword|PWD|Password|PasswordViewOnly|ControlPassword|SecurityPasswordExported|\w*PasswordAES|\w*KeyAES)$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
@@ -213,48 +210,48 @@ public sealed partial class SafeCim : ICimReader, IDisposable
 
     private static readonly HashSet<string> RegistryParameters = new(StringComparer.OrdinalIgnoreCase) { "hDefKey", "sSubKeyName", "sValueName" };
 
-    /// <summary>Kopie mit Parameternamen ohne Unterscheidung der Schreibweise; doppelte Namen (z. B. "a" und "A") sind gesperrt.</summary>
+    /// <summary>Copy with case-insensitive parameter names; duplicate names (e.g. "a" and "A") are blocked.</summary>
     internal static IReadOnlyDictionary<string, object> NormalizeParameters(IReadOnlyDictionary<string, object> parameters)
     {
         var result = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
         foreach (var (name, value) in parameters)
             if (!result.TryAdd(name, value))
-                throw new ReadOnlyViolationException($"CIM-Parameter {name} ist doppelt angegeben.");
+                throw new ReadOnlyViolationException(Tr($"CIM parameter {name} is specified twice."));
         return result;
     }
 
-    /// <summary>Nur freigegebene, lesende Methoden; Registry nur HKLM und nicht an bekannten Geheimnis-Stellen.</summary>
+    /// <summary>Only allowed read methods; registry only HKLM and not at known secret locations.</summary>
     internal static void ValidateMethod(string className, string methodName, IReadOnlyDictionary<string, object> parameters)
     {
         var key = $"{className}.{methodName}";
         if (!AllowedMethods.Contains(key))
-            throw new ReadOnlyViolationException($"CIM-Methode {key} ist nicht freigegeben (nur lesen)");
+            throw new ReadOnlyViolationException(Tr($"CIM method {key} is not permitted (read only)"));
         if (!className.Equals("StdRegProv", StringComparison.OrdinalIgnoreCase)) return;
         parameters = NormalizeParameters(parameters);
         if (parameters.Keys.FirstOrDefault(p => !RegistryParameters.Contains(p)) is { } unknown)
-            throw new ReadOnlyViolationException($"Registry: Parameter {unknown} ist nicht vorgesehen.");
+            throw new ReadOnlyViolationException(Tr($"Registry: parameter {unknown} is not supported."));
         if (!parameters.TryGetValue("hDefKey", out var hive) || hive is not (uint)Hklm)
-            throw new ReadOnlyViolationException("Registry: nur HKEY_LOCAL_MACHINE wird gelesen.");
+            throw new ReadOnlyViolationException(Tr("Registry: only HKEY_LOCAL_MACHINE is read."));
         if (parameters.GetValueOrDefault("sSubKeyName") is not string rawPath)
-            throw new ReadOnlyViolationException("Registry: Schlüsselname fehlt oder ist keine Zeichenkette.");
+            throw new ReadOnlyViolationException(Tr("Registry: key name is missing or not a string."));
         var value = parameters.TryGetValue("sValueName", out var v)
-            ? v as string ?? throw new ReadOnlyViolationException("Registry: Wertname ist keine Zeichenkette.")
+            ? v as string ?? throw new ReadOnlyViolationException(Tr("Registry: value name is not a string."))
             : null;
-        // Steuerzeichen (auch \0, an dem die native Schnittstelle abschneiden kann) haben in Doku-Pfaden nichts zu suchen.
+        // Control characters (also \0, at which the native interface can truncate) have no business in documentation paths.
         if (rawPath.Any(char.IsControl) || value is not null && value.Any(char.IsControl))
-            throw new ReadOnlyViolationException("Registry: Steuerzeichen in Schlüssel- oder Wertname.");
-        // Doppelte Trenner zusammenfassen, sonst ginge "SAM\\\\Domains" an der Sperre vorbei.
+            throw new ReadOnlyViolationException(Tr("Registry: control characters in key or value name."));
+        // Collapse duplicate separators, otherwise "SAM\\Domains" would get past the block.
         var path = RepeatedBackslash().Replace(rawPath, @"\").Trim('\\', ' ');
-        // Ganze Schlüsselnamen vergleichen: "SAM" sperrt "SAM\…", aber nicht "SAMPLE".
+        // Compare whole key names: "SAM" blocks "SAM\…", but not "SAMPLE".
         if (SecretKey().IsMatch(path) || value is not null && SecretValue().IsMatch(value.Trim()))
-            throw new ReadOnlyViolationException($"Registry {path} [{value}] ist gesperrt: dort liegen Geheimnisse.");
+            throw new ReadOnlyViolationException(Tr($"Registry {path} [{value}] is blocked: it holds secrets."));
     }
 
     internal static CimSessionOptions CreateOptions(CimProtocol protocol, TimeSpan timeout)
     {
         CimSessionOptions options = protocol == CimProtocol.Dcom
-            // Verschlüsselt (Packet Privacy): root\MSCluster verlangt es, und Antworten wie Dienstkonten gehören nicht im Klartext ins Netz.
-            // WinRM verschlüsselt mit Kerberos/Negotiate ohnehin (kein NoEncryption).
+            // Encrypted (packet privacy): root\MSCluster requires it, and responses such as service accounts do not belong on
+            // the network in clear text. WinRM encrypts with Kerberos/Negotiate anyway (no NoEncryption).
             ? new DComSessionOptions { PacketPrivacy = true, PacketIntegrity = true }
             : new WSManSessionOptions { ProxyType = ProxyType.None };
         options.Timeout = timeout;
@@ -264,9 +261,10 @@ public sealed partial class SafeCim : ICimReader, IDisposable
     internal static void ValidateQuery(string wql)
     {
         if (!SelectPattern().IsMatch(wql))
-            throw new ReadOnlyViolationException("Nur WQL-SELECT-Abfragen sind erlaubt.");
+            throw new ReadOnlyViolationException(Tr("Only WQL SELECT queries are allowed."));
         if (CimClassPolicy.BlockedClassIn(wql) is { } blocked)
-            throw new ReadOnlyViolationException($"{blocked} ist gesperrt: MSI-Klassen und CIM-Basisklassen lösen auf dem Ziel Konsistenzprüfungen und Reparaturen aus.");
+            throw new ReadOnlyViolationException(Tr($"{blocked} is blocked: MSI classes and CIM base classes trigger consistency "
+                                                    + $"checks and repairs on the target."));
     }
 
     private static (string Domain, string User) SplitUser(string user)

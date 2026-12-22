@@ -4,47 +4,49 @@ using System.Text.RegularExpressions;
 namespace ItDoku.Collectors.NetCli;
 
 /// <summary>
-/// Schwärzt Geheimnisse in einer Gerätekonfiguration, bevor sie irgendwo abgelegt wird. Grundsatz: lieber zu viel als zu
-/// wenig. Regeln für alle Hersteller gemeinsam (eine Zeile von Comware sieht auf Cisco nie harmlos aus):
-/// - nach einem Geheimnis-Wort (password, secret, key, community, cipher, hash …) wird der Rest der Zeile geschwärzt,
-///   auch umkehrbare Cisco-Typ-7-Kennwörter und Hashes,
-/// - Zertifikate, Schlüssel und Comware-public-key-Blöcke über mehrere Zeilen ganz,
-/// - unabhängig davon jedes Wort, das wie ein Hash ($1$, $9$, $h$6$ …), ein langer Base64- oder Hex-Wert aussieht.
-/// Die ungeschwärzte Konfiguration verlässt den Arbeitsspeicher nie.
+/// Redacts secrets in a device configuration before it is stored anywhere. Principle: rather too much than too little. Rules
+/// for all vendors together (a Comware line never looks harmless on Cisco):
+/// - after a secret keyword (password, secret, key, community, cipher, hash …) the rest of the line is redacted, including
+/// reversible Cisco type 7 passwords and hashes,
+/// - certificates, keys and Comware public-key blocks spanning several lines entirely,
+/// - independently of that, every word that looks like a hash ($1$, $9$, $h$6$ …), a long Base64 or hex value.
+/// The unredacted configuration never leaves memory.
 /// </summary>
 internal static partial class ConfigRedactor
 {
-    public const string Mark = "<geschwärzt>";
+    public const string Mark = "<redacted>";
 
-    /// <summary>Wörter, nach denen ein Geheimnis folgt. Ganze Wörter; „-“ und „_“ davor zählen als Trenner (message-digest-key, EEM „_password“).</summary>
+    /// <summary>Words followed by a secret. Whole words; "-" and "_" before them count as separators (message-digest-key, EEM
+    /// "_password").</summary>
     [GeneratedRegex(@"(?<![A-Za-z0-9])(password|passwd|passphrase|secret|secrets|key|key-string|key-hash|community|community-map|psk|pre-shared-key|pre-shared|wpa-psk|wpa-passphrase|cipher|ciphertext|simple|hash|md5|sha|sha1|sha256|sha384|sha512|sha-1|sha-256|sha-512|auth|priv|auth-key|authentication-key|authentication-mode|privacy-mode|encrypted|encrypted-password|encrypted-key|plaintext|private|auth-pass|priv-pass|securityname|shared-secret|local-password|token|authorized-key|public-key|credentials?|keystring|irreversible-cipher)(?=\s|$)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SecretWord();
 
-    /// <summary>Hash-Formate: $1$, $5$, $6$, $8$, $9$ (Cisco), $h$6$, $c$3$ (Comware), *ABC… (MySQL-artig).</summary>
+    /// <summary>Hash formats: $1$, $5$, $6$, $8$, $9$ (Cisco), $h$6$, $c$3$ (Comware), *ABC… (MySQL-like).</summary>
     [GeneratedRegex(@"(?:^|[\s""'])(\$[0-9a-z]{1,2}\$[^\s""']*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex HashToken();
 
-    /// <summary>Lange Base64-Werte (ab 24 Zeichen) oder Hex-Werte (ab 16 Zeichen) als ganzes Wort.</summary>
+    /// <summary>Long Base64 values (24 characters or more) or hex values (16 characters or more) as a whole word.</summary>
     [GeneratedRegex(@"(?<![\w+/=.:-])(?:[A-Za-z0-9+/]{24,}={0,2}|[0-9A-Fa-f]{16,})(?![\w+/=.:-])", RegexOptions.CultureInvariant)]
     private static partial Regex OpaqueToken();
 
     /// <summary>
-    /// Namen, die nur wie Base64 aussehen: Buchstaben, dann Ziffern mit „/“ (FortyGigabitEthernet1/0/1, CoreSwitchNorth01).
-    /// Ein zufälliger Base64-Wert hat Ziffern auch mitten zwischen Buchstaben und fast nie nur Buchstaben.
+    /// Names that only look like Base64: letters, then digits with "/" (FortyGigabitEthernet1/0/1, CoreSwitchNorth01).
+    /// A random Base64 value also has digits in between letters and almost never consists of letters only.
     /// </summary>
     [GeneratedRegex(@"^(?:[A-Za-z][A-Za-z-]*[0-9/.:]*|[A-Za-z]+)$", RegexOptions.CultureInvariant)]
     private static partial Regex NameLike();
 
-    /// <summary>FHRP/NHRP-Kennwörter im Klartext: „standby 1 authentication X“, „vrrp 2 authentication text X“, „ip nhrp authentication X“.</summary>
+    /// <summary>FHRP/NHRP passwords in plain text: "standby 1 authentication X", "vrrp 2 authentication text X", "ip nhrp
+    /// authentication X".</summary>
     [GeneratedRegex(@"^(\s*(?:(?:standby|vrrp|glbp)(?:\s+\d+)?|ip\s+nhrp)\s+authentication)\s+\S", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex FhrpAuthentication();
 
-    /// <summary>Zugangsdaten in URLs (archive path, boot system, copy-Ziele): „scp://user:KENNWORT@host“.</summary>
+    /// <summary>Credentials in URLs (archive path, boot system, copy targets): "scp://user:PASSWORD@host".</summary>
     [GeneratedRegex(@"([a-z][a-z0-9+.-]*://[^/\s:@]+:)[^@\s]+@", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex UrlCredentials();
 
-    /// <summary>Hex-Zeile der Cisco-Zertifikatsdaten („  3082022B 30820194 …“).</summary>
+    /// <summary>Hex line of the Cisco certificate data ("  3082022B 30820194 …").</summary>
     [GeneratedRegex(@"^\s*[0-9A-Fa-f]{8}(?:\s|$)", RegexOptions.CultureInvariant)]
     private static partial Regex CiscoCertificateData();
 
@@ -54,21 +56,23 @@ internal static partial class ConfigRedactor
     [GeneratedRegex(@"^\s*-----END [A-Z0-9 ]+-----", RegexOptions.CultureInvariant)]
     private static partial Regex PemEnd();
 
-    /// <summary>Cisco: „certificate [ca|self-signed] …“ innerhalb von „crypto pki certificate chain“, danach Hex bis „quit“.</summary>
+    /// <summary>Cisco: "certificate [ca|self-signed] …" inside "crypto pki certificate chain", followed by hex up to
+    /// "quit".</summary>
     [GeneratedRegex(@"^\s*certificate\s", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CiscoCertificate();
 
     [GeneratedRegex(@"^\s*quit\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CiscoQuit();
 
-    /// <summary>Comware/Huawei: „public-key-code begin“ … „public-key-code end“; „peer-public-key …“ bis „peer-public-key end“.</summary>
+    /// <summary>Comware/Huawei: "public-key-code begin" … "public-key-code end"; "peer-public-key …" up to "peer-public-key
+    /// end".</summary>
     [GeneratedRegex(@"^\s*(public-key-code begin|peer-public-key\s)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ComwareKeyBegin();
 
     [GeneratedRegex(@"^\s*(public-key-code end|peer-public-key end)\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ComwareKeyEnd();
 
-    /// <summary>Schwärzt die Konfiguration; liefert den Text und die Zahl der geschwärzten Stellen.</summary>
+    /// <summary>Redacts the configuration; returns the text and the number of redacted places.</summary>
     public static (string Text, int Count) Redact(string config)
     {
         var sb = new StringBuilder(config.Length);
@@ -80,7 +84,7 @@ internal static partial class ConfigRedactor
             var line = lines[i].TrimEnd('\r');
             if (blockEnd is not null)
             {
-                // Im Block: nur das Ende übernehmen, den Inhalt nicht.
+                // Inside the block: take over only the end, not the content.
                 if (blockEnd(line))
                 {
                     sb.Append(line).Append('\n');
@@ -90,16 +94,17 @@ internal static partial class ConfigRedactor
             }
             if (PemBegin().IsMatch(line))
             {
-                sb.Append(Indent(line)).Append(Mark).Append(" (Zertifikat/Schlüssel)\n");
+                sb.Append(Indent(line)).Append(Mark).Append(Tr(" (certificate/key)\n"));
                 count++;
                 blockEnd = l => PemEnd().IsMatch(l);
                 continue;
             }
-            // Dell OS10 und Comware kennen „certificate NAME“ ohne Datenblock und ohne „quit“: nur mit Hex-Daten danach ein Block.
+            // Dell OS10 and Comware have "certificate NAME" without a data block and without "quit": a block only if hex data
+            // follows.
             if (CiscoCertificate().IsMatch(line) && i + 1 < lines.Length && CiscoCertificateData().IsMatch(lines[i + 1]))
             {
                 sb.Append(RedactLine(line, ref count)).Append('\n');
-                sb.Append(Indent(line)).Append("  ").Append(Mark).Append(" (Zertifikat)\n");
+                sb.Append(Indent(line)).Append("  ").Append(Mark).Append(Tr(" (certificate)\n"));
                 count++;
                 blockEnd = l => CiscoQuit().IsMatch(l);
                 continue;
@@ -107,19 +112,19 @@ internal static partial class ConfigRedactor
             if (ComwareKeyBegin().IsMatch(line) && !ComwareKeyEnd().IsMatch(line))
             {
                 sb.Append(RedactLine(line, ref count)).Append('\n');
-                sb.Append(Indent(line)).Append("  ").Append(Mark).Append(" (Schlüssel)\n");
+                sb.Append(Indent(line)).Append("  ").Append(Mark).Append(Tr(" (key)\n"));
                 count++;
                 blockEnd = l => ComwareKeyEnd().IsMatch(l);
                 continue;
             }
             sb.Append(RedactLine(line, ref count)).Append('\n');
         }
-        // Ein nicht geschlossener Block bleibt vollständig weg (lieber zu viel).
+        // An unclosed block is dropped entirely (rather too much).
         var text = sb.ToString();
         return (text.EndsWith("\n\n", StringComparison.Ordinal) ? text[..^1] : text, count);
     }
 
-    /// <summary>„snmp-server host ADRESSE … COMMUNITY“: Die Community (v1/v2c) steht dort ohne Schlüsselwort am Ende.</summary>
+    /// <summary>"snmp-server host ADDRESS … COMMUNITY": the community (v1/v2c) is at the end there without a keyword.</summary>
     [GeneratedRegex(@"^(\s*snmp-server host\s+\S+)\s+\S", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SnmpHost();
 

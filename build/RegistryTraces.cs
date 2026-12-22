@@ -1,5 +1,5 @@
-// Durchsucht HKCU nach Begriffen (Schluessel, Wertnamen, Text- und Binaerwerte); genutzt von test-traces.ps1 und
-// test-dialog-traces.ps1. Wird per Add-Type uebersetzt, gehoert zu keinem Projekt der Solution.
+// Searches HKCU for terms (keys, value names, text and binary values); used by test-traces.ps1 and
+// test-dialog-traces.ps1. Compiled via Add-Type, belongs to no project of the solution.
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -7,7 +7,7 @@ using Microsoft.Win32;
 
 public static class RegistryTraces
 {
-    // Schluessel "Pfad|Wertname|Daten" -> gekuerzte Anzeige, fuer alle Eintraege, die einen der Begriffe enthalten.
+    // Key "path|value name|data" -> shortened display, for all entries that contain one of the terms.
     public static Dictionary<string, string> Find(string[] needles)
     {
         var hits = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -40,7 +40,7 @@ public static class RegistryTraces
         if (v is string[]) return string.Join("\n", (string[])v);
         var b = v as byte[];
         if (b == null) return null;
-        // Pfade stehen in Binaerwerten (ShellBags, MRU-Listen) als UTF-16, auch ab ungerader Stelle, oder als ASCII.
+        // Binary values (ShellBags, MRU lists) hold paths as UTF-16, also from an odd offset, or as ASCII.
         var odd = b.Length > 1 ? Encoding.Unicode.GetString(b, 1, b.Length - 1) : "";
         return Encoding.Unicode.GetString(b) + "\n" + odd + "\n" + Encoding.ASCII.GetString(b);
     }
@@ -48,7 +48,7 @@ public static class RegistryTraces
     static void Walk(RegistryKey key, string path, string[] needles, Dictionary<string, string> hits, int depth)
     {
         if (depth > 64) return;
-        if (Match(path, needles)) hits[path + "|<Schluessel>"] = path;
+        if (Match(path, needles)) hits[path + "|<key>"] = path;
         string[] names;
         try { names = key.GetValueNames(); } catch { names = new string[0]; }
         foreach (var name in names)

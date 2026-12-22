@@ -6,28 +6,29 @@ using static ItDoku.Report.Fmt;
 
 namespace ItDoku.Report;
 
-/// <summary>Art eines Kastens; <see cref="Subnet"/> nur in der logischen Ansicht.</summary>
+/// <summary>Kind of a box; <see cref="Subnet"/> only in the logical view.</summary>
 public enum MapNodeKind { Network, Server, Hypervisor, Storage, Ups, Unread, Subnet }
 
-/// <summary>Ein Gerät der Karte. <see cref="Key"/> verweist auf seinen Abschnitt im Dokument (siehe <see cref="Section.Key"/>).</summary>
+/// <summary>A device of the map. <see cref="Key"/> refers to its section in the document (see <see
+/// cref="Section.Key"/>).</summary>
 public sealed record MapNode(string Id, string Label, MapNodeKind Kind)
 {
     public string? Detail { get; init; }
     public string? Key { get; init; }
     public bool StpRoot { get; init; }
-    /// <summary>MAC-Adressen an Access-Ports, die keinem bekannten System gehören (Endgeräte).</summary>
+    /// <summary>MAC addresses on access ports that belong to no known system (endpoints).</summary>
     public int Endpoints { get; init; }
 }
 
-/// <summary>Herkunft einer Verbindung; <see cref="Address"/>: Router-Adresse in einem Subnetz (logische Ansicht).</summary>
+/// <summary>Source of a connection; <see cref="Address"/>: router address in a subnet (logical view).</summary>
 public enum MapLinkSource { Lldp, Cdp, MacTable, Address }
 
-/// <summary>Verbindung zweier Geräte. Bei MAC-Tabellen ist A der Switch, an dessen Port B gelernt wurde.</summary>
+/// <summary>Connection between two devices. For MAC tables A is the switch on whose port B was learned.</summary>
 public sealed record MapLink(string A, string? PortA, string B, string? PortB, MapLinkSource Source)
 {
-    /// <summary>Beide Seiten melden die Verbindung (LLDP/CDP) bzw. beide MAC-Tabellen sehen sich gegenseitig.</summary>
+    /// <summary>Both sides report the connection (LLDP/CDP), or both MAC tables see each other.</summary>
     public bool BothSides { get; init; }
-    /// <summary>STP: Port leitet nicht weiter (blockiert).</summary>
+    /// <summary>STP: port does not forward (blocked).</summary>
     public bool Blocked { get; init; }
     public string? Lag { get; init; }
     public string? Note { get; init; }
@@ -38,36 +39,36 @@ public sealed class NetworkGraph
 {
     public List<MapNode> Nodes { get; } = [];
     public List<MapLink> Links { get; } = [];
-    /// <summary>Bekannte Systeme, deren MAC-Adresse an mehreren möglichen Ports gesehen wurde (je System eine Zeile).</summary>
+    /// <summary>Known systems whose MAC address was seen on several possible ports (one line per system).</summary>
     public List<(string Device, string Text)> Ambiguous { get; } = [];
 
     public MapNode Node(string id) => Nodes.First(n => n.Id == id);
 }
 
 /// <summary>
-/// Baut aus den Rohdaten eines Laufs den Netzwerkgraphen (physische Sicht). Reine Funktion ohne Netzwerkzugriff.
-/// Geräte gelten nur über MAC-Adressen und Seriennummern als dasselbe, nie über Namen allein (Werksnamen wie „switch“
-/// kommen mehrfach vor). Verbindungen aus LLDP/CDP sind gemeldet, solche aus MAC-Tabellen abgeleitet.
+/// Builds the network graph (physical view) from the raw data of a run. Pure function without network access. Devices count as
+/// the same only via MAC addresses and serial numbers, never via names alone (factory names such as "switch" occur multiple
+/// times). Connections from LLDP/CDP are reported ones, those from MAC tables derived ones.
 /// </summary>
 internal static class NetworkMap
 {
-    /// <summary>Nicht gelesene Nachbarn: Text der Herstellerbeschreibung im Kasten.</summary>
+    /// <summary>Unread neighbors: text of the vendor description in the box.</summary>
     private const int DetailLength = 40;
 
-    /// <summary>Sammler mit vSphere-Rohdaten (Abschnitt „vsphere“), auch der RVTools-Import.</summary>
+    /// <summary>Collectors with vSphere raw data (section "vsphere"), including the RVTools import.</summary>
     internal static bool IsVsphere(CollectorOutput o) => o.Collector is "vcenter" or "esxi" or "rvtools";
 
     /// <summary>
-    /// Herstellerpräfixe virtueller Adapter (Hyper-V, VMware, VirtualBox, Parallels, Xen, Cisco AnyConnect). Solche MACs kommen
-    /// auf verschiedenen Rechnern gleich vor (MAC-Pools, VPN-Adapter) und führen deshalb keine Geräte zusammen.
+    /// Vendor prefixes of virtual adapters (Hyper-V, VMware, VirtualBox, Parallels, Xen, Cisco AnyConnect). Such MACs occur
+    /// identically on different machines (MAC pools, VPN adapters) and therefore do not merge devices.
     /// </summary>
     private static readonly HashSet<string> VirtualOuis = new(StringComparer.Ordinal)
         { "00:15:5D", "00:50:56", "00:0C:29", "00:05:69", "08:00:27", "00:1C:42", "00:16:3E", "00:05:9A" };
 
-    /// <summary>Hyper-V vergibt VM-MACs aus diesem Präfix; VM-MACs selbst liest ITDoku dort nicht.</summary>
+    /// <summary>Hyper-V assigns VM MACs from this prefix; ITDoku does not read the VM MACs themselves there.</summary>
     private const string HyperVOui = "00:15:5D";
 
-    /// <summary>Seriennummern-Platzhalter der Hersteller (ohne Leerzeichen; solche mit fallen ohnehin weg).</summary>
+    /// <summary>Vendors' serial number placeholders (without spaces; those with spaces are dropped anyway).</summary>
     private static readonly HashSet<string> PlaceholderSerials = new(StringComparer.OrdinalIgnoreCase)
     {
         "123456789", "1234567890", "0123456789", "12345678", "Default", "Default_string", "Unknown", "None", "NotSpecified",
@@ -80,8 +81,8 @@ internal static class NetworkMap
         public string Label { get; } = label;
         public MapNodeKind Kind { get; } = kind;
         /// <summary>
-        /// Wer beim Zusammenführen Name, Art und Abschnitt bestimmt: Switch (SNMP mit Bridge-Daten) vor Windows/Hypervisor vor
-        /// SNMP ohne Bridge-Daten (Server mit SNMP-Dienst) vor BMC.
+        /// Who determines name, kind and section when merging: switch (SNMP with bridge data) before Windows/hypervisor before
+        /// SNMP without bridge data (server with SNMP service) before BMC.
         /// </summary>
         public int Rank { get; } = rank;
         public string? Detail { get; init; }
@@ -106,11 +107,11 @@ internal static class NetworkMap
     {
         var vmMacs = new HashSet<string>(StringComparer.Ordinal);
         var candidates = new List<Candidate>();
-        // Geräte, die SNMP gelesen hat: Deren Ports, MAC-Tabellen und Nachbarn kommen von dort, nicht aus der SSH-CLI.
+        // Devices that SNMP has read: their ports, MAC tables and neighbors come from there, not from the SSH CLI.
         var snmpRead = outputs.Where(o => o.Collector == "snmp" && o.Data["snmp"] is JsonObject).Select(o => o.Target).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var o in outputs.OrderBy(o => o.Collector, StringComparer.Ordinal).ThenBy(o => o.Target, StringComparer.Ordinal))
             AddCandidates(o, candidates, vmMacs, snmpRead);
-        // Kennungen eindeutig halten (zwei Ausgaben mit demselben Gerät, etwa ein Cluster-Knoten zweimal gelesen).
+        // Keep identifiers unique (two outputs with the same device, for example a cluster node read twice).
         var usedIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var c in candidates)
             for (var n = 2; !usedIds.Add(c.Id); n++)
@@ -120,7 +121,7 @@ internal static class NetworkMap
         var byId = devices.ToDictionary(d => d.Id, StringComparer.Ordinal);
         var macOwner = Owners(devices, d => d.Macs);
         var ipOwner = Owners(devices, d => d.Ips);
-        // Systeme nur mit IP (Proxmox-Knoten): MAC aus den ARP-Tabellen der Router und Layer-3-Switches.
+        // Systems with IP only (Proxmox nodes): MAC from the ARP tables of the routers and layer 3 switches.
         var ipOnly = devices.Where(d => !d.Macs.Any()).ToHashSet();
         foreach (var arp in devices.Where(d => d.Snmp is not null).SelectMany(d => Rows(d.Snmp, "arp")))
             if (Mac(Str(arp, "mac")) is { } mac && Str(arp, "ip") is { } ip && ipOwner.GetValueOrDefault(ip) is { } owner
@@ -137,11 +138,11 @@ internal static class NetworkMap
         var snmpDevices = devices.Where(d => d.Snmp is not null).ToList();
 
         // ---------- LLDP/CDP ----------
-        // Je Switch und Port: zu welchen Geräten der Nachbar gehört (für die MAC-Tabelle: Was dort gelernt ist, kann auch
-        // nur durch dieses Gerät hindurch gesehen sein).
+        // Per switch and port: which devices the neighbor belongs to (for the MAC table: what is learned there may also only
+        // be seen through this device).
         var portNeighbors = new Dictionary<(string Device, int IfIndex), HashSet<string>>();
-        // Nicht gelesene LLDP-Nachbarn je Port: Meldet sich dasselbe Gerät dort auch über CDP (nur mit Namen), wird es kein
-        // zweiter Kasten. Der Abgleich über den Namen bleibt auf denselben Port beschränkt.
+        // Unread LLDP neighbors per port: if the same device also announces itself there via CDP (only with name), it does not
+        // become a second box. Matching by name stays limited to the same port.
         var lldpUnread = new Dictionary<(string Device, int IfIndex), List<(string Name, string Id)>>();
         foreach (var s in snmpDevices)
         {
@@ -182,7 +183,7 @@ internal static class NetworkMap
         links = Deduplicate(links, byId);
         var confirmedPairs = links.Select(l => Pair(l.A, l.B)).ToHashSet();
 
-        // ---------- MAC-Tabellen ----------
+        // ---------- MAC tables ----------
         var portMacs = new Dictionary<(string Device, int IfIndex), HashSet<string>>();
         foreach (var s in snmpDevices)
         {
@@ -195,7 +196,7 @@ internal static class NetworkMap
                     set.Add(mac);
                 }
         }
-        // MAC → Ports, an denen sie gelernt ist (statt für jede MAC alle Ports zu durchsuchen).
+        // MAC → ports on which it is learned (instead of searching all ports for every MAC).
         var macPorts = new Dictionary<string, List<(string Device, int IfIndex)>>(StringComparer.Ordinal);
         foreach (var (key, set) in portMacs)
             foreach (var mac in set)
@@ -203,11 +204,11 @@ internal static class NetworkMap
                 if (!macPorts.TryGetValue(mac, out var list)) macPorts[mac] = list = [];
                 list.Add(key);
             }
-        // Hyper-V-Hosts: Ihre VM-MACs liest ITDoku nicht; unbekannte MACs mit dem Hyper-V-Präfix zählen als VM, nicht als Endgerät.
+        // Hyper-V hosts: ITDoku does not read their VM MACs; unknown MACs with the Hyper-V prefix count as VM, not as endpoint.
         if (devices.Any(d => d.Parts.Any(p => p.Id.StartsWith("win:", StringComparison.Ordinal) && p.Kind == MapNodeKind.Hypervisor)))
             foreach (var mac in macPorts.Keys)
                 if (mac.StartsWith(HyperVOui, StringComparison.Ordinal) && !macOwner.ContainsKey(mac)) vmMacs.Add(mac);
-        // Nachbarn an LAG-Mitgliedern gelten für die Aggregation, an der die MAC-Tabelle lernt.
+        // Neighbors on LAG members apply to the aggregation on which the MAC table learns.
         foreach (var s in snmpDevices)
         {
             var ports = Ports(s.Snmp!);
@@ -220,17 +221,17 @@ internal static class NetworkMap
         }
         var threshold = snmpDevices.ToDictionary(d => d.Id, d => (int?)Num(d.Snmp, "uplinkMacs") ?? NetworkMapSettings.DefaultUplinkMacs);
         var nonVm = portMacs.ToDictionary(kv => kv.Key, kv => kv.Value.Count(m => !vmMacs.Contains(m)));
-        // Gelesene Switches (mit MAC-Tabelle) und ihre eigenen MACs.
+        // Read switches (with MAC table) and their own MACs.
         var bridgeIds = portMacs.Keys.Select(k => k.Device).ToHashSet(StringComparer.Ordinal);
         var bridgeMacs = snmpDevices.Where(d => bridgeIds.Contains(d.Id))
             .ToDictionary(d => d.Id, d => d.Macs.ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
 
-        // Ports von T, an denen eine der MACs gelernt ist.
+        // Ports of T on which one of the MACs is learned.
         HashSet<int> PortsSeeing(string t, HashSet<string> macs) =>
             macs.SelectMany(m => macPorts.GetValueOrDefault(m) ?? []).Where(k => k.Device == t).Select(k => k.IfIndex).ToHashSet();
 
-        // An (S, p) ist x nur hindurch gesehen, wenn dort auch ein anderer gelesener Switch T gelernt ist und T die MAC von
-        // x an einem Port sieht, der nicht zu S führt (x hängt hinter T). Kennt T die MACs von S nicht, sagt das nichts.
+        // At (S, p) x is only seen through if another read switch T is also learned there and T sees the MAC of x on a port
+        // that does not lead to S (x hangs behind T). If T does not know the MACs of S, that says nothing.
         bool Behind((string Device, int IfIndex) key, string x, string mac)
         {
             var set = portMacs[key];
@@ -255,13 +256,13 @@ internal static class NetworkMap
                 if (!macPorts.TryGetValue(mac, out var keys)) continue;
                 var found = keys
                     .Where(k => k.Device != x.Id && !confirmedPairs.Contains(Pair(k.Device, x.Id))
-                                // Port mit Nachbar zu einem anderen Gerät: Die MAC ist nur hindurch gesehen.
+                                // Port with a neighbor to another device: the MAC is only seen through.
                                 && !(portNeighbors.GetValueOrDefault(k)?.Any(t => t != x.Id) ?? false)
                                 && !Behind(k, x.Id, mac))
                     .Select(k => (Key: k, Others: nonVm[k] - own.Count(m => !vmMacs.Contains(m) && portMacs[k].Contains(m))))
                     .ToList();
                 if (found.Count == 0) continue;
-                // Ein Switch hängt an mehreren Switches, wenn er jeden davon an einem anderen eigenen Port sieht.
+                // A switch is connected to several switches if it sees each of them on a different port of its own.
                 if (found.Count > 1 && bridgeMacs.ContainsKey(x.Id)
                     && found.Select(f => PortsSeeing(x.Id, bridgeMacs[f.Key.Device])).ToList() is var sides
                     && sides.All(p => p.Count > 0) && sides.Sum(p => p.Count) == sides.SelectMany(p => p).Distinct().Count())
@@ -279,7 +280,8 @@ internal static class NetworkMap
                 }
             }
             if (unclearMacs.Count > 0)
-                graph.Ambiguous.Add((x.Main.Label, $"MAC {string.Join(", ", unclearMacs)} an mehreren Ports: {string.Join(", ", unclearPorts)}"));
+                graph.Ambiguous.Add((x.Main.Label, Tr($"MAC {string.Join(", ", unclearMacs)} on several ports: "
+                                                      + $"{string.Join(", ", unclearPorts)}")));
             foreach (var key in chosen)
             {
                 if (!attached.TryGetValue(key, out var list)) attached[key] = list = new(StringComparer.Ordinal);
@@ -291,29 +293,30 @@ internal static class NetworkMap
         {
             var known = list.SelectMany(id => byId[id].Macs).ToHashSet(StringComparer.Ordinal);
             var others = portMacs[(dev, ifIndex)].Count(m => !vmMacs.Contains(m) && !known.Contains(m));
-            // Hängt ein gelesener Switch am Port, erklärt er die vielen MACs: kein Hinweis auf einen nicht verwalteten.
+            // If a read switch hangs on the port, it explains the many MACs: no note about an unmanaged one.
             var viaSwitch = list.Any(bridgeMacs.ContainsKey);
             foreach (var id in list)
                 derived.Add(new MapLink(dev, PortName(byId, (dev, ifIndex)), id, null, MapLinkSource.MacTable)
                 {
                     Note = viaSwitch ? null
-                        : list.Count > 1 ? "mehrere bekannte Systeme an diesem Port: vermutlich ein nicht verwalteter Switch dazwischen"
-                        : others >= threshold[dev] ? $"Port mit {others} weiteren MAC-Adressen: vermutlich ein nicht verwalteter Switch dazwischen"
+                        : list.Count > 1 ? Tr("several known systems on this port: probably an unmanaged switch in between")
+                        : others >= threshold[dev] ? Tr($"Port with {others} further MAC addresses: probably an unmanaged switch in "
+                                                        + $"between")
                         : null,
                 });
         }
         links.AddRange(MergeOpposite(derived));
 
-        // ---------- Knoten ----------
-        // Root-Bridge: meldet das Gerät selbst, oder ein anderes nennt dessen MAC (auch bei nicht gelesenen Nachbarn).
+        // ---------- Nodes ----------
+        // Root bridge: the device reports it itself, or another one names its MAC (also for unread neighbors).
         var rootMacs = devices.Select(d => Mac(Str(d.Snmp?["stp"], "rootBridge"))).OfType<string>().ToHashSet(StringComparer.Ordinal);
         foreach (var d in devices)
         {
             var main = d.Main;
             var endpoints = 0;
             if (d.Snmp is not null)
-                // Endgeräte: unbekannte MACs an Access-Ports, also ohne Nachbarn, ohne einen anderen gelesenen Switch dahinter
-                // und unter der Uplink-Schwelle (gezählt wie bei der Zuordnung: ohne VM-MACs und bekannte Systeme).
+                // Endpoints: unknown MACs on access ports, i.e. without neighbors, without another read switch behind and
+                // below the uplink threshold (counted as in the assignment: without VM MACs and known systems).
                 endpoints = portMacs
                     .Where(kv => kv.Key.Device == d.Id && !portNeighbors.ContainsKey(kv.Key)
                                  && !bridgeMacs.Any(b => b.Key != d.Id && b.Value.Any(kv.Value.Contains))
@@ -340,7 +343,7 @@ internal static class NetworkMap
         return graph;
     }
 
-    // ---------- Geräte aus den Rohdaten ----------
+    // ---------- Devices from the raw data ----------
 
     private static void AddCandidates(CollectorOutput o, List<Candidate> list, HashSet<string> vmMacs, HashSet<string> snmpRead)
     {
@@ -348,7 +351,8 @@ internal static class NetworkMap
         if (o.Collector == "netcli" && d["netcli"] is JsonObject cli)
         {
             var sys = cli["system"];
-            // Ohne SNMP: Nachbarn aus LLDP/CDP der CLI in derselben Form wie bei SNMP (ohne ifIndex, Ports nur mit Namen).
+            // Without SNMP: neighbors from LLDP/CDP of the CLI in the same form as with SNMP (without ifIndex, ports only by
+            // name).
             var snmpLike = snmpRead.Contains(o.Target) ? null : new JsonObject
             {
                 ["system"] = new JsonObject { ["name"] = Str(sys, "hostname"), ["vendor"] = Str(cli, "vendor") },
@@ -382,7 +386,7 @@ internal static class NetworkMap
             var cls = Str(snmp, "class");
             var kind = cls switch { "ups" => MapNodeKind.Ups, "storage" => MapNodeKind.Storage, _ => MapNodeKind.Network };
             var chassis = Rows(snmp, "entities").FirstOrDefault(e => Str(e, "class") == "chassis");
-            // Nur ein Gerät mit Bridge-Daten ist sicher ein Switch; ein Server mit SNMP-Dienst behält Name und Abschnitt aus WMI.
+            // Only a device with bridge data is certainly a switch; a server with SNMP service keeps name and section from WMI.
             var bridge = Str(sys, "bridgeMac") is not null || Rows(snmp, "macTable").Any() || Rows(snmp, "neighbors").Any();
             var c = new Candidate($"snmp:{o.Target}", Str(sys, "name") ?? o.HostName ?? o.Target, kind, bridge ? 0 : 2)
             {
@@ -403,7 +407,7 @@ internal static class NetworkMap
             var macs = Rows(d, "networkAdapters").Select(n => Mac(Str(n, "MACAddress"))).OfType<string>();
             if (DocumentBuilder.IsVirtual(cs))
             {
-                // VMs gehören nicht auf die physische Karte; ihre MACs zählen am Port des Hosts nicht als Endgeräte.
+                // VMs do not belong on the physical map; their MACs do not count as endpoints on the host's port.
                 vmMacs.UnionWith(macs);
                 return;
             }
@@ -437,7 +441,8 @@ internal static class NetworkMap
                 foreach (var n in Rows(sys, "ethernet")) AddMac(c, Str(n, "mac"));
                 AddSerial(c, Str(sys, "serialNumber"));
                 AddSerial(c, Str(sys, "serviceTag"));
-                // Der BMC hängt mit eigenem Port am Netz; er gehört zum ersten System (Mehrknoten-Gehäuse: siehe Hardware-Kapitel).
+                // The BMC is connected to the network with its own port; it belongs to the first system (multi-node chassis:
+                // see hardware chapter).
                 if (i == 0)
                 {
                     AddIp(c, o.Target);
@@ -492,7 +497,7 @@ internal static class NetworkMap
             var nics = LinuxInterfaces(lx).ToList();
             if (Str(lx["host"], "virtualization") is not null)
             {
-                // Wie bei Windows: Gäste nicht auf die physische Karte, ihre MACs am Host-Port nicht als Endgeräte zählen.
+                // As with Windows: guests not on the physical map, their MACs on the host port not counted as endpoints.
                 foreach (var n in nics) AddMacTo(vmMacs, Str(n, "mac"));
                 return;
             }
@@ -514,8 +519,8 @@ internal static class NetworkMap
     }
 
     /// <summary>
-    /// Schnittstellen eines Linux-Systems ohne Container- und VM-Brücken (docker0, br-…, veth…, virbr…): Deren Netze gibt es
-    /// nur innerhalb des Rechners, und ihre MACs stehen an keinem Switch-Port.
+    /// Interfaces of a Linux system without container and VM bridges (docker0, br-…, veth…, virbr…): their networks exist only
+    /// within the machine, and their MACs appear on no switch port.
     /// </summary>
     internal static IEnumerable<JsonNode> LinuxInterfaces(JsonNode? linux) =>
         Rows(linux, "interfaces").Where(n => Str(n, "name") is { } name
@@ -524,7 +529,7 @@ internal static class NetworkMap
     private static readonly string[] LinuxInternalPrefixes =
     [
         "docker", "br-", "veth", "virbr", "vnet", "cni", "flannel", "cali", "podman", "lxc", "tap", "fwpr", "fwln", "fwbr",
-        // VPN- und Overlay-Netze (Tailscale 100.64/10 wäre sonst ein Subnetz der Karte)
+        // VPN and overlay networks (Tailscale 100.64/10 would otherwise be a subnet of the map)
         "tun", "wg", "tailscale", "zt", "kube-", "cilium", "weave", "vxlan", "ve-",
     ];
 
@@ -534,8 +539,8 @@ internal static class NetworkMap
     }
 
     /// <summary>
-    /// Hypervisor-Host aus einer Ausgabe: mit Ziel, denn eigenständige Proxmox-Server heißen ab Werk alle „pve“. Derselbe Host
-    /// aus zwei Ausgaben wird über MAC oder Seriennummer zusammengeführt.
+    /// Hypervisor host from an output: with target, because standalone Proxmox servers are all named "pve" out of the box. The
+    /// same host from two outputs is merged via MAC or serial number.
     /// </summary>
     internal static string HostId(string prefix, CollectorOutput o, string name) => $"{prefix}:{o.Target}:{name.ToLowerInvariant()}";
 
@@ -553,7 +558,7 @@ internal static class NetworkMap
 
     private static void AddIp(Candidate c, string? text)
     {
-        // Nur echte Einzeladressen; 0.0.0.0, Loopback und Link-Local verbinden nichts.
+        // Only real individual addresses; 0.0.0.0, loopback and link-local connect nothing.
         if (IPAddress.TryParse(text, out var ip) && !IPAddress.IsLoopback(ip) && !ip.Equals(IPAddress.Any) && !ip.IsIPv6LinkLocal
             && !(ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && ip.GetAddressBytes() is [169, 254, ..]))
             c.Ips.Add(ip.ToString());
@@ -561,13 +566,14 @@ internal static class NetworkMap
 
     private static void AddSerial(Candidate c, string? serial)
     {
-        // Platzhalter der Hersteller („To Be Filled By O.E.M.“, „System Serial Number“, „0“, „123456789“) verbinden nichts.
+        // Vendors' placeholders ("To Be Filled By O.E.M.", "System Serial Number", "0", "123456789") connect nothing.
         var s = serial?.Trim();
         if (s is { Length: >= 5 } && !s.Contains(' ', StringComparison.Ordinal) && s.Distinct().Count() > 1 && !PlaceholderSerials.Contains(s))
             c.Serials.Add(s);
     }
 
-    /// <summary>MAC einheitlich „AA:BB:CC:DD:EE:FF“ aus „aa-bb-…“, „aabb.ccdd.eeff“ oder „aa:bb:…“; Null, Broadcast und Multicast nicht.</summary>
+    /// <summary>MAC uniformly as "AA:BB:CC:DD:EE:FF" from "aa-bb-…", "aabb.ccdd.eeff" or "aa:bb:…"; all-zero, broadcast and
+    /// multicast addresses are excluded.</summary>
     internal static string? Mac(string? text)
     {
         if (text is null) return null;
@@ -579,15 +585,16 @@ internal static class NetworkMap
         return string.Join(':', bytes.Select(b => b.ToString("X2", CultureInfo.InvariantCulture)));
     }
 
-    /// <summary>Lokal verwaltete MAC (Bit 2 im ersten Byte: Npcap, NLB, Container) oder Präfix eines virtuellen Adapters.</summary>
+    /// <summary>Locally administered MAC (bit 2 in the first byte: Npcap, NLB, containers) or prefix of a virtual
+    /// adapter.</summary>
     internal static bool IsVirtualMac(string mac) =>
         (Convert.ToByte(mac[..2], 16) & 2) != 0 || VirtualOuis.Contains(mac[..8]);
 
-    // ---------- Zusammenführen ----------
+    // ---------- Merging ----------
 
     /// <summary>
-    /// Kandidaten mit gemeinsamer MAC oder Seriennummer sind ein Gerät (Server mit BMC, Windows-Host, ESXi). Virtuelle MACs
-    /// führen nicht zusammen: Der Npcap-Loopback-Adapter hat auf jedem Rechner dieselbe.
+    /// Candidates with a shared MAC or serial number are one device (server with BMC, Windows host, ESXi). Virtual MACs do not
+    /// merge: the Npcap loopback adapter has the same one on every machine.
     /// </summary>
     private static List<Device> Merge(List<Candidate> candidates)
     {
@@ -610,7 +617,7 @@ internal static class NetworkMap
             .OrderBy(d => d.Id, StringComparer.Ordinal).ToList();
     }
 
-    /// <summary>Kennung → Gerät; eine Kennung, die zwei Geräte nennen, ist nicht eindeutig und fällt weg.</summary>
+    /// <summary>Identifier → device; an identifier that two devices name is not unique and is dropped.</summary>
     private static Dictionary<string, Device> Owners(List<Device> devices, Func<Device, IEnumerable<string>> ids)
     {
         var result = new Dictionary<string, Device>(StringComparer.Ordinal);
@@ -622,17 +629,17 @@ internal static class NetworkMap
         return result;
     }
 
-    // ---------- Nachbarn ----------
+    // ---------- Neighbors ----------
 
     /// <summary>
-    /// Nachbar zu Gerät: Chassis-MAC, sonst Verwaltungsadresse; sonst ein nicht gelesenes Gerät (je Chassis-ID/Name einmal).
-    /// <c>Created</c> ist der neue Kasten, wenn es diese Kennung noch nicht gab; der Aufrufer entscheidet, ob er ihn übernimmt.
+    /// Neighbor to device: chassis MAC, otherwise management address; otherwise an unread device (once per chassis ID/name).
+    /// <c>Created</c> is the new box if this identifier did not exist yet; the caller decides whether to take it over.
     /// </summary>
     private static (string? Id, MapNode? Created) Resolve(JsonNode n, Dictionary<string, Device> macOwner, Dictionary<string, Device> ipOwner,
         SortedDictionary<string, MapNode> unread)
     {
-        // Als MAC nur in MAC-Schreibweise (der Reader schreibt Untertyp 4 so); eine lokale ID aus zwölf Hex-Zeichen, etwa eine
-        // Seriennummer, ist keine.
+        // As MAC only in MAC notation (the reader writes subtype 4 that way); a local ID of twelve hex characters, such as a
+        // serial number, is not one.
         var chassisText = Str(n, "chassisId");
         var chassisMac = chassisText is { Length: > 12 } ? Mac(chassisText) : null;
         if (chassisMac is not null && macOwner.TryGetValue(chassisMac, out var byMac)) return (byMac.Id, null);
@@ -650,7 +657,7 @@ internal static class NetworkMap
         });
     }
 
-    /// <summary>Name ohne Domäne, klein („SEP0011.firma.local“ → „sep0011“); Adressen bleiben ganz.</summary>
+    /// <summary>Name without domain, lowercase ("SEP0011.firma.local" → "sep0011"); addresses stay whole.</summary>
     private static string? ShortName(string? name)
     {
         var n = name?.Trim();
@@ -659,8 +666,8 @@ internal static class NetworkMap
     }
 
     /// <summary>
-    /// Melden beide Seiten dieselbe Verbindung, bleibt eine (beidseitig). Meldet ein Gerät denselben Nachbarn am selben
-    /// Port über LLDP und CDP, bleibt LLDP, auch wenn die Gegenseite schon zugeordnet ist.
+    /// If both sides report the same connection, one remains (two-sided). If a device reports the same neighbor on the same
+    /// port via LLDP and CDP, LLDP remains, even if the other side is already assigned.
     /// </summary>
     private static List<MapLink> Deduplicate(List<MapLink> links, Dictionary<string, Device> devices)
     {
@@ -687,8 +694,8 @@ internal static class NetworkMap
     }
 
     /// <summary>
-    /// Wie die Gegenseite einen Port nennt (ifName, ifDescr, ifAlias, LLDP-Beschreibung, ifIndex wie bei Juniper oder die
-    /// Port-MAC), ist uneinheitlich. Fehlt eine Seite (Port nicht zuordenbar), entscheidet nur das Gerätepaar.
+    /// How the other side names a port (ifName, ifDescr, ifAlias, LLDP description, ifIndex as with Juniper, or the port MAC)
+    /// is inconsistent. If one side is missing (port cannot be assigned), only the device pair decides.
     /// </summary>
     private static bool SamePort(Dictionary<string, Device> devices, string deviceId, string? actual, string? reported)
     {
@@ -702,7 +709,7 @@ internal static class NetworkMap
                                                 || reportedMac is not null && Mac(Str(p, "mac")) == reportedMac));
     }
 
-    /// <summary>Sehen sich zwei Switches gegenseitig in der MAC-Tabelle, ist das eine Verbindung mit beiden Ports.</summary>
+    /// <summary>If two switches see each other in the MAC table, that is one connection with both ports.</summary>
     private static IEnumerable<MapLink> MergeOpposite(List<MapLink> derived)
     {
         var used = new HashSet<MapLink>();
@@ -720,7 +727,7 @@ internal static class NetworkMap
         }
     }
 
-    // ---------- Hilfen ----------
+    // ---------- Helpers ----------
 
     private static (string, string) Pair(string a, string b) => string.CompareOrdinal(a, b) < 0 ? (a, b) : (b, a);
 
@@ -732,7 +739,7 @@ internal static class NetworkMap
         return result;
     }
 
-    /// <summary>LAG-Mitglied → Aggregation (dort lernt die MAC-Tabelle meist).</summary>
+    /// <summary>LAG member → aggregation (that is usually where the MAC table learns).</summary>
     private static int Aggregate(Dictionary<int, JsonNode> ports, int ifIndex) =>
         Int(ports.GetValueOrDefault(ifIndex), "lag") ?? ifIndex;
 
@@ -740,7 +747,7 @@ internal static class NetworkMap
         Str(Rows(devices[key.Device].Snmp, "ports").FirstOrDefault(p => Num(p, "ifIndex") == key.IfIndex), "name")
         ?? $"ifIndex {key.IfIndex}";
 
-    /// <summary>Portnamen natürlich sortieren (Gi1/0/2 vor Gi1/0/10).</summary>
+    /// <summary>Sort port names naturally (Gi1/0/2 before Gi1/0/10).</summary>
     internal sealed class PortComparer : IComparer<string?>
     {
         public static readonly PortComparer Instance = new();
@@ -774,7 +781,7 @@ internal static class NetworkMap
     }
 }
 
-/// <summary>Schlüssel der Geräteabschnitte im Dokument, damit die Karte darauf verweisen kann.</summary>
+/// <summary>Keys of the device sections in the document, so that the map can link to them.</summary>
 internal static class SectionKeys
 {
     public static string Output(CollectorOutput o) => $"{o.Collector}:{o.Target}";

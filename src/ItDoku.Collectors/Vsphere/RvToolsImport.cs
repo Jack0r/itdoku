@@ -6,25 +6,25 @@ using ItDoku.Core.Model;
 namespace ItDoku.Collectors.Vsphere;
 
 /// <summary>
-/// Übernimmt einen RVTools-Export (xlsx) in dieselbe Form wie die Live-Abfrage (<see cref="VsphereReader"/>, „vsphere“),
-/// damit das Dokument beide gleich darstellt. Nur lesend, keine Netzwerkzugriffe. Spalten werden über ihre
-/// Überschrift gefunden (sie heißen je RVTools-Version etwas anders); fehlende Blätter oder Spalten bleiben leer.
-/// Ein Export kann mehrere vCenter enthalten (zusammengeführte Dateien): je vCenter ein Ergebnis.
+/// Takes an RVTools export (xlsx) into the same form as the live query (<see cref="VsphereReader"/>, "vsphere"), so that the
+/// document presents both alike. Read-only, no network access. Columns are found via their heading (they are named slightly
+/// differently depending on the RVTools version); missing sheets or columns stay empty. An export can contain several vCenters
+/// (merged files): one result per vCenter.
 /// </summary>
 public static partial class RvToolsImport
 {
     public const string CollectorName = "rvtools";
 
-    /// <summary>Mehr vCenter in einer Datei sind kein echter Export (je vCenter entsteht ein Abschnitt und ein Ordner).</summary>
+    /// <summary>More vCenters in one file are not a real export (a section and a folder are created per vCenter).</summary>
     internal const int MaxServers = 50;
 
     private const string ServerColumn = "VI SDK Server";
-    // Vor RVTools 3.9 hieß die Spalte „vCenter UUID“.
+    // Before RVTools 3.9 the column was called "vCenter UUID".
     private static readonly string[] UuidColumn = ["VI SDK UUID", "vCenter UUID"];
 
     /// <summary>
-    /// Gelesene Blätter und Spalten (Allowlist; Groß/Klein egal, auch ältere Namen). Alle anderen Blätter und Spalten
-    /// (z. B. vHealth, benutzerdefinierte Attribute) werden nicht behalten. Eine hier fehlende Spalte meldet <see cref="XlsxTable.Get"/>.
+    /// Sheets and columns that are read (allow list; case-insensitive, older names too). All other sheets and columns (e.g.
+    /// vHealth, custom attributes) are not kept. A column missing here is reported by <see cref="XlsxTable.Get"/>.
     /// </summary>
     private static readonly Dictionary<string, string[]> Columns = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -39,7 +39,7 @@ public static partial class RvToolsImport
         ["vTools"] = ["VM", "VM UUID", "Tools", "Tools Version"],
         ["vNetwork"] = ["VM", "VM UUID", "IPv4 Address", "IP Address", "NIC label", "Label", "Mac Address", "Adapter", "Network", "Portgroup", "Connected"],
         ["vSnapshot"] = ["VM", "VM UUID", "Name", "Description", "Date / time", "Date/time", "Date", "State", "Quiesced"],
-        // Kein Verbindungszustand: RVTools führt ihn für Hosts nicht.
+        // No connection state: RVTools does not record it for hosts.
         ["vHost"] =
         [
             "Host", "Datacenter", "Cluster", "Vendor", "Model", "Serial number", "Service tag", "CPU Model", "# CPU", "# Cores", "Speed", "# Memory",
@@ -56,11 +56,11 @@ public static partial class RvToolsImport
         ["dvPort"] = ["Port", "VLAN"],
         ["vNIC"] = ["Host", "Network Device", "Device", "MAC", "Mac Address", "Driver", "Speed", "Switch"],
         ["vSC_VMK"] = ["Host", "Device", "Port Group", "IP Address", "Subnet mask", "DHCP", "Mac Address", "MAC", "MTU"],
-        // Key nur zum Kürzen (letzte 5 Zeichen); vollständig wird er nie abgelegt.
+        // Key only for shortening (last 5 characters); it is never stored in full.
         ["vLicense"] = ["Name", "Total", "Used", "Cost Unit", "Key", "Expiration Date"],
     };
 
-    /// <summary>Liest den Export. Wirft <see cref="InvalidDataException"/> bei unlesbaren oder fremden Dateien.</summary>
+    /// <summary>Reads the export. Throws <see cref="InvalidDataException"/> for unreadable or foreign files.</summary>
     public static IReadOnlyList<CollectorOutput> Read(string path, CancellationToken ct) =>
         Read(path, XlsxSheets.DefaultMaxCharactersInPart, XlsxSheets.DefaultMaxRows, ct);
 
@@ -71,21 +71,21 @@ public static partial class RvToolsImport
         foreach (var (name, columns) in Columns)
             if (xlsx.Read(name, [.. columns, ServerColumn, .. UuidColumn], ct) is { } t) tables[name] = t;
         if (!tables.TryGetValue("vInfo", out var vInfo) || !vInfo.Has("VM"))
-            throw new InvalidDataException($"{xlsx.FileName}: kein RVTools-Export (Blatt vInfo mit Spalte VM fehlt)");
+            throw new InvalidDataException(Tr($"{xlsx.FileName}: not an RVTools export (sheet vInfo with column VM is missing)"));
 
         var exported = ExportTime(tables, xlsx) ?? File.GetLastWriteTime(path);
         var version = tables.TryGetValue("vMetaData", out var meta)
             ? meta.Rows.Select(r => meta.Get(r, "RVTools version", "RVTools major version")).FirstOrDefault(v => v is not null)
             : null;
 
-        // Zeilen je vCenter (Spalte „VI SDK Server“). Nur ein vCenter (oder ältere Exporte ohne die Spalte): alle Zeilen,
-        // auch solche ohne Angabe. Mehrere: Zeilen ohne Angabe lassen sich keinem zuordnen und werden gemeldet.
-        // vMetaData beschreibt die Datei, nicht ein vCenter.
+        // Rows per vCenter (column "VI SDK Server"). Only one vCenter (or older exports without the column): all rows,
+        // including those without a value. Several: rows without a value cannot be assigned to any and are reported. vMetaData
+        // describes the file, not a vCenter.
         var data = tables.Where(kv => !kv.Key.Equals("vMetaData", StringComparison.OrdinalIgnoreCase)).ToList();
         var servers = data.SelectMany(kv => kv.Value.Rows.Select(r => kv.Value.Get(r, ServerColumn))).OfType<string>()
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (servers.Count > MaxServers)
-            throw new InvalidDataException($"{xlsx.FileName}: mehr als {MaxServers} vCenter in einer Datei");
+            throw new InvalidDataException(Tr($"{xlsx.FileName}: more than {MaxServers} vCenter servers in one file"));
         var single = servers.Count <= 1;
         var unassigned = single ? [] : data
             .Select(kv => (Sheet: kv.Key, Count: kv.Value.Rows.Count(r => kv.Value.Get(r, ServerColumn) is null)))
@@ -106,7 +106,7 @@ public static partial class RvToolsImport
                 ["exportedAt"] = exported.ToString("o", CultureInfo.InvariantCulture),
                 ["rvtoolsVersion"] = version,
             };
-            // Der Name kommt aus der Datei: keine Steuerzeichen (er steht im Protokoll und ist Ordnername der Rohdaten).
+            // The name comes from the file: no control characters (it is in the log and is the folder name of the raw data).
             var name = Clean(server ?? vs["about"]?["name"]?.GetValue<string>() ?? Path.GetFileNameWithoutExtension(xlsx.FileName));
             var output = new CollectorOutput
             {
@@ -118,13 +118,14 @@ public static partial class RvToolsImport
             };
             if (xlsx.Truncated.Count > 0)
             {
-                // Wie bei der Live-Abfrage: Das Dokument zeigt dann den Hinweis „Sehr große Umgebung“.
+                // As with the live query: the document then shows the note "Very large environment".
                 vs["truncated"] = true;
                 foreach (var sheet in xlsx.Truncated.Distinct())
-                    output.Warnings.Add($"Blatt {sheet}: mehr als {maxRows} Zeilen, nur ein Teil übernommen");
+                    output.Warnings.Add(Tr($"Sheet {sheet}: more than {maxRows} rows, only some were used"));
             }
             foreach (var (sheet, count) in unassigned)
-                output.Warnings.Add($"Blatt {sheet}: {count} Zeilen ohne Angabe des vCenters (Spalte {ServerColumn}) keinem vCenter zugeordnet");
+                output.Warnings.Add(Tr($"Sheet {sheet}: {count} rows without a vCenter (column {ServerColumn}) not assigned to any "
+                                       + $"vCenter"));
             if (output.Warnings.Count > 0) output.Status = CollectStatus.Partial;
             results.Add(output);
         }
@@ -135,12 +136,12 @@ public static partial class RvToolsImport
     {
         var vs = new JsonObject { ["about"] = About(s) };
 
-        // Rechenzentren aus Hosts und VMs (ein eigenes Blatt dafür gibt es nicht).
+        // Data centers from hosts and VMs (there is no separate sheet for them).
         vs["datacenters"] = Array(Rows(s, "vHost").Concat(Rows(s, "vInfo")).Select(x => x.Get("Datacenter")).OfType<string>()
             .Distinct(StringComparer.OrdinalIgnoreCase).Select(n => new JsonObject { ["name"] = n }));
 
         var hostRows = Rows(s, "vHost").ToList();
-        // Verknüpfungen über Nachschlagetabellen statt verschachtelter Suchen (Tausende Hosts mal Tausende Zeilen).
+        // Links via lookup tables instead of nested searches (thousands of hosts times thousands of rows).
         var hostsByCluster = hostRows.ToLookup(h => h.Get("Cluster") ?? "", StringComparer.OrdinalIgnoreCase);
         var byHost = new[] { "vPort", "vSwitch", "vNIC", "vSC_VMK" }
             .ToDictionary(n => n, n => Rows(s, n).ToLookup(r => r.Get("Host") ?? "", StringComparer.OrdinalIgnoreCase));
@@ -178,16 +179,16 @@ public static partial class RvToolsImport
             ["hosts"] = Strings(List(d.Get("Hosts"))),
         }));
 
-        // Netzwerke für VMs: Portgruppen der Standard-vSwitches (je Name einmal) und verteilte Portgruppen.
+        // Networks for VMs: port groups of the standard vSwitches (each name once) and distributed port groups.
         vs["networks"] = Array(Rows(s, "vPort").Where(p => p.Get("Port Group") is not null)
             .DistinctBy(p => p.Get("Port Group"), StringComparer.OrdinalIgnoreCase)
             .Select(p => new JsonObject { ["name"] = p.Get("Port Group"), ["type"] = "Standard", ["vlan"] = VlanText(p.Get("VLAN")) })
             .Concat(Rows(s, "dvPort").Where(p => p.Get("Port") is not null)
-                .Select(p => new JsonObject { ["name"] = p.Get("Port"), ["type"] = "verteilt", ["vlan"] = VlanText(p.Get("VLAN")) })));
+                .Select(p => new JsonObject { ["name"] = p.Get("Port"), ["type"] = Tr("distributed"), ["vlan"] = VlanText(p.Get("VLAN")) })));
 
         vs["vms"] = Array(MapVms(s, ct));
 
-        // Der Schlüssel wird sofort gekürzt und nie vollständig abgelegt (siehe VsphereReader.MaskKey).
+        // The key is shortened immediately and never stored in full (see VsphereReader.MaskKey).
         vs["licenses"] = Array(Rows(s, "vLicense").Select(l => new JsonObject
         {
             ["name"] = l.Get("Name"),
@@ -203,7 +204,8 @@ public static partial class RvToolsImport
     private static JsonObject About(Dictionary<string, (XlsxTable Table, List<string?[]> Rows)> s)
     {
         var src = Rows(s, "vSource").FirstOrDefault();
-        // Die UUID des vCenters steht in jeder Zeile jedes Blatts; damit erkennt das Dokument eine zugleich live gelesene Umgebung.
+        // The vCenter's UUID is in every row of every sheet; this lets the document recognize an environment that was also
+        // read live.
         var uuid = src?.Get(UuidColumn) ?? s.Values.SelectMany(t => t.Rows.Select(r => t.Table.Get(r, UuidColumn))).FirstOrDefault(u => u is not null);
         return new JsonObject
         {
@@ -237,7 +239,7 @@ public static partial class RvToolsImport
             ["cpuCores"] = Long(h.Get("# Cores")),
             ["cpuMhz"] = Long(h.Get("Speed")),
             ["memoryBytes"] = MiB(h.Get("# Memory")),
-            // „VMware ESXi 7.0.3 build-21930508“
+            // "VMware ESXi 7.0.3 build-21930508"
             ["product"] = esx,
             ["version"] = esx is not null && VersionPattern().Match(esx) is { Success: true } v ? v.Value : null,
             ["build"] = esx is not null && BuildPattern().Match(esx) is { Success: true } b ? b.Groups[1].Value : null,
@@ -248,7 +250,7 @@ public static partial class RvToolsImport
             {
                 ["name"] = v.Get("Switch"),
                 ["mtu"] = Long(v.Get("MTU")),
-                // Uplinks: die physischen Karten, die vNIC diesem vSwitch zuordnet.
+                // Uplinks: the physical network cards that vNIC assigns to this vSwitch.
                 ["uplinks"] = Strings(pnics.Where(n => Same(n.Get("Switch"), v.Get("Switch"))).Select(n => n.Get("Network Device", "Device"))),
                 ["portgroups"] = Strings(portgroups.Where(p => Same(p.Get("Switch"), v.Get("Switch"))).Select(p => p.Get("Port Group"))),
             })),
@@ -279,8 +281,8 @@ public static partial class RvToolsImport
     }
 
     /// <summary>
-    /// Zeilen der Blätter vTools, vNetwork und vSnapshot zu einer VM: über die UUID der VM; Zeilen ohne UUID über den
-    /// Namen, aber nur, wenn er in vInfo eindeutig ist (gleichnamige VMs in verschiedenen Rechenzentren).
+    /// Rows of the sheets vTools, vNetwork and vSnapshot for a VM: via the VM's UUID; rows without a UUID via the name, but
+    /// only if it is unique in vInfo (VMs with the same name in different data centers).
     /// </summary>
     private sealed class VmRows(IEnumerable<Cells> rows, IReadOnlySet<string> uniqueNames)
     {
@@ -332,7 +334,7 @@ public static partial class RvToolsImport
                 ["toolsVersion"] = t?.Get("Tools Version"),
                 ["uuid"] = v.Get("SMBIOS UUID"),
                 ["instanceUuid"] = v.Get("VM UUID"),
-                // Freitext wie bei der Live-Abfrage (siehe Datenblatt); Zellen sind schon gekürzt.
+                // Free text as with the live query (see data sheet); cells are already truncated.
                 ["annotation"] = v.Get("Annotation"),
                 ["nics"] = Array(vmNics.Select(n => new JsonObject
                 {
@@ -354,7 +356,7 @@ public static partial class RvToolsImport
         }
     }
 
-    // ---------- Zeit des Exports ----------
+    // ---------- Time of the export ----------
 
     private static DateTimeOffset? ExportTime(Dictionary<string, XlsxTable> tables, XlsxSheets xlsx)
     {
@@ -362,16 +364,16 @@ public static partial class RvToolsImport
             && meta.Rows.Select(r => meta.Get(r, "xlsx creation datetime", "Creation datetime")).FirstOrDefault(v => v is not null) is { } text
             && ParseDate(text) is { } d)
             return d;
-        // Dokumenteigenschaften stehen in UTC; ohne Angabe der Art ebenso behandeln.
+        // Document properties are in UTC; treat them the same way if the kind is not specified.
         return xlsx.Created is { } created
             ? new DateTimeOffset(created.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(created, DateTimeKind.Utc) : created.ToUniversalTime())
             : null;
     }
 
-    // ---------- Werte ----------
+    // ---------- Values ----------
 
-    // Nur eindeutige Formate: „05.06.2026“ ist der 5. Juni (Punkt = deutsch), „06/05/2026“ der 5. Juni (Schrägstrich
-    // mit Jahr am Ende = englisch, wie RVTools); ein frei geratenes Datum wäre still falsch.
+    // Unambiguous formats only: "05.06.2026" is 5 June (dot = German), "06/05/2026" is 5 June (slash with year at the end =
+    // English, as RVTools); a freely guessed date would be silently wrong.
     private static readonly string[] IsoFormats =
         ["yyyy-MM-dd", "yyyy-MM-dd HH:mm", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-ddTHH:mm:ss", "yyyy-MM-ddTHH:mm:ss.FFFFFFF",
          "yyyy/MM/dd", "yyyy/MM/dd HH:mm", "yyyy/MM/dd HH:mm:ss"];
@@ -379,8 +381,8 @@ public static partial class RvToolsImport
     private static readonly string[] UsFormats = ["M/d/yyyy", "M/d/yyyy H:mm", "M/d/yyyy H:mm:ss", "M/d/yyyy h:mm tt", "M/d/yyyy h:mm:ss tt"];
 
     /// <summary>
-    /// Datum als Excel-Zahl oder Text; ohne Zeitzone gilt die Zeit des Rechners, auf dem der Export lief (unbekannt): lokal.
-    /// Nicht eindeutig lesbare Texte (z. B. „Never“) ergeben null.
+    /// Date as an Excel number or text; without a time zone, the time of the computer on which the export ran applies
+    /// (unknown): local. Texts that cannot be read unambiguously (e.g. "Never") yield null.
     /// </summary>
     internal static DateTimeOffset? ParseDate(string? text)
     {
@@ -388,7 +390,7 @@ public static partial class RvToolsImport
         text = text.Trim();
         try
         {
-            // Bis Ende 9998: Mit Ortszeit-Versatz läge 9999-12-31 sonst außerhalb des darstellbaren Bereichs.
+            // Up to the end of 9998: with the local time offset, 9999-12-31 would otherwise be outside the representable range.
             if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var oa))
                 return oa is > 1 and < 2958101 ? new DateTimeOffset(DateTime.SpecifyKind(DateTime.FromOADate(oa), DateTimeKind.Local)) : null;
             if (DateTimeOffset.TryParseExact(text, ["o", "yyyy-MM-ddTHH:mm:sszzz"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var withZone))
@@ -404,7 +406,7 @@ public static partial class RvToolsImport
         }
         catch (ArgumentOutOfRangeException)
         {
-            // Datum am Rand des Bereichs: wie ein unlesbares Datum.
+            // Date at the edge of the range: like an unreadable date.
         }
         return null;
     }
@@ -422,12 +424,12 @@ public static partial class RvToolsImport
         double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d) && Math.Abs(d) < 9e18
             ? (long)Math.Round(d) : null;
 
-    // RVTools rechnet in MiB (ältere Versionen schreiben „MB“, meinen aber dasselbe).
+    // RVTools calculates in MiB (older versions write "MB" but mean the same).
     private static long? MiB(string? text) => Long(text) is { } mb && Math.Abs(mb) < long.MaxValue / (1024 * 1024) ? mb * 1024 * 1024 : null;
 
     private static string? VlanText(string? text) => Long(text) switch
     {
-        0 => "keines",
+        0 => Tr("no VLAN"),
         { } id => id.ToString(CultureInfo.InvariantCulture),
         null => text,
     };
@@ -445,9 +447,9 @@ public static partial class RvToolsImport
     [GeneratedRegex(@"build-(\d+)", RegexOptions.IgnoreCase)]
     private static partial Regex BuildPattern();
 
-    // ---------- Blattzugriff ----------
+    // ---------- Sheet access ----------
 
-    /// <summary>Eine Zeile mit Zugriff über die Spaltennamen ihres Blatts.</summary>
+    /// <summary>A row with access via the column names of its sheet.</summary>
     private sealed class Cells(XlsxTable table, string?[] row)
     {
         public string? Get(params string[] names) => table.Get(row, names);

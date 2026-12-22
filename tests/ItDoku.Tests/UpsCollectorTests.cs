@@ -11,11 +11,11 @@ using ItDoku.Transports.Snmp;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// USV über SNMP gegen den <see cref="SnmpTestAgent"/> mit erfundenen Geräten (APC mit PowerNet- und UPS-MIB, Eaton mit
-/// XUPS-MIB, ein Gerät nur mit UPS-MIB) und die reine Aufbereitung (<see cref="UpsReader.Build"/>). Die OIDs stammen aus
-/// RFC 1628, PowerNet-MIB 4.5.8 und XUPS-MIB (LibreNMS-Kopien); jede gelesene OID wurde gegen die Objektnamen dieser
-/// MIB-Dateien geprüft (Namen stehen im Reader). Nicht lokal testbar: echte USV-Karten (Abweichungen von der MIB,
-/// Datumsformate einzelner Firmwares).
+/// UPS via SNMP against the <see cref="SnmpTestAgent"/> with invented devices (APC with PowerNet and UPS MIB, Eaton with XUPS
+/// MIB, one device with UPS MIB only) and the pure processing (<see cref="UpsReader.Build"/>). The OIDs come from RFC 1628,
+/// PowerNet-MIB 4.5.8 and XUPS-MIB (LibreNMS copies); every OID read was checked against the object names of these MIB files
+/// (names are in the reader). Not testable locally: real UPS cards (deviations from the MIB, date formats of individual
+/// firmwares).
 /// </summary>
 public sealed class UpsCollectorTests
 {
@@ -27,7 +27,7 @@ public sealed class UpsCollectorTests
     private const string Eaton = "1.3.6.1.4.1.534.1";
     private const string IfTable = "1.3.6.1.2.1.2.2.1";
 
-    // Köder in gesperrten Bereichen: Frontpanel-Kennwort und Trap-Community der APC-Karte, Eaton-Test-Start.
+    // Decoys in blocked areas: front panel password and trap community of the APC card, Eaton test start.
     private const string DecoyApcPassword = "1.3.6.1.4.1.318.1.1.1.5.2.15.0";
     private const string DecoyApcCommunity = "1.3.6.1.4.1.318.2.1.2.1.3.1";
     private const string DecoyEatonTest = "1.3.6.1.4.1.534.1.8.1.0";
@@ -49,7 +49,7 @@ public sealed class UpsCollectorTests
             .SetText($"{Apc}.2.1.3.0", UsDate(Today.AddYears(-5).AddDays(-10), "MM/dd/yy"))
             .SetGauge32($"{Apc}.2.2.1.0", 100)
             .SetGauge32($"{Apc}.2.2.2.0", 27)
-            .SetTimeTicks($"{Apc}.2.2.3.0", 8 * 6000 + 2999) // 8 min 29,99 s: ganze Minuten, abgeschnitten
+            .SetTimeTicks($"{Apc}.2.2.3.0", 8 * 6000 + 2999) // 8 min 29.99 s: whole minutes, truncated
             .SetInteger($"{Apc}.2.2.4.0", 2) // batteryNeedsReplacing
             .SetInteger($"{Apc}.2.2.8.0", 27)
             .SetGauge32($"{Apc}.3.2.1.0", 231)
@@ -59,11 +59,11 @@ public sealed class UpsCollectorTests
             .SetGauge32($"{Apc}.4.2.3.0", 85)
             .SetInteger($"{Apc}.7.2.3.0", 1) // ok
             .SetText($"{Apc}.7.2.4.0", "10/01/26")
-            // Die Karte spricht auch UPS-MIB; dort fehlen Seriennummer und Batteriedaten.
+            // The card also speaks UPS MIB; serial number and battery data are missing there.
             .SetText($"{Rfc}.1.1.0", "APC")
             .SetText($"{Rfc}.1.2.0", "zzzqa SMT1500")
             .SetText($"{Rfc}.1.4.0", "zzzqa NMC 7.0")
-            .SetInteger($"{Rfc}.2.3.0", 99) // Minuten; Herstellerwert geht vor
+            .SetInteger($"{Rfc}.2.3.0", 99) // minutes; vendor value takes precedence
             .SetText(DecoyApcPassword, DecoyText)
             .SetText(DecoyApcCommunity, DecoyText);
         return a;
@@ -76,31 +76,31 @@ public sealed class UpsCollectorTests
             .SetText($"{Eaton}.1.2.0", "zzzqa 9PX 6000")
             .SetText($"{Eaton}.1.3.0", "INV: 1.10")
             .SetText($"{Eaton}.1.6.0", "ZZZQA-EATON1")
-            .SetInteger($"{Eaton}.2.1.0", 1260) // Sekunden
+            .SetInteger($"{Eaton}.2.1.0", 1260) // seconds
             .SetInteger($"{Eaton}.2.2.0", 216)
             .SetInteger($"{Eaton}.2.4.0", 98)
             .SetInteger($"{Eaton}.2.5.0", 3) // floating
-            .SetText($"{Eaton}.2.6.0", "unbekannt") // Freitext ohne Datum
+            .SetText($"{Eaton}.2.6.0", "unbekannt") // free text without date
             .SetInteger($"{Eaton}.2.9.0", 1) // batteryAged
             .SetInteger($"{Eaton}.4.1.0", 40)
-            .SetInteger($"{Eaton}.4.2.0", 500) // 0,1 Hz
+            .SetInteger($"{Eaton}.4.2.0", 500) // 0.1 Hz
             .SetInteger($"{Eaton}.4.5.0", 3) // normal
             .SetInteger($"{Eaton}.6.1.0", 24)
             .SetInteger($"{Eaton}.7.1.0", 0)
             .SetInteger($"{Eaton}.8.2.0", 2) // passed
             .SetInteger($"{Eaton}.10.3.0", 5400)
-            // Drei Phasen: die höchste Last zählt.
+            // Three phases: the highest load counts.
             .SetInteger($"{Eaton}.4.4.1.2.1", 230).SetInteger($"{Eaton}.4.4.1.2.2", 231).SetInteger($"{Eaton}.4.4.1.2.3", 229)
             .SetInteger($"{Eaton}.4.4.1.4.1", 1500).SetInteger($"{Eaton}.4.4.1.4.2", 1600).SetInteger($"{Eaton}.4.4.1.4.3", 900)
             .SetInteger($"{Eaton}.4.4.1.8.1", 40).SetInteger($"{Eaton}.4.4.1.8.2", 83).SetInteger($"{Eaton}.4.4.1.8.3", 25)
             .SetInteger($"{Eaton}.4.4.1.3.1", 7).SetInteger($"{Eaton}.4.4.1.3.2", 8).SetInteger($"{Eaton}.4.4.1.3.3", 4)
-            .SetInteger($"{Eaton}.3.1.0", 499) // 0,1 Hz
+            .SetInteger($"{Eaton}.3.1.0", 499) // 0.1 Hz
             .SetInteger($"{Eaton}.3.4.1.2.1", 232)
-            // Köder direkt hinter der gelesenen Lastspalte 4.4.1.8 (GETBULK-Überhang) und im Test-Start.
+            // Decoys right after the read load column 4.4.1.8 (GETBULK overshoot) and in the test start.
             .SetText($"{Eaton}.5.1.0", DecoyText)
             .SetInteger(DecoyEatonTest, 2);
 
-    /// <summary>Nur UPS-MIB (z. B. Generex- oder ältere Karten), Herstellerbaum unbekannt.</summary>
+    /// <summary>UPS MIB only (e.g. Generex or older cards), vendor tree unknown.</summary>
     private static SnmpTestAgent RfcUps() =>
         SnmpCollectorTests.MinimalAgent(bridgeMac: false)
             .SetOid(SysObjectId, "1.3.6.1.4.1.99999.1")
@@ -108,9 +108,9 @@ public sealed class UpsCollectorTests
             .SetText($"{Rfc}.1.2.0", "zzzqa USV 3000")
             .SetText($"{Rfc}.1.3.0", "2.1")
             .SetInteger($"{Rfc}.2.1.0", 3) // batteryLow
-            .SetInteger($"{Rfc}.2.3.0", 7) // Minuten
+            .SetInteger($"{Rfc}.2.3.0", 7) // minutes
             .SetInteger($"{Rfc}.2.4.0", 35)
-            .SetInteger($"{Rfc}.2.5.0", 545) // 0,1 V
+            .SetInteger($"{Rfc}.2.5.0", 545) // 0.1 V
             .SetInteger($"{Rfc}.4.1.0", 5) // battery
             .SetInteger($"{Rfc}.4.2.0", 499)
             .SetGauge32($"{Rfc}.6.1.0", 2)
@@ -122,8 +122,8 @@ public sealed class UpsCollectorTests
             .SetInteger($"{Rfc}.4.4.1.2.1", 229).SetInteger($"{Rfc}.4.4.1.3.1", 54).SetInteger($"{Rfc}.4.4.1.4.1", 1100).SetInteger($"{Rfc}.4.4.1.5.1", 41)
             .SetOid($"{Rfc}.6.2.1.2.1", "1.3.6.1.2.1.33.1.6.3.2") // OnBattery
             .SetOid($"{Rfc}.6.2.1.2.2", "1.3.6.1.2.1.33.1.6.3.8") // OutputOverload
-            .SetOid($"{Rfc}.6.2.1.2.3", "1.3.6.1.2.1.33.1.6.3.24") // TestInProgress (nur Zustand)
-            .SetText($"{Rfc}.8.1.0", DecoyText); // upsControl: gesperrt
+            .SetOid($"{Rfc}.6.2.1.2.3", "1.3.6.1.2.1.33.1.6.3.24") // TestInProgress (state only)
+            .SetText($"{Rfc}.8.1.0", DecoyText); // upsControl: blocked
 
     private static async Task<(JsonObject Snmp, CollectorOutput Output)> Read(SnmpTestAgent agent, UpsThresholds? thresholds = null,
         CredentialProfile? credential = null)
@@ -151,21 +151,21 @@ public sealed class UpsCollectorTests
         Assert.Equal(("APC", "zzzqa Smart-UPS 1500", "ZZZQA-UPS1"), ((string?)ups["manufacturer"], (string?)ups["model"], (string?)ups["serial"]));
         Assert.Equal(("UPS 09.3", "zzzqa NMC 7.0"), ((string?)ups["firmware"], (string?)ups["agentFirmware"]));
         Assert.Equal(1500L, (long?)ups["ratedVa"]);
-        // TimeTicks → Minuten; der UPS-MIB-Wert (99) wird nicht genommen.
+        // TimeTicks → minutes; the UPS MIB value (99) is not used.
         Assert.Equal(8L, (long?)ups["runtimeMinutes"]);
         Assert.Equal((100L, 85L), ((long?)ups["capacityPercent"], (long?)ups["loadPercent"]));
         Assert.Equal("normal (online)", (string?)ups["outputSource"]);
         Assert.True((bool?)ups["replaceBattery"]);
         Assert.Contains("Batterie tauschen", ups["deviceProblems"]!.AsArray().Select(n => (string?)n));
-        // Batteriealter aus dem Tauschdatum (nicht aus dem älteren Herstelldatum).
+        // Battery age from the replacement date (not from the older manufacture date).
         var age = ups["batteryAge"]!;
         Assert.Equal("Tausch der Batterie", (string?)age["basis"]);
         Assert.Equal(Today.DayNumber - Today.AddYears(-5).AddDays(-10).DayNumber, (int?)age["days"]);
         Assert.Equal(("bestanden", "10/01/26"), ((string?)ups["test"]!["result"], (string?)ups["test"]!["date"]));
         Assert.Equal(231L, (long?)ups["input"]![0]!["voltage"]);
 
-        // USV: keine Netzwerktabellen, nichts aus gesperrten Bereichen.
-        // (Die Bridge-MAC 17.1.1 gehört zur Systemabfrage und geht an jedes Gerät.)
+        // UPS: no network tables, nothing from blocked areas.
+        // (The bridge MAC 17.1.1 belongs to the system query and goes to every device.)
         AssertNotRequested(agent, IfTable, "1.3.6.1.2.1.17.1.4", "1.3.6.1.2.1.17.4", "1.3.6.1.2.1.17.7", "1.3.6.1.2.1.4", "1.3.6.1.4.1.318.1.1.1.5", "1.3.6.1.4.1.318.2");
         Assert.DoesNotContain(DecoyText, snmp.ToJsonString(), StringComparison.Ordinal);
     }
@@ -181,23 +181,23 @@ public sealed class UpsCollectorTests
         Assert.Equal(["XUPS-MIB"], ups["sources"]!.AsArray().Select(n => (string?)n));
         Assert.Equal(("EATON", "zzzqa 9PX 6000", "ZZZQA-EATON1"), ((string?)ups["manufacturer"], (string?)ups["model"], (string?)ups["serial"]));
         Assert.Equal(21L, (long?)ups["runtimeMinutes"]); // 1260 s
-        Assert.Equal(83L, (long?)ups["loadPercent"]); // höchste Phase, nicht xupsOutputLoad (40)
+        Assert.Equal(83L, (long?)ups["loadPercent"]); // highest phase, not xupsOutputLoad (40)
         Assert.Equal(3, ups["output"]!.AsArray().Count);
         Assert.Equal(5400L, (long?)ups["ratedWatts"]);
         Assert.Equal(50.0, (double?)ups["outputFrequencyHz"]);
         Assert.Equal(24L, (long?)ups["ambientTemperatureC"]);
         Assert.Equal("Erhaltungsladung", (string?)ups["batteryStatus"]);
         Assert.True((bool?)ups["replaceBattery"]); // xupsBatteryAged
-        // Freitext ohne lesbares Datum: Rohwert bleibt, kein Alter.
+        // Free text without a readable date: raw value stays, no age.
         Assert.Equal("unbekannt", (string?)ups["batteryReplaced"]);
         Assert.Null(ups["batteryAge"]);
         Assert.Equal("bestanden", (string?)ups["test"]!["result"]);
         Assert.Equal([7.0, 8.0, 4.0], ups["output"]!.AsArray().Select(l => (double?)l!["currentA"]));
         Assert.Equal(49.9, (double?)ups["input"]![0]!["frequencyHz"]);
         AssertNotRequested(agent, "1.3.6.1.4.1.534.1.8.1", "1.3.6.1.4.1.534.1.9", IfTable);
-        // Positivkontrolle: Der Köder hinter der Lastspalte ging als GETBULK-Überhang tatsächlich über die Leitung …
+        // Positive control: the decoy behind the load column actually went over the wire as GETBULK overshoot …
         Assert.Contains($"{Eaton}.5.1.0", agent.Served);
-        // … und wurde trotzdem nirgends übernommen.
+        // … and was still not taken over anywhere.
         Assert.DoesNotContain(DecoyText, snmp.ToJsonString(), StringComparison.Ordinal);
     }
 
@@ -212,7 +212,7 @@ public sealed class UpsCollectorTests
         Assert.Equal(7L, (long?)ups["runtimeMinutes"]);
         Assert.Equal(54.5, (double?)ups["batteryVoltage"]);
         Assert.Equal((3000L, 2700L), ((long?)ups["ratedVa"], (long?)ups["ratedWatts"]));
-        Assert.Equal("schwach", (string?)ups["batteryStatus"]);
+        Assert.Equal("niedrig", (string?)ups["batteryStatus"]);
         Assert.Equal("Batterie", (string?)ups["outputSource"]);
         Assert.Equal(41L, (long?)ups["loadPercent"]);
         Assert.Equal(5.4, (double?)ups["output"]![0]!["currentA"]);
@@ -222,14 +222,14 @@ public sealed class UpsCollectorTests
         Assert.Contains("Batterie schwach", problems);
         Assert.Contains("läuft auf Batterie", problems);
         Assert.Contains("Alarm „Überlast“", problems);
-        // Batteriebetrieb steht schon als Zustand da: nicht noch einmal als Alarm. „Test läuft“ ist nur ein Zustand.
+        // Battery operation already appears as a state: not again as an alarm. "Test running" is only a state.
         Assert.DoesNotContain("Alarm „Betrieb auf Batterie“", problems);
         Assert.DoesNotContain("Alarm „Test läuft“", problems);
         Assert.Contains("letzter Selbsttest fehlgeschlagen", problems);
         Assert.Equal("zzzqa Batterietest fehlgeschlagen", (string?)ups["test"]!["detail"]);
         AssertNotRequested(agent, "1.3.6.1.2.1.33.1.8", "1.3.6.1.2.1.33.1.7.1");
-        // Der Köder in upsControl (33.1.8) liegt direkt hinter der Alarmtabelle: Er kam als GETBULK-Überhang mit
-        // (Positivkontrolle), steht aber weder in den Rohdaten noch im Dokument.
+        // The decoy in upsControl (33.1.8) lies right behind the alarm table: it came along as GETBULK overshoot (positive
+        // control), but is neither in the raw data nor in the document.
         Assert.Contains($"{Rfc}.8.1.0", agent.Served);
         Assert.DoesNotContain(DecoyText, snmp.ToJsonString(), StringComparison.Ordinal);
         var doc = DocumentBuilder.Build("ZZZ QA Kunde", [output], DateTimeOffset.Now);
@@ -250,7 +250,7 @@ public sealed class UpsCollectorTests
     [Fact]
     public async Task Switch_is_not_taken_for_an_ups()
     {
-        // Gegenprobe: ohne UPS-MIB bleibt es ein Netzwerkgerät mit Ports (und nur eine USV-Probe geht hinaus).
+        // Counter-check: without UPS MIB it stays a network device with ports (and only one UPS probe goes out).
         await using var agent = SnmpCollectorTests.MinimalAgent().SetOid(SysObjectId, "1.3.6.1.4.1.9.1.2695");
         var (snmp, _) = await Read(agent);
 
@@ -262,7 +262,7 @@ public sealed class UpsCollectorTests
         AssertNotRequested(agent, "1.3.6.1.4.1.318", "1.3.6.1.4.1.534");
     }
 
-    // ---------- Aufbereitung ohne Netzwerk ----------
+    // ---------- Processing without network ----------
 
     private static SnmpValue V(string oid, object value, string type = "Integer32") =>
         new(oid, Convert.ToString(value, CultureInfo.InvariantCulture)!, type);
@@ -275,17 +275,17 @@ public sealed class UpsCollectorTests
     {
         var ups = Build(
             V($"{Apc}.2.1.1.0", 2), // normal
-            V($"{Apc}.2.2.1.0", 0, "Gauge32"), // 0 % bei normaler Batterie = nicht unterstützt
-            V($"{Apc}.2.2.2.0", 255, "Gauge32"), // kein Temperaturfühler
-            V($"{Apc}.2.2.3.0", uint.MaxValue, "TimeTicks"), // nicht vorhanden
-            V($"{Apc}.2.2.8.0", -1)); // nicht unterstützt
+            V($"{Apc}.2.2.1.0", 0, "Gauge32"), // 0% with a normal battery = not supported
+            V($"{Apc}.2.2.2.0", 255, "Gauge32"), // no temperature sensor
+            V($"{Apc}.2.2.3.0", uint.MaxValue, "TimeTicks"), // not present
+            V($"{Apc}.2.2.8.0", -1)); // not supported
 
         Assert.Null(ups["capacityPercent"]);
         Assert.Null(ups["batteryTemperatureC"]);
         Assert.Null(ups["runtimeMinutes"]);
         Assert.Null(ups["batteryVoltage"]);
 
-        // Gegenprobe: dieselben Felder mit echten Werten.
+        // Counter-check: the same fields with real values.
         var real = Build(V($"{Apc}.2.1.1.0", 3), V($"{Apc}.2.2.1.0", 0, "Gauge32"), V($"{Apc}.2.2.2.0", 31, "Gauge32"),
             V($"{Apc}.2.2.3.0", 120_000, "TimeTicks"), V($"{Apc}.2.2.8.0", 26));
         Assert.Equal((0L, 31L, 20L, 26L), ((long?)real["capacityPercent"], (long?)real["batteryTemperatureC"], (long?)real["runtimeMinutes"],
@@ -300,7 +300,7 @@ public sealed class UpsCollectorTests
         Assert.Equal("Herstellung der USV, kein Tauschdatum bekannt", (string?)age["basis"]);
         Assert.Equal(new DateOnly(2026, 11, 29).DayNumber - new DateOnly(2021, 11, 29).DayNumber, (int?)age["days"]);
 
-        // Gegenprobe: ein lesbares Tauschdatum geht vor.
+        // Counter-check: a readable replacement date takes precedence.
         var replaced = Build(V($"{Apc}.1.2.2.0", "11/29/21", "OctetString"), V($"{Apc}.2.1.3.0", "06/01/2025", "OctetString"));
         Assert.Equal("Tausch der Batterie", (string?)replaced["batteryAge"]!["basis"]);
     }
@@ -312,7 +312,7 @@ public sealed class UpsCollectorTests
 
         Assert.Equal("Herstellung der USV, kein Tauschdatum bekannt", (string?)ups["batteryAge"]!["basis"]);
         Assert.Contains("Tauschdatum der Batterie liegt in der Zukunft (Uhr der USV prüfen)", ups["deviceProblems"]!.AsArray().Select(n => (string?)n));
-        // Gegenprobe: ein Tauschdatum am Stichtag selbst zählt (Alter 0) und ergibt keinen Hinweis.
+        // Counter-check: a replacement date on the reference day itself counts (age 0) and gives no note.
         var today = Build(V($"{Apc}.1.2.2.0", "11/29/21", "OctetString"), V($"{Apc}.2.1.3.0", "11/29/2026", "OctetString"));
         Assert.Equal(("Tausch der Batterie", 0), ((string?)today["batteryAge"]!["basis"], (int?)today["batteryAge"]!["days"]));
         Assert.Empty(today["deviceProblems"]!.AsArray());
@@ -337,7 +337,7 @@ public sealed class UpsCollectorTests
     public void Load_above_the_mib_range_is_discarded()
     {
         Assert.Null(Build(V($"{Apc}.4.2.3.0", 1500, "Gauge32"))["loadPercent"]);
-        // Gegenprobe: Überlast bis 200 % ist laut MIB möglich und bleibt.
+        // Counter-check: overload up to 200% is possible per the MIB and stays.
         Assert.Equal(150L, (long?)Build(V($"{Apc}.4.2.3.0", 150, "Gauge32"))["loadPercent"]);
     }
 
@@ -352,12 +352,12 @@ public sealed class UpsCollectorTests
     [Fact]
     public void Alarm_type_must_be_an_oid()
     {
-        // Freitext statt OID: kein Gerätetext als Bewertung im Dokument.
+        // Free text instead of OID: no device text as an assessment in the document.
         var text = BuildWithAlarms(V($"{Rfc}.6.2.1.2.1", DecoyText, "OctetString"));
         Assert.Equal(["unbekannter Alarm"], text["alarms"]!.AsArray().Select(n => (string?)n));
         Assert.DoesNotContain(DecoyText, text.ToJsonString(), StringComparison.Ordinal);
 
-        // Gegenprobe: dieselbe Stelle als OID wird ausgewertet (bekannt bzw. herstellereigen).
+        // Counter-check: the same place as an OID is evaluated (known or vendor-specific).
         var oids = BuildWithAlarms(V($"{Rfc}.6.2.1.2.1", "1.3.6.1.2.1.33.1.6.3.8", "ObjectIdentifier"),
             V($"{Rfc}.6.2.1.2.2", "1.3.6.1.4.1.99999.7.1", "ObjectIdentifier"));
         Assert.Equal(["Überlast", "herstellereigener Alarm (1.3.6.1.4.1.99999.7.1)"], oids["alarms"]!.AsArray().Select(n => (string?)n));
@@ -369,7 +369,7 @@ public sealed class UpsCollectorTests
         var ups = UpsReader.Build(["UPS-MIB"], new[] { V($"{Rfc}.6.1.0", 2, "Gauge32") }.ToDictionary(v => v.Oid), new UpsReader.Tables(),
             new DateOnly(2026, 11, 29), new UpsThresholds());
         Assert.Contains("2 Alarm(e) aktiv (Einzelheiten in der Oberfläche der USV)", ups["deviceProblems"]!.AsArray().Select(n => (string?)n));
-        // Gegenprobe: 0 Alarme ergeben keinen Hinweis.
+        // Counter-check: 0 alarms give no note.
         var none = UpsReader.Build(["UPS-MIB"], new[] { V($"{Rfc}.6.1.0", 0, "Gauge32") }.ToDictionary(v => v.Oid), new UpsReader.Tables(),
             new DateOnly(2026, 11, 29), new UpsThresholds());
         Assert.Empty(none["deviceProblems"]!.AsArray());
@@ -385,12 +385,12 @@ public sealed class UpsCollectorTests
         Assert.Empty(Build(V($"{Rfc}.7.3.0", 1))["deviceProblems"]!.AsArray());
     }
 
-    // ---------- Erkennung bei schwierigen Agenten ----------
+    // ---------- Detection with difficult agents ----------
 
     [Fact]
     public async Task Silent_ups_probe_leaves_a_switch_untouched()
     {
-        // Der Agent schweigt zur UPS-MIB: Das ist „keine USV“, ohne Warnung und ohne Teilergebnis.
+        // The agent is silent on UPS MIB: that means "no UPS", without warning and without partial result.
         await using var agent = SnmpCollectorTests.MinimalAgent().SetOid(SysObjectId, "1.3.6.1.4.1.9.1.2695");
         agent.DropOids.Add($"{Rfc}.1.2.0");
         var (snmp, output) = await Read(agent);
@@ -399,7 +399,7 @@ public sealed class UpsCollectorTests
         Assert.Empty(output.Warnings);
         Assert.Null(snmp["class"]);
         Assert.NotNull(snmp["ports"]);
-        // Gegenprobe: Die Probe ging wirklich hinaus und blieb ohne Antwort.
+        // Counter-check: the probe really went out and got no answer.
         Assert.Contains(agent.Requests, r => r.Oids.Contains($"{Rfc}.1.2.0") && !r.Answered);
     }
 
@@ -427,7 +427,7 @@ public sealed class UpsCollectorTests
     [Fact]
     public async Task Unknown_object_in_a_combined_get_does_not_cost_the_other_values()
     {
-        // Alter Agent: genErr für das ganze GET, sobald ein Objekt unbekannt ist.
+        // Old agent: genErr for the whole GET as soon as one object is unknown.
         await using var agent = RfcUps();
         agent.ErrorOids.Add($"{Rfc}.2.7.0"); // upsBatteryTemperature
         var (snmp, output) = await Read(agent);
@@ -436,12 +436,12 @@ public sealed class UpsCollectorTests
         Assert.Null(ups["batteryTemperatureC"]);
         Assert.Equal((7L, 3000L), ((long?)ups["runtimeMinutes"], (long?)ups["ratedVa"]));
         Assert.Equal(CollectStatus.Ok, output.Status);
-        // Gegenprobe: Das kombinierte GET scheiterte wirklich, danach wurde halbiert bis zum unbekannten Objekt allein.
+        // Counter-check: the combined GET really failed, then it was halved down to the unknown object alone.
         var failed = agent.Requests.Where(r => r.Oids.Contains($"{Rfc}.2.7.0")).ToList();
         var first = failed.MaxBy(r => r.Oids.Count)!;
         Assert.True(first.Oids.Count > 4, $"{first.Oids.Count}");
         Assert.Equal(1, failed.Min(r => r.Oids.Count));
-        // Budget: Halbieren statt jedes Objekt einzeln (das wären so viele Anfragen wie Objekte im ersten GET).
+        // Budget: halving instead of each object individually (that would be as many requests as objects in the first GET).
         var after = agent.Requests.Count(r => r.Sequence > first.Sequence && r.Oids.All(first.Oids.Contains));
         Assert.True(after <= 2 * (int)Math.Ceiling(Math.Log2(first.Oids.Count)), $"{after} Anfragen für {first.Oids.Count} Objekte");
     }
@@ -452,11 +452,11 @@ public sealed class UpsCollectorTests
         var oids = UpsReader.RequestedOids().ToList();
         Assert.True(oids.Count > 50);
         Assert.All(oids, o => Assert.True(SafeSnmp.IsAllowed(o), o));
-        // Gegenprobe: dieselbe Prüfung schlägt bei einer OID außerhalb an.
+        // Counter-check: the same check fires for an OID outside.
         Assert.False(SafeSnmp.IsAllowed($"{Eaton}.6.2.0"));
     }
 
-    // ---------- Dokument ----------
+    // ---------- Document ----------
 
     private static string Text(Section s) =>
         string.Join(Environment.NewLine, s.Blocks.Select(b => b switch
@@ -478,17 +478,17 @@ public sealed class UpsCollectorTests
     [Fact]
     public void Hints_follow_the_project_thresholds()
     {
-        // Standard (10 min, 80 %, 4 Jahre): knapp unter bzw. über den Grenzen.
+        // Default (10 min, 80%, 4 years): just below or above the limits.
         var hints = DocumentBuilder.UpsHints(HintInput(9, 80, 1462));
         Assert.Equal(3, hints.Count);
         Assert.Contains(hints, h => h.StartsWith("Restlaufzeit 9 Minuten", StringComparison.Ordinal) && h.Contains("unter 10 Minuten", StringComparison.Ordinal));
         Assert.Contains(hints, h => h.StartsWith("Last 80 %", StringComparison.Ordinal) && h.Contains("ab 80 %", StringComparison.Ordinal));
         Assert.Contains(hints, h => h.StartsWith("Batterie etwa 4,0 Jahre", StringComparison.Ordinal) && h.Contains("Tausch der Batterie", StringComparison.Ordinal));
 
-        // Gegenprobe: genau an der anderen Seite der Grenze kein Hinweis.
+        // Counter-check: exactly on the other side of the limit no note.
         Assert.Empty(DocumentBuilder.UpsHints(HintInput(10, 79, 1460)));
 
-        // Andere Schwellen des Projekts schalten dieselben Werte um.
+        // Other project thresholds toggle the same values.
         var strict = new JsonObject { ["runtimeMinutes"] = 15, ["loadPercent"] = 70, ["batteryAgeYears"] = 3 };
         Assert.Equal(3, DocumentBuilder.UpsHints(HintInput(10, 79, 1100, strict)).Count);
         var lax = new JsonObject { ["runtimeMinutes"] = 5, ["loadPercent"] = 90, ["batteryAgeYears"] = 5 };
@@ -511,10 +511,10 @@ public sealed class UpsCollectorTests
         Assert.Contains("3000 VA / 2700 W", text, StringComparison.Ordinal);
         Assert.Contains("54,5 V", text, StringComparison.Ordinal);
 
-        // USV-Karten laufen oft mit v2c: Der Sicherheitshinweis gehört auch ins USV-Kapitel.
+        // UPS cards often run with v2c: the security note belongs in the UPS chapter too.
         Assert.Contains("Über SNMPv2c gelesen", text, StringComparison.Ordinal);
 
-        // Gegenprobe: ein Switch bleibt im Kapitel Netzwerkgeräte, ohne USV-Kapitel.
+        // Counter-check: a switch stays in the network devices chapter, without a UPS chapter.
         await using var sw = SnmpCollectorTests.MinimalAgent();
         var (_, swOutput) = await Read(sw);
         var swDoc = DocumentBuilder.Build("ZZZ QA Kunde", [swOutput], DateTimeOffset.Now);
@@ -548,14 +548,14 @@ public sealed class UpsCollectorTests
 
         Assert.Contains("01.06.2025", text, StringComparison.Ordinal);
         Assert.DoesNotContain("06/01/2025", text, StringComparison.Ordinal);
-        // Gegenprobe: ein nicht lesbares Datum bleibt als Text stehen.
+        // Counter-check: an unreadable date remains as text.
         Assert.Contains("garbage", text, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Ups_marker_without_ups_data_does_not_break_the_document()
     {
-        // Abgebrochener Lauf: Klasse gesetzt, Werte fehlen.
+        // Canceled run: class set, values missing.
         var output = new CollectorOutput { Collector = "snmp", Target = "192.0.2.11" };
         output.Data["snmp"] = new JsonObject { ["class"] = "ups", ["system"] = new JsonObject { ["name"] = "zzzqa-usv2" } };
         var doc = DocumentBuilder.Build("ZZZ QA Kunde", [output], DateTimeOffset.Now);

@@ -1,8 +1,8 @@
 namespace ItDoku.Collectors.Snmp;
 
 /// <summary>
-/// Hersteller aus der Enterprise-Nummer in sysObjectID (1.3.6.1.4.1.&lt;Nummer&gt;…), Nummern nach IANA. Nur verbreitete
-/// Hersteller; unbekannte Nummern erscheinen als „Enterprise &lt;Nummer&gt;“.
+/// Vendor from the enterprise number in sysObjectID (1.3.6.1.4.1.&lt;number&gt;…), numbers according to IANA. Common vendors
+/// only; unknown numbers appear as "Enterprise &lt;number&gt;".
 /// </summary>
 internal static class SnmpVendors
 {
@@ -51,11 +51,11 @@ internal static class SnmpVendors
         [41112] = "Ubiquiti",
     };
 
-    /// <summary>Hersteller zu einer sysObjectID; null, wenn die OID nicht unter „enterprises“ liegt.</summary>
+    /// <summary>Vendor for a sysObjectID; null if the OID is not under "enterprises".</summary>
     internal static string? FromObjectId(string? objectId) =>
         Enterprise(objectId) is { } number ? Names.TryGetValue(number, out var name) ? name : $"Enterprise {number}" : null;
 
-    /// <summary>Enterprise-Nummer aus einer sysObjectID; null, wenn die OID nicht unter „enterprises“ liegt.</summary>
+    /// <summary>Enterprise number from a sysObjectID; null if the OID is not under "enterprises".</summary>
     internal static int? Enterprise(string? objectId)
     {
         if (objectId is null || !objectId.StartsWith(EnterprisePrefix, StringComparison.Ordinal)) return null;

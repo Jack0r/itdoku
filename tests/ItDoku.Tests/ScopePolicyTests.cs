@@ -36,7 +36,7 @@ public class ScopePolicyTests
     {
         var scope = ScopePolicy.Parse(["0.0.0.0/0"]);
         Assert.False(scope.Check(IPAddress.Parse("8.8.8.8")).Allowed);
-        // Gegenprobe: private Adresse im selben Bereich ist erlaubt
+        // Counter-check: private address in the same range is allowed
         Assert.True(scope.Check(IPAddress.Parse("192.168.10.1")).Allowed);
     }
 

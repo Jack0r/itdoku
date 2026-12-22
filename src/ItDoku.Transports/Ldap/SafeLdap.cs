@@ -7,7 +7,7 @@ namespace ItDoku.Transports.Ldap;
 
 public enum LdapScope { Base, OneLevel, Subtree }
 
-/// <summary>Ein Suchergebnis: DN und Attributwerte als Rohbytes (Texte sind UTF-8).</summary>
+/// <summary>A search result: DN and attribute values as raw bytes (texts are UTF-8).</summary>
 public sealed class LdapEntry
 {
     private readonly Dictionary<string, IReadOnlyList<byte[]>> _attributes;
@@ -19,7 +19,7 @@ public sealed class LdapEntry
         foreach (var (name, values) in attributes) _attributes[name] = values;
     }
 
-    /// <summary>Für Tests und Beispieldaten: Werte als Text.</summary>
+    /// <summary>For tests and sample data: values as text.</summary>
     public static LdapEntry FromText(string distinguishedName, IReadOnlyDictionary<string, string[]> attributes) =>
         new(distinguishedName, attributes.Select(a =>
             new KeyValuePair<string, IReadOnlyList<byte[]>>(a.Key, a.Value.Select(Encoding.UTF8.GetBytes).ToArray())));
@@ -37,9 +37,9 @@ public sealed class LdapEntry
 }
 
 /// <summary>
-/// Lesender LDAP-Zugriff, wie ihn die Collectors sehen. Einzige echte Umsetzung ist <see cref="SafeLdap"/>;
-/// die Schnittstelle gibt es, damit die Auswertung mit Beispieldaten getestet werden kann.
-/// Sie enthält bewusst nur Suchen: Schreiben, Löschen, Umbenennen und erweiterte Operationen gibt es nicht.
+/// Read-only LDAP access as the collectors see it. The only real implementation is <see cref="SafeLdap"/>; the interface exists
+/// so that evaluation can be tested with sample data.
+/// It deliberately contains only searches: there is no writing, deleting, renaming or extended operations.
 /// </summary>
 public interface ILdapReader
 {
@@ -47,26 +47,26 @@ public interface ILdapReader
     IReadOnlyList<LdapEntry> Search(string baseDn, string filter, LdapScope scope, IReadOnlyList<string> attributes);
 }
 
-/// <summary>Das Ziel spricht LDAP, ist aber kein Active-Directory-Domänencontroller (z. B. OpenLDAP, FreeIPA, NAS).</summary>
+/// <summary>The target speaks LDAP but is not an Active Directory domain controller (e.g. OpenLDAP, FreeIPA, NAS).</summary>
 public sealed class NotActiveDirectoryException(string message) : Exception(message);
 
 /// <summary>
-/// LDAP nur lesend gegen genau einen Domänencontroller: Port 389, Kerberos/Negotiate mit Signierung und
-/// Verschlüsselung (keine Klartext-Anmeldung), keine Verweise auf andere Server, seitenweise Ergebnisse.
-/// Geheimnis-Attribute sind gesperrt (<see cref="LdapPolicy"/>), auch im Suchfilter.
+/// LDAP read-only against exactly one domain controller: port 389, Kerberos/Negotiate with signing and encryption (no plaintext
+/// logon), no referrals to other servers, paged results.
+/// Secret attributes are blocked (<see cref="LdapPolicy"/>), also in the search filter.
 /// </summary>
 public sealed class SafeLdap : ILdapReader, IDisposable
 {
-    /// <summary>Seitengröße für große Ergebnisse; AD liefert ohne Seiten höchstens 1000 Einträge (MaxPageSize).</summary>
+    /// <summary>Page size for large results; without paging AD returns at most 1000 entries (MaxPageSize).</summary>
     private const int PageSize = 500;
     private const int LdapPort = 389;
 
-    // LDAP-Ergebniscodes (RFC 4511 bzw. wldap32): ungültige Anmeldedaten, fehlende Rechte, lokaler Fehler.
+    // LDAP result codes (RFC 4511 or wldap32): invalid credentials, missing permissions, local error.
     internal const int InvalidCredentials = 49;
     internal const int InsufficientAccessRights = 50;
     internal const int LocalError = 82;
 
-    /// <summary>LDAP_CAP_ACTIVE_DIRECTORY_OID in supportedCapabilities: Der Server ist ein AD-DC.</summary>
+    /// <summary>LDAP_CAP_ACTIVE_DIRECTORY_OID in supportedCapabilities: the server is an AD DC.</summary>
     internal const string ActiveDirectoryCapability = "1.2.840.113556.1.4.800";
 
     private readonly LdapConnection _connection;
@@ -85,11 +85,11 @@ public sealed class SafeLdap : ILdapReader, IDisposable
     }
 
     /// <summary>
-    /// Verbindet sich mit einem Domänencontroller. Der Name wird nur als A/AAAA-Eintrag aufgelöst, nie über den
-    /// DC-Locator (ein Domänenname würde sonst irgendeinen DC wählen); jede Adresse muss im Zielbereich liegen.
-    /// Wie bei WinRM/DCOM löst Windows den Namen selbst auf: Restrisiko DNS-Änderung genau dazwischen (Datenblatt).
-    /// Vor der Anmeldung wird anonym geprüft, ob es überhaupt ein AD-DC ist: Ein anderer LDAP-Server bekommt
-    /// so keine Anmeldedaten, und ein dort abgelehnter Bind sperrt kein Profil.
+    /// Connects to a domain controller. The name is resolved only as an A/AAAA record, never via the DC locator (a domain name
+    /// would otherwise pick any DC); every address must be in the target range.
+    /// As with WinRM/DCOM, Windows resolves the name itself: residual risk of a DNS change exactly in between (data sheet).
+    /// Before logon it is checked anonymously whether it is an AD DC at all: this way another LDAP server gets no credentials,
+    /// and a bind rejected there disables no profile.
     /// </summary>
     public static async Task<SafeLdap> ConnectAsync(TransportSettings ctx, string server, CredentialProfile? credential, CancellationToken ct)
     {
@@ -97,7 +97,7 @@ public sealed class SafeLdap : ILdapReader, IDisposable
         await ScopedResolver.EnsureAllAddressesAllowedAsync(server, ctx.Scope, ct).ConfigureAwait(false);
 
         if (!await Task.Run(() => IsActiveDirectory(ctx, server), ct).ConfigureAwait(false))
-            throw new NotActiveDirectoryException($"{server}: LDAP-Server ist kein Active-Directory-Domänencontroller");
+            throw new NotActiveDirectoryException(Tr($"{server}: LDAP server is not an Active Directory domain controller"));
 
         NetworkCredential? network = null;
         if (credential is { Kind: CredentialKind.UserPassword, Secret: not null })
@@ -115,32 +115,32 @@ public sealed class SafeLdap : ILdapReader, IDisposable
         catch (Exception ex) when (AuthErrors.IsAuthFailure(ex) || IsBindLocalError(ex, network))
         {
             connection.Dispose();
-            ctx.Audit.Record(server, "LDAP", "Verbindung", "Anmeldung abgelehnt");
+            ctx.Audit.Record(server, "LDAP", Tr("Connection"), Tr("Logon rejected"));
             throw AuthErrors.Fail(credential, server, "LDAP", ex);
         }
         catch (Exception ex)
         {
             connection.Dispose();
-            ctx.Audit.Record(server, "LDAP", "Verbindung", "Fehler", ex.GetType().Name);
+            ctx.Audit.Record(server, "LDAP", Tr("Connection"), Tr("Error"), ex.GetType().Name);
             throw;
         }
-        ctx.Audit.Record(server, "LDAP", "Verbindung", "ok");
+        ctx.Audit.Record(server, "LDAP", Tr("Connection"), "ok");
         return new SafeLdap(connection, ctx, server, credential, ct);
     }
 
     /// <summary>
-    /// SSPI-Fehler beim Bind (z. B. falsches Kennwort mit NTLM-Rückfall) kommen teils nur als „lokaler Fehler“ (82) an.
-    /// Mit eingegebenem Kennwort wird das wie ein Anmeldefehler behandelt: Eine Profilsperre ist billiger als
-    /// eine Kontosperre beim Kunden.
+    /// SSPI errors on bind (e.g. wrong password with NTLM fallback) sometimes arrive only as "local error" (82).
+    /// With an entered password this is treated like a logon error: disabling a profile is cheaper than an account lockout at
+    /// the customer.
     /// </summary>
     internal static bool IsBindLocalError(Exception ex, NetworkCredential? credential) =>
         credential is not null && ex is LdapException { ErrorCode: LocalError };
 
-    /// <summary>fullyQualifiedDnsHostName: nur A-Record (LDAP_OPT_AREC_EXCLUSIVE), kein SRV-Locator.</summary>
+    /// <summary>fullyQualifiedDnsHostName: only A record (LDAP_OPT_AREC_EXCLUSIVE), no SRV locator.</summary>
     internal static LdapDirectoryIdentifier Identifier(string server) =>
         new(server, LdapPort, fullyQualifiedDnsHostName: true, connectionless: false);
 
-    /// <summary>Liest anonym supportedCapabilities aus RootDSE (bei AD ohne Anmeldung erlaubt).</summary>
+    /// <summary>Reads supportedCapabilities from RootDSE anonymously (allowed without logon with AD).</summary>
     private static bool IsActiveDirectory(TransportSettings ctx, string server)
     {
         const string filter = "(objectClass=*)";
@@ -148,7 +148,7 @@ public sealed class SafeLdap : ILdapReader, IDisposable
         LdapPolicy.ValidateSearch("", filter, attributes);
         using var probe = new LdapConnection(Identifier(server));
         Configure(probe, ctx.Timeout);
-        // Ohne Anmeldung gibt es nichts zu signieren; gelesen wird nur die öffentliche RootDSE.
+        // Without a logon there is nothing to sign; only the public RootDSE is read.
         probe.AuthType = AuthType.Anonymous;
         probe.SessionOptions.Signing = false;
         probe.SessionOptions.Sealing = false;
@@ -160,26 +160,26 @@ public sealed class SafeLdap : ILdapReader, IDisposable
                 .SelectMany(e => e.Attributes.Contains("supportedCapabilities") ? e.Attributes["supportedCapabilities"].GetValues(typeof(string)).Cast<string>() : [])
                 .ToArray();
             var isAd = capabilities.Contains(ActiveDirectoryCapability, StringComparer.Ordinal);
-            ctx.Audit.Record(server, "LDAP", "RootDSE anonym [supportedCapabilities]", isAd ? "Active Directory" : "kein Active Directory");
+            ctx.Audit.Record(server, "LDAP", Tr("RootDSE anonymous [supportedCapabilities]"), isAd ? "Active Directory" : Tr("not Active Directory"));
             return isAd;
         }
         catch (Exception ex)
         {
-            ctx.Audit.Record(server, "LDAP", "RootDSE anonym [supportedCapabilities]", "Fehler", ex.GetType().Name);
+            ctx.Audit.Record(server, "LDAP", Tr("RootDSE anonymous [supportedCapabilities]"), Tr("Error"), ex.GetType().Name);
             throw;
         }
     }
 
-    /// <summary>Sitzungsoptionen an einer Stelle, damit Tests sie ohne Server prüfen können.</summary>
+    /// <summary>Session options in one place, so that tests can check them without a server.</summary>
     internal static void Configure(LdapConnection connection, TimeSpan timeout)
     {
-        // Nur Negotiate (Kerberos, sonst NTLM): nie Basic, das Kennwörter über Port 389 im Klartext sendet.
+        // Only Negotiate (Kerberos, otherwise NTLM): never Basic, which sends passwords in plaintext over port 389.
         connection.AuthType = AuthType.Negotiate;
         connection.AutoBind = false;
         connection.Timeout = timeout;
         var o = connection.SessionOptions;
         o.ProtocolVersion = 3;
-        // Verweise führen zu anderen Servern, womöglich außerhalb des Zielbereichs: nie folgen.
+        // Referrals lead to other servers, possibly outside the target range: never follow them.
         o.ReferralChasing = ReferralChasingOptions.None;
         o.AutoReconnect = false;
         o.Signing = true;
@@ -195,7 +195,7 @@ public sealed class SafeLdap : ILdapReader, IDisposable
         }
         catch (ReadOnlyViolationException ex)
         {
-            _ctx.Audit.Record(Server, "LDAP", what, "blockiert", ex.Message);
+            _ctx.Audit.Record(Server, "LDAP", what, Tr("blocked"), ex.Message);
             throw;
         }
 
@@ -213,31 +213,32 @@ public sealed class SafeLdap : ILdapReader, IDisposable
         {
             while (true)
             {
-                // Abbruch greift zwischen zwei Seiten; eine laufende Seite endet spätestens nach dem Zeitlimit.
+                // Cancellation takes effect between two pages; a running page ends at the latest after the time limit.
                 _ct.ThrowIfCancellationRequested();
                 var response = (SearchResponse)_connection.SendRequest(request, _ctx.Timeout);
                 foreach (SearchResultEntry entry in response.Entries)
                     result.Add(ToEntry(entry, attributes, ref dropped));
                 var cookie = response.Controls.OfType<PageResultResponseControl>().FirstOrDefault()?.Cookie;
                 if (scope == LdapScope.Base || cookie is not { Length: > 0 }) break;
-                // Ein Server, der dasselbe Cookie wiederholt, würde sonst endlos dieselbe Seite liefern.
+                // A server that repeats the same cookie would otherwise deliver the same page endlessly.
                 if (paging.Cookie is { Length: > 0 } previous && previous.AsSpan().SequenceEqual(cookie))
-                    throw new IOException($"{Server}: LDAP-Server liefert beim seitenweisen Lesen immer dieselbe Seite");
+                    throw new IOException(Tr($"{Server}: LDAP server keeps returning the same page during paged reading"));
                 paging.Cookie = cookie;
             }
         }
         catch (OperationCanceledException)
         {
-            _ctx.Audit.Record(Server, "LDAP", what, "abgebrochen");
+            _ctx.Audit.Record(Server, "LDAP", what, Tr("aborted"));
             throw;
         }
         catch (Exception ex)
         {
-            _ctx.Audit.Record(Server, "LDAP", what, "Fehler", ex.GetType().Name);
+            _ctx.Audit.Record(Server, "LDAP", what, Tr("Error"), ex.GetType().Name);
             ThrowIfLogonFailure(ex);
             throw;
         }
-        _ctx.Audit.Record(Server, "LDAP", what, dropped == 0 ? $"{result.Count} Objekte" : $"{result.Count} Objekte, {dropped} nicht angeforderte oder gesperrte Attribute verworfen");
+        _ctx.Audit.Record(Server, "LDAP", what, dropped == 0 ? Tr($"{result.Count} objects") : Tr($"{result.Count} objects, {dropped} unrequested or blocked "
+                                                                         + $"attributes discarded"));
         return result;
     }
 
@@ -249,8 +250,8 @@ public sealed class SafeLdap : ILdapReader, IDisposable
     }
 
     /// <summary>
-    /// Zweite Verteidigungslinie: Nur Attribute, die angefordert waren (Name vor „;“), und nie gesperrte.
-    /// Liefert ein fremder oder manipulierter Server mehr, gelangt es nicht in Rohdaten.
+    /// Second line of defense: only attributes that were requested (name before ";"), and never blocked ones.
+    /// If a foreign or manipulated server delivers more, it does not get into the raw data.
     /// </summary>
     internal static IReadOnlyList<KeyValuePair<string, IReadOnlyList<byte[]>>> KeepRequested(
         IEnumerable<(string Name, IReadOnlyList<byte[]> Values)> returned, IReadOnlyList<string> requested, ref int dropped)
@@ -269,7 +270,8 @@ public sealed class SafeLdap : ILdapReader, IDisposable
         return keep;
     }
 
-    /// <summary>Wie bei CIM: Ein echter Anmeldefehler mitten im Lesen beendet den Auftrag; fehlende Rechte bleiben ein Hinweis.</summary>
+    /// <summary>As with CIM: a real logon error in the middle of reading ends the job; missing permissions remain a
+    /// note.</summary>
     private void ThrowIfLogonFailure(Exception ex)
     {
         if (ex is not AuthenticationFailedException && AuthErrors.IsAuthFailure(ex) && !AuthErrors.IsAccessDeniedOnly(ex))

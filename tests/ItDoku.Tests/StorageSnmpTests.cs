@@ -7,9 +7,9 @@ using ItDoku.Tests.Support;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Speichersysteme über SNMP: Synology (Net-SNMP-Kennung, Erkennung per Probe) und QNAP mit erfundenen Werten im
-/// <see cref="SnmpTestAgent"/>, Volumes aus HOST-RESOURCES. OIDs aus den Synology-MIBs und der QNAP NAS-MIB
-/// (LibreNMS-Kopien); nicht gegen echte Geräte geprüft.
+/// Storage systems via SNMP: Synology (Net-SNMP identifier, detection by probe) and QNAP with invented values in the <see
+/// cref="SnmpTestAgent"/>, volumes from HOST-RESOURCES. OIDs from the Synology MIBs and the QNAP NAS-MIB (LibreNMS copies); not
+/// verified against real devices.
 /// </summary>
 public sealed class StorageSnmpTests
 {
@@ -17,8 +17,8 @@ public sealed class StorageSnmpTests
     private const string SysObjectId = "1.3.6.1.2.1.1.2.0";
     private const string Syno = "1.3.6.1.4.1.6574";
     private const string HrStorage = "1.3.6.1.2.1.25.2.3.1";
-    private const string HrSwRun = "1.3.6.1.2.1.25.4.2.1.5.1"; // hrSWRunParameters: gesperrt
-    private const string NsExtend = "1.3.6.1.4.1.8072.1.3.2.3.1.2.1"; // führt einen Befehl aus: gesperrt
+    private const string HrSwRun = "1.3.6.1.2.1.25.4.2.1.5.1"; // hrSWRunParameters: blocked
+    private const string NsExtend = "1.3.6.1.4.1.8072.1.3.2.3.1.2.1"; // executes a command: blocked
     private const string DecoyText = "zzzqa-geheim-koeder";
 
     private static SnmpTestAgent Synology() =>
@@ -26,24 +26,24 @@ public sealed class StorageSnmpTests
             .SetOid(SysObjectId, "1.3.6.1.4.1.8072.3.2.10")
             .SetInteger($"{Syno}.1.1.0", 1)
             .SetInteger($"{Syno}.1.2.0", 41)
-            .SetInteger($"{Syno}.1.3.0", 2) // Netzteil defekt
+            .SetInteger($"{Syno}.1.3.0", 2) // power supply faulty
             .SetText($"{Syno}.1.5.1.0", "zzzqa DS923+")
             .SetText($"{Syno}.1.5.2.0", "ZZZQA-NAS1")
             .SetText($"{Syno}.1.5.3.0", "DSM 7.2.1-69057")
-            // Platten ab Index 0
+            // disks from index 0
             .SetText($"{Syno}.2.1.1.2.0", "Disk 1").SetText($"{Syno}.2.1.1.3.0", "zzzqa HAT5300").SetInteger($"{Syno}.2.1.1.5.0", 1)
             .SetInteger($"{Syno}.2.1.1.13.0", 1)
             .SetText($"{Syno}.2.1.1.2.1", "Disk 2").SetText($"{Syno}.2.1.1.3.1", "zzzqa HAT5300").SetInteger($"{Syno}.2.1.1.5.1", 1)
-            .SetInteger($"{Syno}.2.1.1.13.1", 3) // kritisch
-            .SetText($"{Syno}.3.1.1.2.0", "Volume 1").SetInteger($"{Syno}.3.1.1.3.0", 11) // beeinträchtigt
+            .SetInteger($"{Syno}.2.1.1.13.1", 3) // critical
+            .SetText($"{Syno}.3.1.1.2.0", "Volume 1").SetInteger($"{Syno}.3.1.1.3.0", 11) // degraded
             .SetCounter64($"{Syno}.3.1.1.5.0", 7_800_000_000_000).SetCounter64($"{Syno}.3.1.1.4.0", 2_000_000_000_000)
-            // HOST-RESOURCES: ein Volume, Arbeitsspeicher (nicht übernommen)
+            // HOST-RESOURCES: one volume, memory (not taken over)
             .Set($"{HrStorage}.2.1", new Lextm.SharpSnmpLib.ObjectIdentifier("1.3.6.1.2.1.25.2.1.2")).SetText($"{HrStorage}.3.1", "Physical memory")
             .SetInteger($"{HrStorage}.4.1", 1024).SetInteger($"{HrStorage}.5.1", 4_000_000).SetInteger($"{HrStorage}.6.1", 1_000_000)
             .Set($"{HrStorage}.2.31", new Lextm.SharpSnmpLib.ObjectIdentifier("1.3.6.1.2.1.25.2.1.4")).SetText($"{HrStorage}.3.31", "/volume1")
             .SetInteger($"{HrStorage}.4.31", 4096).SetInteger($"{HrStorage}.5.31", 1_000_000_000).SetInteger($"{HrStorage}.6.31", 250_000_000)
             .SetInteger($"{HrStorage}.7.1", 0)
-            // Köder in gesperrten Bäumen
+            // decoys in blocked trees
             .SetText(HrSwRun, DecoyText)
             .SetText(NsExtend, DecoyText);
 
@@ -69,16 +69,16 @@ public sealed class StorageSnmpTests
         Assert.Contains("Netzteil „Fehler“", problems);
         Assert.Contains(problems, p => p!.Contains("Disk 2", StringComparison.Ordinal) && p.Contains("kritisch", StringComparison.Ordinal));
         Assert.Contains(problems, p => p!.Contains("beeinträchtigt", StringComparison.Ordinal));
-        // Gegenprobe: die gesunde Platte erzeugt keinen Hinweis.
+        // Counter-check: the healthy disk produces no note.
         Assert.DoesNotContain(problems, p => p!.Contains("Disk 1", StringComparison.Ordinal));
 
-        // HOST-RESOURCES: nur der feste Datenträger, mit Bytes aus Einheiten × Größe.
+        // HOST-RESOURCES: only the fixed disk, with bytes from units × size.
         var storage = snmp["storage"]!.AsArray();
         var volume = Assert.Single(storage);
         Assert.Equal(("/volume1", 4096L * 1_000_000_000, 4096L * 250_000_000),
             ((string?)volume!["description"], (long?)volume["sizeBytes"], (long?)volume["usedBytes"]));
 
-        // Gesperrte Bäume: nie gefragt, nie übernommen.
+        // Blocked trees: never queried, never taken over.
         Assert.DoesNotContain(agent.Requests, r => r.Oids.Any(o => o.StartsWith("1.3.6.1.2.1.25.4", StringComparison.Ordinal)
                                                                || o.StartsWith("1.3.6.1.4.1.8072.1.3", StringComparison.Ordinal)));
         Assert.DoesNotContain(HrSwRun, agent.Served);
@@ -97,10 +97,11 @@ public sealed class StorageSnmpTests
         var device = Assert.Single(section.Subsections);
         Assert.Contains(device.Subsections, s => s.Title == "Datenträger (HOST-RESOURCES)");
         Assert.Contains(device.Subsections, s => s.Title == "Herstellerwerte");
-        // Was das NAS selbst als Problem meldet, steht als Hinweis beim Gerät.
+        // What the NAS itself reports as a problem is shown as a note on the device.
         Assert.Contains("Gerät meldet: Netzteil „Fehler“", DeviceProfileTests.Text(device), StringComparison.Ordinal);
 
-        // Gegenprobe: ohne Synology-Probe ist es ein Linux-Gerät ohne Profil im Netzwerkkapitel, ohne HOST-RESOURCES.
+        // Counter-check: without the Synology probe it is a Linux device without a profile in the network chapter, without
+        // HOST-RESOURCES.
         await using var plain = SnmpCollectorTests.MinimalAgent().SetOid(SysObjectId, "1.3.6.1.4.1.8072.3.2.10");
         var (snmp, other) = await Read(plain);
         Assert.Null(snmp["storage"]);
@@ -122,10 +123,10 @@ public sealed class StorageSnmpTests
 
         var one = Assert.Single(list);
         Assert.Equal("Netzwerk", (string?)one!["kind"]);
-        // Ohne Einheitengröße keine erfundenen Bytes.
+        // No invented bytes without a unit size.
         Assert.Null(one["sizeBytes"]);
 
-        // Gesättigter 32-Bit-Zähler (2^31-1): keine Größe; ein Wert darunter wird gerechnet (Gegenprobe).
+        // Saturated 32-bit counter (2^31-1): no size; a value below it is calculated (counter-check).
         static JsonArray Saturated(string size)
         {
             var r = new[] { ("7", V($"{HrStorage}.3.7", "/volume1")) };

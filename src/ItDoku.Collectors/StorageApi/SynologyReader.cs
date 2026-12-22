@@ -8,12 +8,12 @@ using static ItDoku.Collectors.StorageApi.StorageJson;
 namespace ItDoku.Collectors.StorageApi;
 
 /// <summary>
-/// Synology DSM ab 7 über die Web API ins Modell der Speichersysteme: System (Modell, Seriennummer, DSM-Version, Arbeitsspeicher,
-/// NTP, Zeitzone), Speicherpools, Volumes und Laufwerke mit Zustand, freigegebene Ordner, lokale Benutzer und Gruppen, Pakete,
-/// Netzwerk, Hyper-Backup-Aufträge, Dienste (SMB, NFS, SSH, Telnet) und Sicherheit (Firewall, 2FA-Pflicht, Auto Block,
-/// Sicherheitsberater). Übernommen werden nur benannte Felder. Die SYNO.Core-APIs dokumentiert Synology nicht: Feldnamen nach
-/// verbreiteten Clients, je Feld mit Ausweichnamen; an einem echten System ist nichts geprüft. Lüfter, Netzteile und Temperaturen
-/// liefert SNMP: ein „OK“ gibt es hier deshalb nicht.
+/// Synology DSM from 7 via the Web API into the storage system model: system (model, serial number, DSM version, memory, NTP,
+/// time zone), storage pools, volumes and drives with status, shared folders, local users and groups, packages, network, Hyper
+/// Backup jobs, services (SMB, NFS, SSH, Telnet) and security (firewall, 2FA enforcement, Auto Block, Security Advisor). Only
+/// named fields are taken over. Synology does not document the SYNO.Core APIs: field names according to common clients, each
+/// field with fallback names; nothing has been verified on a real system. Fans, power supplies and temperatures come from SNMP:
+/// therefore there is no "OK" here.
 /// </summary>
 internal static partial class SynologyReader
 {
@@ -27,16 +27,16 @@ internal static partial class SynologyReader
         var system = data["system"]!.AsObject();
         var problems = new List<string>();
 
-        // Erkennung und Anmeldung außerhalb eines Abschnitts: Ein fremder Dienst oder eine Ablehnung beendet den Auftrag.
-        ctx.Step("Erkennen (ohne Kennwort)");
+        // Detection and logon outside a section: a foreign service or a rejection ends the job.
+        ctx.Step(Tr("Detect (without password)"));
         await api.IdentifyAsync(ct).ConfigureAwait(false);
-        ctx.Step("Anmelden");
+        ctx.Step(Tr("Log on"));
         await api.LoginAsync(ct).ConfigureAwait(false);
         ctx.MarkLoginAccepted();
 
         async Task Read(string what, SynologyCall call, Action<JsonElement> map)
         {
-            await ctx.SectionAsync($"{what} lesen", async () =>
+            await ctx.SectionAsync(Tr($"Read {what}"), async () =>
             {
                 if (api.Stopped) return;
                 var reply = await api.GetAsync(call, ct).ConfigureAwait(false);
@@ -48,7 +48,7 @@ internal static partial class SynologyReader
                 }
                 if (reply.Body!.Value.ValueKind != JsonValueKind.Object)
                 {
-                    ctx.Output.Warnings.Add($"{what}: Antwort ist kein Objekt");
+                    ctx.Output.Warnings.Add(Tr($"{what}: response is not an object"));
                     ctx.Output.Status = Core.Model.CollectStatus.Partial;
                     return;
                 }
@@ -56,12 +56,12 @@ internal static partial class SynologyReader
             }).ConfigureAwait(false);
         }
 
-        // Listen, die DSM mit „total“ meldet: mehr als geliefert heißt gekürzt.
+        // Lists that DSM reports with "total": more than delivered means truncated.
         void Truncated(string what, JsonElement body, string list)
         {
             if (Long(body, "total") is { } total && At(body, list) is { ValueKind: JsonValueKind.Array } a && total > a.GetArrayLength())
             {
-                ctx.Output.Warnings.Add($"{what}: weniger Einträge geliefert als gemeldet; nur die gelieferten übernommen");
+                ctx.Output.Warnings.Add(Tr($"{what}: fewer entries returned than reported; only those returned were used"));
                 ctx.Output.Status = Core.Model.CollectStatus.Partial;
             }
         }
@@ -80,42 +80,42 @@ internal static partial class SynologyReader
             SetText(system, "firmware", Str(system, "firmware") ?? Text(s, "firmware_ver"));
             SetText(system, "model", Str(system, "model") ?? Text(s, "model"));
             SetText(system, "timezone", Text(s, "time_zone_desc") ?? Text(s, "time_zone"));
-            SetText(system, "ntpServers", Bool(s, "enabled_ntp") == false ? "aus" : Text(s, "ntp_server"));
+            SetText(system, "ntpServers", Bool(s, "enabled_ntp") == false ? Tr("off") : Text(s, "ntp_server"));
         }).ConfigureAwait(false);
 
-        await Read("Speicher", StorageApiPolicy.SynologyStorage, s => Storage(data, s, problems)).ConfigureAwait(false);
+        await Read(Tr("Storage"), StorageApiPolicy.SynologyStorage, s => Storage(data, s, problems)).ConfigureAwait(false);
 
-        await Read("Freigegebene Ordner", StorageApiPolicy.SynologyShares, b =>
+        await Read(Tr("Shared folders"), StorageApiPolicy.SynologyShares, b =>
         {
             foreach (var x in Items(b, "shares"))
                 Add(data, "shares", Row(("name", Text(x, "name")), ("path", Text(x, "vol_path")), ("comment", Redacted(x, "desc")),
                     ("hidden", YesNo(x, "hidden")), ("encryption", Encryption(x)), ("recycleBin", YesNo(x, "enable_recycle_bin")),
                     ("quota", Long(x, "share_quota") is > 0 and <= long.MaxValue / (1024 * 1024) and var q ? Size(q * 1024 * 1024) : null),
                     ("snapshots", YesNo(x, "support_snapshot"))));
-            Truncated("Freigegebene Ordner", b, "shares");
+            Truncated(Tr("Shared folders"), b, "shares");
         }).ConfigureAwait(false);
 
-        await Read("Benutzer", StorageApiPolicy.SynologyUsers, b =>
+        await Read(Tr("Users"), StorageApiPolicy.SynologyUsers, b =>
         {
             foreach (var u in Items(b, "users"))
                 Add(data, "accounts", Row(("name", Text(u, "name")), ("comment", Redacted(u, "description")),
-                    ("state", Raw(u, "expired") switch { "normal" => "aktiv", "now" => "deaktiviert", null => null, var x => Translate(x) })));
-            Truncated("Benutzer", b, "users");
+                    ("state", Raw(u, "expired") switch { "normal" => Tr("active"), "now" => Tr("disabled"), null => null, var x => Translate(x) })));
+            Truncated(Tr("Users"), b, "users");
         }).ConfigureAwait(false);
-        await Read("Gruppen", StorageApiPolicy.SynologyGroups, b =>
+        await Read(Tr("Groups"), StorageApiPolicy.SynologyGroups, b =>
         {
             foreach (var g in Items(b, "groups"))
                 Add(data, "groups", Row(("name", Text(g, "name")), ("comment", Redacted(g, "description"))));
-            Truncated("Gruppen", b, "groups");
+            Truncated(Tr("Groups"), b, "groups");
         }).ConfigureAwait(false);
 
-        await Read("Pakete", StorageApiPolicy.SynologyPackages, b =>
+        await Read(Tr("Packages"), StorageApiPolicy.SynologyPackages, b =>
         {
             foreach (var p in Items(b, "packages"))
                 Add(data, "packages", Row(("name", Text(p, "name") ?? Text(p, "id")), ("version", Text(p, "version"))));
         }).ConfigureAwait(false);
 
-        await Read("Netzwerk", StorageApiPolicy.SynologyNetwork, n =>
+        await Read(Tr("Network"), StorageApiPolicy.SynologyNetwork, n =>
         {
             SetText(system, "name", Text(n, "hostname") ?? Text(n, "server_name"));
             SetText(system, "dnsServers", Strings(n, "dns") ?? Text(n, "dns"));
@@ -136,7 +136,7 @@ internal static partial class SynologyReader
         var services = new List<string?>();
         await Read("SMB", StorageApiPolicy.SynologySmb, s => services.Add(OnOff("SMB", Bool(s, "enable_samba") ?? Bool(s, "enable_smb")))).ConfigureAwait(false);
         await Read("NFS", StorageApiPolicy.SynologyNfs, s => services.Add(OnOff("NFS", Bool(s, "enable_nfs")))).ConfigureAwait(false);
-        await Read("SSH und Telnet", StorageApiPolicy.SynologyTerminal, s =>
+        await Read(Tr("SSH and Telnet"), StorageApiPolicy.SynologyTerminal, s =>
         {
             var ssh = Bool(s, "enable_ssh");
             var text = OnOff("SSH", ssh);
@@ -148,47 +148,48 @@ internal static partial class SynologyReader
         await Read("Firewall", StorageApiPolicy.SynologyFirewall, f =>
             SetText(system, "firewall", (Bool(f, "enable_firewall") ?? Bool(f, "enable")) switch
             {
-                true => Join(", ", "an", Redacted(f, "profile_name") is { } p ? "Profil " + p : null),
-                false => "aus",
+                true => Join(", ", "an", Redacted(f, "profile_name") is { } p ? Tr($"Profile {p}") : null),
+                false => Tr("off"),
                 _ => null,
             })).ConfigureAwait(false);
-        await Read("2FA-Pflicht", StorageApiPolicy.SynologyOtpPolicy, o => SetText(system, "twoFactor", Raw(o, "otp_enforce_option") switch
+        await Read(Tr("2FA enforcement"), StorageApiPolicy.SynologyOtpPolicy, o => SetText(system, "twoFactor", Raw(o, "otp_enforce_option") switch
         {
-            "none" => "keine",
-            "admin" => "für Administratoren",
-            "user" => "für alle Benutzer",
-            "custom" => "für ausgewählte Benutzer und Gruppen",
+            "none" => Tr("none"),
+            "admin" => Tr("for administrators"),
+            "user" => Tr("for all users"),
+            "custom" => Tr("for selected users and groups"),
             var x => x,
         })).ConfigureAwait(false);
         await Read("Auto Block", StorageApiPolicy.SynologyAutoBlock, a => SetText(system, "autoBlock", Bool(a, "enable") switch
         {
-            true => Join(", ", "an", Long(a, "attempts") is { } n && Long(a, "within_mins") is { } m ? $"{n.ToString(Inv)} Versuche in {m.ToString(Inv)} Minuten" : null),
-            false => "aus",
+            true => Join(", ", "an", Long(a, "attempts") is { } n && Long(a, "within_mins") is { } m ? Tr($"{n.ToString(Inv)} attempts in {m.ToString(Inv)} minutes") : null),
+            false => Tr("off"),
             _ => null,
         })).ConfigureAwait(false);
-        await Read("Sicherheitsberater", StorageApiPolicy.SynologySecurityScan, s =>
+        await Read(Tr("Security Advisor"), StorageApiPolicy.SynologySecurityScan, s =>
         {
             if (Raw(s, "sysStatus") is not { } status) return;
             SetText(system, "securityAdvisor", Translate(status));
-            if (BadAdvisor.Contains(status)) problems.Add($"Sicherheitsberater: {Translate(status)}");
+            if (BadAdvisor.Contains(status)) problems.Add(Tr($"Security Advisor: {Translate(status)}"));
         }).ConfigureAwait(false);
 
         data["problems"] = new JsonArray(problems.Select(p => (JsonNode)JsonValue.Create(p)).ToArray());
-        // Lüfter, Netzteile und Temperaturen liest ITDoku hier nicht: nie „OK“, nur ob das System Probleme meldet.
-        SetText(system, "health", problems.Count > 0 ? "Probleme gemeldet" : null);
+        // ITDoku does not read fans, power supplies and temperatures here: never "OK", only whether the system reports
+        // problems.
+        SetText(system, "health", problems.Count > 0 ? Tr("Problems reported") : null);
         data["platform"] = platform.Id;
         data["vendor"] = platform.Vendor;
         data["family"] = platform.Family;
         data["port"] = port;
-        data["detectedBy"] = "Projektliste";
-        data["api"] = "DSM Web API (Benutzer und Kennwort, Sitzung, nur Leseaufrufe)";
+        data["detectedBy"] = Tr("Project list");
+        data["api"] = Tr("DSM Web API (user and password, session, read calls only)");
         if (api.Stopped)
         {
             ctx.Output.Data["storageapi"] = data;
             ctx.Output.Status = Core.Model.CollectStatus.Partial;
             return;
         }
-        // Mehrere Adressen desselben NAS (z. B. zwei Netzwerkkarten): ein Schlüssel je System (Seriennummer).
+        // Several addresses of the same NAS (e.g. two network cards): one key per system (serial number).
         var key = "storageapi:synology:" + (Str(system, "serial") ?? ctx.Target.Address.Trim().ToLowerInvariant());
         var first = await ctx.OnceAsync(key, () =>
         {
@@ -198,14 +199,14 @@ internal static partial class SynologyReader
         }).ConfigureAwait(false);
         if (!first)
         {
-            var reader = ctx.Published(StorageApiCollector.ReadByKey).GetValueOrDefault(key) ?? "eine andere Adresse";
+            var reader = ctx.Published(StorageApiCollector.ReadByKey).GetValueOrDefault(key) ?? Tr("another address");
             ctx.Output.Data.Clear();
             ctx.Output.Status = Core.Model.CollectStatus.Covered;
-            ctx.Output.Warnings.Add($"Wird über {reader} dokumentiert (gleiches System)");
+            ctx.Output.Warnings.Add(Tr($"Documented via {reader} (same system)"));
         }
     }
 
-    /// <summary>Speicherpools, Volumes und Laufwerke aus SYNO.Storage.CGI.Storage (Größen teils als Text aus Ziffern).</summary>
+    /// <summary>Storage pools, volumes and drives from SYNO.Storage.CGI.Storage (sizes partly as a text of digits).</summary>
     private static void Storage(JsonObject data, JsonElement s, List<string> problems)
     {
         var disks = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -217,11 +218,11 @@ internal static partial class SynologyReader
                 ("model", Join(" ", Text(d, "vendor"), Text(d, "model"))), ("serial", Text(d, "serial")), ("firmware", Text(d, "firm")),
                 ("temperature", Long(d, "temp") is > 0 and var t ? $"{t.ToString(Inv)} °C" : null),
                 ("status", Join(", ", State(d, "status"), Raw(d, "smart_status") is { } smart ? "S.M.A.R.T. " + Translate(smart) : null))));
-            var where = name is null ? "Laufwerk ?" : name.StartsWith("Laufwerk", StringComparison.OrdinalIgnoreCase) ? name : "Laufwerk " + name;
+            var where = name is null ? Tr("Drive ?") : IsDriveName(name) ? name : Tr($"Drive {name}");
             if (Raw(d, "status") is { } st && BadDisk.Contains(st)) problems.Add($"{where}: {Translate(st)}");
             if (Raw(d, "smart_status") is { } sm && BadSmart.Contains(sm)) problems.Add($"{where}: S.M.A.R.T. {Translate(sm)}");
-            if (Bool(d, "exceed_bad_sector_thr") == true) problems.Add($"{where}: Schwelle für defekte Sektoren überschritten");
-            if (Bool(d, "below_remain_life_thr") == true) problems.Add($"{where}: Restlebensdauer unter der Schwelle");
+            if (Bool(d, "exceed_bad_sector_thr") == true) problems.Add(Tr($"{where}: bad sector threshold exceeded"));
+            if (Bool(d, "below_remain_life_thr") == true) problems.Add(Tr($"{where}: remaining life below threshold"));
         }
         foreach (var p in Items(s, "storagePools"))
         {
@@ -231,7 +232,7 @@ internal static partial class SynologyReader
             Add(data, "pools", Row(("name", name), ("raid", Raid(Raw(p, "device_type") ?? Raw(p, "raidType"))), ("size", Size(size)), ("used", Size(used)),
                 ("usedPercent", Percent(used, size)), ("disks", JoinDistinct(Strings(p, "disks")?.Split(", ").Select(id => disks.GetValueOrDefault(id, id)) ?? [])),
                 ("status", State(p, "status"))));
-            if (Raw(p, "status") is { } st && BadVolume.Contains(st)) problems.Add($"Speicherpool {name ?? "?"}: {Translate(st)}");
+            if (Raw(p, "status") is { } st && BadVolume.Contains(st)) problems.Add(Tr($"Storage pool {name ?? "?"}: {Translate(st)}"));
         }
         foreach (var v in Items(s, "volumes"))
         {
@@ -244,20 +245,20 @@ internal static partial class SynologyReader
         }
     }
 
-    private static string? YesNo(JsonElement e, string path) => Bool(e, path) switch { true => "ja", false => "nein", _ => null };
+    private static string? YesNo(JsonElement e, string path) => Bool(e, path) switch { true => Tr("yes"), false => Tr("no"), _ => null };
 
-    private static string? OnOff(string service, bool? on) => on switch { true => service + " an", false => service + " aus", _ => null };
+    private static string? OnOff(string service, bool? on) => on switch { true => service + " an", false => Tr($"{service} off"), _ => null };
 
-    /// <summary>Verschlüsselung eines Ordners: DSM meldet eine Zahl (0 = keine) oder einen Wahrheitswert.</summary>
+    /// <summary>Encryption of a folder: DSM reports a number (0 = none) or a boolean.</summary>
     private static string? Encryption(JsonElement x) => At(x, "encryption") switch
     {
-        { ValueKind: JsonValueKind.Number } n when n.TryGetInt32(out var v) => v == 0 ? "nein" : "ja",
-        { ValueKind: JsonValueKind.True } => "ja",
-        { ValueKind: JsonValueKind.False } => "nein",
+        { ValueKind: JsonValueKind.Number } n when n.TryGetInt32(out var v) => v == 0 ? Tr("no") : Tr("yes"),
+        { ValueKind: JsonValueKind.True } => Tr("yes"),
+        { ValueKind: JsonValueKind.False } => Tr("no"),
         _ => null,
     };
 
-    /// <summary>Adressen als Text, als Liste von Texten oder als Liste von Objekten mit „address“.</summary>
+    /// <summary>Addresses as text, as a list of texts or as a list of objects with "address".</summary>
     private static string? Addresses(JsonElement e, string path) => At(e, path) switch
     {
         { ValueKind: JsonValueKind.String } s => Clean(s.GetString()),
@@ -270,7 +271,7 @@ internal static partial class SynologyReader
         _ => null,
     };
 
-    /// <summary>Größe in Bytes als Zahl oder als Text aus Ziffern (DSM liefert „size“: {"total":"…"}).</summary>
+    /// <summary>Size in bytes as a number or as a text of digits (DSM delivers "size": {"total":"…"}).</summary>
     internal static long? Bytes(JsonElement e, string path) => At(e, path) switch
     {
         { ValueKind: JsonValueKind.Number } n when n.TryGetInt64(out var v) && v >= 0 => v,
@@ -279,7 +280,8 @@ internal static partial class SynologyReader
         _ => null,
     };
 
-    /// <summary>Aufzählungswert des Geräts als Kennung (nur Buchstaben, Ziffern, „_“); anderes gilt als fehlend.</summary>
+    /// <summary>Enumeration value of the device as an identifier (only letters, digits, "_"); anything else counts as
+    /// missing.</summary>
     private static string? Raw(JsonElement e, string path) =>
         At(e, path) is { ValueKind: JsonValueKind.String } v && v.GetString() is { } s && Identifier().IsMatch(s) ? s : null;
 
@@ -288,12 +290,16 @@ internal static partial class SynologyReader
 
     private static string? State(JsonElement e, string path) => Raw(e, path) is { } s ? Translate(s) : null;
 
+    // DSM names its drives itself ("Drive 1", on a German system "Laufwerk 1"); do not put the word in front twice.
+    private static bool IsDriveName(string name) =>
+        name.StartsWith("Drive", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Laufwerk", StringComparison.OrdinalIgnoreCase);
+
     internal static string Translate(string value) => Names.GetValueOrDefault(value, value);
 
     private static string? Raid(string? type) => type switch
     {
         null => null,
-        "shr_without_disk_protect" => "SHR (ohne Redundanz)",
+        "shr_without_disk_protect" => Tr("SHR (no redundancy)"),
         "shr_with_1_disk_protect" or "shr" => "SHR",
         "shr_with_2_disk_protect" or "shr2" => "SHR-2",
         "basic" => "Basic",
@@ -304,16 +310,18 @@ internal static partial class SynologyReader
         _ => type,
     };
 
-    private static readonly Dictionary<string, string> Names = new(StringComparer.Ordinal)
-    {
-        ["normal"] = "normal", ["attention"] = "Achtung", ["degraded"] = "beeinträchtigt", ["crashed"] = "ausgefallen", ["warning"] = "Warnung",
-        ["failing"] = "Ausfall droht", ["abnormal"] = "auffällig", ["danger"] = "Gefahr", ["safe"] = "sicher", ["risk"] = "Risiko",
-        ["outOfDate"] = "veraltet", ["info"] = "Hinweise", ["system_partition_failed"] = "Systempartition fehlerhaft",
-        ["not_initialized"] = "nicht initialisiert", ["initialized"] = "initialisiert", ["background_get_info"] = "wird ermittelt",
-        ["repairing"] = "wird repariert", ["expanding"] = "wird erweitert", ["read_only"] = "nur lesbar",
-    };
+    private static Dictionary<string, string> Names => NamesByLanguage.Value;
 
-    // ---------- Vom System gemeldete Zustände, die ein Problem sind (keine eigenen Schwellen) ----------
+    private static readonly PerLanguage<Dictionary<string, string>> NamesByLanguage = new(() => new(StringComparer.Ordinal)
+    {
+        ["normal"] = "normal", ["attention"] = Tr("attention"), ["degraded"] = Tr("degraded"), ["crashed"] = Tr("down"), ["warning"] = Tr("Warning"),
+        ["failing"] = Tr("failure imminent"), ["abnormal"] = Tr("abnormal"), ["danger"] = Tr("danger"), ["safe"] = Tr("safe"), ["risk"] = Tr("risk"),
+        ["outOfDate"] = Tr("outdated"), ["info"] = Tr("Notes"), ["system_partition_failed"] = Tr("system partition faulty"),
+        ["not_initialized"] = Tr("not initialized"), ["initialized"] = Tr("initialized"), ["background_get_info"] = Tr("being determined"),
+        ["repairing"] = Tr("being repaired"), ["expanding"] = Tr("being expanded"), ["read_only"] = Tr("read-only"),
+    });
+
+    // ---------- States reported by the system that are a problem (no thresholds of our own) ----------
 
     private static readonly HashSet<string> BadVolume = ["attention", "degraded", "crashed", "read_only"];
     private static readonly HashSet<string> BadDisk = ["crashed", "failing", "warning", "system_partition_failed"];

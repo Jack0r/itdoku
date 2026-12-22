@@ -9,11 +9,12 @@ using ItDoku.Transports.Probe;
 namespace ItDoku.Collectors.Discovery;
 
 /// <summary>
-/// DNS-Name je Adresse mit Gegenprüfung, für die Suche und für Systeme ohne Suche (von Hand, aus dem Kundenprofil).
-/// Gefragt werden die DNS-Server des Kunden (im Zielbereich), sonst der Windows-Resolver, aber nur bei privaten DNS-Servern.
-/// Der gefundene Name ist zunächst nur Anzeige (<see cref="TargetFacts.DnsName"/>); Verbindungsname
-/// (<see cref="Target.HostName"/>) wird er nur, wenn Windows ihn auf dieselbe Adresse auflöst: WinRM, DCOM und LDAP verbinden
-/// über den Windows-Resolver, ein Name nur aus dem Kunden-DNS würde dort scheitern oder woanders hinführen.
+/// DNS name per address with cross-check, for discovery and for systems without discovery (manual, from the customer profile).
+/// The customer's DNS servers (in the target range) are asked, otherwise the Windows resolver, but only with private DNS
+/// servers.
+/// The name found is at first only for display (<see cref="TargetFacts.DnsName"/>); it becomes the connection name (<see
+/// cref="Target.HostName"/>) only if Windows resolves it to the same address: WinRM, DCOM and LDAP connect via the Windows
+/// resolver, a name only from the customer DNS would fail there or lead elsewhere.
 /// </summary>
 public sealed class DnsNames
 {
@@ -22,33 +23,35 @@ public sealed class DnsNames
     private readonly TimeSpan _timeout;
     private readonly int _port;
     private readonly bool _windows;
-    /// <summary>Zeitüberschreitungen je Server: Ab der zweiten wird er in diesem Lauf übersprungen (sonst wartet jedes Ziel).</summary>
+    /// <summary>Timeouts per server: from the second one on it is skipped in this run (otherwise every target waits).</summary>
     private readonly ConcurrentDictionary<IPAddress, int> _timeouts = new();
     internal const int SkipAfterTimeouts = 2;
-    /// <summary>Je DNS-Abfrage (Suche und Lauf); kurz, weil ein nicht erreichbarer Server sonst jedes Ziel aufhält.</summary>
+    /// <summary>Per DNS query (discovery and run); short, because an unreachable server would otherwise hold up every
+    /// target.</summary>
     public static readonly TimeSpan QueryTimeout = TimeSpan.FromSeconds(3);
-    /// <summary>Höchstens so viele PTR-Namen einer Adresse werden gegengeprüft.</summary>
+    /// <summary>At most this many PTR names of an address are cross-checked.</summary>
     private const int MaxPtrNames = 3;
 
-    /// <param name="servers">Geprüfte DNS-Server des Kunden (siehe <see cref="Usable"/>); leer: Windows-Resolver.</param>
-    /// <param name="port">Nur für Tests (Antwortgeber auf localhost); sonst 53.</param>
+    /// <param name="servers">Checked DNS servers of the customer (see <see cref="Usable"/>); empty: Windows resolver.</param>
+    /// <param name="port">Only for tests (responder on localhost); otherwise 53.</param>
     public DnsNames(TransportSettings transport, IReadOnlyList<IPAddress> servers, TimeSpan timeout, int port = 53)
     {
         _transport = transport;
         _servers = servers;
         _timeout = timeout;
         _port = port;
-        // Einmal je Lauf: Liegen die DNS-Server des Rechners im Internet, fragt ITDoku Windows gar nicht (interne Namen und
-        // Adressen gingen sonst hinaus).
+        // Once per run: if the machine's DNS servers are on the internet, ITDoku does not ask Windows at all (internal names
+        // and
+        // addresses would otherwise leave the network).
         _windows = SafeDns.DnsIsPrivate();
     }
 
-    /// <summary>Wird überhaupt gefragt (Kunden-DNS angegeben oder privater DNS am Rechner)?</summary>
+    /// <summary>Is anything asked at all (customer DNS given or private DNS on the machine)?</summary>
     public bool Active => _servers.Count > 0 || _windows;
 
     /// <summary>
-    /// Angegebene DNS-Server, die gefragt werden dürfen: IP-Adressen im Zielbereich. Namen gehen nicht (sie bräuchten selbst
-    /// DNS); andere werden mit Grund gemeldet.
+    /// Given DNS servers that may be asked: IP addresses in the target range. Names do not work (they would need DNS
+    /// themselves); others are reported with the reason.
     /// </summary>
     public static (List<IPAddress> Servers, List<string> Problems) Usable(ScopePolicy scope, IEnumerable<string> entries)
     {
@@ -56,23 +59,23 @@ public sealed class DnsNames
         var problems = new List<string>();
         foreach (var raw in entries.Select(e => e.Trim()).Where(e => e.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            // Nur die volle Schreibweise: „10.1“ läse Windows als 10.0.0.1, gemeint ist das kaum.
+            // Only the full notation: Windows would read "10.1" as 10.0.0.1, which is hardly what is meant.
             if (!IPAddress.TryParse(raw, out var ip) || !ScopedResolver.IsPlainHostName(raw) || !raw.Contains(':') && raw.Count(c => c == '.') != 3)
-                problems.Add($"DNS-Server {raw}: bitte als IP-Adresse angeben.");
+                problems.Add(Tr($"DNS server {raw}: specify it as an IP address."));
             else if (scope.Check(ip) is { Allowed: false } d)
-                problems.Add($"DNS-Server {raw} wird nicht gefragt: {d.Reason} (Bereich ergänzen).");
+                problems.Add(Tr($"DNS server {raw} is not queried: {d.Reason} (add the range)."));
             else if (!servers.Contains(IpRange.Normalize(ip)))
                 servers.Add(IpRange.Normalize(ip));
         }
         return (servers, problems);
     }
 
-    /// <summary>Ergebnis für eine Adresse; <see cref="Apply"/> trägt es ein.</summary>
+    /// <summary>Result for one address; <see cref="Apply"/> enters it.</summary>
     public sealed record Result(string Server, string Check, string? Name, bool Connectable);
 
     /// <summary>
-    /// Trägt Name, Quelle und Ergebnis der Gegenprüfung ein. Nur für Ziele, die eine IP-Adresse sind und noch nicht geprüft
-    /// wurden; ein von Hand eingetragener Name bleibt, wie er ist.
+    /// Enters name, source and result of the cross-check. Only for targets that are an IP address and have not been checked
+    /// yet; a manually entered name stays as it is.
     /// </summary>
     public async Task ResolveAsync(Target target, CancellationToken ct)
     {
@@ -81,11 +84,11 @@ public sealed class DnsNames
     }
 
     /// <summary>
-    /// Fragt nur, schreibt nichts: Die Suche fragt gleichzeitig mit anderen Merkmalen, und die Merkmale eines Ziels sind kein
-    /// threadsicheres Wörterbuch. null: nicht gefragt.
+    /// Only asks, writes nothing: discovery asks at the same time as other facts, and a target's facts are not a thread-safe
+    /// dictionary. null: not asked.
     /// </summary>
     /// <param name="connect">
-    /// false: Name nur zur Anzeige, nie Verbindungsname (Ziele, die bewusst als IP eingetragen sind, verbinden weiter über die IP).
+    /// false: name for display only, never a connection name (targets deliberately entered as an IP keep connecting via the IP).
     /// </param>
     public async Task<Result?> LookupAsync(IPAddress parsed, CancellationToken ct, bool connect = true)
     {
@@ -95,7 +98,7 @@ public sealed class DnsNames
         }
         catch (Exception ex) when (ex is not (OperationCanceledException or ScopeViolationException))
         {
-            // Der DNS-Name dient der Anzeige: Ein unerwarteter Fehler darf Suche und Lauf nicht abbrechen.
+            // The DNS name serves display: an unexpected error must not abort discovery and run.
             return null;
         }
     }
@@ -107,11 +110,11 @@ public sealed class DnsNames
         var (ptr, source) = await ReverseAsync(ip, ct).ConfigureAwait(false);
         if (source is null) return null;
         if (!ptr.Authoritative) return new Result(source, TargetFacts.DnsNoAnswer, null, false);
-        // Über Windows ist „kein Name“ nicht eindeutig: Windows löst den PTR-Namen gleich wieder vorwärts auf und meldet auch einen
-        // veralteten PTR als „nicht gefunden“. Nur ein eigener Server-Befund zählt als „ohne PTR“.
+        // Via Windows, "no name" is not unambiguous: Windows immediately resolves the PTR name forward again and also reports a
+        // stale PTR as "not found". Only a finding from our own server query counts as "without PTR".
         if (ptr.Names.Count == 0)
             return new Result(source, source == TargetFacts.DnsWindows ? TargetFacts.DnsNoAnswer : TargetFacts.DnsMissing, null, false);
-        // Mehrere PTR-Namen: der erste, der vorwärts auf die Adresse zeigt; sonst gilt der erste als abweichend.
+        // Several PTR names: the first that points forward to the address; otherwise the first counts as differing.
         var name = ptr.Names[0];
         var forward = DnsAnswer.Of(DnsOutcome.Timeout);
         foreach (var candidate in ptr.Names.Take(MaxPtrNames))
@@ -123,9 +126,9 @@ public sealed class DnsNames
         var check = forward.Addresses.Contains(ip) ? TargetFacts.DnsOk
             : forward.Authoritative ? TargetFacts.DnsDiffers
             : TargetFacts.DnsUnverified;
-        // Verbindungsname nur, wenn Windows den Namen auf genau diese eine Adresse auflöst (dort verbinden die Transporte; mit
-        // weiteren Adressen könnten Zugangsdaten an ein anderes Gerät gehen). Nur vollständige Namen außerhalb von .local:
-        // Einteilige und .local-Namen beantwortet Windows auch über LLMNR, NetBIOS oder mDNS, also jedes Gerät im Netz.
+        // Connection name only if Windows resolves the name to exactly this one address (the transports connect there; with
+        // further addresses credentials could go to another device). Only full names outside .local:
+        // single-label and .local names Windows also answers via LLMNR, NetBIOS or mDNS, i.e. any device on the network.
         var connectable = false;
         if (connect && _windows && IsConnectableName(name))
         {
@@ -152,7 +155,8 @@ public sealed class DnsNames
         }
     }
 
-    /// <summary>PTR beim ersten Kunden-DNS, der verbindlich antwortet; sonst über Windows. source null: nicht gefragt.</summary>
+    /// <summary>PTR at the first customer DNS that answers authoritatively; otherwise via Windows. source null: not
+    /// asked.</summary>
     private async Task<(DnsAnswer Answer, string? Source)> ReverseAsync(IPAddress ip, CancellationToken ct)
     {
         if (_servers.Count == 0)
@@ -174,7 +178,7 @@ public sealed class DnsNames
         return (last, lastServer.ToString());
     }
 
-    /// <summary>Gegenprüfung beim selben Server, der den PTR geliefert hat (A bzw. AAAA je nach Adresse).</summary>
+    /// <summary>Cross-check at the same server that supplied the PTR (A or AAAA depending on the address).</summary>
     private async Task<DnsAnswer> ForwardAsync(string name, IPAddress ip, string source, CancellationToken ct)
     {
         if (source == TargetFacts.DnsWindows) return await Windows(name, ct).ConfigureAwait(false);

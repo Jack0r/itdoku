@@ -4,11 +4,11 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <AssemblyName>ITDoku</AssemblyName>
-    <!-- Eigenes Main (Program.cs): ProcessHardening muss vor WPF und PowerShell laufen. -->
+    <!-- Own Main (Program.cs): ProcessHardening must run before WPF and PowerShell. -->
     <StartupObject>ItDoku.App.Program</StartupObject>
   </PropertyGroup>
   <ItemGroup>
-    <!-- App.xaml nicht als ApplicationDefinition, sonst erzeugt WPF ein eigenes Main. -->
+    <!-- App.xaml not as ApplicationDefinition, otherwise WPF generates its own Main. -->
     <ApplicationDefinition Remove="App.xaml" />
     <Page Include="App.xaml" />
   </ItemGroup>

@@ -6,10 +6,10 @@ using ItDoku.Transports.Probe;
 
 namespace ItDoku.Tests.Support;
 
-/// <summary>Baut DNS-Pakete für Parser- und Server-Tests (nur erfundene Namen und Dokumentationsadressen).</summary>
+/// <summary>Builds DNS packets for parser and server tests (invented names and documentation addresses only).</summary>
 internal static class DnsWire
 {
-    /// <summary>QR, RD, RA: rekursiver Server, NXDOMAIN und leere Antworten sind damit verbindlich.</summary>
+    /// <summary>QR, RD, RA: recursive server, so NXDOMAIN and empty responses are authoritative.</summary>
     public const ushort ResponseFlags = 0x8180;
 
     public static byte[] Name(string name)
@@ -37,7 +37,7 @@ internal static class DnsWire
 
     public static byte[] Question(string name, DnsRecordType type) => [.. Name(name), .. U16((ushort)type), .. U16(1)];
 
-    /// <summary>Eintrag mit Verweis auf den Namen der Frage (Offset 12).</summary>
+    /// <summary>Record with a pointer to the question's name (offset 12).</summary>
     public static byte[] Record(int type, byte[] rdata, int cls = 1) =>
         [0xC0, 0x0C, .. U16(type), .. U16(cls), 0, 0, 0x0E, 0x10, .. U16(rdata.Length), .. rdata];
 
@@ -46,18 +46,18 @@ internal static class DnsWire
     public static byte[] Address(IPAddress ip) =>
         Record(ip.AddressFamily == AddressFamily.InterNetwork ? (int)DnsRecordType.A : (int)DnsRecordType.Aaaa, ip.GetAddressBytes());
 
-    /// <summary>Vollständige Antwort mit Frage wie gestellt; RCODE in den unteren 4 Bit.</summary>
+    /// <summary>Complete response with the question as asked; RCODE in the lower 4 bits.</summary>
     public static byte[] Answer(ushort id, string name, DnsRecordType type, int rcode = 0, int flags = ResponseFlags, params byte[][] records) =>
         [.. Header(id, flags | rcode, 1, records.Length), .. Question(name, type), .. records.SelectMany(r => r)];
 }
 
-/// <summary>Eine beim Fake-Server eingegangene Anfrage.</summary>
+/// <summary>A request received by the fake server.</summary>
 internal sealed record DnsTestQuery(ushort Id, string Name, DnsRecordType Type, bool Tcp);
 
 /// <summary>
-/// DNS-Antwortgeber auf einer Loopback-Adresse: UDP und TCP auf demselben Port (wie der Client es erwartet). Protokolliert jede
-/// Anfrage, auch unbeantwortete; <see cref="Udp"/> bzw. <see cref="Tcp"/> liefern die Antwort (null: schweigen).
-/// Standard: Antwort aus <see cref="Ptrs"/> und <see cref="Addresses"/>, sonst NXDOMAIN.
+/// DNS responder on a loopback address: UDP and TCP on the same port (as the client expects). Logs every request, including
+/// unanswered ones; <see cref="Udp"/> or <see cref="Tcp"/> return the response (null: stay silent).
+/// Default: response from <see cref="Ptrs"/> and <see cref="Addresses"/>, otherwise NXDOMAIN.
 /// </summary>
 internal sealed class DnsTestServer : IAsyncDisposable
 {
@@ -93,7 +93,7 @@ internal sealed class DnsTestServer : IAsyncDisposable
         get { lock (_lock) return _queries.ToArray(); }
     }
 
-    /// <summary>Startet auf 127.0.0.1 (oder <paramref name="address"/>) mit freiem Port bzw. dem angegebenen.</summary>
+    /// <summary>Starts on 127.0.0.1 (or <paramref name="address"/>) with a free port or the given one.</summary>
     public static DnsTestServer Start(IPAddress? address = null, int port = 0)
     {
         address ??= IPAddress.Loopback;
@@ -111,7 +111,7 @@ internal sealed class DnsTestServer : IAsyncDisposable
             }
             catch (SocketException) when (attempt < 20 && port == 0)
             {
-                tcp.Stop(); // UDP-Port belegt: anderen freien Port versuchen
+                tcp.Stop(); // UDP port in use: try another free port
             }
             catch
             {
@@ -121,7 +121,7 @@ internal sealed class DnsTestServer : IAsyncDisposable
         }
     }
 
-    /// <summary>Erfüllt, sobald mindestens <paramref name="count"/> Anfragen eingegangen sind.</summary>
+    /// <summary>Completes as soon as at least <paramref name="count"/> requests have been received.</summary>
     public Task WaitForQueries(int count)
     {
         lock (_lock)
@@ -179,7 +179,7 @@ internal sealed class DnsTestServer : IAsyncDisposable
             }
             catch (SocketException)
             {
-                continue; // z. B. ICMP „Port nicht erreichbar“ einer früheren Antwort
+                continue; // e.g. ICMP "port unreachable" of an earlier response
             }
             catch (ObjectDisposedException)
             {

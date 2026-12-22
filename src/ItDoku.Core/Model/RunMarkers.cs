@@ -3,35 +3,35 @@ using System.Text.Json;
 namespace ItDoku.Core.Model;
 
 /// <summary>
-/// Vermerk einer bis zum Ende gelaufenen Gerätesuche (suche.json). Nur damit weiß ein späterer Laufvergleich, dass ein Gerät
-/// in diesen Bereichen gesucht und nicht gefunden wurde; ohne Vermerk (keine Suche, abgebrochen, alter Laufordner) gilt
-/// nichts als „nicht mehr gefunden“.
+/// Record of a device discovery that ran to completion (discovery.json). Only with it does a later run comparison know that a
+/// device was searched for in these ranges and not found; without a record (no discovery, canceled, old run folder) nothing
+/// counts as "no longer found".
 /// </summary>
 public sealed record SearchRecord(IReadOnlyList<string> Ranges, IReadOnlyList<string> Exclusions, DateTimeOffset Finished)
 {
-    public const string FileName = "suche.json";
+    public const string FileName = "discovery.json";
 
     public static SearchRecord? Read(string runDirectory) =>
         RunMarkers.ReadJson<SearchRecord>(runDirectory, FileName) is { Ranges: not null } r ? r with { Exclusions = r.Exclusions ?? [] } : null;
 }
 
-/// <summary>Im Assistenten abgewählte Adressen (abgewaehlt.json): gefunden, aber bewusst nicht gelesen.</summary>
+/// <summary>Addresses deselected in the wizard (deselected.json): found, but deliberately not read.</summary>
 public static class DeselectedTargets
 {
-    public const string FileName = "abgewaehlt.json";
+    public const string FileName = "deselected.json";
 
     public static IReadOnlyList<string> Read(string runDirectory) =>
         RunMarkers.ReadJson<List<string?>>(runDirectory, FileName)?.OfType<string>().ToList() ?? [];
 }
 
 /// <summary>
-/// Abschnitts- und Listennamen der Firewall-Leser, an denen der Laufvergleich eine halb gelesene Regelliste erkennt
-/// (Meldungen „Regeln lesen: …“ bzw. „Regeln: mehr als … Einträge“). Eine Stelle für Leser und Vergleich.
+/// Section and list names of the firewall readers by which the run comparison recognizes a half-read rule list (messages
+/// "Reading rules: …" or "Rules: more than … entries"). One place for readers and comparison.
 /// </summary>
 public static class FirewallSections
 {
-    public const string Rules = "Regeln lesen";
-    public const string RulesList = "Regeln";
+    public static string Rules => Tr("Read rules");
+    public static string RulesList => Tr("Rules");
 }
 
 internal static class RunMarkers
@@ -39,7 +39,7 @@ internal static class RunMarkers
     internal static T? ReadJson<T>(string runDirectory, string fileName) where T : class
     {
         var path = Path.Combine(runDirectory, fileName);
-        // Eine Verknüpfung kann auf eine Freigabe zeigen: Schon das Lesen wäre eine Anmeldung dort.
+        // A link can point to a share: merely reading would be a logon there.
         if (LocalPaths.IsLink(path) || !File.Exists(path)) return null;
         try
         {

@@ -1,9 +1,9 @@
 {
-  // Extreme Networks EXOS. Modell und Version aus sysDescr; eine Geräte-Seriennummer gibt es in den MIBs nicht
-  // (extremeSystemID ist nur eine System-ID). Lüfternummern beginnen bei EXOS oft bei 101: Lüftertabelle per Walk,
-  // Anker extremePrimarySoftwareRev (…1.1.1.13); dazwischen liegen nur Netzteil-Skalare.
-  // Gesperrt: Dateiübertragung, SNMPv3-Verwaltung, Boot-Konfiguration, Neustart-, Download- und Installationstabellen,
-  // Auto-Save; in der Stack-Tabelle wird der Konfigurationsdateiname (Spalte 11) nicht gelesen.
+  // Extreme Networks EXOS. Model and version from sysDescr; the MIBs contain no device serial number
+  // (extremeSystemID is only a system ID). Fan numbers on EXOS often start at 101: fan table by walk,
+  // anchor extremePrimarySoftwareRev (…1.1.1.13); only power supply scalars lie in between.
+  // Blocked: file transfer, SNMPv3 management, boot configuration, reboot, download and installation tables,
+  // auto save; in the stack table the configuration file name (column 11) is not read.
   "vendor": "Extreme Networks",
   "family": "EXOS",
   "mib": "EXTREME-SYSTEM-MIB, EXTREME-SOFTWARE-MONITOR-MIB, EXTREME-STACKING-MIB",
@@ -11,81 +11,81 @@
   "class": "network",
   "match": { "objectIds": [ "1.3.6.1.4.1.1916.2" ] },
   "values": [
-    { "key": "firmware", "label": "Software (primär)", "oid": "1.3.6.1.4.1.1916.1.1.1.13.0", "object": "extremePrimarySoftwareRev" },
-    { "label": "Software (sekundär)", "oid": "1.3.6.1.4.1.1916.1.1.1.14.0", "object": "extremeSecondarySoftwareRev" },
-    { "label": "Gestartetes Image", "oid": "1.3.6.1.4.1.1916.1.1.1.32.0", "object": "extremeImageBooted", "states": { "1": "primär", "2": "sekundär" } },
+    { "key": "firmware", "label": "Software (primary)", "oid": "1.3.6.1.4.1.1916.1.1.1.13.0", "object": "extremePrimarySoftwareRev" },
+    { "label": "Software (secondary)", "oid": "1.3.6.1.4.1.1916.1.1.1.14.0", "object": "extremeSecondarySoftwareRev" },
+    { "label": "Booted image", "oid": "1.3.6.1.4.1.1916.1.1.1.32.0", "object": "extremeImageBooted", "states": { "1": "primary", "2": "secondary" } },
     { "label": "System-ID", "oid": "1.3.6.1.4.1.1916.1.1.1.16.0", "object": "extremeSystemID" },
-    { "label": "Temperatur", "oid": "1.3.6.1.4.1.1916.1.1.1.8.0", "object": "extremeCurrentTemperature", "unit": "°C" },
-    { "label": "Übertemperatur", "oid": "1.3.6.1.4.1.1916.1.1.1.7.0", "object": "extremeOverTemperatureAlarm",
-      "states": { "1": "ja", "2": "nein" }, "problems": [ "1" ] },
-    { "label": "CPU-Last", "oid": "1.3.6.1.4.1.1916.1.32.1.2.0", "object": "extremeCpuMonitorTotalUtilization", "unit": "%" }
+    { "label": "Temperature", "oid": "1.3.6.1.4.1.1916.1.1.1.8.0", "object": "extremeCurrentTemperature", "unit": "°C" },
+    { "label": "Overtemperature", "oid": "1.3.6.1.4.1.1916.1.1.1.7.0", "object": "extremeOverTemperatureAlarm",
+      "states": { "1": "yes", "2": "no" }, "problems": [ "1" ] },
+    { "label": "CPU load", "oid": "1.3.6.1.4.1.1916.1.32.1.2.0", "object": "extremeCpuMonitorTotalUtilization", "unit": "%" }
   ],
   "tables": [
     {
-      "title": "Lüfter",
+      "title": "Fan",
       "entry": "1.3.6.1.4.1.1916.1.1.1.9.1",
       "object": "extremeFanStatusEntry",
       "read": "walk",
       "anchor": "1.3.6.1.4.1.1916.1.1.1.13.0",
       "columns": [
-        { "column": 1, "label": "Lüfter", "object": "extremeFanNumber" },
-        { "column": 2, "label": "In Betrieb", "object": "extremeFanOperational", "states": { "1": "ja", "2": "nein" }, "problems": [ "2" ] },
-        { "column": 4, "label": "Drehzahl", "object": "extremeFanSpeed", "unit": "U/min" }
+        { "column": 1, "label": "Fan", "object": "extremeFanNumber" },
+        { "column": 2, "label": "In operation", "object": "extremeFanOperational", "states": { "1": "yes", "2": "no" }, "problems": [ "2" ] },
+        { "column": 4, "label": "Fan speed", "object": "extremeFanSpeed", "unit": "rpm" }
       ]
     },
     {
-      "title": "Netzteile",
+      "title": "Power supplies",
       "entry": "1.3.6.1.4.1.1916.1.1.1.27.1",
       "object": "extremePowerSupplyEntry",
       "read": "sequence",
       "columns": [
-        { "column": 2, "label": "Zustand", "object": "extremePowerSupplyStatus",
-          "states": { "1": "nicht vorhanden", "2": "in Ordnung", "3": "gestört", "4": "ausgeschaltet" }, "problems": [ "3" ] },
-        { "column": 4, "label": "Seriennummer", "object": "extremePowerSupplySerialNumber" }
+        { "column": 2, "label": "State", "object": "extremePowerSupplyStatus",
+          "states": { "1": "not present", "2": "OK", "3": "faulty", "4": "switched off" }, "problems": [ "3" ] },
+        { "column": 4, "label": "Serial number", "object": "extremePowerSupplySerialNumber" }
       ]
     },
     {
-      "title": "Arbeitsspeicher je Steckplatz",
+      "title": "Memory per slot",
       "entry": "1.3.6.1.4.1.1916.1.32.2.2.1",
       "object": "extremeMemoryMonitorSystemEntry",
       "read": "sequence",
       "columns": [
-        { "column": 2, "label": "gesamt", "object": "extremeMemoryMonitorSystemTotal", "format": "kilobytes" },
-        { "column": 3, "label": "frei", "object": "extremeMemoryMonitorSystemFree", "format": "kilobytes" }
+        { "column": 2, "label": "total", "object": "extremeMemoryMonitorSystemTotal", "format": "kilobytes" },
+        { "column": 3, "label": "free", "object": "extremeMemoryMonitorSystemFree", "format": "kilobytes" }
       ]
     },
     {
-      "title": "Steckplätze",
+      "title": "Slots",
       "entry": "1.3.6.1.4.1.1916.1.1.2.2.1",
       "object": "extremeSlotEntry",
       "read": "sequence",
       "columns": [
-        { "column": 2, "label": "Steckplatz", "object": "extremeSlotName" },
-        { "column": 6, "label": "Seriennummer", "object": "extremeSlotModuleSerialNumber" }
+        { "column": 2, "label": "Slot", "object": "extremeSlotName" },
+        { "column": 6, "label": "Serial number", "object": "extremeSlotModuleSerialNumber" }
       ]
     },
     {
-      "title": "Stack-Mitglieder",
+      "title": "Stack members",
       "entry": "1.3.6.1.4.1.1916.1.33.2.1",
       "object": "extremeStackMemberEntry",
       "read": "sequence",
       "columns": [
-        { "column": 4, "label": "Rolle", "object": "extremeStackMemberRole", "states": { "1": "Master", "2": "Slave", "3": "Backup" } },
-        { "column": 3, "label": "Zustand", "object": "extremeStackMemberOperStatus",
-          "states": { "1": "up", "2": "down", "3": "Abweichung" }, "problems": [ "2", "3" ] },
+        { "column": 4, "label": "Role", "object": "extremeStackMemberRole", "states": { "1": "Master", "2": "Slave", "3": "Backup" } },
+        { "column": 3, "label": "State", "object": "extremeStackMemberOperStatus",
+          "states": { "1": "up", "2": "down", "3": "Deviation" }, "problems": [ "2", "3" ] },
         { "column": 7, "label": "Software", "object": "extremeStackMemberCurImageVersion" },
-        { "column": 21, "label": "Temperatur", "object": "extremeStackMemberCurrentTemperature", "unit": "°C" }
+        { "column": 21, "label": "Temperature", "object": "extremeStackMemberCurrentTemperature", "unit": "°C" }
       ]
     }
   ],
   "denied": [
-    { "oid": "1.3.6.1.4.1.1916.1.1.1.6", "object": "extremeConfigToUseOnReboot", "reason": "Steuerung" },
-    { "oid": "1.3.6.1.4.1.1916.1.1.1.42", "object": "extremeRebootTable", "reason": "Steuerung" },
-    { "oid": "1.3.6.1.4.1.1916.1.1.1.43", "object": "extremeDownloadImageTable", "reason": "Steuerung" },
-    { "oid": "1.3.6.1.4.1.1916.1.1.1.44", "object": "extremeInstallImageTable", "reason": "Steuerung" },
-    { "oid": "1.3.6.1.4.1.1916.1.1.1.53", "object": "extremeAutoSave", "reason": "Konfiguration" },
-    { "oid": "1.3.6.1.4.1.1916.1.10", "object": "extremeFileTransfer", "reason": "Steuerung" },
-    { "oid": "1.3.6.1.4.1.1916.1.23", "object": "extremeSnmpv3", "reason": "Schlüssel" },
-    { "oid": "1.3.6.1.4.1.1916.1.33.2.1.11", "object": "extremeStackMemberCurConfig", "reason": "Konfiguration" }
+    { "oid": "1.3.6.1.4.1.1916.1.1.1.6", "object": "extremeConfigToUseOnReboot", "reason": "control" },
+    { "oid": "1.3.6.1.4.1.1916.1.1.1.42", "object": "extremeRebootTable", "reason": "control" },
+    { "oid": "1.3.6.1.4.1.1916.1.1.1.43", "object": "extremeDownloadImageTable", "reason": "control" },
+    { "oid": "1.3.6.1.4.1.1916.1.1.1.44", "object": "extremeInstallImageTable", "reason": "control" },
+    { "oid": "1.3.6.1.4.1.1916.1.1.1.53", "object": "extremeAutoSave", "reason": "configuration" },
+    { "oid": "1.3.6.1.4.1.1916.1.10", "object": "extremeFileTransfer", "reason": "control" },
+    { "oid": "1.3.6.1.4.1.1916.1.23", "object": "extremeSnmpv3", "reason": "key" },
+    { "oid": "1.3.6.1.4.1.1916.1.33.2.1.11", "object": "extremeStackMemberCurConfig", "reason": "configuration" }
   ]
 }

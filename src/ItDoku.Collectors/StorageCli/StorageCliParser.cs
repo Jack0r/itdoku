@@ -6,10 +6,10 @@ using static ItDoku.Collectors.NetCli.NetCliParser;
 namespace ItDoku.Collectors.StorageCli;
 
 /// <summary>
-/// Wertet die Ausgaben der Speicher-CLIs aus. Ergebnis für alle Plattformen gleich aufgebaut: system, controllers, disks,
-/// groups (RAID- bzw. Disk-Gruppen), pools, volumes, hosts, mappings, replication, events und problems (was das System
-/// selbst als Problem meldet). Spalten werden über ihre Überschrift gefunden, nicht über feste Positionen: Die Breiten
-/// ändern sich mit der Firmware. Was nicht erkannt wird, bleibt leer; die Rohausgaben stehen zusätzlich in einer Datei.
+/// Evaluates the outputs of the storage CLIs. The result is structured the same for all platforms: system, controllers, disks,
+/// groups (RAID or disk groups), pools, volumes, hosts, mappings, replication, events and problems (what the system itself
+/// reports as a problem). Columns are found via their heading, not via fixed positions: the widths change with the firmware.
+/// What is not recognized stays empty; the raw outputs are additionally in a file.
 /// </summary>
 internal static partial class StorageCliParser
 {
@@ -17,7 +17,7 @@ internal static partial class StorageCliParser
 
     public static JsonObject Parse(StoragePlatform platform, IReadOnlyDictionary<string, string> outputs)
     {
-        // Statuszeilen der MSA („Success: …“) brauchen keinen eigenen Filter: Tabellen enden an ihnen, Felder lesen nur ihren Schlüssel.
+        // MSA status lines ("Success: …") need no filter of their own: tables end at them, fields read only their key.
         string Out(string key) => outputs.TryGetValue(key, out var v) ? CapLines(v) : "";
         var result = new JsonObject
         {
@@ -78,12 +78,12 @@ internal static partial class StorageCliParser
         foreach (var c in HeaderTable(output("volumes"), "Pool", "Name"))
             Add(r, "volumes", Row(("name", c.Get("Name")), ("pool", c.Get("Pool")), ("size", c.Get("Total")), ("used", c.Get("Alloc")),
                 ("status", c.Get("Health"))));
-        // Nur entdeckte Initiatoren haben keinen Namen: dann steht die Kennung (WWN, IQN) als Name.
+        // Only discovered initiators have no name: then the identifier (WWN, IQN) is used as the name.
         foreach (var c in HeaderTable(output("initiators"), "Nickname"))
             if (c.Get("ID") is { } id)
                 Add(r, "hosts", Row(("name", c.Get("Nickname") ?? id), ("ids", id), ("type", c.Get("Host")), ("access", c.Get("Mapped"))));
 
-        // „show maps“: je Volume ein Kopf „Volume View [… Name (Vol1) ] Mapping:“, darunter eine Tabelle der Zuordnungen.
+        // "show maps": per volume a header "Volume View [… Name (Vol1) ] Mapping:", followed by a table of mappings.
         foreach (var block in NetCliParser.Blocks(output("maps"), MsaMapHead()))
         {
             if (MsaMapHead().Match(block) is not { Success: true } head) continue;
@@ -104,7 +104,7 @@ internal static partial class StorageCliParser
     [GeneratedRegex(@"^Volume View\b[^\n]*?\bName \(([^)\n]*)\)", RegexOptions.Multiline | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex MsaMapHead();
 
-    /// <summary>„2024-05-01 09:00:00 [314] #A1234: Controller A WARNING Text“.</summary>
+    /// <summary>"2024-05-01 09:00:00 [314] #A1234: Controller A WARNING text".</summary>
     [GeneratedRegex(@"^\s*(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s+\[\d+\]\s+#\S+\s+\S+\s+\S+\s+(INFORMATIONAL|WARNING|ERROR|CRITICAL|RESOLVED)\s+(.*)$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex MsaEvent();
 
@@ -117,7 +117,7 @@ internal static partial class StorageCliParser
         Set(system, "name", Field(group, "Group name"));
         Set(system, "firmware", Field(group, "Version current") ?? Field(group, "Version"));
         system["vendor"] = "HPE";
-        // Modell und Seriennummer vom ersten Array der Gruppe; der Zustand ist der schlechteste aller Arrays.
+        // Model and serial number from the first array of the group; the status is the worst of all arrays.
         var arrays = DashTable(output("arrays")).ToList();
         foreach (var a in arrays)
         {
@@ -135,7 +135,7 @@ internal static partial class StorageCliParser
         foreach (var v in DashTable(output("volumes")))
             Add(r, "volumes", Row(("name", v.Get("Name")), ("pool", v.Get("Pool")), ("size", v.Sized("Size")), ("used", v.Sized("Usage")),
                 ("status", v.Get("Online") is { } online ? (online.Equals("Yes", StringComparison.OrdinalIgnoreCase) ? "online" : "offline") : null)));
-        // Initiatorgruppen: „Initiators“ ist dort eine Anzahl, keine Kennung.
+        // Initiator groups: "Initiators" there is a count, not an identifier.
         foreach (var g in DashTable(output("initiatorGroups")))
             Add(r, "hosts", Row(("name", g.Get("Name")), ("type", g.Get("Protocol"))));
         foreach (var p in DashTable(output("partners")))
@@ -169,14 +169,14 @@ internal static partial class StorageCliParser
                 ("used", p.Sized("Used"))));
         foreach (var v in DashTable(output("volumes")))
             Add(r, "volumes", Row(("name", v.Get("Name")), ("status", v.Get("Status")), ("size", v.Sized("Size")), ("pool", v.Nth("Name", 1))));
-        // Host-Affinität: Port-Gruppe, Host-Gruppe und LUN-Gruppe, jeweils mit „Name“ in der Überschrift. ETERNUS ordnet
-        // LUN-Gruppen zu, nicht einzelne Volumes.
+        // Host affinity: port group, host group and LUN group, each with "Name" in the heading. ETERNUS maps LUN groups, not
+        // individual volumes.
         foreach (var a in DashTable(output("hostAffinity")))
             Add(r, "mappings", Row(("ports", a.Nth("Name", 0)), ("host", a.Nth("Name", 1)),
-                ("volume", a.Nth("Name", 2) is { } lunGroup ? "LUN-Gruppe " + lunGroup : null)));
+                ("volume", a.Nth("Name", 2) is { } lunGroup ? Tr($"LUN group {lunGroup}") : null)));
     }
 
-    /// <summary>„Schlüssel   [Wert]“, auch zwei Paare in einer Zeile; der erste Wert je Schlüssel gilt.</summary>
+    /// <summary>"key   [value]", also two pairs on one line; the first value per key applies.</summary>
     internal static Dictionary<string, string> Brackets(string text)
     {
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -190,18 +190,18 @@ internal static partial class StorageCliParser
     [GeneratedRegex(@"([A-Za-z][^\[\]]*?)\s*\[([^\]]*)\]", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex BracketPair();
 
-    // ---------- Tabellen ----------
+    // ---------- Tables ----------
 
-    /// <summary>Eine Zeile einer Tabelle: Werte je Spaltenüberschrift, in Spaltenreihenfolge.</summary>
+    /// <summary>A table row: values per column heading, in column order.</summary>
     internal sealed class TableRow(IReadOnlyList<(string Header, string? Value)> cells)
     {
         /// <summary>
-        /// Wert der Spalte mit genau dieser Überschrift, sonst der ersten, deren Überschrift den Text enthält (Groß-/Kleinschreibung
-        /// egal). Bei MSA hat jedes Überschriftswort eine Spalte: „Health“ ist dann nicht „Health Reason“.
+        /// Value of the column with exactly this heading, otherwise of the first whose heading contains the text
+        /// (case-insensitive). On MSA each heading word has a column: "Health" is then not "Health Reason".
         /// </summary>
         public string? Get(string header) => Index(header) is var i and >= 0 ? cells[i].Value : null;
 
-        /// <summary>Wie <see cref="Get"/>, eine Zahl aber mit der Einheit aus der Überschrift („Size (MiB)“ → „2048 MiB“).</summary>
+        /// <summary>Like <see cref="Get"/>, but a number with the unit from the heading ("Size (MiB)" → "2048 MiB").</summary>
         public string? Sized(string header)
         {
             if (Index(header) is not (var i and >= 0) || cells[i].Value is not { } value) return null;
@@ -217,7 +217,7 @@ internal static partial class StorageCliParser
             return -1;
         }
 
-        /// <summary>Wert der n-ten Spalte (ab 0), deren Überschrift den Text enthält.</summary>
+        /// <summary>Value of the n-th column (from 0) whose heading contains the text.</summary>
         public string? Nth(string header, int n) =>
             cells.Where(c => c.Header.Contains(header, StringComparison.OrdinalIgnoreCase)).Skip(n).Select(c => c.Value).FirstOrDefault();
     }
@@ -229,11 +229,11 @@ internal static partial class StorageCliParser
     private static partial Regex NumberOnly();
 
     /// <summary>
-    /// Tabelle mit einer Überschriftszeile (MSA/ME): Jedes Überschriftswort ist eine Spalte, ein Wert gehört zur letzten Spalte,
-    /// die spätestens ein Zeichen nach seinem Anfang beginnt; mehrere Wörter einer Spalte werden verbunden. Eine leere erste
-    /// Spalte (Initiator ohne Namen) ist erlaubt. Ende an der ersten Leer- oder Statuszeile („Info:“, „Success:“).
+    /// Table with one heading line (MSA/ME): each heading word is a column; a value belongs to the last column that starts at
+    /// most one character after the value's start; several words of one column are joined. An empty first column (initiator
+    /// without name) is allowed. Ends at the first empty or status line ("Info:", "Success:").
     /// </summary>
-    /// <param name="mustContain">Wort, das die Überschrift enthalten muss.</param>
+    /// <param name="mustContain">Word the heading must contain.</param>
     internal static IEnumerable<TableRow> HeaderTable(string text, string firstHeader, string? mustContain = null)
     {
         var lines = Lines(text).ToList();
@@ -258,7 +258,7 @@ internal static partial class StorageCliParser
     [GeneratedRegex(@"^\s*[-=]{3,}\s*$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex DashLineOnly();
 
-    /// <summary>Status- und Fußzeilen der MSA-CLI: „Success: …“, „Info: …“, „Warning: …“, „Error: …“.</summary>
+    /// <summary>Status and footer lines of the MSA CLI: "Success: …", "Info: …", "Warning: …", "Error: …".</summary>
     private static bool IsStatusLine(string line)
     {
         var t = line.TrimStart();
@@ -267,9 +267,9 @@ internal static partial class StorageCliParser
     }
 
     /// <summary>
-    /// Tabelle mit Strichzeile unter der Überschrift (Nimble „----+----“, ETERNUS „---- -------“): Die Strichgruppen geben die
-    /// Spalten vor. Überschriften können zweizeilig sein; ein Wort gehört zur Spalte, in der es beginnt. Zeilen bis zur
-    /// nächsten Leer- oder Strichzeile.
+    /// Table with a dash line under the heading (Nimble "----+----", ETERNUS "---- -------"): the dash groups define the
+    /// columns. Headings can span two lines; a word belongs to the column in which it starts. Rows up to the next empty or dash
+    /// line.
     /// </summary>
     internal static IEnumerable<TableRow> DashTable(string text)
     {
@@ -280,7 +280,7 @@ internal static partial class StorageCliParser
             if (!DashGroups().IsMatch(lines[i])) continue;
             var spans = DashGroup().Matches(lines[i]).Select(m => (Start: m.Index, End: m.Index + m.Length)).ToList();
             if (spans.Count < 2) continue;
-            // Überschrift: die nicht leeren Zeilen direkt darüber (ohne Strichzeilen).
+            // Heading: the non-empty lines directly above (without dash lines).
             var headerLines = new List<string>();
             for (var h = i - 1; h >= 0 && !string.IsNullOrWhiteSpace(lines[h]) && !DashGroups().IsMatch(lines[h]); h--) headerLines.Insert(0, lines[h]);
             if (headerLines.Count == 0) continue;
@@ -301,18 +301,19 @@ internal static partial class StorageCliParser
         }
     }
 
-    /// <summary>Spalte, in der ein Wort beginnt: die letzte Spalte, die spätestens dort anfängt (rechtsbündige Zahlen ragen nach links).</summary>
+    /// <summary>Column in which a word starts: the last column that starts at or before it (right-aligned numbers stick out to
+    /// the left).</summary>
     private static int Column(List<(int Start, int End)> spans, int at)
     {
         var index = 0;
         for (var k = 0; k < spans.Count; k++)
             if (spans[k].Start <= at) index = k;
-        // Ein Wort, das vor dem Ende der vorigen Spalte beginnt, aber in deren Lücke steht, gehört zur nächsten Spalte.
+        // A word that starts before the end of the previous column but is in its gap belongs to the next column.
         if (index + 1 < spans.Count && at >= spans[index].End) index++;
         return index;
     }
 
-    /// <summary>Strichzeile aus mindestens zwei Gruppen, getrennt durch Leerzeichen oder „+“.</summary>
+    /// <summary>Dash line of at least two groups, separated by spaces or "+".</summary>
     [GeneratedRegex(@"^\s*-{2,}(?:[ +]+-{2,})+\s*$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex DashGroups();
 
@@ -322,52 +323,52 @@ internal static partial class StorageCliParser
     [GeneratedRegex(@"\S+", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Word();
 
-    // ---------- Probleme ----------
+    // ---------- Problems ----------
 
-    /// <summary>Zustände, die kein Problem sind (je nach Plattform und Objekt).</summary>
+    /// <summary>States that are not a problem (depending on platform and object).</summary>
     private static readonly HashSet<string> GoodStates = new(StringComparer.OrdinalIgnoreCase)
     {
         "OK", "Normal", "Available", "Operational", "Online", "Reachable", "Connected", "Active", "Standby", "in use", "Spare", "Present", "Up",
-        "N/A", // leere Schächte, Spalte ohne Bedeutung für dieses Objekt
+        "N/A", // empty bays, column without meaning for this object
     };
 
     internal static bool IsGood(string? state) => state is null || GoodStates.Contains(state.Trim());
 
-    /// <summary>Was das System selbst als Problem meldet; keine eigenen Schwellen (z. B. Belegung).</summary>
+    /// <summary>What the system itself reports as a problem; no thresholds of our own (e.g. usage).</summary>
     private static JsonArray Problems(JsonObject r)
     {
         var problems = new List<string>();
         var system = r["system"]!;
         if (Str(system, "health") is { } health && !IsGood(health))
-            problems.Add($"System meldet „{health}“" + (Str(system, "healthReason") is { } reason ? $": {reason}" : ""));
+            problems.Add(Tr($"System reports \"{health}\"{(Str(system, "healthReason") is { } reason ? $": {reason}" : "")}"));
         void Check(string array, string what, string nameKey)
         {
             var bad = r[array]!.AsArray().Where(x => !IsGood(Str(x, "status"))).ToList();
             if (bad.Count == 0) return;
             var names = string.Join(", ", bad.Take(5).Select(x => $"{Str(x, nameKey) ?? "?"} ({Str(x, "status")})"));
-            problems.Add($"{bad.Count} {what} nicht in Ordnung: {names}{(bad.Count > 5 ? " …" : "")}");
+            problems.Add(Tr($"{bad.Count} {what} not OK: {names}{(bad.Count > 5 ? " …" : "")}"));
         }
         Check("controllers", "Controller", "name");
-        Check("disks", "Laufwerk(e)", "location");
-        Check("groups", "RAID-/Disk-Gruppe(n)", "name");
+        Check("disks", Tr("drive(s)"), "location");
+        Check("groups", Tr("RAID/disk group(s)"), "name");
         Check("pools", "Pool(s)", "name");
-        Check("volumes", "Volume(s)", "name");
-        Check("replication", "Replikation(en)", "name");
+        Check("volumes", Tr("volume(s)"), "name");
+        Check("replication", Tr("replication(s)"), "name");
         var events = r["events"]!.AsArray();
         if (events.Count > 0)
-            problems.Add($"{events.Count} Warnungen oder Fehler unter den letzten Ereignissen (siehe Abschnitt Ereignisse)");
+            problems.Add(Tr($"{events.Count} warnings or errors among the latest events (see the Events section)"));
         return new JsonArray(problems.Select(p => (JsonNode)JsonValue.Create(p)).ToArray());
     }
 
-    // ---------- Hilfen ----------
+    // ---------- Helpers ----------
 
-    /// <summary>Höchstlänge einer Zeile für die Auswertung: Sonst bräuchten die Muster bei einer riesigen Zeile lange.</summary>
+    /// <summary>Maximum length of a line for evaluation: otherwise the patterns would take a long time on a huge line.</summary>
     internal const int MaxLineChars = 4096;
 
     /// <summary>
-    /// Kürzt überlange Zeilen und lässt alles andere, wie es ist. Vor Auswertung und Schwärzung nötig: Die Muster der Schwärzung
-    /// brauchen bei einer einzigen riesigen Zeile (Gerät ohne Zeilenumbrüche) quadratisch lange, 1,6 Mio. Zeichen schon über
-    /// eine halbe Minute, und die Muster der Auswertung liefen in ihr Zeitlimit.
+    /// Truncates overlong lines and leaves everything else as it is. Needed before evaluation and redaction: the redaction
+    /// patterns take quadratic time on a single huge line (device without line breaks), over half a minute already at 1.6
+    /// million characters, and the evaluation patterns ran into their timeout.
     /// </summary>
     internal static string CapLines(string text)
     {
@@ -377,7 +378,7 @@ internal static partial class StorageCliParser
         for (var i = 0; i < lines.Length; i++)
             if (lines[i].Length > MaxLineChars)
             {
-                lines[i] = lines[i][..MaxLineChars] + " …(gekürzt)";
+                lines[i] = Tr($"{lines[i][..MaxLineChars]} …(truncated)");
                 cut = true;
             }
         return cut ? string.Join('\n', lines) : text;

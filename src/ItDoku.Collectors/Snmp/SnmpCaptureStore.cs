@@ -9,33 +9,33 @@ using ItDoku.Transports.Snmp;
 
 namespace ItDoku.Collectors.Snmp;
 
-/// <summary>Was von einem Gerät mitgeschnitten wurde (unmaskiert, nur im Speicher).</summary>
-/// <param name="VendorTree">Ergebnis des Walks durch den Herstellerbaum; null, wenn er nicht gewählt war.</param>
+/// <summary>What was captured from a device (unmasked, in memory only).</summary>
+/// <param name="VendorTree">Result of the walk through the vendor subtree; null if it was not selected.</param>
 internal sealed record CapturedDevice(string Key, string Target, string? HostName, IReadOnlyList<SnmpValue> Values, string? VendorTree);
 
 /// <summary>
-/// SNMP-Mitschnitt eines Laufs. Die Geräte werden im Speicher gesammelt und erst am Ende des Laufs gemeinsam maskiert und
-/// geschrieben (<see cref="WriteAll"/>): Nur so kennt die Maskierung alle Namen und Adressen, und unmaskierte Werte
-/// erreichen nie die Platte. Bricht das Programm ab, gibt es keinen Mitschnitt.
+/// SNMP capture of a run. The devices are collected in memory and masked together and written only at the end of the run (<see
+/// cref="WriteAll"/>): only this way does masking know all names and addresses, and unmasked values never reach the disk. If
+/// the program aborts, there is no capture.
 /// </summary>
 public sealed class SnmpCaptureStore
 {
-    public const string FolderName = "mitschnitt";
+    public const string FolderName = "capture";
 
     private readonly ConcurrentDictionary<string, CapturedDevice> _devices = new(StringComparer.Ordinal);
     private readonly byte[] _key;
     private readonly IReadOnlyList<CredentialProfile> _profiles;
     private readonly string? _customer;
 
-    /// <param name="profiles">Zugangsdaten des Laufs: Werte, die ein Geheimnis daraus enthalten, fallen weg; Benutzernamen
-    /// werden ersetzt. Erst beim Schreiben im Klartext geholt.</param>
-    /// <param name="customer">Kundenname des Projekts, wird überall ersetzt.</param>
+    /// <param name="profiles">Credentials of the run: values that contain a secret from them are dropped; user names are
+    /// replaced. Fetched in plain text only when writing.</param>
+    /// <param name="customer">Customer name of the project, replaced everywhere.</param>
     public SnmpCaptureStore(SnmpCaptureMode mode, string directory, IReadOnlyList<CredentialProfile> profiles, string? customer)
         : this(mode, directory, profiles, customer, RandomNumberGenerator.GetBytes(32))
     {
     }
 
-    /// <param name="key">Nur Tests: fester Schlüssel. Sonst zufällig je Lauf und nirgends gespeichert.</param>
+    /// <param name="key">Tests only: fixed key. Otherwise random per run and not stored anywhere.</param>
     internal SnmpCaptureStore(SnmpCaptureMode mode, string directory, IReadOnlyList<CredentialProfile> profiles, string? customer, byte[] key)
     {
         if (mode == SnmpCaptureMode.Off) throw new ArgumentOutOfRangeException(nameof(mode));
@@ -50,24 +50,25 @@ public sealed class SnmpCaptureStore
     public string Directory { get; }
     public int Count => _devices.Count;
 
-    /// <summary>Unmaskiert, nur für Tests (Gegenprobe der Leck-Suche).</summary>
+    /// <summary>Unmasked, for tests only (counter-check of the leak search).</summary>
     internal IReadOnlyCollection<CapturedDevice> Devices => _devices.Values.ToArray();
 
-    /// <summary>Ein gelesenes Gerät; liest ein anderer Auftrag dasselbe Gerät erneut (verworfener Versuch), gilt der neuere.</summary>
+    /// <summary>A device that was read; if another job reads the same device again (discarded attempt), the newer one
+    /// applies.</summary>
     internal void Commit(CapturedDevice device) => _devices[device.Key] = device;
 
-    /// <summary>Maskiert alle Geräte und schreibt je Gerät eine snmprec-Datei und die Übersicht mitschnitt.json.</summary>
-    /// <returns>Anzahl geschriebener Geräte.</returns>
+    /// <summary>Masks all devices and writes one snmprec file per device and the overview capture.json.</summary>
+    /// <returns>Number of devices written.</returns>
     public int WriteAll()
     {
         var devices = _devices.Values.OrderBy(d => d.Key, StringComparer.Ordinal).ToList();
         if (devices.Count == 0) return 0;
-        // Alle Geheimnisse, nicht nur die der SNMP-Profile: Ein Kennwort kann auch als Community dienen.
+        // All secrets, not just those of the SNMP profiles: a password can also serve as a community.
         var masker = new SnmpMasker(_key, SnmpMasker.ProfileSerialColumns(),
             _profiles.SelectMany(p => new[] { p.RevealSecret(), p.RevealPrivacySecret() }).Where(s => s.Length > 0));
         if (_customer is { Length: > 0 }) masker.LearnCustomer(_customer);
         foreach (var user in _profiles.Select(p => p.UserName).OfType<string>()) masker.LearnUser(user);
-        // Werte mit einem Geheimnis werden weder gelernt noch geschrieben.
+        // Values with a secret are neither learned nor written.
         var kept = devices.ToDictionary(d => d.Key, d => d.Values.Where(v => !masker.ContainsSecret(v)).ToList());
         masker.ForgetSecrets();
         foreach (var d in devices) masker.Learn(kept[d.Key], d.Target, d.HostName);
@@ -86,33 +87,32 @@ public sealed class SnmpCaptureStore
             File.WriteAllText(Path.Combine(Directory, file), Snmprec.Write(masked), new UTF8Encoding(false));
             index.Add(new JsonObject
             {
-                ["datei"] = file,
-                ["adresse"] = masker.MaskTarget(d.Target),
+                ["file"] = file,
+                ["address"] = masker.MaskTarget(d.Target),
                 ["name"] = masked.FirstOrDefault(v => v.Oid == "1.3.6.1.2.1.1.5.0")?.Value,
                 ["objectId"] = objectId,
-                ["hersteller"] = vendor,
-                ["werte"] = masked.Where(v => Snmprec.IsSupported(v.Type)).Select(v => v.Oid).Distinct(StringComparer.Ordinal).Count(),
-                ["herstellerbaum"] = d.VendorTree,
+                ["vendor"] = vendor,
+                ["values"] = masked.Where(v => Snmprec.IsSupported(v.Type)).Select(v => v.Oid).Distinct(StringComparer.Ordinal).Count(),
+                ["vendorTree"] = d.VendorTree,
             });
-            if (dropped > 0) ((JsonObject)index[^1]!)["mitZugangsdatenVerworfen"] = dropped;
+            if (dropped > 0) ((JsonObject)index[^1]!)["droppedWithCredentials"] = dropped;
         }
         var summary = new JsonObject
         {
-            ["modus"] = Mode == SnmpCaptureMode.VendorTree ? "gelesene Werte und Herstellerbaum" : "gelesene Werte",
-            ["hinweis"] = "Maskiert: IPv4-Adressen (präfixerhaltend, letztes Oktett und private Bereiche bleiben), MAC-Adressen "
-                          + "(Herstellerteil bleibt), Gerätenamen, Standort, Kontakt, Port-Beschreibungen, Seriennummern, E-Mail-Adressen, "
-                          + "Kundenname und Benutzernamen; auch in Texten und in OID-Indizes der Standard-Tabellen. In Indizes von "
-                          + "Herstellerbäumen nur Adressen und MACs, die im Lauf auch anderswo vorkommen. Werte mit einer Zugangsdate "
-                          + "des Laufs fehlen. "
-                          + "Pseudonymisiert, nicht anonym: Wer das Netz kennt, kann vieles zuordnen. Freitexte aus Herstellerbäumen "
-                          + "können weitere Kundendaten enthalten: vor der Weitergabe prüfen. Abspielen z. B. mit snmpsim "
-                          + "(Dateiname = Community).",
-            ["geraete"] = index,
+            ["mode"] = Mode == SnmpCaptureMode.VendorTree ? Tr("values read and vendor tree") : Tr("values read"),
+            ["note"] = Tr("Masked: IPv4 addresses (prefix-preserving, last octet and private ranges remain), MAC addresses "
+                             + "(vendor part remains), device names, location, contact, port descriptions, serial numbers, e-mail "
+                             + "addresses, customer name and user names; also in texts and in OID indexes of the standard tables. In "
+                             + "indexes of vendor trees only addresses and MACs that also occur elsewhere in the run. Values "
+                             + "containing a credential of the run are missing. Pseudonymized, not anonymous: anyone who knows the "
+                             + "network can attribute a lot. Free text from vendor trees may contain further customer data: check "
+                             + "before passing it on. Replay e.g. with snmpsim (file name = community)."),
+            ["devices"] = index,
         };
-        File.WriteAllText(Path.Combine(Directory, "mitschnitt.json"), summary.ToJsonString(new JsonSerializerOptions
+        File.WriteAllText(Path.Combine(Directory, "capture.json"), summary.ToJsonString(new JsonSerializerOptions
             {
                 WriteIndented = true,
-                // Umlaute lesbar lassen; die Datei wird nie in HTML eingebettet.
+                // Keep umlauts readable; the file is never embedded in HTML.
                 Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Create(System.Text.Unicode.UnicodeRanges.All),
             }),
             new UTF8Encoding(false));
@@ -121,8 +121,8 @@ public sealed class SnmpCaptureStore
 
     private static string Slug(string? vendor)
     {
-        var s = new string((vendor ?? "unbekannt").ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
+        var s = new string((vendor ?? Tr("unknown")).ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
         while (s.Contains("--", StringComparison.Ordinal)) s = s.Replace("--", "-", StringComparison.Ordinal);
-        return s.Length == 0 ? "unbekannt" : s;
+        return s.Length == 0 ? Tr("unknown") : s;
     }
 }

@@ -44,7 +44,7 @@ public class TransportPolicyTests
     [Fact]
     public async Task Cim_local_query_works_and_write_method_is_blocked()
     {
-        // Echte Abfrage gegen den eigenen Rechner (DCOM, ohne Netzwerk).
+        // Real query against the local machine (DCOM, no network).
         var audit = new MemoryAuditSink();
         var ctx = new TransportSettings(ScopePolicy.Parse(["127.0.0.1"]), audit);
         var ct = TestContext.Current.CancellationToken;
@@ -53,7 +53,7 @@ public class TransportPolicyTests
         Assert.Single(os);
         Assert.Contains("Windows", (string?)os[0]["Caption"]);
 
-        // Lesende Registry-Methode geht (Positivkontrolle) …
+        // Read-only registry method works (positive control) …
         var read = cim.InvokeReadMethod(@"root\default", "StdRegProv", "GetStringValue", new Dictionary<string, object>
         {
             ["hDefKey"] = 0x80000002u, // HKLM
@@ -62,7 +62,7 @@ public class TransportPolicyTests
         });
         Assert.Equal(0u, Convert.ToUInt32(read["ReturnValue"]));
 
-        // … schreibende ist gesperrt, und zwar bevor etwas gesendet wird.
+        // … writing one is blocked, before anything is sent.
         Assert.Throws<ReadOnlyViolationException>(() => cim.InvokeReadMethod(@"root\default", "StdRegProv", "SetStringValue", new Dictionary<string, object>
         {
             ["hDefKey"] = 0x80000001u,
@@ -72,14 +72,14 @@ public class TransportPolicyTests
         }));
         Assert.Throws<ReadOnlyViolationException>(() => cim.InvokeReadMethod(@"root\cimv2", "Win32_Process", "Create", new Dictionary<string, object>()));
 
-        // Gesperrte Abfragen und Registry-Stellen stehen als „blockiert“ im Audit-Protokoll.
+        // Blocked queries and registry locations appear as "blocked" in the audit log.
         Assert.Throws<ReadOnlyViolationException>(() => cim.Query(@"root\cimv2", "SELECT * FROM Win32_Product"));
         Assert.Throws<ReadOnlyViolationException>(() => cim.InvokeReadMethod(@"root\default", "StdRegProv", "EnumKey", Reg(@"SAM\SAM\Domains")));
         var blocked = audit.Entries.Where(e => e.Outcome == "blockiert").Select(e => e.Operation).ToArray();
         Assert.Contains(blocked, o => o.Contains("Win32_Product", StringComparison.Ordinal));
         Assert.Contains(blocked, o => o.Contains(@"SAM\SAM\Domains", StringComparison.Ordinal));
         Assert.Contains(blocked, o => o.Contains("SetStringValue", StringComparison.Ordinal));
-        // Gegenprobe: die erlaubte Abfrage ist nicht als blockiert vermerkt
+        // Counter-check: the allowed query is not recorded as blocked
         Assert.DoesNotContain(blocked, o => o.Contains("Win32_OperatingSystem", StringComparison.Ordinal));
     }
 
@@ -94,20 +94,20 @@ public class TransportPolicyTests
     [InlineData("GetStringValue", @"SECURITY\Policy\Secrets", null)]
     [InlineData("EnumKey", "SECURITY", null)]
     [InlineData("EnumKey", @"\SAM\", null)]
-    [InlineData("EnumKey", @"SAM\\SAM\\\Domains", null)] // doppelte Trenner
+    [InlineData("EnumKey", @"SAM\\SAM\\\Domains", null)] // double separators
     [InlineData("EnumValues", @"SYSTEM\CurrentControlSet\Services\SNMP\Parameters\ValidCommunities", null)]
-    [InlineData("EnumValues", @"system\ControlSet001\Services\SNMP\Parameters\ValidCommunities", null)] // anderer Steuersatz
+    [InlineData("EnumValues", @"system\ControlSet001\Services\SNMP\Parameters\ValidCommunities", null)] // different control set
     [InlineData("GetStringValue", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon", "DefaultPassword")]
     [InlineData("GetStringValue", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon", "altdefaultpassword")]
-    [InlineData("SetStringValue", @"SOFTWARE\ZZZ QA", "x")] // schreibende Methode
+    [InlineData("SetStringValue", @"SOFTWARE\ZZZ QA", "x")] // writing method
     [InlineData("DeleteKey", @"SOFTWARE\ZZZ QA", null)]
-    [InlineData("CheckAccess", @"SOFTWARE\ZZZ QA", null)] // öffnet mit angefragten Rechten, nicht nötig
+    [InlineData("CheckAccess", @"SOFTWARE\ZZZ QA", null)] // opens with the requested permissions, not needed
     [InlineData("EnumKey", @"SYSTEM\CurrentControlSet\Services\SNMP\Parameters\TrapConfiguration", null)]
     [InlineData("EnumValues", @"SOFTWARE\Policies\SNMP\Parameters\ValidCommunities", null)]
     [InlineData("GetStringValue", @"SOFTWARE\ODBC\ODBC.INI\ZZZQA-DSN", "PWD")]
     [InlineData("GetBinaryValue", @"SOFTWARE\RealVNC\vncserver", "Password")]
     [InlineData("GetBinaryValue", @"SOFTWARE\WOW6432Node\TeamViewer", "OptionsPasswordAES")]
-    [InlineData("GetStringValue", "SAM\0x", null)] // Steuerzeichen
+    [InlineData("GetStringValue", "SAM\0x", null)] // control characters
     [InlineData("GetStringValue", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon", "DefaultPassword\0")]
     [InlineData("GetStringValue", "SOFTWARE\tZZZ", null)]
     public void Registry_secrets_and_write_methods_are_blocked(string method, string key, string? value) =>
@@ -119,46 +119,46 @@ public class TransportPolicyTests
         Assert.Throws<ReadOnlyViolationException>(() => SafeCim.ValidateMethod("StdRegProv", "EnumKey", Reg("Software", hive: 0x80000001u))); // HKCU
         Assert.Throws<ReadOnlyViolationException>(() => SafeCim.ValidateMethod("StdRegProv", "EnumKey", Reg("Software", hive: 0x80000003u))); // HKU
         Assert.Throws<ReadOnlyViolationException>(() => SafeCim.ValidateMethod("StdRegProv", "EnumKey", new Dictionary<string, object> { ["sSubKeyName"] = "SOFTWARE" }));
-        // int mit demselben Bitmuster bleibt gesperrt (bewusst streng: nur uint, wie ihn CimRegistry übergibt)
+        // int with the same bit pattern stays blocked (deliberately strict: only uint, as CimRegistry passes it)
         Assert.Throws<ReadOnlyViolationException>(() => SafeCim.ValidateMethod("StdRegProv", "EnumKey",
             new Dictionary<string, object> { ["hDefKey"] = unchecked((int)0x80000002), ["sSubKeyName"] = "SOFTWARE" }));
-        SafeCim.ValidateMethod("StdRegProv", "EnumKey", Reg("SOFTWARE")); // Gegenprobe
+        SafeCim.ValidateMethod("StdRegProv", "EnumKey", Reg("SOFTWARE")); // Counter-check
     }
 
     [Fact]
     public void Registry_parameter_names_are_checked_regardless_of_case()
     {
-        // WMI kennt bei Parameternamen keine Groß-/Kleinschreibung; die Prüfung darf es auch nicht.
+        // WMI ignores case in parameter names; the check must too.
         Assert.Throws<ReadOnlyViolationException>(() => SafeCim.ValidateMethod("StdRegProv", "EnumKey",
             new Dictionary<string, object> { ["HDEFKEY"] = 0x80000002u, ["SSUBKEYNAME"] = @"SAM\SAM\Domains" }));
         Assert.Throws<ReadOnlyViolationException>(() => SafeCim.ValidateMethod("StdRegProv", "GetStringValue",
             new Dictionary<string, object> { ["hDefKey"] = 0x80000002u, ["sSubKeyName"] = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon", ["SVALUENAME"] = "DefaultPassword" }));
-        // doppelt in verschiedener Schreibweise, fremde Parameter, Schlüssel ohne Zeichenkette
+        // duplicate in different casing, foreign parameters, key that is not a string
         Assert.Throws<ReadOnlyViolationException>(() => SafeCim.ValidateMethod("StdRegProv", "EnumKey",
             new Dictionary<string, object> { ["hDefKey"] = 0x80000002u, ["sSubKeyName"] = "SOFTWARE", ["SSUBKEYNAME"] = "SAM" }));
         Assert.Throws<ReadOnlyViolationException>(() => SafeCim.ValidateMethod("StdRegProv", "GetStringValue",
             new Dictionary<string, object> { ["hDefKey"] = 0x80000002u, ["sSubKeyName"] = "SOFTWARE", ["sValue"] = "x" }));
         Assert.Throws<ReadOnlyViolationException>(() => SafeCim.ValidateMethod("StdRegProv", "EnumKey",
             new Dictionary<string, object> { ["hDefKey"] = 0x80000002u, ["sSubKeyName"] = 42 }));
-        // Gegenprobe: andere Schreibweise an erlaubter Stelle geht
+        // Counter-check: different casing in an allowed place works
         SafeCim.ValidateMethod("StdRegProv", "EnumKey", new Dictionary<string, object> { ["HDEFKEY"] = 0x80000002u, ["ssubkeyname"] = "SOFTWARE" });
     }
 
     [Theory]
-    [InlineData("EnumKey", "SAMPLE", null)] // ganzer Schlüsselname, kein Präfix
+    [InlineData("EnumKey", "SAMPLE", null)] // whole key name, not a prefix
     [InlineData("EnumKey", @"SOFTWARE\SAM", null)]
     [InlineData("EnumKey", "SECURITYCENTER", null)]
     [InlineData("EnumValues", @"SYSTEM\CurrentControlSet\Services\SNMP\Parameters\PermittedManagers", null)]
     [InlineData("GetStringValue", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon", "DefaultUserName")]
     [InlineData("GetBinaryValue", @"SOFTWARE\Microsoft\SystemCertificates\MY\Certificates\AAAA", "Blob")]
-    [InlineData("GetStringValue", @"SOFTWARE\ODBC\ODBC.INI\ZZZQA-DSN", "Server")] // DSN-Daten ohne Kennwort bleiben lesbar
-    [InlineData("GetStringValue", @"SOFTWARE\ZZZ QA", "PasswordPolicy")] // ganzer Wertname, kein Teilwort
+    [InlineData("GetStringValue", @"SOFTWARE\ODBC\ODBC.INI\ZZZQA-DSN", "Server")] // DSN data without password stays readable
+    [InlineData("GetStringValue", @"SOFTWARE\ZZZ QA", "PasswordPolicy")] // whole value name, not a substring
     public void Ordinary_registry_reads_stay_allowed(string method, string key, string? value) =>
         SafeCim.ValidateMethod("StdRegProv", method, Reg(key, value));
 
     /// <summary>
-    /// Alle Klassen des MSI-Providers (msi.mof, Stand Windows 11) müssen gesperrt sein; neue Klassen in
-    /// msi.mof des Testrechners fallen zusätzlich auf.
+    /// All classes of the MSI provider (msi.mof, as of Windows 11) must be blocked; new classes in the test machine's msi.mof
+    /// are also flagged.
     /// </summary>
     [Fact]
     public void All_msi_provider_classes_are_blocked()
@@ -188,10 +188,10 @@ public class TransportPolicyTests
         var all = known.Concat(fromMof).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         Assert.True(all.Length >= known.Length);
         Assert.All(all, cls => Assert.NotNull(CimClassPolicy.BlockedClassIn($"SELECT * FROM {cls}")));
-        // Gegenprobe: gewöhnliche Klassen bleiben frei
+        // Counter-check: ordinary classes stay free
         Assert.Null(CimClassPolicy.BlockedClassIn("SELECT * FROM Win32_Service"));
         Assert.Null(CimClassPolicy.BlockedClassIn("SELECT * FROM MSFT_ScheduledTask"));
-        // Zugangsdaten außerhalb des MSI-Providers
+        // Credentials outside the MSI provider
         Assert.NotNull(CimClassPolicy.BlockedClassIn("SELECT * FROM CCM_NetworkAccessAccount"));
     }
 
@@ -201,7 +201,7 @@ public class TransportPolicyTests
         var methods = typeof(SafeSnmp).GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static)
             .Select(m => m.Name).ToArray();
         Assert.DoesNotContain(methods, n => n.Contains("Set", StringComparison.OrdinalIgnoreCase));
-        // Gegenprobe: die Prüfung erkennt Methodennamen überhaupt
+        // Counter-check: the check recognizes method names at all
         Assert.Contains(methods, n => n.Contains("Walk", StringComparison.Ordinal));
     }
 
@@ -211,7 +211,7 @@ public class TransportPolicyTests
         using var dcom = (Microsoft.Management.Infrastructure.Options.DComSessionOptions)SafeCim.CreateOptions(CimProtocol.Dcom, TimeSpan.FromSeconds(5));
         Assert.True(dcom.PacketPrivacy);
         Assert.True(dcom.PacketIntegrity);
-        // Gegenprobe: Der Getter liest wirklich den gesetzten Wert (nicht gesetzte Optionen wirft MI als „nicht gefunden“).
+        // Counter-check: the getter really reads the set value (MI throws "not found" for options that were not set).
         using var plain = new Microsoft.Management.Infrastructure.Options.DComSessionOptions { PacketPrivacy = false };
         Assert.False(plain.PacketPrivacy);
     }

@@ -3,23 +3,23 @@ using ItDoku.Report;
 
 namespace ItDoku.Tests;
 
-/// <summary>Excel-Spaltenarten: Zahl und Datum nur, wenn jeder Wert eindeutig passt; Kennungen bleiben Text.</summary>
+/// <summary>Excel column kinds: number and date only if every value fits unambiguously; identifiers stay text.</summary>
 public sealed partial class ExcelExportTests
 {
     private static ExcelColumnKind KindOfColumn(string header, params string[] values) =>
         Assert.Single(ExcelLayout.Kinds([header], values.Select(v => (IReadOnlyList<string>)[v]).ToList(), withPlace: false));
 
     [Theory]
-    [InlineData("00123")] // führende Null ginge verloren
+    [InlineData("00123")] // leading zero would be lost
     [InlineData("01")]
-    [InlineData("1.10")] // Version, kein Dezimalpunkt
-    [InlineData("1.234")] // Tausenderpunkt
+    [InlineData("1.10")] // version, not a decimal point
+    [InlineData("1.234")] // thousands separator dot
     [InlineData("10.0.0.1")]
     [InlineData("10.0.17763")]
-    [InlineData("12345678901234567890")] // 20-stellige Seriennummer
-    [InlineData("1234567890123456")] // 16 Stellen: mehr, als Excel genau hält
-    [InlineData("123456789012")] // 12 Stellen: Excel zeigte 1,23457E+11
-    [InlineData("3,1234")] // mehr als 3 Nachkommastellen
+    [InlineData("12345678901234567890")] // 20-digit serial number
+    [InlineData("1234567890123456")] // 16 digits: more than Excel holds exactly
+    [InlineData("123456789012")] // 12 digits: Excel would show 1.23457E+11
+    [InlineData("3,1234")] // more than 3 decimal places
     [InlineData("12 GB")]
     [InlineData("45 %")]
     [InlineData("+5")]
@@ -51,13 +51,13 @@ public sealed partial class ExcelExportTests
     [InlineData("-12", "-12")]
     [InlineData("3,5", "3.5")]
     [InlineData("-0,25", "-0.25")]
-    [InlineData("12345678901", "12345678901")] // 11 Stellen: noch Zahl (Excel zeigt sie ganz)
+    [InlineData("12345678901", "12345678901")] // 11 digits: still a number (Excel shows it in full)
     [InlineData("1,123", "1.123")]
     public void Plain_numbers_become_invariant_numbers(string value, string invariant)
     {
         Assert.Equal(ExcelColumnKind.Number, ExcelLayout.KindOf(value));
         Assert.Equal(invariant, ExcelLayout.NumberValue(value, ExcelColumnKind.Number));
-        // Gegenprobe: dieselbe Zahl in einer Text- bzw. Datumsspalte bleibt Text.
+        // Counter-check: the same number in a text or date column stays text.
         Assert.Null(ExcelLayout.NumberValue(value, ExcelColumnKind.Text));
         Assert.Null(ExcelLayout.NumberValue(value, ExcelColumnKind.Date));
     }
@@ -67,7 +67,7 @@ public sealed partial class ExcelExportTests
     {
         Assert.Equal(ExcelColumnKind.Number, KindOfColumn("Anzahl", "4", "-12", "3,5"));
         Assert.Equal("3.5", ExcelLayout.NumberValue("3,5", ExcelColumnKind.Number));
-        // Unabhängig von der Kultur des Rechners: invariant geschrieben.
+        // Independent of the machine's culture: written invariant.
         var before = CultureInfo.CurrentCulture;
         try
         {
@@ -91,7 +91,7 @@ public sealed partial class ExcelExportTests
         var dateTime = ExcelLayout.NumberValue("15.03.2026 10:00", ExcelColumnKind.DateTime)!;
         Assert.Equal(new DateTime(2026, 3, 15, 10, 0, 0), DateTime.FromOADate(double.Parse(dateTime, CultureInfo.InvariantCulture)));
 
-        // Ein Datum ist in einer Datum-mit-Uhrzeit-Spalte kein Wert (und umgekehrt).
+        // A date is not a value in a date-with-time column (and vice versa).
         Assert.Null(ExcelLayout.NumberValue("15.03.2026", ExcelColumnKind.DateTime));
         Assert.Null(ExcelLayout.NumberValue("15.03.2026 10:00", ExcelColumnKind.Date));
     }
@@ -131,13 +131,13 @@ public sealed partial class ExcelExportTests
     public void Identifier_columns_stay_text_even_with_plain_numbers(string header)
     {
         Assert.Equal(ExcelColumnKind.Text, KindOfColumn(header, "4", "12", "4711"));
-        // Auch Datumswerte bleiben in Kennungsspalten Text.
+        // Date values also stay text in identifier columns.
         Assert.Equal(ExcelColumnKind.Text, KindOfColumn(header, "15.03.2026"));
     }
 
     [Theory]
     [InlineData("Anzahl")]
-    [InlineData("Video")] // enthält „id“, aber nicht als Wort
+    [InlineData("Video")] // contains "id", but not as a word
     [InlineData("Kapazität (GB)")]
     [InlineData("Port")]
     public void Other_headers_with_plain_numbers_are_number_columns(string header) =>
@@ -148,7 +148,7 @@ public sealed partial class ExcelExportTests
     {
         var rows = new List<IReadOnlyList<string>> { new[] { "4", "5" }, new[] { "6", "7" } };
         Assert.Equal([ExcelColumnKind.Text, ExcelColumnKind.Number], ExcelLayout.Kinds([ExcelLayout.SectionColumn, "Anzahl"], rows, withPlace: true));
-        // Gegenprobe: ohne Ortsspalte ist die erste Spalte eine Zahl.
+        // Counter-check: without a location column the first column is a number.
         Assert.Equal([ExcelColumnKind.Number, ExcelColumnKind.Number], ExcelLayout.Kinds(["Wert", "Anzahl"], rows, withPlace: false));
     }
 

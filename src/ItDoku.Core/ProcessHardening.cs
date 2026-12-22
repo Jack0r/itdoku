@@ -1,10 +1,10 @@
 namespace ItDoku.Core;
 
 /// <summary>
-/// Muss als Erstes in Main laufen, bevor irgendein PowerShell-Typ geladen wird:
-/// Das eingebettete PowerShell-SDK liest diese Variablen nur beim Laden.
-/// Ziel: keine Telemetrie, kein Update-Check und keine Dateien im Benutzerprofil
-/// des Jump-Hosts (Modul-Cache, Temp-Dateien landen im Arbeitsordner der App).
+/// Must run first in Main, before any PowerShell type is loaded:
+/// the embedded PowerShell SDK reads these variables only when loading.
+/// Goal: no telemetry, no update check and no files in the jump host's user profile
+/// (module cache and temporary files go into the app's working folder).
 /// </summary>
 public static class ProcessHardening
 {
@@ -22,11 +22,11 @@ public static class ProcessHardening
         Set("POWERSHELL_UPDATECHECK", "Off");
         Set("POWERSHELL_CLI_TELEMETRY_OPTOUT", "1");
         Set("DOTNET_CLI_TELEMETRY_OPTOUT", "1");
-        // Ohne diese Variable schreibt PowerShell den Modul-Analyse-Cache nach %LOCALAPPDATA%.
+        // Without this variable PowerShell writes the module analysis cache to %LOCALAPPDATA%.
         Set("PSModuleAnalysisCachePath", Path.Combine(psCache, "ModuleAnalysisCache"));
-        // Keine Module aus dem Benutzerprofil oder dem System laden: nur, was wir mitbringen.
+        // Do not load modules from the user profile or the system: only what we ship.
         Set("PSModulePath", Path.Combine(AppContext.BaseDirectory, "Modules"));
-        // Path.GetTempPath() liest TMP/TEMP: eigene Temp-Dateien bleiben im Arbeitsordner.
+        // Path.GetTempPath() reads TMP/TEMP: own temporary files stay in the working folder.
         Set("TMP", temp);
         Set("TEMP", temp);
     }
@@ -34,7 +34,7 @@ public static class ProcessHardening
     private static void Set(string name, string value) =>
         Environment.SetEnvironmentVariable(name, value, EnvironmentVariableTarget.Process);
 
-    /// <summary>Standard-Arbeitsordner: neben der EXE (portabel, z. B. USB-Stick).</summary>
+    /// <summary>Default working folder: next to the EXE (portable, e.g. USB stick).</summary>
     public static string DefaultWorkDirectory() =>
         Path.Combine(AppContext.BaseDirectory, "_work");
 }

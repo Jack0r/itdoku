@@ -12,13 +12,13 @@
     <UserControl.Resources>
         <Style x:Key="CellText" TargetType="TextBlock">
             <Setter Property="VerticalAlignment" Value="Center" />
-            <!-- Umbrechen statt abschneiden: Die Zeile wird höher, aber nichts geht verloren. -->
+            <!-- Wrap instead of cutting off: the row gets higher, but nothing is lost. -->
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
         <Style x:Key="CellMono" TargetType="TextBlock" BasedOn="{StaticResource CellText}">
             <Setter Property="FontFamily" Value="{StaticResource Mono}" />
         </Style>
-        <!-- Gruppiert nach Art (Server zuerst, nicht erkannte zuletzt), darin nach Adresse. Live: Eine gewählte Plattform verschiebt die Zeile sofort. -->
+        <!-- Grouped by type (servers first, unidentified last), then by address. Live: choosing a platform moves the row at once. -->
         <CollectionViewSource x:Key="TargetView" Source="{Binding Targets}" IsLiveGroupingRequested="True" IsLiveSortingRequested="True">
             <CollectionViewSource.GroupDescriptions>
                 <PropertyGroupDescription PropertyName="Group" />
@@ -44,12 +44,12 @@
 
         <DockPanel>
             <StackPanel DockPanel.Dock="Top">
-                <TextBlock Style="{StaticResource Eyebrow}" Text="SCHRITT 03" />
-                <TextBlock Style="{StaticResource Heading}" Text="Geräte und Zugangsdaten" />
+                <TextBlock Style="{StaticResource Eyebrow}" Text="{local:Tr 'STEP 03'}" />
+                <TextBlock Style="{StaticResource Heading}" Text="{local:Tr 'Devices and credentials'}" />
                 <TextBlock Style="{StaticResource Hint}"
-                           Text="Die Suche füllt die Liste laufend. Angehakt („Auslesen“) ist jedes Gerät, das mit den Zugangsdaten rechts gelesen werden kann; die übrigen sind nur aufgelistet. Zeilen anklicken (mit Strg oder Umschalt mehrere) markiert sie: Ein Profil lässt sich dann nur für diese Geräte eintragen. Erkennt ITDoku ein Gerät nicht, in der Zeile die Plattform wählen." />
+                           Text="{local:Tr 'Discovery fills the list continuously. Every device that can be read with the credentials on the right is checked (&quot;Read&quot;); the others are only listed. Clicking rows (Ctrl or Shift for several) selects them: a profile can then be entered for just these devices. If ITDoku does not recognize a device, choose the platform in its row.'}" />
 
-                <!-- Kennzahlen -->
+                <!-- Key figures -->
                 <Border Style="{StaticResource Card}" Padding="18,12" Margin="0,0,0,12">
                     <DockPanel>
                         <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" MinWidth="160"
@@ -57,7 +57,7 @@
                             <StackPanel Orientation="Horizontal">
                                 <Ellipse Width="8" Height="8" Fill="{StaticResource LsAccent}" VerticalAlignment="Center" Margin="0,0,8,0" local:Motion.Pulse="True" />
                                 <TextBlock Foreground="{StaticResource LsMuted}" FontFamily="{StaticResource Mono}">
-                                    <Run Text="geprüft " /><Run Text="{Binding Completed, Mode=OneWay}" /><Run Text=" / " /><Run Text="{Binding Total, Mode=OneWay}" />
+                                    <Run Text="{local:Tr 'checked '}" /><Run Text="{Binding Completed, Mode=OneWay}" /><Run Text=" / " /><Run Text="{Binding Total, Mode=OneWay}" />
                                 </TextBlock>
                             </StackPanel>
                             <ProgressBar Height="4" Value="{Binding Completed}" Margin="0,6,0,0">
@@ -76,19 +76,19 @@
                         <WrapPanel>
                             <StackPanel Margin="0,0,32,0">
                                 <TextBlock Style="{StaticResource KpiValue}" Text="{Binding Targets.Count}" />
-                                <TextBlock Style="{StaticResource KpiLabel}" Text="in der Liste" />
+                                <TextBlock Style="{StaticResource KpiLabel}" Text="{local:Tr 'in the list'}" />
                             </StackPanel>
                             <StackPanel Margin="0,0,32,0">
                                 <TextBlock Style="{StaticResource KpiValue}" Text="{Binding ReadableCount}" Foreground="{StaticResource LsGreen}" />
-                                <TextBlock Style="{StaticResource KpiLabel}" Text="mit Zugang" />
+                                <TextBlock Style="{StaticResource KpiLabel}" Text="{local:Tr 'with access'}" />
                             </StackPanel>
                             <StackPanel Margin="0,0,32,0">
                                 <TextBlock Style="{StaticResource KpiValue}" Text="{Binding MissingAccessCount}" Foreground="{StaticResource LsAmber}" />
-                                <TextBlock Style="{StaticResource KpiLabel}" Text="ohne Zugang" />
+                                <TextBlock Style="{StaticResource KpiLabel}" Text="{local:Tr 'without access'}" />
                             </StackPanel>
                             <StackPanel>
                                 <TextBlock Style="{StaticResource KpiValue}" Text="{Binding SelectedCount}" Foreground="{StaticResource LsAccentText}" />
-                                <TextBlock Style="{StaticResource KpiLabel}" Text="werden ausgelesen" />
+                                <TextBlock Style="{StaticResource KpiLabel}" Text="{local:Tr 'will be read'}" />
                             </StackPanel>
                         </WrapPanel>
                     </DockPanel>
@@ -96,17 +96,17 @@
 
                 <DockPanel Margin="0,0,0,10">
                     <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-                        <Button Content="Erneut suchen" Command="{Binding DiscoverCommand}" Margin="0" />
-                        <Button Content="Alle" Command="{Binding SelectAllCommand}" AutomationProperties.Name="Alle auslesen">
+                        <Button Content="{local:Tr 'Search again'}" Command="{Binding DiscoverCommand}" Margin="0" />
+                        <Button Content="{local:Tr 'All'}" Command="{Binding SelectAllCommand}" AutomationProperties.Name="{local:Tr 'Read all'}">
                             <Button.CommandParameter><x:Static Member="local:Boxes.True" /></Button.CommandParameter>
                         </Button>
-                        <Button Content="Keine" Command="{Binding SelectAllCommand}" AutomationProperties.Name="Keine auslesen">
+                        <Button Content="{local:Tr 'None'}" Command="{Binding SelectAllCommand}" AutomationProperties.Name="{local:Tr 'Read none'}">
                             <Button.CommandParameter><x:Static Member="local:Boxes.False" /></Button.CommandParameter>
                         </Button>
                     </StackPanel>
-                    <Button DockPanel.Dock="Right" Content="Hinzufügen" Command="{Binding AddTargetCommand}" />
-                    <TextBox AutomationProperties.Name="Weiteres Gerät" Text="{Binding AddTargetText, UpdateSourceTrigger=PropertyChanged}" Margin="16,0,0,0"
-                             ToolTip="Name oder Adresse eines weiteren Geräts" FontFamily="{StaticResource Mono}">
+                    <Button DockPanel.Dock="Right" Content="{local:Tr 'Add'}" Command="{Binding AddTargetCommand}" />
+                    <TextBox AutomationProperties.Name="{local:Tr 'Additional device'}" Text="{Binding AddTargetText, UpdateSourceTrigger=PropertyChanged}" Margin="16,0,0,0"
+                             ToolTip="{local:Tr 'Name or address of an additional device'}" FontFamily="{StaticResource Mono}">
                         <TextBox.InputBindings>
                             <KeyBinding Key="Return" Command="{Binding AddTargetCommand}" />
                         </TextBox.InputBindings>
@@ -114,7 +114,7 @@
                 </DockPanel>
             </StackPanel>
 
-            <!-- Was das markierte Gerät braucht, in voller Länge (in der Tabelle wird gekürzt). -->
+            <!-- What the marked device needs, in full (shortened in the table). -->
             <Border DockPanel.Dock="Bottom">
                 <Border.Style>
                     <Style TargetType="Border" BasedOn="{StaticResource Callout}">
@@ -128,11 +128,11 @@
                     </Style>
                 </Border.Style>
                 <StackPanel DataContext="{Binding SelectedItem, ElementName=TargetsGrid}">
-                    <!-- Die Kennung sitzt am Text: Ein Border erscheint in UI Automation nicht. -->
+                    <!-- The ID is on the text: a Border does not appear in UI Automation. -->
                     <TextBlock AutomationProperties.AutomationId="MarkedNeeds" TextWrapping="Wrap" Foreground="{StaticResource LsTextSecondary}">
-                        <Run Text="{Binding Address, Mode=OneWay}" FontFamily="{StaticResource Mono}" Foreground="{StaticResource LsText}" /><Run Text="  ·  Zugang: " /><Run Text="{Binding Access, Mode=OneWay}" /><LineBreak /><Run Text="braucht: " Foreground="{StaticResource LsMuted}" /><Run Text="{Binding Needs, Mode=OneWay}" />
+                        <Run Text="{Binding Address, Mode=OneWay}" FontFamily="{StaticResource Mono}" Foreground="{StaticResource LsText}" /><Run Text="{local:Tr '  ·  Access: '}" /><Run Text="{Binding Access, Mode=OneWay}" /><LineBreak /><Run Text="{local:Tr 'needs: '}" Foreground="{StaticResource LsMuted}" /><Run Text="{Binding Needs, Mode=OneWay}" />
                     </TextBlock>
-                    <!-- Einrichtung des nötigen Kontos (aus dem Katalog, wie im Datenblatt); nur bei Geräten ohne Zugang. -->
+                    <!-- How to set up the required account (from the catalog, as in the data sheet); only for devices without access. -->
                     <TextBlock AutomationProperties.AutomationId="MarkedSetup" Text="{Binding Setup, Mode=OneWay}" TextWrapping="Wrap" Foreground="{StaticResource LsTextSecondary}" Margin="0,4,0,0">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
@@ -144,7 +144,7 @@
                             </Style>
                         </TextBlock.Style>
                     </TextBlock>
-                    <!-- Merkmale (Produkt, SSH-Banner, TTL, NetBIOS, Zertifikat, Webserver); in der Tabelle nur als Tooltip am Namen. -->
+                    <!-- Characteristics (product, SSH banner, TTL, NetBIOS, certificate, web server); in the table only as a tooltip on the name. -->
                     <TextBlock Text="{Binding Details, Mode=OneWay}" TextWrapping="Wrap" Foreground="{StaticResource LsMuted}" FontFamily="{StaticResource Mono}" Margin="0,2,0,0">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
@@ -180,17 +180,17 @@
                     </GroupStyle>
                 </DataGrid.GroupStyle>
                 <DataGrid.Columns>
-                    <!-- Feste Spalten mit MinWidth: Sonst nimmt die Tabelle bei knappem Platz zuerst ihnen die Breite (bis 20 px). -->
-                    <DataGridTemplateColumn Header="Auslesen" Width="80" MinWidth="80">
+                    <!-- Fixed columns with MinWidth: otherwise the table takes the width from them first when space is short (down to 20 px). -->
+                    <DataGridTemplateColumn Header="{local:Tr 'Read'}" Width="80" MinWidth="80">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <CheckBox IsChecked="{Binding Selected, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" MinWidth="0"
-                                          AutomationProperties.Name="{Binding Address, StringFormat={}{0} auslesen}" />
+                                          AutomationProperties.Name="{Binding Address, StringFormat={local:Tr 'Select {0} for reading'}}" />
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <!-- Darunter, was das Kundenprofil vorgeschlagen hat: „neu“ (noch nicht bekannt), Plattform, Abwahl. -->
-                    <DataGridTemplateColumn Header="Adresse" Width="116" MinWidth="116" SortMemberPath="Address">
+                    <!-- Below it, what the customer profile suggested: "new" (not known yet), platform, deselection. -->
+                    <DataGridTemplateColumn Header="{local:Tr 'Address'}" Width="116" MinWidth="116" SortMemberPath="Address">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <StackPanel VerticalAlignment="Center">
@@ -208,8 +208,8 @@
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <!-- MAC und Hersteller der Netzwerkkarte untereinander: spart eine Spalte, der Herstellername bleibt lesbar. -->
-                    <DataGridTemplateColumn Header="Netzwerkkarte" Width="1.6*" MinWidth="130" SortMemberPath="Mac">
+                    <!-- MAC and vendor of the network adapter below each other: saves a column, the vendor name stays readable. -->
+                    <DataGridTemplateColumn Header="{local:Tr 'Network card'}" Width="1.6*" MinWidth="130" SortMemberPath="Mac">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <StackPanel VerticalAlignment="Center">
@@ -221,23 +221,23 @@
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
                     <DataGridTextColumn Header="Ping" Binding="{Binding Ping, Mode=OneWay}" IsReadOnly="True" Width="58" MinWidth="58" ElementStyle="{StaticResource CellMono}" />
-                    <DataGridTemplateColumn Header="Plattform" Width="124" MinWidth="124">
+                    <DataGridTemplateColumn Header="{local:Tr 'Platform'}" Width="124" MinWidth="124">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <Grid>
-                                    <!-- Aus der Liste unter „Erweitert“ (ggf. mit Port oder Kennung): nur anzeigen, dort ändern. -->
-                                    <TextBlock Text="{Binding ListedPlatform, Mode=OneWay}" Style="{StaticResource CellMono}" ToolTip="Unter „Erweitert“ eingetragen"
+                                    <!-- From the list under "Advanced" (possibly with port or ID): only shown here, change it there. -->
+                                    <TextBlock Text="{Binding ListedPlatform, Mode=OneWay}" Style="{StaticResource CellMono}" ToolTip="{local:Tr 'Entered under &quot;Advanced&quot;'}"
                                                Visibility="{Binding PlatformEditable, Converter={StaticResource BoolCollapsed}}" />
                                     <ComboBox ItemsSource="{x:Static vm:PlatformOption.Options}" SelectedItem="{Binding Platform, UpdateSourceTrigger=PropertyChanged}"
                                               DisplayMemberPath="Label" MinWidth="0" Margin="0,1"
-                                              AutomationProperties.Name="{Binding Address, StringFormat=Plattform von {0}}"
+                                              AutomationProperties.Name="{Binding Address, StringFormat={local:Tr 'Platform of {0}'}}"
                                               Visibility="{Binding PlatformEditable, Converter={StaticResource BoolVisible}}" />
                                 </Grid>
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <!-- Zugang und Bedarf in einer Spalte: wo der Zugang fehlt, darunter, was das Gerät braucht. -->
-                    <DataGridTemplateColumn Header="Zugang" Width="2.4*" MinWidth="120">
+                    <!-- Access and need in one column: where access is missing, below it what the device needs. -->
+                    <DataGridTemplateColumn Header="{local:Tr 'Access via'}" Width="2.4*" MinWidth="120">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <StackPanel VerticalAlignment="Center">
@@ -253,7 +253,7 @@
                                             </Style>
                                         </TextBlock.Style>
                                     </TextBlock>
-                                    <TextBlock Text="{Binding Needs, Mode=OneWay, StringFormat=braucht: {0}}" Style="{StaticResource CellText}" Foreground="{StaticResource LsMuted}" FontSize="11"
+                                    <TextBlock Text="{Binding Needs, Mode=OneWay, StringFormat={local:Tr 'needs: {0}'}}" Style="{StaticResource CellText}" Foreground="{StaticResource LsMuted}" FontSize="11"
                                                Visibility="{Binding Supported, Converter={StaticResource BoolCollapsed}}" />
                                 </StackPanel>
                             </DataTemplate>

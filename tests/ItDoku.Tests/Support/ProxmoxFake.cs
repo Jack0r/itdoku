@@ -3,10 +3,10 @@ using System.Text.Json.Nodes;
 namespace ItDoku.Tests.Support;
 
 /// <summary>
-/// Erfundene Proxmox-VE-API (kein Mitschnitt) für <see cref="TestHttpServer"/>: Zwei-Knoten-Cluster „zzzqa-cluster“
-/// mit Storage, Netzwerk, VMs, Container, Vorlage, Snapshots, Sicherungs- und Replikationsjob. Antworten wie bei
-/// Proxmox: alles unter „data“, Wahrheitswerte als 0/1, Größen in Bytes, Snapshot-Zeiten in Unix-Sekunden.
-/// Konfigurationen enthalten absichtlich Geheimnisse (Marker unten), die nie im Ergebnis landen dürfen.
+/// Invented Proxmox VE API (not a capture) for <see cref="TestHttpServer"/>: two-node cluster "zzzqa-cluster" with storage,
+/// network, VMs, containers, template, snapshots, backup and replication job. Responses as with Proxmox: everything under
+/// "data", booleans as 0/1, sizes in bytes, snapshot times in Unix seconds. Configurations deliberately contain secrets
+/// (markers below) that must never end up in the result.
 /// </summary>
 internal sealed class ProxmoxFake
 {
@@ -34,17 +34,17 @@ internal sealed class ProxmoxFake
 
     public string SubscriptionStatus { get; set; } = "active";
 
-    /// <summary>Belegung von local-lvm auf zzzqa-pve1 (Kapazität 500 GiB).</summary>
+    /// <summary>Usage of local-lvm on zzzqa-pve1 (capacity 500 GiB).</summary>
     public long LocalLvmUsedBytes { get; set; } = 100 * GiB;
 
-    /// <summary>Zusätzliche Einträge für cluster/status bzw. cluster/resources (z. B. unzulässige Namen).</summary>
+    /// <summary>Additional entries for cluster/status or cluster/resources (e.g. invalid names).</summary>
     public List<JsonObject> ExtraStatus { get; } = [];
     public List<JsonObject> ExtraResources { get; } = [];
 
-    /// <summary>Hat der befragte Knoten Quorum (ein abgetrennter Knoten meldet 0)?</summary>
+    /// <summary>Does the queried node have quorum (a partitioned node reports 0)?</summary>
     public bool Quorate { get; set; } = true;
 
-    /// <summary>Ersetzt einzelne Pfade relativ zu /api2/json/ (Status und Rumpf).</summary>
+    /// <summary>Replaces individual paths relative to /api2/json/ (status and body).</summary>
     public Dictionary<string, (int Status, string Body)> Overrides { get; } = new(StringComparer.Ordinal);
 
     public Func<string, string> Respond => line =>
@@ -57,7 +57,7 @@ internal sealed class ProxmoxFake
         return Body(path) is { } body ? TestHttpServer.Response(200, body) : TestHttpServer.Response(404, """{"data":null}""");
     };
 
-    /// <summary>Antwortrumpf für einen Pfad; null bedeutet 404.</summary>
+    /// <summary>Response body for a path; null means 404.</summary>
     public string? Body(string path)
     {
         var data = Data(path);
@@ -88,7 +88,7 @@ internal sealed class ProxmoxFake
         if (parts.Length < 3 || parts[0] != "nodes") return null;
         var node = Nodes.FirstOrDefault(n => n.Name == parts[1]);
         if (node.Name is null) return null;
-        // Wie ein echter Cluster: Ein ausgefallener Knoten liefert nichts.
+        // Like a real cluster: a failed node returns nothing.
         if (!node.Online) return null;
 
         if (parts.Length == 3)
@@ -132,7 +132,7 @@ internal sealed class ProxmoxFake
 
     private const string CurrentOnly = """[{"name":"current","description":"You are here!","running":1}]""";
 
-    /// <summary>Gäste: Knoten, Art, ID, Name, Zustand, Vorlage, Konfiguration, Snapshots.</summary>
+    /// <summary>Guests: node, kind, ID, name, state, template, configuration, snapshots.</summary>
     internal IEnumerable<(string Node, string Kind, int Id, string Name, string Status, bool Template, string Config, string Snapshots)> Guests()
     {
         yield return ("zzzqa-pve1", "qemu", 100, "zzzqa-app01", "running", false, $$"""
@@ -206,7 +206,7 @@ internal sealed class ProxmoxFake
         }
         foreach (var g in Guests())
         {
-            // Varianten mit anderen oder weniger Knoten: Gäste gibt es nur auf vorhandenen Knoten.
+            // Variants with other or fewer nodes: guests exist only on existing nodes.
             if (!Nodes.Any(n => n.Name == g.Node)) continue;
             var online = Nodes.Any(n => n.Name == g.Node && n.Online);
             list.Add(new JsonObject

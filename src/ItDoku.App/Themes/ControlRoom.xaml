@@ -2,9 +2,9 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:local="clr-namespace:ItDoku.App">
     <!--
-        Leitstand-Design: dunkles Grafit, Cyan als Akzent, Grün/Bernstein/Rot für Zustände.
-        Baut auf dem Fluent-Dunkelthema von WPF auf (wird in App.xaml davor eingebunden) und ersetzt nur Farben
-        und Abstände; die Steuerelement-Vorlagen kommen von Fluent. Die Farben stehen nur hier.
+        Control room design: dark graphite, cyan as accent, green/amber/red for states.
+        Based on the Fluent dark theme of WPF (included before it in App.xaml); replaces only colors and spacing,
+        the control templates come from Fluent. The colors are defined only here.
     -->
 
     <!-- Palette -->
@@ -42,7 +42,7 @@
     <SolidColorBrush x:Key="LsAccentBack" Color="#1A22C3E6" />
     <SolidColorBrush x:Key="LsGreenStroke" Color="#553DDC97" />
 
-    <!-- Meldungsfarben (Lauf-Protokoll, Vorabprüfung); LevelBrushConverter und CheckStatusBrushConverter lesen sie hier. -->
+    <!-- Message colors (run log, preflight check); LevelBrushConverter and CheckStatusBrushConverter read them here. -->
     <SolidColorBrush x:Key="LevelError" Color="{StaticResource LsRedColor}" />
     <SolidColorBrush x:Key="LevelWarning" Color="{StaticResource LsAmberColor}" />
     <SolidColorBrush x:Key="LevelSuccess" Color="{StaticResource LsGreenColor}" />
@@ -52,8 +52,8 @@
 
     <FontFamily x:Key="Mono">Cascadia Mono, Consolas, Courier New</FontFamily>
 
-    <!-- Fluent-Farben überschreiben: Akzent Cyan statt Windows-Akzentfarbe, Hintergrund Grafit. -->
-    <!-- Farbwerte hier bewusst wiederholt (= LsAccentColor, LsAccentTextColor): Ein Verweis per StaticResource-Element bricht das Laden. -->
+    <!-- Override Fluent colors: cyan accent instead of the Windows accent color, graphite background. -->
+    <!-- Color values repeated on purpose (= LsAccentColor, LsAccentTextColor): a reference through a StaticResource element breaks loading. -->
     <Color x:Key="SystemAccentColor">#22C3E6</Color>
     <Color x:Key="SystemAccentColorLight1">#4CD0EC</Color>
     <Color x:Key="SystemAccentColorLight2">#6FDDF5</Color>
@@ -73,7 +73,7 @@
     <SolidColorBrush x:Key="TextFillColorPrimaryBrush" Color="{StaticResource LsTextColor}" />
     <SolidColorBrush x:Key="TextFillColorSecondaryBrush" Color="{StaticResource LsMutedColor}" />
 
-    <!-- Steuerelemente: Fluent-Vorlagen mit eigenen Abständen -->
+    <!-- Controls: Fluent templates with our own spacing -->
     <Style TargetType="TextBox" BasedOn="{StaticResource DefaultTextBoxStyle}">
         <Setter Property="Margin" Value="0,4,0,12" />
     </Style>
@@ -104,8 +104,8 @@
         <Setter Property="CanUserDeleteRows" Value="False" />
         <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling" />
     </Style>
-    <!-- Markierte Zeilen nur dezent hinterlegen: Die volle Akzentfläche von Fluent machte hellen und grünen Zelltext unlesbar.
-         Fluent liest diese beiden Schlüssel in seiner Zeilenvorlage. -->
+    <!-- Only a subtle background for selected rows: the full accent area of Fluent made light and green cell text unreadable.
+         Fluent reads these two keys in its row template. -->
     <SolidColorBrush x:Key="DataGridRowSelectedBackgroundThemeBrush" Color="#3322C3E6" />
     <SolidColorBrush x:Key="DataGridRowSelectedForegroundThemeBrush" Color="{StaticResource LsTextColor}" />
 
@@ -159,7 +159,7 @@
         <Setter Property="Foreground" Value="{StaticResource LsMuted}" />
     </Style>
 
-    <!-- Flächen -->
+    <!-- Surfaces -->
     <Style x:Key="Card" TargetType="Border">
         <Setter Property="Background" Value="{StaticResource LsCard}" />
         <Setter Property="BorderBrush" Value="{StaticResource LsStroke}" />
@@ -168,7 +168,7 @@
         <Setter Property="Padding" Value="18,16" />
         <Setter Property="Margin" Value="0,0,0,16" />
     </Style>
-    <!-- Hinweiskasten mit Farbleiste links -->
+    <!-- Note box with a colored bar on the left -->
     <Style x:Key="Callout" TargetType="Border">
         <Setter Property="Background" Value="{StaticResource LsAccentBack}" />
         <Setter Property="BorderBrush" Value="{StaticResource LsAccent}" />
@@ -197,7 +197,7 @@
         <Setter Property="TextElement.FontFamily" Value="{StaticResource Mono}" />
     </Style>
 
-    <!-- Schrittanzeige oben: Nummer in Festbreitenschrift, aktueller Schritt mit Cyan-Unterstrich, erledigte mit Haken. -->
+    <!-- Step indicator at the top: number in a monospaced font, current step underlined in cyan, finished ones with a check mark. -->
     <Style TargetType="local:StepIndicator">
         <Setter Property="Focusable" Value="False" />
         <Setter Property="Template">

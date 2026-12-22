@@ -6,7 +6,8 @@ using ItDoku.Report.Compare;
 
 namespace ItDoku.Tests;
 
-/// <summary>Excel-Datei und Datenschutz: vor Word geschrieben, nie ungeschwärzt überschrieben, Formel-Zeichen als Text markiert.</summary>
+/// <summary>Excel file and data protection: written before Word, never overwritten unredacted, formula characters marked as
+/// text.</summary>
 public sealed partial class ExcelExportTests
 {
     [Fact]
@@ -17,14 +18,14 @@ public sealed partial class ExcelExportTests
         Assert.Contains("SRV-QA-02", AllParts(files.Excel!), StringComparison.OrdinalIgnoreCase);
         CustomerRedactions.Update(_dir, Customer, r => r.HiddenDevices.Add(new HiddenDevice { Label = "ZZZ QA", Addresses = ["192.0.2.11"] }));
 
-        // Word geöffnet: Das Neuschreiben scheitert, die Excel-Datei ist aber schon ohne das Gerät geschrieben.
+        // Word opened: the rewrite fails, but the Excel file has already been written without the device.
         using (new FileStream(files.Word, FileMode.Open, FileAccess.Read, FileShare.None))
         {
             Assert.ThrowsAny<IOException>(() => ReportWriter.WriteWithCustomerRedaction(run, Customer, RunDate));
         }
         var text = AllParts(files.Excel!);
         Assert.DoesNotContain("SRV-QA-02", text, StringComparison.OrdinalIgnoreCase);
-        // Positivkontrolle: Die Datei ist lesbar und zeigt das andere Gerät.
+        // Positive control: the file is readable and shows the other device.
         Assert.Contains("SRV-QA-01", text, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -43,7 +44,7 @@ public sealed partial class ExcelExportTests
         Assert.Contains("Excel-Datei ist deshalb nicht neu geschrieben", files.RedactionNote, StringComparison.Ordinal);
         Assert.DoesNotContain("SRV-QA-02", AllParts(excel), StringComparison.OrdinalIgnoreCase);
 
-        // Gegenprobe: Ohne vorhandene Datei entsteht auch keine neue (sie wäre ungeschwärzt).
+        // Counter-check: without an existing file no new one is created either (it would be unredacted).
         File.Delete(excel);
         files = ReportWriter.WriteAll(run, Customer, RunDate, writeDrawIo: false, excel: true);
         Assert.Null(files.Excel);
@@ -57,7 +58,7 @@ public sealed partial class ExcelExportTests
         var run = NewRun();
         CustomerRedactions.Update(_dir, Customer, r => r.HiddenDevices.Add(new HiddenDevice { Label = "ZZZ QA", Addresses = ["192.0.2.11"] }));
         var excel = ReportWriter.WriteWithCustomerRedaction(run, Customer, RunDate, excel: true).Excel!;
-        // Kundendatei kaputt, Kopie im Laufordner gilt weiter; die Excel-Datei ist zusätzlich geöffnet.
+        // Customer file broken, the copy in the run folder still applies; the Excel file is also open.
         File.WriteAllText(CustomerRedactions.PathIn(RunStore.CustomerDirectory(_dir, Customer)), "{ kaputt");
         ReportFiles files;
         using (new FileStream(excel, FileMode.Open, FileAccess.Read, FileShare.None))
@@ -84,7 +85,7 @@ public sealed partial class ExcelExportTests
             files = CompareWriter.Write(old, run, ct: TestContext.Current.CancellationToken);
         }
         Assert.Contains("Excel-Datei", files.MainNote, StringComparison.Ordinal);
-        // Gegenprobe: frei, dann ohne Hinweis.
+        // Counter-check: free, then without a note.
         Assert.Null(CompareWriter.Write(old, run, ct: TestContext.Current.CancellationToken).MainNote);
     }
 
@@ -110,14 +111,14 @@ public sealed partial class ExcelExportTests
         bool Quoted(Cell c) => formats[(int)(c.StyleIndex?.Value ?? 0)].QuotePrefix?.Value == true;
 
         Assert.True(Quoted(Assert.Single(cells, c => c.InnerText.StartsWith("=cmd|", StringComparison.Ordinal))));
-        // Gegenprobe: gewöhnlicher Text ohne Präfix.
+        // Counter-check: ordinary text without prefix.
         Assert.False(Quoted(Assert.Single(cells, c => c.InnerText == "ZZZ QA Werkzeug")));
     }
 
     [Fact]
     public void Header_and_sheet_link_from_device_data_are_marked_as_text_too()
     {
-        // Kopfzeile aus Geräteschlüsseln, Blattname aus einem Gerätenamen.
+        // Header row from device keys, sheet name from a device name.
         var sheet = new ExcelSheet("=Blatt", "ZZZ QA", "ZZZ QA", ["=Kopf", "Wert"], [["a", "b"]], [ExcelColumnKind.Text, ExcelColumnKind.Text]);
         var stream = new MemoryStream();
         ExcelRenderer.Render(new ExcelWorkbook("ZZZ QA", "ZZZ QA Kunde", RunDate, [sheet]), DocumentStyle.Default.Colors, stream);
@@ -130,11 +131,11 @@ public sealed partial class ExcelExportTests
 
         var head = Format(Assert.Single(cells, c => c.InnerText == "=Kopf"));
         Assert.True(head.QuotePrefix?.Value);
-        Assert.Equal(1u, head.FontId?.Value); // Aussehen der Kopfzeile bleibt
+        Assert.Equal(1u, head.FontId?.Value); // the header row's appearance is kept
         var link = Format(Assert.Single(cells, c => c.InnerText == "=Blatt"));
         Assert.True(link.QuotePrefix?.Value);
         Assert.Equal(2u, link.FontId?.Value);
-        // Gegenprobe: die gewöhnliche Kopfzelle ohne Präfix.
+        // Counter-check: the ordinary header cell without prefix.
         Assert.NotEqual(true, Format(Assert.Single(cells, c => c.InnerText == "Wert")).QuotePrefix?.Value);
     }
 }

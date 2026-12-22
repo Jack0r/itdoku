@@ -8,28 +8,28 @@ using ItDoku.Core.Scope;
 namespace ItDoku.Transports.Probe;
 
 /// <summary>
-/// MAC-Adresse eines Geräts im selben Netz aus der Nachbartabelle von Windows (ARP bzw. IPv6-Nachbarn). Liest nur die
-/// Tabelle, die Ping und Port-Prüfung ohnehin gefüllt haben; es geht kein eigenes Paket hinaus (kein SendARP).
-/// Geräte hinter einem Router stehen nicht in der Tabelle und bekommen keine MAC (nie die des Routers).
+/// MAC address of a device in the same network from the Windows neighbor table (ARP or IPv6 neighbors). Only reads the table
+/// that ping and port check have filled anyway; no packet of its own goes out (no SendARP).
+/// Devices behind a router are not in the table and get no MAC (never the router's).
 /// </summary>
 public static class SafeNeighbors
 {
-    /// <summary>Ein Eintrag der Nachbartabelle; Zustand wie NL_NEIGHBOR_STATE.</summary>
+    /// <summary>An entry of the neighbor table; state as NL_NEIGHBOR_STATE.</summary>
     internal readonly record struct Neighbor(IPAddress Address, string? Mac, int State);
 
     // NL_NEIGHBOR_STATE: 0 Unreachable, 1 Incomplete, 2 Probe, 3 Delay, 4 Stale, 5 Reachable, 6 Permanent.
     private const int StateProbe = 2;
 
     /// <summary>
-    /// MAC und Quelle („ARP“ oder „eigener Rechner“), sonst null; auch bei einem Fehler beim Lesen der Tabelle (nur Anzeige).
+    /// MAC and source ("ARP" or "this computer"), otherwise null; also on an error while reading the table (display only).
     /// </summary>
-    /// <param name="own">Adressen des eigenen Rechners (<see cref="OwnAddresses"/>, einmal je Suche ermittelt).</param>
+    /// <param name="own">Addresses of this computer (<see cref="OwnAddresses"/>, determined once per discovery).</param>
     public static (string Mac, string Source)? MacFor(TransportSettings settings, IPAddress ip, IReadOnlyDictionary<IPAddress, string> own)
     {
         var decision = settings.Scope.Check(ip);
         if (!decision.Allowed) throw new ScopeViolationException(decision.Reason);
-        // Der eigene Rechner steht nie in seiner eigenen Nachbartabelle.
-        if (own.TryGetValue(ip, out var mine)) return (mine, "eigener Rechner");
+        // This computer never appears in its own neighbor table.
+        if (own.TryGetValue(ip, out var mine)) return (mine, Tr("this computer"));
         try
         {
             return Pick(ReadTable(ip.AddressFamily), ip) is { } mac ? (mac, "ARP") : null;
@@ -41,15 +41,16 @@ public static class SafeNeighbors
     }
 
     /// <summary>
-    /// Eintrag für die Adresse, wenn er gültig ist: Zustand mindestens „Probe“ (nicht unvollständig oder unerreichbar),
-    /// MAC einer einzelnen Netzwerkkarte (nicht 00-…, keine Gruppen- oder Broadcast-Adresse).
+    /// Entry for the address if it is valid: state at least "Probe" (not incomplete or unreachable), MAC of a single network
+    /// card (not 00-…, no group or broadcast address).
     /// </summary>
     internal static string? Pick(IEnumerable<Neighbor> table, IPAddress ip) =>
         table.Where(n => n.Address.Equals(ip) && n.State >= StateProbe && MacVendors.IsUnicast(n.Mac))
             .Select(n => n.Mac)
             .FirstOrDefault();
 
-    /// <summary>Eigene Adressen mit der MAC ihrer Netzwerkkarte (ohne Loopback und Karten ohne MAC); leer bei einem Fehler.</summary>
+    /// <summary>Own addresses with the MAC of their network card (without loopback and cards without a MAC); empty on an
+    /// error.</summary>
     public static IReadOnlyDictionary<IPAddress, string> OwnAddresses()
     {
         var own = new Dictionary<IPAddress, string>();
@@ -64,13 +65,13 @@ public static class SafeNeighbors
         }
         catch (NetworkInformationException)
         {
-            // Ohne Liste der eigenen Karten fehlt nur die eigene MAC.
+            // Without the list of own cards only the own MAC is missing.
         }
         return own;
     }
 
-    // MIB_IPNET_TABLE2: ULONG NumEntries, dann (auf 8 Byte ausgerichtet) MIB_IPNET_ROW2 zu je 88 Byte:
-    // SOCKADDR_INET Address (0, 28 Byte), InterfaceIndex (28), InterfaceLuid (32), PhysicalAddress[32] (40),
+    // MIB_IPNET_TABLE2: ULONG NumEntries, then (aligned to 8 bytes) MIB_IPNET_ROW2 of 88 bytes each:
+    // SOCKADDR_INET Address (0, 28 bytes), InterfaceIndex (28), InterfaceLuid (32), PhysicalAddress[32] (40),
     // PhysicalAddressLength (72), State (76), Flags (80), ReachabilityTime (84).
     private const int RowSize = 88;
     private const int FirstRow = 8;
@@ -109,7 +110,7 @@ public static class SafeNeighbors
         return list;
     }
 
-    // Nur aus System32 laden, nie aus dem (portablen) Programmordner.
+    // Load only from System32, never from the (portable) program folder.
     [DllImport("iphlpapi.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern int GetIpNetTable2(ushort family, out IntPtr table);
 

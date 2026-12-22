@@ -7,20 +7,20 @@ using ItDoku.Core.Model;
 namespace ItDoku.ViewModels;
 
 /// <summary>
-/// Optionaler Tresor je Kunde: Geheimnisse ausgewählter Zugangsprofile verschlüsselt im Kundenordner. Standard bleibt „nicht
-/// speichern“; geöffnet wird nur über „Tresor öffnen“ mit dem Hauptkennwort, gespeichert beim Laufstart. Ein Wechsel von
-/// Kunde oder Ausgabeordner schließt ihn und nimmt seine Profile und Vorlagen aus der Liste, damit Angaben des einen Kunden
-/// weder an Geräte noch in Tresor oder Profil eines anderen gehen.
+/// Optional vault per customer: secrets of selected credential profiles encrypted in the customer folder. The default stays "do
+/// not save"; it is only opened via "Open vault" with the master password, saved at run start. A change of customer or output
+/// folder closes it and removes its profiles and templates from the list, so that one customer's details go neither to devices
+/// nor into another's vault or profile.
 /// </summary>
 public sealed partial class WizardViewModel
 {
     private readonly ICustomerVaults _vaults;
     private VaultSession? _vault;
-    /// <summary>Für welchen Kunden zuletzt ein Tresor offen war (auch nach dem Schließen, bis Kunde oder Ordner wechseln).</summary>
+    /// <summary>For which customer a vault was last open (also after closing, until customer or folder change).</summary>
     private (string Output, string Customer)? _vaultFor;
-    /// <summary>Einträge des offenen Tresors; Vorlagen nur für bestimmte Geräte holen ihr Geheimnis von hier.</summary>
+    /// <summary>Entries of the open vault; templates only for certain devices fetch their secret from here.</summary>
     private readonly Dictionary<string, VaultEntry> _vaultEntries = new(StringComparer.OrdinalIgnoreCase);
-    /// <summary>Fenster geschlossen: Eine danach fertig gewordene Schlüsselableitung wird sofort wieder verworfen.</summary>
+    /// <summary>Window closed: a key derivation finishing afterwards is discarded immediately.</summary>
     private bool _disposed;
 
     [ObservableProperty]
@@ -31,7 +31,8 @@ public sealed partial class WizardViewModel
     [NotifyPropertyChangedFor(nameof(VaultCanCreate), nameof(VaultCanOpen))]
     public partial bool VaultOpen { get; set; }
 
-    /// <summary>Schlüsselableitung läuft (spürbar): Tresor-Knöpfe und Weiter/Zurück gesperrt, damit kein Lauf ohne seine Profile startet.</summary>
+    /// <summary>Key derivation is running (noticeably): vault buttons and Next/Back disabled so that no run starts without its
+    /// profiles.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(VaultIdle))]
     [NotifyCanExecuteChangedFor(nameof(NextCommand), nameof(BackCommand))]
@@ -41,12 +42,12 @@ public sealed partial class WizardViewModel
     public bool VaultCanCreate => !VaultExists && !VaultOpen;
     public bool VaultCanOpen => VaultExists && !VaultOpen;
     [ObservableProperty] public partial string VaultStatus { get; set; } = "";
-    /// <summary>Ergebnis des Speicherns beim Laufstart (im Ergebnis-Schritt).</summary>
+    /// <summary>Result of saving at run start (in the Result step).</summary>
     [ObservableProperty] public partial string VaultSaveNote { get; set; } = "";
 
     public int VaultMinPasswordLength => CustomerVaults.MinPasswordLength;
 
-    private const string VaultUnusable = "Tresor nicht verwendbar: ";
+    private static string VaultUnusable => Tr("Vault not usable: ");
 
     private (string Output, string Customer)? VaultTarget()
     {
@@ -57,7 +58,7 @@ public sealed partial class WizardViewModel
 
     private static bool IsVaultProblem(Exception ex) => IsFileProblem(ex) || ex is ObjectDisposedException;
 
-    /// <summary>Gibt es für den Kunden einen Tresor? (Beim Schritt Geräte und nach einem Kundenwechsel.)</summary>
+    /// <summary>Is there a vault for the customer? (At the Devices step and after a customer change.)</summary>
     public async Task RefreshVaultAsync()
     {
         if (VaultOpen) return;
@@ -82,7 +83,7 @@ public sealed partial class WizardViewModel
         }
     }
 
-    /// <summary>Legt den Tresor an (Hauptkennwort zweimal); danach ist er offen und noch leer.</summary>
+    /// <summary>Creates the vault (master password twice); afterwards it is open and still empty.</summary>
     public async Task<bool> CreateVaultAsync(SecureString password, SecureString repeat)
     {
         if (VaultTarget() is not { } t || VaultOpen || VaultBusy) return false;
@@ -97,16 +98,16 @@ public sealed partial class WizardViewModel
             var session = await Task.Run(() => _vaults.Create(t.Output, t.Customer, password));
             if (!SetVault(session, t))
             {
-                VaultStatus = $"Tresor für „{t.Customer}“ angelegt, aber inzwischen geschlossen (Kunde oder Ordner gewechselt).";
+                VaultStatus = Tr($"Vault for \"{t.Customer}\" created, but meanwhile closed (customer or folder changed).");
                 return false;
             }
-            VaultStatus = "Tresor angelegt. Profile mit Häkchen „Im Tresor“ werden beim Laufstart verschlüsselt gespeichert. "
-                          + "Das Hauptkennwort lässt sich nicht wiederherstellen.";
+            VaultStatus = Tr("Vault created. Profiles with \"In vault\" checked are saved encrypted when the run starts. The master "
+                             + "password cannot be recovered.");
             return true;
         }
         catch (Exception ex) when (IsFileProblem(ex))
         {
-            VaultStatus = "Tresor nicht angelegt: " + ex.Message;
+            VaultStatus = Tr($"Vault not created: {ex.Message}");
             return false;
         }
         finally
@@ -115,13 +116,14 @@ public sealed partial class WizardViewModel
         }
     }
 
-    /// <summary>Öffnet den Tresor: Profile für alle passenden Geräte kommen gleich in die Liste, gerätegebundene über ihre Vorlage.</summary>
+    /// <summary>Opens the vault: profiles for all matching devices go straight into the list, device-bound ones via their
+    /// template.</summary>
     public async Task<bool> OpenVaultAsync(SecureString password)
     {
         if (VaultTarget() is not { } t || VaultOpen || VaultBusy) return false;
         if (password.Length == 0)
         {
-            VaultStatus = "Bitte das Hauptkennwort eingeben.";
+            VaultStatus = Tr("Enter the master password.");
             return false;
         }
         VaultBusy = true;
@@ -138,13 +140,13 @@ public sealed partial class WizardViewModel
         }
         catch (VaultUnlockException)
         {
-            // GCM unterscheidet nicht zwischen falschem Kennwort und veränderter Datei; angelegt wird hier nie etwas.
-            VaultStatus = "Hauptkennwort falsch oder Tresor beschädigt. Der Tresor bleibt unverändert.";
+            // GCM does not distinguish between a wrong password and a modified file; nothing is ever created here.
+            VaultStatus = Tr("Master password wrong or vault damaged. The vault remains unchanged.");
             return false;
         }
         catch (Exception ex) when (IsFileProblem(ex))
         {
-            VaultStatus = "Tresor nicht geöffnet: " + ex.Message;
+            VaultStatus = Tr($"Vault not opened: {ex.Message}");
             return false;
         }
         finally
@@ -153,7 +155,7 @@ public sealed partial class WizardViewModel
         }
     }
 
-    /// <summary>Neues Hauptkennwort; der Inhalt bleibt.</summary>
+    /// <summary>New master password; the content stays.</summary>
     public async Task<bool> ChangeVaultPasswordAsync(SecureString password, SecureString repeat)
     {
         if (_vault is not { } old || VaultBusy) return false;
@@ -166,22 +168,23 @@ public sealed partial class WizardViewModel
         try
         {
             var next = await Task.Run(() => _vaults.ChangePassword(old, password));
-            // Ehrlich bleiben: Sicherungen oder alte Kopien der Datei öffnet weiter das alte Kennwort.
-            const string copies = " Ältere Kopien der Datei (Sicherungen) bleiben mit dem alten lesbar; bei Verdacht die Gerätekennwörter ändern.";
+            // Stay honest: backups or old copies of the file are still opened by the old password.
+            string copies = Tr(" Older copies of the file (backups) remain readable with the old one; if in doubt, change the "
+                                     + "device passwords.");
             if (_vault != old || _disposed)
             {
-                // Inzwischen Kunde oder Ordner gewechselt (oder Fenster zu): Der Status gehört jetzt dem neuen Kunden.
+                // Customer or folder changed in the meantime (or window closed): the status now belongs to the new customer.
                 next.Dispose();
                 return true;
             }
             _vault = next;
             old.Dispose();
-            VaultStatus = "Hauptkennwort geändert. Diese Datei öffnet nur noch das neue." + copies;
+            VaultStatus = Tr($"Master password changed. Only the new one opens this file now.{copies}");
             return true;
         }
         catch (Exception ex) when (IsVaultProblem(ex))
         {
-            VaultStatus = "Hauptkennwort nicht geändert: " + ex.Message;
+            VaultStatus = Tr($"Master password not changed: {ex.Message}");
             return false;
         }
         finally
@@ -194,34 +197,34 @@ public sealed partial class WizardViewModel
     private void CloseVault()
     {
         CloseVaultSession();
-        VaultStatus = "Tresor geschlossen. Die Profile daraus bleiben für diesen Lauf in der Liste, gespeichert wird nichts.";
+        VaultStatus = Tr("Vault closed. Its profiles remain in the list for this run, nothing is saved.");
     }
 
     [RelayCommand]
     private async Task DeleteVaultAsync()
     {
         if (VaultTarget() is not { } t || VaultBusy) return;
-        if (!_shell.Confirm($"Tresor des Kunden „{t.Customer}“ endgültig löschen?\n\nDie darin gespeicherten Kennwörter und Schlüssel sind danach "
-                            + "weg; es gibt keine Wiederherstellung. Die Profile in der Liste dieses Laufs bleiben.")) return;
+        if (!_shell.Confirm(Tr($"Permanently delete the vault of customer \"{t.Customer}\"?\n\nThe passwords and keys stored in it "
+                               + $"will then be gone; there is no recovery. The profiles in this run's list remain."))) return;
         VaultBusy = true;
         try
         {
             await Task.Run(() => _vaults.Delete(t.Output, t.Customer));
             if (!IsCurrent(t.Output, t.Customer)) return;
             CloseVaultSession();
-            // Die Profile bleiben für diesen Lauf, aber ohne Häkchen und ohne Herkunft „Tresor“: Ein im selben Lauf neu
-            // angelegter Tresor bekäme sonst genau die eben ausdrücklich gelöschten Geheimnisse zurück.
+            // The profiles stay for this run, but without checkbox and without the origin "vault": a vault newly created in
+            // the same run would otherwise get back exactly the secrets just explicitly deleted.
             foreach (var c in Credentials)
             {
                 c.FromVault = false;
                 c.SaveInVault = false;
             }
             VaultExists = false;
-            VaultStatus = "Tresor gelöscht.";
+            VaultStatus = Tr("Vault deleted.");
         }
         catch (Exception ex) when (IsFileProblem(ex))
         {
-            VaultStatus = "Tresor nicht gelöscht: " + ex.Message;
+            VaultStatus = Tr($"Vault not deleted: {ex.Message}");
         }
         finally
         {
@@ -229,7 +232,8 @@ public sealed partial class WizardViewModel
         }
     }
 
-    /// <summary>Übernimmt die neue Sitzung, wenn Kunde und Ordner noch dieselben sind und das Fenster offen ist; sonst verworfen.</summary>
+    /// <summary>Takes over the new session if customer and folder are still the same and the window is open; otherwise
+    /// discarded.</summary>
     private bool SetVault(VaultSession session, (string Output, string Customer) target)
     {
         if (_disposed || !IsCurrent(target.Output, target.Customer))
@@ -244,7 +248,7 @@ public sealed partial class WizardViewModel
         return true;
     }
 
-    /// <summary>Übernimmt die Einträge; liefert den Hinweis, was übernommen wurde und was nicht.</summary>
+    /// <summary>Takes over the entries; returns the hint on what was taken over and what not.</summary>
     private string TakeVaultEntries(List<VaultEntry> entries)
     {
         var added = new List<string>();
@@ -255,13 +259,13 @@ public sealed partial class WizardViewModel
         {
             var c = e.Credential;
             RememberVaultEntry(e);
-            // Gerätegebunden: nie still wieder an dieselben Adressen (dort kann inzwischen ein anderes Gerät stehen).
+            // Device-bound: never silently bound to the same addresses again (a different device may be there by now).
             if (c.RestrictTo is { Count: > 0 })
             {
                 bound.Add(c.Name);
                 continue;
             }
-            // z. B. nach „Schließen“ und erneutem Öffnen: Das Profil steht schon in der Liste.
+            // E.g. after "Close" and reopening: the profile is already in the list.
             if (Credentials.Any(x => string.Equals(x.Name, c.Name, StringComparison.OrdinalIgnoreCase)))
             {
                 present.Add(c.Name);
@@ -276,16 +280,16 @@ public sealed partial class WizardViewModel
             added.Add(c.Name);
         }
         var text = entries.Count == 0
-            ? "Tresor geöffnet; er ist noch leer."
-            : $"Tresor geöffnet: {Count(added.Count, "Zugangsprofil", "Zugangsprofile")} übernommen.";
-        if (present.Count > 0) text += $" Schon in der Liste: {string.Join(", ", present)}.";
+            ? Tr("Vault opened; it is still empty.")
+            : Tr($"Vault opened: {Count(added.Count, Tr("credential profile"), Tr("Credential profiles"))} added.");
+        if (present.Count > 0) text += Tr($" Already in the list: {string.Join(", ", present)}.");
         if (bound.Count > 0)
-            text += $" Nur für bestimmte Geräte (Geräte markieren, dann bei der Vorlage „Übernehmen“): {string.Join(", ", bound)}.";
-        if (failed.Count > 0) text += " Nicht übernommen: " + string.Join(" ", failed);
+            text += Tr($" Only for certain devices (mark the devices, then \"Apply\" on the template): {string.Join(", ", bound)}.");
+        if (failed.Count > 0) text += Tr($" Not added: {string.Join(" ", failed)}");
         return text;
     }
 
-    /// <summary>Eintrag (übernimmt die Freigabe) samt Vorlage „Geheimnis im Tresor“.</summary>
+    /// <summary>Entry (takes over the release) together with the template "Secret in vault".</summary>
     private void RememberVaultEntry(VaultEntry e)
     {
         if (_vaultEntries.Remove(e.Credential.Name, out var older)) older.Dispose();
@@ -293,7 +297,8 @@ public sealed partial class WizardViewModel
         ShowAsTemplate(e.Credential, inVault: true);
     }
 
-    /// <summary>Profil aus einem Tresor-Eintrag über dieselbe Prüfung wie das Formular (ein SSH-Schlüssel ohne Passphrase hat kein Geheimnis).</summary>
+    /// <summary>Profile from a vault entry via the same check as the form (an SSH key without passphrase has no
+    /// secret).</summary>
     private string? CredentialFromVault(VaultEntry e, bool onlyMarked, out CredentialItem? item, out List<string> skipped)
     {
         using var empty = new SecureString();
@@ -305,7 +310,7 @@ public sealed partial class WizardViewModel
     private static VaultEntry ToVaultEntry(CredentialProfile p) =>
         new(SavedCredential.From(p), p.Secret?.Copy(), p.PrivacySecret?.Copy(), p.EnableSecret?.Copy());
 
-    /// <summary>Vorlage anzeigen oder (mit der Fassung aus dem Tresor) ersetzen.</summary>
+    /// <summary>Show the template or replace it (with the version from the vault).</summary>
     private void ShowAsTemplate(SavedCredential c, bool inVault)
     {
         var item = new SavedCredentialItem(c, inVault);
@@ -316,35 +321,37 @@ public sealed partial class WizardViewModel
     }
 
     /// <summary>
-    /// Vorlage mit Geheimnis aus dem offenen Tresor: gleich als Profil hinzufügen. Gerätegebundene erst, wenn Geräte markiert
-    /// sind; sonst bleibt die Vorlage mit „Nur markierte“ im Formular und der Hinweis sagt, was fehlt. Liefert false, wenn es
-    /// keine solche Vorlage ist.
+    /// Template with secret from the open vault: add it as a profile right away. Device-bound ones only once devices are
+    /// marked; otherwise the template stays in the form with "Marked only" and the hint says what is missing. Returns false if
+    /// it is not such a template.
     /// </summary>
     private bool TryApplyFromVault(SavedCredentialItem item)
     {
         var c = item.Credential;
         if (_vault is null || !item.InVault || !_vaultEntries.TryGetValue(c.Name, out var e)) return false;
         var bound = c.RestrictTo is { Count: > 0 };
-        // Auch wenn der Techniker danach das Kennwort von Hand eingibt: Ein gerätegebundenes Profil gilt nie still für alle.
+        // Even if the technician then enters the password by hand: a device-bound profile never silently applies to all.
         NewOnlyMarked = bound;
         if (bound && MarkedCount == 0)
         {
-            CredentialTemplateNote = $"„{c.Name}“ galt nur für {string.Join(", ", c.RestrictTo!)}. Bitte prüfen, ob die Adressen noch zu denselben "
-                                     + "Geräten gehören, diese in der Liste markieren und dann erneut „Übernehmen“ (das Geheimnis kommt aus dem Tresor).";
+            CredentialTemplateNote = Tr($"\"{c.Name}\" applied only to {string.Join(", ", c.RestrictTo!)}. Check whether the "
+                                        + $"addresses still belong to the same devices, mark those in the list and then choose "
+                                        + $"\"Apply\" again (the secret comes from the vault).");
             return true;
         }
         if (CredentialFromVault(e, bound, out var created, out var skipped) is { } problem)
         {
-            CredentialTemplateNote = $"„{c.Name}“ aus dem Tresor nicht hinzugefügt: {problem}";
+            CredentialTemplateNote = Tr($"\"{c.Name}\" from the vault not added: {problem}");
             return true;
         }
         Credentials.Add(created!);
         ResetCredentialForm();
-        CredentialTemplateNote = $"„{c.Name}“ mit Geheimnis aus dem Tresor hinzugefügt." + (skipped.Count > 0 ? " Es " + NotForText(skipped) : "");
+        CredentialTemplateNote = Tr($"\"{c.Name}\" added with the secret from the vault.{(skipped.Count > 0 ? Tr($" It {NotForText(skipped)}") : "")}");
         return true;
     }
 
-    /// <summary>Beim Laufstart: angehakte Profile in den Tresor, abgehakte aus dem Tresor; alle übrigen Einträge bleiben.</summary>
+    /// <summary>At run start: checked profiles into the vault, unchecked ones out of the vault; all other entries
+    /// stay.</summary>
     private async Task SaveVaultAsync()
     {
         VaultSaveNote = "";
@@ -353,7 +360,7 @@ public sealed partial class WizardViewModel
         if (keep.Count == 0 && drop.Count == 0) return;
         if (_vault is not { } vault)
         {
-            if (keep.Count > 0) VaultSaveNote = "Tresor nicht offen: Profile mit Häkchen „Im Tresor“ wurden nicht gespeichert.";
+            if (keep.Count > 0) VaultSaveNote = Tr("Vault not open: profiles with \"In vault\" checked were not saved.");
             return;
         }
         var upserts = keep.Select(c => ToVaultEntry(c.Profile)).ToList();
@@ -361,7 +368,8 @@ public sealed partial class WizardViewModel
         try
         {
             await Task.Run(() => _vaults.Save(vault, upserts, remove));
-            // Ab jetzt wie aus dem Tresor geholt (Häkchen weg entfernt beim nächsten Speichern); Vorlagen auf den neuen Stand.
+            // From now on as if fetched from the vault (clearing the checkbox removes it at the next save); templates to the
+            // new state.
             foreach (var c in keep)
             {
                 c.FromVault = true;
@@ -376,12 +384,11 @@ public sealed partial class WizardViewModel
                     ShowAsTemplate(gone.Credential, inVault: false);
                 }
             }
-            VaultSaveNote = $"Tresor gespeichert: {Count(keep.Count, "Zugangsprofil", "Zugangsprofile")}"
-                            + (drop.Count > 0 ? $", {drop.Count} entfernt" : "") + ".";
+            VaultSaveNote = Tr($"Vault saved: {Count(keep.Count, Tr("credential profile"), Tr("Credential profiles"))}{(drop.Count > 0 ? Tr($", {drop.Count} removed") : "")}.");
         }
         catch (Exception ex) when (IsVaultProblem(ex))
         {
-            VaultSaveNote = "Tresor nicht gespeichert: " + ex.Message;
+            VaultSaveNote = Tr($"Vault not saved: {ex.Message}");
         }
         finally
         {
@@ -389,7 +396,7 @@ public sealed partial class WizardViewModel
         }
     }
 
-    /// <summary>Schlüssel überschreiben, Einträge freigeben; Vorlagen zeigen danach wieder „ohne Kennwort“.</summary>
+    /// <summary>Overwrite keys, release entries; templates then show "without password" again.</summary>
     private void CloseVaultSession()
     {
         _vault?.Dispose();
@@ -401,8 +408,9 @@ public sealed partial class WizardViewModel
     }
 
     /// <summary>
-    /// Kunde oder Ausgabeordner gewechselt: Tresor schließen, seine Profile und die nur aus ihm stammenden Vorlagen entfernen und
-    /// kein Profil mehr zum Speichern vormerken. Sonst gingen Angaben dieses Kunden an Geräte, Tresor oder Profil des nächsten.
+    /// Customer or output folder changed: close the vault, remove its profiles and the templates that come only from it, and no
+    /// longer keep a profile marked for saving. Otherwise this customer's details would go to devices, vault or profile of the
+    /// next one.
     /// </summary>
     private void ForgetVaultIfOther()
     {
@@ -414,12 +422,12 @@ public sealed partial class WizardViewModel
             foreach (var c in Credentials.Where(c => c.FromVault).ToList()) RemoveCredential(c);
             foreach (var c in Credentials) c.SaveInVault = false;
             _vaultFor = null;
-            VaultStatus = "Kunde oder Ausgabeordner geändert: Tresor geschlossen, seine Profile aus der Liste genommen.";
+            VaultStatus = Tr("Customer or output folder changed: vault closed, its profiles removed from the list.");
         }
         VaultExists = false;
     }
 
-    /// <summary>Vorlagen, die nur aus dem Tresor stammen (nicht im geladenen Kundenprofil), aus der Liste nehmen.</summary>
+    /// <summary>Remove templates that come only from the vault (not in the loaded customer profile) from the list.</summary>
     private void DropVaultOnlyTemplates()
     {
         foreach (var s in SavedCredentials.Where(s => !InCurrentProfile(s.Name)).ToList()) SavedCredentials.Remove(s);

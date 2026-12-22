@@ -6,9 +6,9 @@ using ItDoku.Core.Model;
 namespace ItDoku.Report;
 
 /// <summary>
-/// Eine einzelne, vollständig eigenständige HTML-Datei (keine externen Ressourcen, kein Skript
-/// aus dem Netz). Zum Ansehen und Durchsuchen für den Techniker. Einziges Skript ist das eigene der Netzwerkkarte
-/// (Zoomen, Verschieben, Auswahl); die CSP erlaubt genau dieses über seinen Hash. Ohne Skript bleibt die Karte ein Bild.
+/// A single, fully self-contained HTML file (no external resources, no script from the network). For the technician to view and
+/// search. The only script is the network map's own (zoom, pan, selection); the CSP allows exactly this one via its hash.
+/// Without script the map remains a picture.
 /// </summary>
 public static class HtmlRenderer
 {
@@ -53,8 +53,8 @@ public static class HtmlRenderer
         """;
 
     /// <summary>
-    /// Netzwerkkarte: Zoomen (Strg+Rad, Knöpfe), Verschieben (Ziehen), Gerät anklicken hebt seine Verbindungen hervor. Mit LF
-    /// statt CRLF: Git checkt .cs-Dateien mit CRLF aus, der Browser rechnet den CSP-Hash aber über den Text mit LF.
+    /// Network map: zoom (Ctrl+wheel, buttons), pan (drag), clicking a device highlights its connections. With LF instead of
+    /// CRLF: Git checks out .cs files with CRLF, but the browser computes the CSP hash over the text with LF.
     /// </summary>
     internal static readonly string MapScript = MapScriptSource.ReplaceLineEndings("\n");
 
@@ -77,7 +77,7 @@ public static class HtmlRenderer
               var r = svg.getBoundingClientRect(), v = svg.viewBox.baseVal;
               return { x: v.x + (e.clientX - r.left) * v.width / r.width, y: v.y + (e.clientY - r.top) * v.height / r.height };
             }
-            // Nur mit Strg: sonst bliebe das Scrollen der Seite über der Karte hängen.
+            // Only with Ctrl: otherwise scrolling the page would get stuck over the map.
             svg.addEventListener('wheel', function (e) {
               if (!e.ctrlKey) return;
               e.preventDefault(); var p = point(e); zoom(e.deltaY < 0 ? 0.8 : 1.25, p.x, p.y);
@@ -131,22 +131,23 @@ public static class HtmlRenderer
     public static string Render(DocumentModel doc)
     {
         var sb = new StringBuilder();
-        sb.Append("<!DOCTYPE html><html lang=\"de\"><head><meta charset=\"utf-8\">");
+        sb.Append($"<!DOCTYPE html><html lang=\"{Texts.Culture.TwoLetterISOLanguageName}\"><head><meta charset=\"utf-8\">");
         sb.Append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">");
-        // Keine Verbindungen nach außen: alles ist eingebettet; CSP verbietet Nachladen.
+        // No outbound connections: everything is embedded; the CSP forbids loading anything.
         var scriptHash = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(MapScript)));
         sb.Append($"<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'sha256-{scriptHash}'\">");
         sb.Append($"<title>{E(doc.Title)}</title><style>{Css}{StyleCss(doc.Style)}</style></head><body>");
         sb.Append("<header>");
-        // Logos sind am Dateikopf als PNG oder JPEG geprüft; die CSP erlaubt nur data:-Bilder. Firma links, Kunde rechts.
+        // Logos are checked by their file header as PNG or JPEG; the CSP allows only data: images. Company on the left,
+        // customer on the right.
         if (doc.Style.CompanyLogo is not null || doc.Logo is not null)
         {
             sb.Append("<div class=\"logos\">");
-            if (doc.Style.CompanyLogo is { } firm) sb.Append(Image(firm, "logo company", "Firmenlogo"));
+            if (doc.Style.CompanyLogo is { } firm) sb.Append(Image(firm, "logo company", Tr("Company logo")));
             if (doc.Logo is { } logo) sb.Append(Image(logo, "logo", "Logo"));
             sb.Append("</div>");
         }
-        sb.Append($"<h1>{E(doc.Title)}</h1><p>Stand {doc.Date.ToLocalTime():dd.MM.yyyy HH:mm}</p>");
+        sb.Append($"<h1>{E(doc.Title)}</h1><p>{E(Tr($"As of {doc.Date.ToLocalTime().ToString(Texts.DateTimeFormat, Texts.Culture)}"))}</p>");
         var lines = doc.Style.CompanyDetails().Select(E).ToList();
         if (doc.Style.Company.Name is { } name) lines.Insert(0, $"<strong>{E(name)}</strong>");
         if (lines.Count > 0) sb.Append("<div class=\"company\">").Append(string.Join("<br>", lines)).Append("</div>");
@@ -172,22 +173,24 @@ public static class HtmlRenderer
         $"<img class=\"{cssClass}\" alt=\"{alt}\" src=\"data:image/{(CustomerRedactions.LogoName(bytes) == "logo.png" ? "png" : "jpeg")};base64,{Convert.ToBase64String(bytes)}\">";
 
     /// <summary>
-    /// Farben der Vorlage und die Seitenränder beim Drucken (Vermerk links, „Seite x von y“ rechts). Farben kommen nur geprüft als
-    /// RRGGBB hierher; der Vermerk wird als CSS-Zeichenkette maskiert (er darf den Stilblock nicht verlassen).
+    /// Colors of the template and the page margins when printing (confidentiality note left, "Page x of y" right). Colors
+    /// arrive here only checked as RRGGBB; the note is escaped as a CSS string (it must not leave the style block).
     /// </summary>
     private static string StyleCss(DocumentStyle style)
     {
         var c = style.Colors;
-        // Ohne eigene Akzentfarbe bleiben die Farben des Stilblocks oben (wie vor der Firmenvorlage).
+        // Without an own accent color the colors of the style block above remain (as before the company template).
         var css = new StringBuilder(c.Custom ? $":root {{ --title:#{c.Title}; --heading:#{c.Heading}; --rule:#{c.Title}; --accent:#{c.HtmlAccent}; --head:#{c.TableHead}; }}" : "");
-        css.Append(" @page { margin: 18mm 15mm; @bottom-right { content: \"Seite \" counter(page) \" von \" counter(pages); font: 9pt \"Segoe UI\", sans-serif; color: #59636e; }");
+        css.Append(Tr(" @page { margin: 18mm 15mm; @bottom-right { content: \"Page \" counter(page) \" of \" counter(pages); font: "
+                      + "9pt \"Segoe UI\", sans-serif; color: #59636e; }"));
         if (style.Company.Confidentiality is { } note)
             css.Append($" @bottom-left {{ content: {CssString(note)}; font: 9pt \"Segoe UI\", sans-serif; color: #59636e; }}");
         css.Append(" } @media print { footer.doc { display: none; } }");
         return css.ToString();
     }
 
-    /// <summary>CSS-Zeichenkette: alles außer Buchstaben, Ziffern und Leerzeichen als Hex-Escape (auch &lt;, Anführungszeichen, Zeilenumbrüche).</summary>
+    /// <summary>CSS string: everything except letters, digits and spaces as a hex escape (also &lt;, quotation marks, line
+    /// breaks).</summary>
     internal static string CssString(string text)
     {
         var sb = new StringBuilder("\"");
@@ -204,7 +207,7 @@ public static class HtmlRenderer
         var anchor = $"s{++id}";
         ids[s] = anchor;
         sb.Append($"<li><a href=\"#{anchor}\">{E(s.Title)}</a>");
-        // Nur zwei Ebenen im Inhaltsverzeichnis; tiefere Abschnitte bekommen trotzdem Anker.
+        // Only two levels in the table of contents; deeper sections still get anchors.
         if (s.Subsections.Count > 0)
         {
             sb.Append("<ul>");
@@ -235,16 +238,17 @@ public static class HtmlRenderer
                     RenderTable(sb, t);
                     break;
                 case FigureBlock f:
-                    // Werkzeugleiste erst mit Skript sichtbar; ohne bleibt das Bild.
+                    // Toolbar visible only with script; without it the picture remains.
                     sb.Append("<div class=\"map\"><div class=\"map-tools\" hidden>");
                     sb.Append("<button type=\"button\" data-zoom=\"in\">+</button><button type=\"button\" data-zoom=\"out\">−</button>");
-                    sb.Append("<button type=\"button\" data-zoom=\"reset\">Ganze Karte</button>");
-                    // Filter nur, wo es etwas zu filtern gibt (die logische Ansicht hat weder abgeleitete Linien noch Nachbarn).
+                    sb.Append(Tr("<button type=\"button\" data-zoom=\"reset\">Whole map</button>"));
+                    // Filters only where there is something to filter (the logical view has neither derived lines nor
+                    // neighbors).
                     if (f.Drawing.Lines.Any(l => l.Derived))
-                        sb.Append("<label><input type=\"checkbox\" data-hide=\"derived\" checked> abgeleitete Verbindungen</label>");
+                        sb.Append(Tr("<label><input type=\"checkbox\" data-hide=\"derived\" checked> derived connections</label>"));
                     if (f.Drawing.Boxes.Any(b => b.Kind == MapNodeKind.Unread))
-                        sb.Append("<label><input type=\"checkbox\" data-hide=\"unread\" checked> nicht gelesene Nachbarn</label>");
-                    sb.Append("<span class=\"hint\">Strg + Mausrad: zoomen, Ziehen: verschieben</span>");
+                        sb.Append(Tr("<label><input type=\"checkbox\" data-hide=\"unread\" checked> neighbors not read</label>"));
+                    sb.Append(Tr("<span class=\"hint\">Ctrl + mouse wheel: zoom, drag: move</span>"));
                     sb.Append("<a class=\"map-info\" hidden></a></div>");
                     sb.Append(MapSvg.Render(f.Drawing, key => anchors.TryGetValue(key, out var a) ? "#" + a : null));
                     sb.Append("</div>");

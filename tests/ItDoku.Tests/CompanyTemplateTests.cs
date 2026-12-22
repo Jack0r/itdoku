@@ -3,7 +3,7 @@ using ItDoku.Core.Model;
 
 namespace ItDoku.Tests;
 
-/// <summary>Firmenvorlage (firma.json): Zusammenführen, Farbe, Grenzen, Speicher, Logo, Kopie im Laufordner; Firmenangaben je Kunde in der Redaktion.</summary>
+/// <summary>Firmenvorlage (company.json): Zusammenführen, Farbe, Grenzen, Speicher, Logo, Kopie im Laufordner; Firmenangaben je Kunde in der Redaktion.</summary>
 public sealed class CompanyTemplateTests : IDisposable
 {
     private const string Customer = "ZZZ QA Vorlage";
@@ -19,7 +19,7 @@ public sealed class CompanyTemplateTests : IDisposable
     private string FirmaPath => CompanyTemplates.PathIn(_root);
     private static readonly byte[] Png = TestImages.Png(8, 4, 200, 30, 120);
 
-    // ---------- Zusammenführen ----------
+    // ---------- Merging ----------
 
     [Fact]
     public void Merge_takes_each_field_from_the_customer_and_otherwise_from_the_global_template()
@@ -27,22 +27,22 @@ public sealed class CompanyTemplateTests : IDisposable
         var global = new CompanyTemplate
         {
             Name = "ZZZ QA Firma global", Address = "Musterweg 1\nZZZ QA Stadt", Phone = "0000 111", Email = "global@example.invalid",
-            Web = "https://global.example.invalid", AccentColor = "#1F3864", Confidentiality = "ZZZ QA intern", Logo = "firmenlogo.png",
+            Web = "https://global.example.invalid", AccentColor = "#1F3864", Confidentiality = "ZZZ QA intern", Logo = "company-logo.png",
         };
         var customer = new CompanyTemplate { Name = "ZZZ QA Firma Kunde", Phone = "   ", Email = "", AccentColor = "#E3007A" };
 
         var merged = CompanyTemplate.Merge(global, customer);
         Assert.Equal("ZZZ QA Firma Kunde", merged.Name);
         Assert.Equal("#E3007A", merged.AccentColor);
-        // Leer oder nur Leerzeichen beim Kunden: globaler Wert.
+        // Empty or only spaces for the customer: global value.
         Assert.Equal("0000 111", merged.Phone);
         Assert.Equal("global@example.invalid", merged.Email);
         Assert.Equal("Musterweg 1\nZZZ QA Stadt", merged.Address);
         Assert.Equal("ZZZ QA intern", merged.Confidentiality);
-        // Das Logo führt Merge nicht zusammen (Dateien wählt CompanyTemplates).
+        // Merge does not merge the logo (CompanyTemplates chooses the files).
         Assert.Null(merged.Logo);
 
-        // Gegenproben: ohne Kunde alles global, ohne global nur Kunde, ohne beides leer.
+        // Counter-checks: without customer everything global, without global only customer, without both empty.
         Assert.Equal("ZZZ QA Firma global", CompanyTemplate.Merge(global, null).Name);
         var onlyCustomer = CompanyTemplate.Merge(null, customer);
         Assert.Equal("ZZZ QA Firma Kunde", onlyCustomer.Name);
@@ -63,7 +63,7 @@ public sealed class CompanyTemplateTests : IDisposable
         Assert.Null(global.Phone);
     }
 
-    // ---------- Farbe ----------
+    // ---------- Color ----------
 
     [Theory]
     [InlineData("#1F3864", "#1F3864")]
@@ -83,23 +83,23 @@ public sealed class CompanyTemplateTests : IDisposable
     [InlineData("#12 456", null)]
     [InlineData("0x1F38", null)]
     [InlineData("-1F386", null)]
-    // Leerraum nach dem „#“ ist keine Farbe (HexNumber erlaubt führenden Leerraum: darf nicht durchrutschen).
+    // Whitespace after the "#" is not a color (HexNumber allows leading whitespace: must not slip through).
     [InlineData("# 1F386", null)]
     [InlineData("#\t1F386", null)]
     [InlineData("# 00000", null)]
     [InlineData("#  1234", null)]
     [InlineData("1F386  ", null)]
-    // Nur ASCII-Hexziffern (keine Vollbreiten-Ziffern).
+    // Only ASCII hex digits (no full-width digits).
     [InlineData("#１２３４５６", null)]
     public void NormalizeColor_accepts_only_six_hex_digits(string? input, string? expected) =>
         Assert.Equal(expected, CompanyTemplate.NormalizeColor(input));
 
-    // ---------- Grenzen ----------
+    // ---------- Limits ----------
 
     [Fact]
     public void Problems_reports_too_long_fields_and_invalid_colors()
     {
-        // Gegenprobe zuerst: genau an der Grenze und gültige Farbe ist in Ordnung.
+        // Counter-check first: exactly at the limit and a valid color is fine.
         var ok = new CompanyTemplate
         {
             Name = new string('n', RedactionLimits.MaxShortText), Address = new string('a', CompanyTemplate.MaxAddress), AccentColor = "1f3864",
@@ -119,7 +119,7 @@ public sealed class CompanyTemplateTests : IDisposable
         Assert.Contains(problems, p => p.StartsWith("Akzentfarbe: bitte als #RRGGBB", StringComparison.Ordinal));
     }
 
-    // ---------- Laden ----------
+    // ---------- Loading ----------
 
     [Fact]
     public void LoadFrom_returns_null_without_file_and_normalizes_a_hand_edited_file()
@@ -127,15 +127,15 @@ public sealed class CompanyTemplateTests : IDisposable
         Assert.Null(CompanyTemplates.LoadFrom(_root));
 
         File.WriteAllText(FirmaPath, """
-            { "Version": 1, "Name": "  ZZZ QA Firma  ", "Phone": "   ", "AccentColor": "e3007a", "Logo": "firmenlogo.png" }
+            { "Version": 1, "Name": "  ZZZ QA Firma  ", "Phone": "   ", "AccentColor": "e3007a", "Logo": "company-logo.png" }
             """);
         var t = CompanyTemplates.LoadFrom(_root)!;
         Assert.Equal("ZZZ QA Firma", t.Name);
         Assert.Null(t.Phone);
         Assert.Equal("#E3007A", t.AccentColor);
-        Assert.Equal("firmenlogo.png", t.Logo);
+        Assert.Equal("company-logo.png", t.Logo);
 
-        // Fremder Logo-Pfad von Hand: fällt weg, die Datei bleibt lesbar.
+        // Foreign logo path by hand: is dropped, the file stays readable.
         File.WriteAllText(FirmaPath, """
             { "Version": 1, "Name": "ZZZ QA Firma", "Logo": "..\\..\\fremd.png" }
             """);
@@ -143,7 +143,7 @@ public sealed class CompanyTemplateTests : IDisposable
         Assert.Null(t.Logo);
         Assert.Equal("ZZZ QA Firma", t.Name);
 
-        // Kundenlogo-Name ist kein Firmenlogo.
+        // A customer logo name is not a company logo.
         File.WriteAllText(FirmaPath, """{ "Logo": "logo.png" }""");
         Assert.Null(CompanyTemplates.LoadFrom(_root)!.Logo);
     }
@@ -156,7 +156,7 @@ public sealed class CompanyTemplateTests : IDisposable
         Assert.Equal("ZZZ QA Müller & Söhne", CompanyTemplates.LoadFrom(_root)!.Name);
         File.WriteAllText(FirmaPath, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
         Assert.Equal("Straße 1\nÖrtchen", CompanyTemplates.LoadFrom(_root)!.Address);
-        // Gegenprobe: ohne BOM als UTF-8.
+        // Counter-check: without BOM as UTF-8.
         File.WriteAllText(FirmaPath, json, new UTF8Encoding(false));
         Assert.Equal("ZZZ QA Müller & Söhne", CompanyTemplates.LoadFrom(_root)!.Name);
     }
@@ -168,17 +168,17 @@ public sealed class CompanyTemplateTests : IDisposable
         var ex = Assert.Throws<IOException>(() => CompanyTemplates.LoadFrom(_root));
         Assert.Contains("bleibt unverändert", ex.Message, StringComparison.Ordinal);
 
-        // Über 1 MB: abgelehnt, auch wenn es gültiges JSON wäre.
+        // Over 1 MB: rejected, even if it were valid JSON.
         File.WriteAllText(FirmaPath, "{ \"Name\": \"ZZZ QA\" }" + new string(' ', CompanyTemplates.MaxFileBytes));
         ex = Assert.Throws<IOException>(() => CompanyTemplates.LoadFrom(_root));
         Assert.Contains("größer als 1 MB", ex.Message, StringComparison.Ordinal);
 
-        // Zu langer Text: nicht still gekürzt.
+        // Text too long: not silently truncated.
         File.WriteAllText(FirmaPath, $"{{ \"Name\": \"{new string('n', RedactionLimits.MaxShortText + 1)}\" }}");
         ex = Assert.Throws<IOException>(() => CompanyTemplates.LoadFrom(_root));
         Assert.Contains("Firmenname: länger als", ex.Message, StringComparison.Ordinal);
 
-        // Ungültige Farbe von Hand: nicht still verworfen (beim nächsten Speichern ginge sie verloren), sondern gemeldet.
+        // Invalid color by hand: not silently discarded (it would be lost on the next save) but reported.
         File.WriteAllText(FirmaPath, """{ "Name": "ZZZ QA Firma", "AccentColor": "lila" }""");
         var bytes = File.ReadAllBytes(FirmaPath);
         ex = Assert.Throws<IOException>(() => CompanyTemplates.LoadFrom(_root));
@@ -187,7 +187,7 @@ public sealed class CompanyTemplateTests : IDisposable
         Assert.Throws<IOException>(() => CompanyTemplates.Update(_root, t => t.AccentColor = "#123456"));
         Assert.Equal(bytes, File.ReadAllBytes(FirmaPath));
 
-        // Gegenprobe: knapp unter 1 MB ist lesbar.
+        // Counter-check: just under 1 MB is readable.
         File.WriteAllText(FirmaPath, "{ \"Name\": \"ZZZ QA\" }" + new string(' ', CompanyTemplates.MaxFileBytes - 100));
         Assert.Equal("ZZZ QA", CompanyTemplates.LoadFrom(_root)!.Name);
     }
@@ -204,7 +204,7 @@ public sealed class CompanyTemplateTests : IDisposable
         {
             Assert.Throws<IOException>(() => CompanyTemplates.LoadFrom(linked));
             Assert.Throws<IOException>(() => CompanyTemplates.ImportLogo(linked, Png));
-            // Gegenprobe: derselbe Inhalt im echten Ordner.
+            // Counter-check: the same content in the real folder.
             Assert.Equal("ZZZ QA Firma", CompanyTemplates.LoadFrom(real)!.Name);
         }
         finally
@@ -222,15 +222,15 @@ public sealed class CompanyTemplateTests : IDisposable
         Directory.CreateDirectory(dir);
         TestJunction.SymbolicLinkOrSkip(CompanyTemplates.PathIn(dir), target);
         Assert.Throws<IOException>(() => CompanyTemplates.LoadFrom(dir));
-        // Auch Update schreibt nicht durch den Link.
+        // Update does not write through the link either.
         Assert.Throws<IOException>(() => CompanyTemplates.Update(dir, t => t.Name = "ZZZ QA neu"));
         Assert.Contains("ZZZ QA Firma", File.ReadAllText(target), StringComparison.Ordinal);
-        // Gegenprobe: das Ziel selbst ist lesbar.
+        // Counter-check: the target itself is readable.
         File.Copy(target, CompanyTemplates.PathIn(_root));
         Assert.Equal("ZZZ QA Firma", CompanyTemplates.LoadFrom(_root)!.Name);
     }
 
-    // ---------- Speichern ----------
+    // ---------- Saving ----------
 
     [Fact]
     public void Update_round_trips_with_version_and_normalized_values()
@@ -255,7 +255,7 @@ public sealed class CompanyTemplateTests : IDisposable
         Assert.Equal("Vertraulich", read.Confidentiality);
         Assert.Equal(CompanyTemplate.CurrentVersion, read.Version);
 
-        // Zweites Update ändert nur das Gewünschte.
+        // A second update changes only what was requested.
         CompanyTemplates.Update(_root, t => t.Phone = "0000 333");
         read = CompanyTemplates.LoadFrom(_root)!;
         Assert.Equal("0000 333", read.Phone);
@@ -275,7 +275,7 @@ public sealed class CompanyTemplateTests : IDisposable
         Assert.Throws<InvalidDataException>(() => CompanyTemplates.Update(_root, t => t.Web = new string('w', RedactionLimits.MaxShortText + 1)));
         Assert.Equal(bytes, File.ReadAllBytes(FirmaPath));
 
-        // Gegenprobe: gültige Änderung wird geschrieben.
+        // Counter-check: a valid change is written.
         CompanyTemplates.Update(_root, t => t.AccentColor = "#123456");
         Assert.NotEqual(bytes, File.ReadAllBytes(FirmaPath));
     }
@@ -283,11 +283,12 @@ public sealed class CompanyTemplateTests : IDisposable
     [Fact]
     public void Update_accepts_a_value_at_the_limit_with_surrounding_spaces()
     {
-        // Lesen kürzt Ränder vor der Längenprüfung; Speichern tut dasselbe, sonst lehnt es ab, was gelesen gültig wäre.
+        // Reading trims the edges before the length check; saving does the same, otherwise it rejects what would be valid when
+        // read.
         var name = " " + new string('n', RedactionLimits.MaxShortText) + " ";
         CompanyTemplates.Update(_root, t => t.Name = name);
         Assert.Equal(new string('n', RedactionLimits.MaxShortText), CompanyTemplates.LoadFrom(_root)!.Name);
-        // Gegenprobe: ein Zeichen mehr (ohne Ränder) bleibt abgelehnt.
+        // Counter-check: one character more (without edges) is still rejected.
         Assert.Throws<InvalidDataException>(() => CompanyTemplates.Update(_root, t => t.Name = " " + new string('n', RedactionLimits.MaxShortText + 1) + " "));
     }
 
@@ -304,10 +305,10 @@ public sealed class CompanyTemplateTests : IDisposable
         var ex = Assert.Throws<IOException>(() => CompanyTemplates.Update(_root, t => t.Name = "ZZZ QA neu"));
         Assert.Contains("neueren ITDoku-Version", ex.Message, StringComparison.Ordinal);
         Assert.Equal(bytes, File.ReadAllBytes(FirmaPath));
-        // Lesen (für das Dokument) geht trotzdem.
+        // Reading (for the document) still works.
         Assert.Equal("ZZZ QA künftig", CompanyTemplates.LoadFrom(_root)!.Name);
 
-        // Positivkontrolle: dieselbe Datei in der aktuellen Version wird geändert.
+        // Positive control: the same file in the current version is changed.
         File.WriteAllText(FirmaPath, $"{{ \"Version\": {CompanyTemplate.CurrentVersion}, \"Name\": \"ZZZ QA alt\" }}");
         CompanyTemplates.Update(_root, t => t.Name = "ZZZ QA neu");
         Assert.Equal("ZZZ QA neu", CompanyTemplates.LoadFrom(_root)!.Name);
@@ -318,24 +319,24 @@ public sealed class CompanyTemplateTests : IDisposable
     [Fact]
     public void ImportLogo_checks_the_content_and_keeps_only_one_format()
     {
-        Assert.Equal("firmenlogo.png", CompanyTemplates.ImportLogo(_root, Png));
-        Assert.Equal("firmenlogo.jpg", CompanyTemplates.ImportLogo(_root, TestImages.Jpeg));
-        Assert.False(File.Exists(Path.Combine(_root, "firmenlogo.png")));
-        Assert.True(File.Exists(Path.Combine(_root, "firmenlogo.jpg")));
+        Assert.Equal("company-logo.png", CompanyTemplates.ImportLogo(_root, Png));
+        Assert.Equal("company-logo.jpg", CompanyTemplates.ImportLogo(_root, TestImages.Jpeg));
+        Assert.False(File.Exists(Path.Combine(_root, "company-logo.png")));
+        Assert.True(File.Exists(Path.Combine(_root, "company-logo.jpg")));
 
         Assert.Throws<InvalidDataException>(() => CompanyTemplates.ImportLogo(_root, "GIF89a"u8.ToArray()));
         Assert.Throws<InvalidDataException>(() => CompanyTemplates.ImportLogo(_root, []));
         var huge = new byte[CustomerRedactions.MaxLogoBytes + 1];
         Png.CopyTo(huge, 0);
         Assert.Throws<InvalidDataException>(() => CompanyTemplates.ImportLogo(_root, huge));
-        // Abgelehnte Bilder ändern nichts am vorhandenen Logo.
-        Assert.Equal(TestImages.Jpeg, File.ReadAllBytes(Path.Combine(_root, "firmenlogo.jpg")));
+        // Rejected images change nothing about the existing logo.
+        Assert.Equal(TestImages.Jpeg, File.ReadAllBytes(Path.Combine(_root, "company-logo.jpg")));
 
-        // Gegenprobe: genau 2 MB sind erlaubt.
+        // Counter-check: exactly 2 MB are allowed.
         var max = new byte[CustomerRedactions.MaxLogoBytes];
         Png.CopyTo(max, 0);
-        Assert.Equal("firmenlogo.png", CompanyTemplates.ImportLogo(_root, max));
-        Assert.False(File.Exists(Path.Combine(_root, "firmenlogo.jpg")));
+        Assert.Equal("company-logo.png", CompanyTemplates.ImportLogo(_root, max));
+        Assert.False(File.Exists(Path.Combine(_root, "company-logo.jpg")));
     }
 
     [Fact]
@@ -344,80 +345,80 @@ public sealed class CompanyTemplateTests : IDisposable
         var name = CompanyTemplates.ImportLogo(_root, Png);
         Assert.Equal(Png, CompanyTemplates.ReadLogo(_root, new CompanyTemplate { Logo = name }));
 
-        // Nicht eingetragen, keine Vorlage, fremder Name: kein Logo.
+        // Not entered, no template, foreign name: no logo.
         Assert.Null(CompanyTemplates.ReadLogo(_root, new CompanyTemplate()));
         Assert.Null(CompanyTemplates.ReadLogo(_root, null));
         Assert.Null(CompanyTemplates.ReadLogo(_root, new CompanyTemplate { Logo = "logo.png" }));
-        // Eingetragen, aber nicht da.
-        Assert.Null(CompanyTemplates.ReadLogo(_root, new CompanyTemplate { Logo = "firmenlogo.jpg" }));
-        // Ein PNG unter dem JPEG-Namen gilt nicht.
-        File.WriteAllBytes(Path.Combine(_root, "firmenlogo.jpg"), Png);
-        Assert.Null(CompanyTemplates.ReadLogo(_root, new CompanyTemplate { Logo = "firmenlogo.jpg" }));
-        // Gegenprobe: ein JPEG unter dem JPEG-Namen gilt.
-        File.WriteAllBytes(Path.Combine(_root, "firmenlogo.jpg"), TestImages.Jpeg);
-        Assert.Equal(TestImages.Jpeg, CompanyTemplates.ReadLogo(_root, new CompanyTemplate { Logo = "firmenlogo.jpg" }));
-        // Zu groß nach dem Import (von Hand ersetzt): kein Logo.
+        // Entered but not there.
+        Assert.Null(CompanyTemplates.ReadLogo(_root, new CompanyTemplate { Logo = "company-logo.jpg" }));
+        // A PNG under the JPEG name is not valid.
+        File.WriteAllBytes(Path.Combine(_root, "company-logo.jpg"), Png);
+        Assert.Null(CompanyTemplates.ReadLogo(_root, new CompanyTemplate { Logo = "company-logo.jpg" }));
+        // Counter-check: a JPEG under the JPEG name is valid.
+        File.WriteAllBytes(Path.Combine(_root, "company-logo.jpg"), TestImages.Jpeg);
+        Assert.Equal(TestImages.Jpeg, CompanyTemplates.ReadLogo(_root, new CompanyTemplate { Logo = "company-logo.jpg" }));
+        // Too large after the import (replaced by hand): no logo.
         var huge = new byte[CustomerRedactions.MaxLogoBytes + 1];
         Png.CopyTo(huge, 0);
-        File.WriteAllBytes(Path.Combine(_root, "firmenlogo.png"), huge);
-        Assert.Null(CompanyTemplates.ReadLogo(_root, new CompanyTemplate { Logo = "firmenlogo.png" }));
+        File.WriteAllBytes(Path.Combine(_root, "company-logo.png"), huge);
+        Assert.Null(CompanyTemplates.ReadLogo(_root, new CompanyTemplate { Logo = "company-logo.png" }));
     }
 
     [Fact]
     public void LogoName_follows_the_content()
     {
-        Assert.Equal("firmenlogo.png", CompanyTemplates.LogoName(Png));
-        Assert.Equal("firmenlogo.jpg", CompanyTemplates.LogoName(TestImages.Jpeg));
+        Assert.Equal("company-logo.png", CompanyTemplates.LogoName(Png));
+        Assert.Equal("company-logo.jpg", CompanyTemplates.LogoName(TestImages.Jpeg));
         Assert.Null(CompanyTemplates.LogoName("GIF89a"u8));
         Assert.Null(CompanyTemplates.LogoName([]));
     }
 
-    // ---------- Kopie im Laufordner ----------
+    // ---------- Copy in the run folder ----------
 
     [Fact]
     public void WriteCopy_uses_own_names_and_never_touches_firma_json_in_the_run_folder()
     {
-        Assert.Equal("vorlage.json", CompanyTemplates.CopyFileName);
-        Assert.Equal(["vorlage-logo.png", "vorlage-logo.jpg"], CompanyTemplates.CopyLogoNames);
+        Assert.Equal("template.json", CompanyTemplates.CopyFileName);
+        Assert.Equal(["template-logo.png", "template-logo.jpg"], CompanyTemplates.CopyLogoNames);
 
         var run = Path.Combine(_root, "lauf");
         Directory.CreateDirectory(run);
-        // Fremde Dateien unter den Namen der globalen Vorlage (z. B. Ausgabeordner = Laufordner) bleiben unberührt.
+        // Foreign files under the names of the global template (e.g. output folder = run folder) remain untouched.
         File.WriteAllText(CompanyTemplates.PathIn(run), """{ "Name": "ZZZ QA fremd" }""");
-        File.WriteAllBytes(Path.Combine(run, "firmenlogo.jpg"), TestImages.Jpeg);
-        // Ein altes Kopie-Logo im anderen Format liegt noch da.
-        File.WriteAllBytes(Path.Combine(run, "vorlage-logo.jpg"), TestImages.Jpeg);
-        var template = new CompanyTemplate { Name = "ZZZ QA Firma", AccentColor = "#E3007A", Logo = "firmenlogo.jpg" };
+        File.WriteAllBytes(Path.Combine(run, "company-logo.jpg"), TestImages.Jpeg);
+        // An old copy logo in the other format is still there.
+        File.WriteAllBytes(Path.Combine(run, "template-logo.jpg"), TestImages.Jpeg);
+        var template = new CompanyTemplate { Name = "ZZZ QA Firma", AccentColor = "#E3007A", Logo = "company-logo.jpg" };
 
         Assert.Null(CompanyTemplates.LoadCopy(run));
         CompanyTemplates.WriteCopy(run, template, Png);
         var copy = CompanyTemplates.LoadCopy(run)!;
         Assert.Equal("ZZZ QA Firma", copy.Name);
         Assert.Equal("#E3007A", copy.AccentColor);
-        Assert.Null(copy.Logo); // das Logo der Kopie wird über den Dateinamen gefunden
+        Assert.Null(copy.Logo); // the logo of the copy is found by the file name
         Assert.Equal(Png, CompanyTemplates.ReadCopyLogo(run));
-        Assert.True(File.Exists(Path.Combine(run, "vorlage-logo.png")));
-        Assert.False(File.Exists(Path.Combine(run, "vorlage-logo.jpg")));
+        Assert.True(File.Exists(Path.Combine(run, "template-logo.png")));
+        Assert.False(File.Exists(Path.Combine(run, "template-logo.jpg")));
         Assert.Equal("""{ "Name": "ZZZ QA fremd" }""", File.ReadAllText(CompanyTemplates.PathIn(run)));
-        Assert.Equal(TestImages.Jpeg, File.ReadAllBytes(Path.Combine(run, "firmenlogo.jpg")));
-        // Die übergebene Vorlage bleibt unverändert.
-        Assert.Equal("firmenlogo.jpg", template.Logo);
+        Assert.Equal(TestImages.Jpeg, File.ReadAllBytes(Path.Combine(run, "company-logo.jpg")));
+        // The passed template remains unchanged.
+        Assert.Equal("company-logo.jpg", template.Logo);
         Assert.Null(template.Version);
 
-        // Ohne Logo: keine Kopie-Logodatei mehr.
+        // Without a logo: no copy logo file any more.
         CompanyTemplates.WriteCopy(run, template, null);
         Assert.Null(CompanyTemplates.ReadCopyLogo(run));
-        Assert.False(File.Exists(Path.Combine(run, "vorlage-logo.png")));
+        Assert.False(File.Exists(Path.Combine(run, "template-logo.png")));
         Assert.Equal("ZZZ QA Firma", CompanyTemplates.LoadCopy(run)!.Name);
 
-        // Entfernen: nur die Kopie.
+        // Remove: only the copy.
         CompanyTemplates.WriteCopy(run, template, TestImages.Jpeg);
         CompanyTemplates.RemoveCopy(run);
         Assert.Null(CompanyTemplates.LoadCopy(run));
         Assert.Null(CompanyTemplates.ReadCopyLogo(run));
-        Assert.False(File.Exists(Path.Combine(run, "vorlage-logo.jpg")));
+        Assert.False(File.Exists(Path.Combine(run, "template-logo.jpg")));
         Assert.True(File.Exists(CompanyTemplates.PathIn(run)));
-        Assert.True(File.Exists(Path.Combine(run, "firmenlogo.jpg")));
+        Assert.True(File.Exists(Path.Combine(run, "company-logo.jpg")));
     }
 
     [Fact]
@@ -426,14 +427,14 @@ public sealed class CompanyTemplateTests : IDisposable
         var run = Path.Combine(_root, "lauf");
         Directory.CreateDirectory(run);
         CompanyTemplates.WriteCopy(run, new CompanyTemplate { Name = "ZZZ QA Firma" }, null);
-        File.WriteAllBytes(Path.Combine(run, "vorlage-logo.jpg"), Png);
+        File.WriteAllBytes(Path.Combine(run, "template-logo.jpg"), Png);
         Assert.Null(CompanyTemplates.ReadCopyLogo(run));
-        // Gegenprobe: richtiger Inhalt.
-        File.WriteAllBytes(Path.Combine(run, "vorlage-logo.jpg"), TestImages.Jpeg);
+        // Counter-check: correct content.
+        File.WriteAllBytes(Path.Combine(run, "template-logo.jpg"), TestImages.Jpeg);
         Assert.Equal(TestImages.Jpeg, CompanyTemplates.ReadCopyLogo(run));
     }
 
-    // ---------- Firmenangaben je Kunde in der Redaktion ----------
+    // ---------- Company details per customer in the document edits ----------
 
     private string CustomerDir => RunStore.CustomerDirectory(_root, Customer);
     private string RedactionPath => CustomerRedactions.PathIn(CustomerDir);
@@ -442,12 +443,12 @@ public sealed class CompanyTemplateTests : IDisposable
     public void Redaction_is_saved_as_version_1_without_and_version_2_with_company()
     {
         Assert.Equal(3, CustomerRedaction.CurrentVersion);
-        // Ohne Firmenangaben bleibt die Datei für ältere ITDoku-Versionen lesbar und änderbar.
+        // Without company details the file stays readable and changeable for older ITDoku versions.
         CustomerRedactions.Update(_root, Customer, r => r.Introduction = "ZZZ QA Einleitung");
         Assert.Equal(1, CustomerRedactions.Load(_root, Customer)!.Version);
         CustomerRedactions.Update(_root, Customer, r => r.Company = new CompanyTemplate { Name = "ZZZ QA Firma Kunde" });
         Assert.Equal(2, CustomerRedactions.Load(_root, Customer)!.Version);
-        // Gegenprobe: Firmenangaben wieder entfernt, wieder Version 1.
+        // Counter-check: company details removed again, version 1 again.
         CustomerRedactions.Update(_root, Customer, r => r.Company = null);
         Assert.Equal(1, CustomerRedactions.Load(_root, Customer)!.Version);
         CustomerRedactions.Update(_root, Customer, r => r.Company = new CompanyTemplate { Name = "  " });
@@ -460,7 +461,7 @@ public sealed class CompanyTemplateTests : IDisposable
         CustomerRedactions.Update(_root, Customer, r => r.Company = new CompanyTemplate
         {
             Name = " ZZZ QA Firma Kunde ", AccentColor = "e3007a", Phone = "  ",
-            // Version und Zeitpunkt gehören nur in firma.json.
+            // Version und Zeitpunkt gehören nur in company.json.
             Version = 7, Saved = DateTimeOffset.Now,
         });
         var read = CustomerRedactions.Load(_root, Customer)!;
@@ -479,11 +480,11 @@ public sealed class CompanyTemplateTests : IDisposable
         CustomerRedactions.Update(_root, Customer, r => r.Company = new CompanyTemplate { Name = "   ", Address = "", AccentColor = " " });
         Assert.Null(CustomerRedactions.Load(_root, Customer)!.Company);
 
-        // Auch von Hand eingetragen: leer gilt als keine Überschreibung.
+        // Also when entered by hand: empty counts as no override.
         File.WriteAllText(RedactionPath, $$"""{ "Version": 2, "Customer": "{{Customer}}", "Company": { "Name": " " } }""");
         Assert.Null(CustomerRedactions.Load(_root, Customer)!.Company);
 
-        // Gegenprobe: mit einem Wert bleibt sie.
+        // Counter-check: with a value it remains.
         CustomerRedactions.Update(_root, Customer, r => r.Company = new CompanyTemplate { Web = "https://kunde.example.invalid" });
         Assert.Equal("https://kunde.example.invalid", CustomerRedactions.Load(_root, Customer)!.Company!.Web);
     }
@@ -522,7 +523,7 @@ public sealed class CompanyTemplateTests : IDisposable
         Assert.Contains("Firmenangaben des Kunden – Firmenname", ex.Message, StringComparison.Ordinal);
         Assert.Equal(bytes, File.ReadAllBytes(RedactionPath));
 
-        // Gegenprobe: gültige Farbe wird gespeichert.
+        // Counter-check: a valid color is saved.
         CustomerRedactions.Update(_root, Customer, r => r.Company = new CompanyTemplate { AccentColor = "#00AA00" });
         Assert.Equal("#00AA00", CustomerRedactions.Load(_root, Customer)!.Company!.AccentColor);
     }
@@ -549,7 +550,7 @@ public sealed class CompanyTemplateTests : IDisposable
         Assert.Contains("überschreitet Grenzen: Firmenangaben des Kunden – Akzentfarbe", ex.Message, StringComparison.Ordinal);
         Assert.Throws<IOException>(() => CustomerRedactions.Update(_root, Customer, r => r.Introduction = "x"));
         Assert.Equal(bytes, File.ReadAllBytes(RedactionPath));
-        // Gegenprobe: gültige Farbe in derselben Datei.
+        // Counter-check: a valid color in the same file.
         File.WriteAllText(RedactionPath, $$"""{ "Version": 2, "Customer": "{{Customer}}", "Company": { "Name": "ZZZ QA", "AccentColor": "#aa00aa" } }""");
         Assert.Equal("#AA00AA", CustomerRedactions.Load(_root, Customer)!.Company!.AccentColor);
     }
@@ -563,20 +564,20 @@ public sealed class CompanyTemplateTests : IDisposable
         Assert.Throws<IOException>(() => CustomerRedactions.Update(_root, Customer, r => r.Company = new CompanyTemplate { Name = "ZZZ QA" }));
         Assert.Equal(bytes, File.ReadAllBytes(RedactionPath));
 
-        // Positivkontrolle: die aktuelle Version wird geändert.
+        // Positive control: the current version is changed.
         File.WriteAllText(RedactionPath, $$"""{ "Version": {{CustomerRedaction.CurrentVersion}}, "Customer": "{{Customer}}" }""");
         CustomerRedactions.Update(_root, Customer, r => r.Company = new CompanyTemplate { Name = "ZZZ QA" });
         Assert.Equal("ZZZ QA", CustomerRedactions.Load(_root, Customer)!.Company!.Name);
     }
 
-    // ---------- Häkchen je Kunde: kein Vermerk, kein Firmenlogo ----------
+    // ---------- Check boxes per customer: no notice, no company logo ----------
 
     [Fact]
     public void Merge_clears_the_confidentiality_note_only_with_the_customer_checkbox()
     {
         var global = new CompanyTemplate { Name = "ZZZ QA Firma global", Confidentiality = "ZZZ QA global vertraulich" };
 
-        // Häkchen beim Kunden: kein Vermerk, weder der globale noch ein eigener; übrige Felder wie gewohnt.
+        // Check box for the customer: no notice, neither the global one nor its own; other fields as usual.
         var merged = CompanyTemplate.Merge(global, new CompanyTemplate { NoConfidentiality = true });
         Assert.Null(merged.Confidentiality);
         Assert.Equal("ZZZ QA Firma global", merged.Name);
@@ -584,12 +585,12 @@ public sealed class CompanyTemplateTests : IDisposable
         Assert.Null(merged.Confidentiality);
         Assert.Null(CompanyTemplate.Merge(null, new CompanyTemplate { NoConfidentiality = true, Confidentiality = "ZZZ QA eigener Vermerk" }).Confidentiality);
 
-        // Gegenproben: ohne Häkchen (null oder false) bleibt der Vermerk.
+        // Counter-checks: without the check box (null or false) the notice stays.
         Assert.Equal("ZZZ QA global vertraulich", CompanyTemplate.Merge(global, new CompanyTemplate { NoConfidentiality = false }).Confidentiality);
         Assert.Equal("ZZZ QA global vertraulich", CompanyTemplate.Merge(global, new CompanyTemplate()).Confidentiality);
         Assert.Equal("ZZZ QA eigener Vermerk",
             CompanyTemplate.Merge(global, new CompanyTemplate { Confidentiality = "ZZZ QA eigener Vermerk" }).Confidentiality);
-        // Die Häkchen gelten nur je Kunde: in der globalen Vorlage gesetzt, ändern sie nichts.
+        // The check boxes apply only per customer: set in the global template, they change nothing.
         global.NoConfidentiality = true;
         Assert.Equal("ZZZ QA global vertraulich", CompanyTemplate.Merge(global, null).Confidentiality);
         Assert.Equal("ZZZ QA global vertraulich", CompanyTemplate.Merge(global, new CompanyTemplate { Name = "ZZZ QA Kunde" }).Confidentiality);
@@ -607,7 +608,7 @@ public sealed class CompanyTemplateTests : IDisposable
         });
         var read = CustomerRedactions.Load(_root, Customer)!;
         Assert.NotNull(read.Company);
-        // Aufbau 3: Ein ITDoku, das die Häkchen nicht kennt, überschreibt die Datei nicht (es verlöre sie).
+        // Format 3: an ITDoku that does not know the check boxes does not overwrite the file (it would lose them).
         Assert.Equal(3, read.Version);
         Assert.Equal(noConfidentiality ? true : null, read.Company!.NoConfidentiality);
         Assert.Equal(noLogo ? true : null, read.Company.NoLogo);
@@ -616,7 +617,7 @@ public sealed class CompanyTemplateTests : IDisposable
     [Fact]
     public void A_false_checkbox_is_the_same_as_none_and_is_not_stored()
     {
-        // Nur „false“: keine Überschreibung, Version 1, kein Eintrag in der Datei.
+        // Only "false": no override, version 1, no entry in the file.
         CustomerRedactions.Update(_root, Customer, r => r.Company = new CompanyTemplate { NoConfidentiality = false, NoLogo = false });
         var read = CustomerRedactions.Load(_root, Customer)!;
         Assert.Null(read.Company);
@@ -624,17 +625,17 @@ public sealed class CompanyTemplateTests : IDisposable
         Assert.DoesNotContain("NoLogo", File.ReadAllText(RedactionPath), StringComparison.Ordinal);
         Assert.DoesNotContain("NoConfidentiality", File.ReadAllText(RedactionPath), StringComparison.Ordinal);
 
-        // Mit einem Wert daneben: der Wert bleibt, „false“ wird zu null.
+        // With a value next to it: the value stays, "false" becomes null.
         CustomerRedactions.Update(_root, Customer, r => r.Company = new CompanyTemplate { Name = "ZZZ QA Firma Kunde", NoLogo = false });
         read = CustomerRedactions.Load(_root, Customer)!;
         Assert.Equal("ZZZ QA Firma Kunde", read.Company!.Name);
         Assert.Null(read.Company.NoLogo);
         Assert.DoesNotContain("NoLogo", File.ReadAllText(RedactionPath), StringComparison.Ordinal);
 
-        // Von Hand „false“ eingetragen: gilt als nicht gesetzt, eine sonst leere Überschreibung fällt weg.
+        // "false" entered by hand: counts as not set, an otherwise empty override is dropped.
         File.WriteAllText(RedactionPath, $$"""{ "Version": 2, "Customer": "{{Customer}}", "Company": { "NoLogo": false, "NoConfidentiality": false } }""");
         Assert.Null(CustomerRedactions.Load(_root, Customer)!.Company);
-        // Gegenprobe: von Hand „true“ bleibt.
+        // Counter-check: "true" entered by hand stays.
         File.WriteAllText(RedactionPath, $$"""{ "Version": 2, "Customer": "{{Customer}}", "Company": { "NoLogo": true } }""");
         Assert.True(CustomerRedactions.Load(_root, Customer)!.Company!.NoLogo);
     }
@@ -645,7 +646,7 @@ public sealed class CompanyTemplateTests : IDisposable
         Assert.True(new CompanyTemplate().IsEmpty);
         Assert.False(new CompanyTemplate { NoConfidentiality = true }.IsEmpty);
         Assert.False(new CompanyTemplate { NoLogo = true }.IsEmpty);
-        // false ist vor dem Bereinigen noch ein Wert; nach dem Speichern (siehe oben) ist es keiner mehr.
+        // false is still a value before cleanup; after saving (see above) it no longer is.
         Assert.False(new CompanyTemplate { NoLogo = false }.IsEmpty);
     }
 
@@ -654,7 +655,7 @@ public sealed class CompanyTemplateTests : IDisposable
     {
         CustomerRedactions.Update(_root, Customer, r => r.Company = new CompanyTemplate { Name = "ZZZ QA Firma Kunde", NoLogo = true });
         Assert.Equal(3, CustomerRedactions.Load(_root, Customer)!.Version);
-        // Gegenprobe: Häkchen weg, Firmenangaben bleiben → wieder Aufbau 2; ganz ohne → 1.
+        // Counter-check: check box cleared, company details stay → format 2 again; none at all → 1.
         CustomerRedactions.Update(_root, Customer, r => r.Company!.NoLogo = null);
         Assert.Equal(2, CustomerRedactions.Load(_root, Customer)!.Version);
         CustomerRedactions.Update(_root, Customer, r => r.Company!.NoConfidentiality = true);
@@ -670,7 +671,7 @@ public sealed class CompanyTemplateTests : IDisposable
         var text = File.ReadAllText(FirmaPath);
         Assert.DoesNotContain("NoLogo", text, StringComparison.Ordinal);
         Assert.DoesNotContain("NoConfidentiality", text, StringComparison.Ordinal);
-        // Von Hand eingetragen: Ein späteres Speichern entfernt sie.
+        // Entered by hand: a later save removes them.
         File.WriteAllText(FirmaPath, """{ "Version": 1, "Name": "ZZZ QA Firma", "NoLogo": true, "NoConfidentiality": true }""");
         Assert.True(CompanyTemplates.LoadFrom(_root)!.NoLogo);
         CompanyTemplates.Update(_root, t => t.Phone = "0000 111");
@@ -684,15 +685,15 @@ public sealed class CompanyTemplateTests : IDisposable
     public void ImportLogo_can_keep_the_other_format_until_the_caller_registered_the_new_one()
     {
         CompanyTemplates.ImportLogo(_root, Png);
-        Assert.Equal("firmenlogo.jpg", CompanyTemplates.ImportLogo(_root, TestImages.Jpeg, removeOthers: false));
-        Assert.True(File.Exists(Path.Combine(_root, "firmenlogo.png")));
-        Assert.True(File.Exists(Path.Combine(_root, "firmenlogo.jpg")));
-        CompanyTemplates.RemoveLogos(_root, keep: "firmenlogo.jpg");
-        Assert.False(File.Exists(Path.Combine(_root, "firmenlogo.png")));
-        Assert.True(File.Exists(Path.Combine(_root, "firmenlogo.jpg")));
-        // Gegenprobe: Standard entfernt das andere Format sofort.
+        Assert.Equal("company-logo.jpg", CompanyTemplates.ImportLogo(_root, TestImages.Jpeg, removeOthers: false));
+        Assert.True(File.Exists(Path.Combine(_root, "company-logo.png")));
+        Assert.True(File.Exists(Path.Combine(_root, "company-logo.jpg")));
+        CompanyTemplates.RemoveLogos(_root, keep: "company-logo.jpg");
+        Assert.False(File.Exists(Path.Combine(_root, "company-logo.png")));
+        Assert.True(File.Exists(Path.Combine(_root, "company-logo.jpg")));
+        // Counter-check: the default removes the other format immediately.
         CompanyTemplates.ImportLogo(_root, Png);
-        Assert.False(File.Exists(Path.Combine(_root, "firmenlogo.jpg")));
+        Assert.False(File.Exists(Path.Combine(_root, "company-logo.jpg")));
     }
 
     [Fact]
@@ -700,16 +701,16 @@ public sealed class CompanyTemplateTests : IDisposable
     {
         var real = Path.Combine(_root, "echt");
         Directory.CreateDirectory(real);
-        File.WriteAllBytes(Path.Combine(real, "firmenlogo.png"), Png);
+        File.WriteAllBytes(Path.Combine(real, "company-logo.png"), Png);
         var linked = Path.Combine(_root, "verknuepft");
         TestJunction.Create(linked, real);
         try
         {
             CompanyTemplates.RemoveLogos(linked);
-            Assert.True(File.Exists(Path.Combine(real, "firmenlogo.png")));
-            // Gegenprobe: im echten Ordner wird gelöscht.
+            Assert.True(File.Exists(Path.Combine(real, "company-logo.png")));
+            // Counter-check: in the real folder it is deleted.
             CompanyTemplates.RemoveLogos(real);
-            Assert.False(File.Exists(Path.Combine(real, "firmenlogo.png")));
+            Assert.False(File.Exists(Path.Combine(real, "company-logo.png")));
         }
         finally
         {
