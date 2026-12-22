@@ -77,6 +77,26 @@ function Save-Shot([string]$Name) {
     "  $Name.png"
 }
 
+# The window that shows the Project step with this label on the button: shortly after the start the process can still
+# have another top-level window, and after a change of the language the old one for a moment.
+function Get-MainWindow([string]$NextLabel) {
+    $customer = New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, 'Customer')
+    $next = New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $NextLabel)
+    Wait-Until {
+        $c = New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $p.Id)
+        $all = @($A::RootElement.FindAll($Scope::Children, $c) | Where-Object { $_.FindFirst($Scope::Descendants, $customer) })
+        if ($all.Count -eq 1 -and $all[0].FindFirst($Scope::Descendants, $next)) { return $all[0] }
+    } "one main window with Project step and '$NextLabel'"
+}
+function Select-Language([string]$Label, [string]$NextLabel) {
+    $box = Find-ById 'Language'
+    $ec = $box.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    $ec.Expand()
+    $item = Wait-Until { $box.FindFirst($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $Label))) } "language $Label"
+    $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    $script:win = Get-MainWindow $NextLabel
+}
+
 # Own, unique run folder: at the end only what this call created is deleted.
 $runDir = Join-Path $OutDir ('run-' + [guid]::NewGuid().ToString('N'))
 if ($Compare) {
@@ -89,21 +109,22 @@ if ($Compare) {
 }
 $p = Start-Process $Exe -PassThru
 try {
-    # Take the window that shows the Project step: shortly after the start the process can still have another
-    # top-level window; every further search would otherwise hang on the one found first.
-    $customer = New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, 'Customer')
-    $script:win = Wait-Until {
-        $c = New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $p.Id)
-        foreach ($w in $A::RootElement.FindAll($Scope::Children, $c)) {
-            if ($w.FindFirst($Scope::Descendants, $customer)) { return $w }
-        }
-    } 'main window with Project step'
+    $script:win = Get-MainWindow 'Next'
     Save-Shot '1-project'
 
     Set-Field 'Customer' 'ZZZ QA UI'
     Set-Field 'Ranges' '127.0.0.1'
     # Always into the own throwaway folder: the Devices step already creates a run.
     Set-Field 'OutputDirectory' $runDir
+    # The language builds a new window; what was entered must still be there, and the program must stay open.
+    Select-Language 'Deutsch' 'Weiter'
+    Save-Shot '1a-project-german'
+    Select-Language 'English' 'Next'
+    foreach ($f in @(@('Customer', 'ZZZ QA UI'), @('Ranges', '127.0.0.1'), @('OutputDirectory', $runDir))) {
+        $v = (Find-ById $f[0]).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
+        if ($v -ne $f[1]) { throw "$($f[0]) lost after the change of the language: '$v'" }
+    }
+    '  Language changed to German and back, entries kept'
     $exp = (Find-ById 'Advanced').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
     $exp.Expand()
     Wait-Until { $exp.Current.ExpandCollapseState -eq 'Expanded' -and (Find-ById 'NetworkDevices') } 'Advanced open' | Out-Null

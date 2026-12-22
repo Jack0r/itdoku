@@ -67,6 +67,6 @@ public sealed class RunComparison
 
     /// <summary>Short version for UI and CLI, e.g. "1 change, 2 not comparable".</summary>
     public string SummaryText =>
-        Tr($"{ChangeCount} {(ChangeCount == 1 ? Tr("Change") : Tr("Changes"))}, "
-           + $"{(FirstReadCount > 0 ? Tr($"{FirstReadCount} first recorded, ") : "")}{NotComparableCount} not comparable{(OmittedAreas.Count > 0 ? Tr($", {OmittedAreas.Count} {(OmittedAreas.Count == 1 ? Tr("Area") : Tr("areas"))} hidden by document edits") : "")}");
+        Tr($"{ChangeCount} {(ChangeCount == 1 ? Tr("change") : Tr("changes"))}, "
+           + $"{(FirstReadCount > 0 ? Tr($"{FirstReadCount} first recorded, ") : "")}{NotComparableCount} not comparable{(OmittedAreas.Count > 0 ? Tr($", {OmittedAreas.Count} {(OmittedAreas.Count == 1 ? Tr("area") : Tr("areas"))} hidden by document edits") : "")}");
 }

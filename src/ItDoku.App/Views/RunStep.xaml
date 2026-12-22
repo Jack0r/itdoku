@@ -9,7 +9,7 @@
     <DockPanel>
         <StackPanel DockPanel.Dock="Top">
             <TextBlock Style="{StaticResource Eyebrow}" Text="{local:Tr 'STEP 04'}" />
-            <TextBlock Style="{StaticResource Heading}" Text="{local:Tr 'Read'}" />
+            <TextBlock Style="{StaticResource Heading}" Text="{local:Tr 'Reading'}" />
             <Border Style="{StaticResource Card}">
                 <StackPanel>
                     <StackPanel Orientation="Horizontal">

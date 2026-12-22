@@ -34,7 +34,7 @@
                     <local:StepIndicator Number="01" Title="{local:Tr 'Project'}" State="{Binding StepView, Converter={StaticResource StepState}, ConverterParameter=Project}" />
                     <local:StepIndicator Number="02" Title="{local:Tr 'Preflight'}" State="{Binding StepView, Converter={StaticResource StepState}, ConverterParameter=Preflight}" />
                     <local:StepIndicator Number="03" Title="{local:Tr 'Devices'}" State="{Binding StepView, Converter={StaticResource StepState}, ConverterParameter=Targets}" />
-                    <local:StepIndicator Number="04" Title="{local:Tr 'Read'}" State="{Binding StepView, Converter={StaticResource StepState}, ConverterParameter=Run}" />
+                    <local:StepIndicator Number="04" Title="{local:Tr 'Reading'}" State="{Binding StepView, Converter={StaticResource StepState}, ConverterParameter=Run}" />
                     <local:StepIndicator Number="05" Title="{local:Tr 'Result'}" State="{Binding StepView, Converter={StaticResource StepState}, ConverterParameter=Result}" />
                     <local:StepIndicator Number="06" Title="{local:Tr 'Editing'}" State="{Binding StepView, Converter={StaticResource StepState}, ConverterParameter=Redaction}" />
                 </WrapPanel>

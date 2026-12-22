@@ -105,13 +105,13 @@ public sealed partial class WizardViewModel
     /// <summary>What was applied, in numbers: a row far down in a long list would otherwise hardly be noticed.</summary>
     private static string LoadedSummary(CustomerProfile p)
     {
-        var parts = new List<string> { Count(p.Ranges.Count, Tr("target range"), Tr("Target ranges")), Count(p.Exclusions.Count, Tr("exclusion"), Tr("Exclusions")) };
-        if (p.ManualTargets.Count > 0) parts.Add(Count(p.ManualTargets.Count, Tr("manually added system"), Tr("Manually added systems")));
+        var parts = new List<string> { Count(p.Ranges.Count, Tr("target range"), Tr("target ranges")), Count(p.Exclusions.Count, Tr("exclusion"), Tr("exclusions")) };
+        if (p.ManualTargets.Count > 0) parts.Add(Count(p.ManualTargets.Count, Tr("manually added system"), Tr("manually added systems")));
         if (p.NetworkDevices.Count > 0) parts.Add(Count(p.NetworkDevices.Count, Tr("entry under \"Advanced\""), Tr("entries under \"Advanced\"")));
-        if (p.DnsServers.Count > 0) parts.Add(Count(p.DnsServers.Count, Tr("DNS server"), Tr("DNS server")));
+        if (p.DnsServers.Count > 0) parts.Add(Count(p.DnsServers.Count, Tr("DNS server"), Tr("DNS servers")));
         var text = Tr($"Applied: {string.Join(", ", parts)}.");
         var suggested = new List<string>();
-        if (p.DevicePlatforms.Count > 0) suggested.Add(Count(p.DevicePlatforms.Count, Tr("Platform"), Tr("Platforms")));
+        if (p.DevicePlatforms.Count > 0) suggested.Add(Count(p.DevicePlatforms.Count, Tr("platform"), Tr("platforms")));
         if (p.Deselected.Count > 0) suggested.Add(Count(p.Deselected.Count, Tr("deselection"), Tr("deselections")));
         return suggested.Count == 0 ? text : Tr($"{text} Suggested in the Devices step and marked there: "
                                                 + $"{string.Join(", ", suggested)}.");

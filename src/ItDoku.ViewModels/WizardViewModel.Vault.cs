@@ -281,7 +281,7 @@ public sealed partial class WizardViewModel
         }
         var text = entries.Count == 0
             ? Tr("Vault opened; it is still empty.")
-            : Tr($"Vault opened: {Count(added.Count, Tr("credential profile"), Tr("Credential profiles"))} added.");
+            : Tr($"Vault opened: {Count(added.Count, Tr("credential profile"), Tr("credential profiles"))} added.");
         if (present.Count > 0) text += Tr($" Already in the list: {string.Join(", ", present)}.");
         if (bound.Count > 0)
             text += Tr($" Only for certain devices (mark the devices, then \"Apply\" on the template): {string.Join(", ", bound)}.");
@@ -384,7 +384,7 @@ public sealed partial class WizardViewModel
                     ShowAsTemplate(gone.Credential, inVault: false);
                 }
             }
-            VaultSaveNote = Tr($"Vault saved: {Count(keep.Count, Tr("credential profile"), Tr("Credential profiles"))}{(drop.Count > 0 ? Tr($", {drop.Count} removed") : "")}.");
+            VaultSaveNote = Tr($"Vault saved: {Count(keep.Count, Tr("credential profile"), Tr("credential profiles"))}{(drop.Count > 0 ? Tr($", {drop.Count} removed") : "")}.");
         }
         catch (Exception ex) when (IsVaultProblem(ex))
         {

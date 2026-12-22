@@ -114,7 +114,7 @@ public static class WlanFindings
                                                + $"controller: {Names(offline)}."));
         var updates = devices.Where(d => Bool(d, "updateAvailable") == true).ToList();
         if (updates.Count > 0) findings.Add(Tr($"The controller reports a firmware update for "
-                                               + $"{Count(updates.Count, Tr("Device"), Tr("Devices"))}: {Names(updates)}."));
+                                               + $"{Count(updates.Count, Tr("device"), Tr("devices"))}: {Names(updates)}."));
         return new JsonArray(findings.Select(f => (JsonNode)JsonValue.Create(f)!).ToArray());
     }
 
