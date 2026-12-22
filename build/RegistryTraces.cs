@@ -16,6 +16,17 @@ public static class RegistryTraces
         return hits;
     }
 
+    public const string MuiCache = @"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache";
+
+    // Windows itself notes the display name and company of every program whose window it shows. Only these two values of
+    // exactly this program count as such; "entry" is a key returned by Find.
+    public static bool IsWindowsNote(string entry, string exe)
+    {
+        foreach (var value in new[] { ".FriendlyAppName", ".ApplicationCompany" })
+            if (entry.StartsWith(MuiCache + "|" + exe + value + "|", StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
     static bool Match(string s, string[] needles)
     {
         if (string.IsNullOrEmpty(s)) return false;

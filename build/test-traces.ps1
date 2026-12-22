@@ -14,7 +14,9 @@
   binary values as UTF-16 and ASCII, value names additionally ROT13 as in UserAssist) for "itdoku" and
   the start folder; what is new or different afterwards is reported. Entries from earlier starts
   therefore do not count. Counter-check: -SelfTestRegistry creates a matching value under HKCU\Software,
-  which must be found, and deletes it again. Not checked: HKLM (e.g. BAM, which Windows itself keeps per
+  which must be found, and deletes it again. The one exception: Windows notes the display name and company
+  of ITDoku.exe under Shell\MuiCache when it shows the window. These two values are listed but do not count
+  (see docs/data-sheet.md); -SelfTestRegistry also checks that a neighbouring value there does count. Not checked: HKLM (e.g. BAM, which Windows itself keeps per
   started program; not readable without admin rights) and Prefetch.
 
   Do not start from a running PowerShell 7 (pwsh), but from cmd, Git Bash or Windows PowerShell:
@@ -46,6 +48,9 @@ Copy-Item $Package $runDir -Recurse
 $needles = @('itdoku', $runDir.TrimEnd('\'))
 $regBefore = [RegistryTraces]::Find($needles)
 $selfKey = 'HKCU:\Software\ITDoku-SelfTest-' + [guid]::NewGuid().ToString('N')
+$muiCache = $([RegistryTraces]::MuiCache).Replace('HKCU\', 'HKCU:\')
+$selfNote = (Join-Path $runDir 'ITDoku.exe') + '.FriendlyAppName'
+$selfNeighbour = (Join-Path $runDir 'itdoku-cli.exe') + '.FriendlyAppName'
 $start = Get-Date
 try {
     if ($SelfTest -or $SelfTestRegistry) {
@@ -56,6 +61,8 @@ try {
             # Like a real trace: a value with the start folder (the key is deleted again below).
             New-Item -Path $selfKey | Out-Null
             New-ItemProperty -Path $selfKey -Name 'Path' -Value (Join-Path $runDir 'ITDoku.exe') | Out-Null
+            # The note of Windows, and one that only looks like it.
+            foreach ($name in $selfNote, $selfNeighbour) { New-ItemProperty -Path $muiCache -Name $name -Value 'ITDoku' | Out-Null }
         }
     } else {
         & (Join-Path $runDir 'itdoku-cli.exe') preflight (Join-Path $runDir 'Output') | Out-Host
@@ -88,7 +95,16 @@ try {
             Where-Object { $_.LastWriteTime -ge $start -and -not $_.FullName.StartsWith($runDir) -and $_.FullName -match $pattern -and $_.FullName -ne $ownHostFile }
     }
     $regAfter = [RegistryTraces]::Find($needles)
-    $regHits = @($regAfter.Keys | Where-Object { -not $regBefore.ContainsKey($_) } | ForEach-Object { $regAfter[$_] })
+    $regNew = @($regAfter.Keys | Where-Object { -not $regBefore.ContainsKey($_) })
+    $exe = Join-Path $runDir 'ITDoku.exe'
+    $regNotes = @($regNew | Where-Object { [RegistryTraces]::IsWindowsNote($_, $exe) } | ForEach-Object { $regAfter[$_] })
+    $regHits = @($regNew | Where-Object { -not [RegistryTraces]::IsWindowsNote($_, $exe) } | ForEach-Object { $regAfter[$_] })
+    if ($SelfTestRegistry) {
+        # Exit 2: the check itself is wrong. Expected: one note, and the own key and the neighbour as traces.
+        $neighbourFound = @($regHits | Where-Object { $_.Contains($selfNeighbour) }).Count -eq 1
+        $keyFound = @($regHits | Where-Object { $_.Contains($selfKey.Replace('HKCU:', 'HKCU')) }).Count -ge 1
+        if ($regNotes.Count -ne 1 -or -not $neighbourFound -or -not $keyFound) { "SELF-TEST WRONG: notes $($regNotes.Count), neighbour $neighbourFound, key $keyFound"; exit 2 }
+    }
     $found = $false
     if ($hits) {
         "TRACES FOUND (files):"
@@ -104,9 +120,15 @@ try {
     } else {
         "No traces found in the registry (HKCU)."
     }
+    if ($regNotes.Count -gt 0) {
+        "Noted by Windows itself (does not count):"
+        $regNotes | Sort-Object | ForEach-Object { "  $_" }
+    }
     if ($found) { exit 1 }
 } finally {
     Remove-Item $runDir -Recurse -Force -ErrorAction SilentlyContinue
     if ($SelfTest) { Get-ChildItem $env:TEMP -Filter 'itdoku-selftest-*.txt' | Remove-Item -Force }
+    # The notes about this run only (its folder has a unique name).
+    (Get-Item $muiCache).GetValueNames() | Where-Object { $_.StartsWith($runDir + '\') } | ForEach-Object { Remove-ItemProperty -Path $muiCache -Name $_ }
     if (Test-Path $selfKey) { Remove-Item $selfKey -Recurse -Force }
 }
