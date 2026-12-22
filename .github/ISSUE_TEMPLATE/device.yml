@@ -1,0 +1,42 @@
+name: Device report or request
+description: A device was read (well or badly), or is not supported yet
+labels: [device]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This is public.** Do not attach captures, raw data, configurations or documents, not even pseudonymized ones. If they are needed, we agree on a way first.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is it about?
+      options: [It works, Something is missing or wrong, The device is not supported yet]
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Vendor, model and firmware
+    validations:
+      required: true
+  - type: dropdown
+    id: way
+    attributes:
+      label: Read over
+      options: [SNMP, SSH, Vendor API, Redfish, Windows (CIM / PowerShell), Not yet / do not know]
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What was right, wrong or missing?
+      description: For a new device, please link the vendor's documentation of the read interface.
+    validations:
+      required: true
+  - type: checkboxes
+    id: check
+    attributes:
+      label: Check
+      options:
+        - label: This report contains no data from a real environment.
+          required: true

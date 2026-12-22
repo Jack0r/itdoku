@@ -1,0 +1,48 @@
+name: Problem
+description: Something does not work or is shown wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This is public.** Do not post documents, run folders, logs, captures, screenshots or configurations from a real environment. Replace names, addresses and serial numbers with examples.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [Wizard, Command line, Discovery, Windows / Active Directory, Linux, Hardware (Redfish), Virtualization, Veeam, Network / SNMP, Firewall, WLAN, Storage, UPS, Documents (Word / HTML / Excel), Comparison of runs, Other]
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and firmware
+      description: If a device is involved, e.g. "Aruba CX 6300, FL.10.13"
+  - type: textarea
+    id: message
+    attributes:
+      label: Message (anonymized)
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Commit of ITDoku and Windows version
+    validations:
+      required: true
+  - type: checkboxes
+    id: check
+    attributes:
+      label: Check
+      options:
+        - label: This report contains no data from a real environment.
+          required: true

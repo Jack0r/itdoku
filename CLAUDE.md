@@ -1,26 +1,41 @@
-# ItDoku – Projektregeln
+# ItDoku – project rules
 
-Portable, rein lesende IT-Dokumentation für Kundenumgebungen. Architektur und Etappen: [PLAN.md](PLAN.md). Sprache: Deutsch.
+Portable, strictly read-only IT documentation. Architecture and known gaps: [docs/architecture.md](docs/architecture.md).
 
-## Befehle
-- Bauen: `dotnet build ItDoku.slnx`
-- Tests: `dotnet test --solution ItDoku.slnx` (Microsoft Testing Platform, xUnit v3)
-- Paket bauen: `powershell -File build/publish.ps1` → `publish/ITDoku` (self-contained, Ordner, mit `SHA256SUMS.txt`)
-- Spurentest (nach Änderungen an Start/PowerShell-Hosting): `powershell -File build/test-traces.ps1` nicht aus pwsh starten (cmd, Git Bash oder Windows PowerShell); Gegenproben `-SelfTest` (Datei) und `-SelfTestRegistry` (Registry) müssen Exit 1 liefern
-- Spuren der Dateiauswahl (nur mit Bedienung, nach dem Paketbau): `powershell -File build/test-dialog-traces.ps1`; Gegenprobe `-SelfTest` muss Exit 1 liefern
-- Vorabprüfung: `itdoku-cli preflight [Ausgabeordner]`
-- Kundenlauf der Befehlszeile (nach Änderungen an `run --kunde`): `powershell -File build/test-cli-kunde.ps1` (nach `dotnet build -c Release`, liest localhost)
+**Language: English** for everything in the repository – code, comments, tests, documents, commit messages, issues and pull requests.
+German exists only as the second language of the program, in `src/ItDoku.Core/Languages/de.json` and `src/ItDoku.Cli/Help/de.txt`.
 
-## Unverhandelbare Regeln
-- **Nur lesen.** Netzwerkzugriffe ausschließlich über `ItDoku.Transports` (SafeHttp, SafeSnmp, SafeSsh, SafeCim, SafePsRemoting). Collectors greifen nie direkt auf `HttpClient`, Sockets, SSH.NET, SharpSnmpLib, CIM oder PowerShell zu; ein Architekturtest prüft das.
-- **Kein Internet.** Jede Verbindung geht durch die Zielbereich-Prüfung (Scope) beim Verbindungsaufbau; kein Proxy, keine Redirects, keine Telemetrie.
-- **Keine Spuren** auf dem Kundenrechner: `ProcessHardening.Apply` als Erstes in jedem `Main`.
-- Remote-Skripte (`src/ItDoku.Collectors/Scripts/*.ps1`) nur lesend, kompatibel zu Windows PowerShell 5.1; der AST-Test prüft erlaubte Befehle.
-- Kundendaten (Laufergebnisse, Mitschnitte) nie ins Repository; Testdaten nur anonymisiert.
-- Neue NuGet-Pakete nur zentral in `Directory.Packages.props`, mit Lizenz in `docs/Abhaengigkeiten.md`; Lock-Dateien committen. PDFsharp ab 6.5 ist AGPL: nicht verwenden.
+## Commands
+- Build: `dotnet build ItDoku.slnx`
+- Test: `dotnet test --solution ItDoku.slnx` (Microsoft Testing Platform, xUnit v3)
+- Package: `powershell -File build/publish.ps1` → `publish/ITDoku` (self-contained folder with `SHA256SUMS.txt`)
+- Trace test (after changes to startup or PowerShell hosting): `powershell -File build/test-traces.ps1`; do not start it from pwsh (use cmd,
+  Git Bash or Windows PowerShell). The counter-checks `-SelfTest` (file) and `-SelfTestRegistry` (registry) must exit with 1
+- Traces of the file dialogs (needs a person at the screen, after building the package): `powershell -File build/test-dialog-traces.ps1`;
+  counter-check `-SelfTest` must exit with 1
+- User interface (after changes to views or the wizard): `powershell -File build/ui-shots.ps1 -Run -Compare` (after a Release build, reads localhost)
+- Repeat run of the command line (after changes to `run --profile`): `powershell -File build/test-cli-customer.ps1` (after a Release build, reads
+  localhost)
 
-## Testumgebung
-Der Entwicklungsrechner ist nicht in einer Domäne und hat keine Server. Lokal testbar: CIM über DCOM gegen localhost, Read-only-/Scope-Wächter mit Fake-Handlern. Nicht lokal testbar: Kerberos, Remote-Runspaces, AppLocker/CLM, echte Hardware. Das im Bericht immer ausdrücklich nennen.
+## Non-negotiable
+- **Read only.** Network access goes only through `ItDoku.Transports` (SafeHttp, SafeSnmp, SafeSsh, SafeCim, SafePsRemoting, SafeLdap). Collectors
+  never use `HttpClient`, sockets, SSH.NET, SharpSnmpLib, CIM or PowerShell directly; an architecture test checks this.
+- **No internet.** Every connection passes the target range check (scope) when it is opened; no proxy, no redirects, no telemetry.
+- **No traces** on the customer's computer: `ProcessHardening.Apply` comes first in every `Main`.
+- Remote scripts (`src/ItDoku.Collectors/Scripts`) only read and run in Windows PowerShell 5.1; the AST test checks the allowed commands.
+- Customer data (results of runs, captures) never goes into the repository; test data is invented or anonymized.
+- New NuGet packages only in `Directory.Packages.props`, with their license in `docs/dependencies.md`; commit the lock files. PDFsharp from 6.5 is
+  AGPL: do not use it.
 
-## „Sehr große Änderung“ (voller Testlauf)
-Änderungen an der Transport-Schicht, am Scope-Wächter, an `ProcessHardening` oder an Paketversionen.
+## Texts
+- Every text a user can see goes through `Tr("…")` or `Tr($"… {value} …")`; the English text is the key in `de.json`. Tests fail if a German entry
+  is missing, unused or has other placeholders.
+- No texts in constants or static fields (they would freeze the first language); tables with texts use `PerLanguage<T>`.
+- A run has one language, stored in `run.json`. Logic never depends on a translated text.
+
+## Test environment
+The tests need no network and no devices. Testable locally: CIM over DCOM against localhost, the read-only and scope guards against fake
+servers. Not testable locally: Kerberos, remote runspaces, AppLocker/CLM, real hardware. Always say so in reports.
+
+## "Very large change" (run the full test suite)
+Changes to the transport layer, the scope guard, `ProcessHardening` or package versions.

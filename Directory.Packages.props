@@ -1,5 +1,5 @@
 <Project>
-  <!-- Central package versions. New packages only with a license note (see docs/Abhaengigkeiten.md). -->
+  <!-- Central package versions. New packages only with a license note (see docs/dependencies.md). -->
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>

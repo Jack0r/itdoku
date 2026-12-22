@@ -1,0 +1,19 @@
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      microsoft:
+        patterns: ["Microsoft.*", "System.*"]
+    ignore:
+      # 7.7 needs .NET 11.
+      - dependency-name: Microsoft.PowerShell.SDK
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # Must stay the version that comes with Microsoft.PowerShell.SDK.
+      - dependency-name: Microsoft.CodeAnalysis.CSharp
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
