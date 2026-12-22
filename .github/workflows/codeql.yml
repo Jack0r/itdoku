@@ -12,6 +12,8 @@ permissions:
 
 jobs:
   analyze:
+    # Code scanning is free for public repositories only; in a private one the upload of the results is refused.
+    if: ${{ !github.event.repository.private }}
     runs-on: windows-latest
     timeout-minutes: 60
     permissions:

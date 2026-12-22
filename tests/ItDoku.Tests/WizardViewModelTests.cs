@@ -1608,15 +1608,17 @@ public sealed partial class WizardViewModelTests
         var root = Path.Combine(Path.GetTempPath(), "itdoku-vmcompare-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var old = CompareRun(root, "2026-04-01_090000", new DateTimeOffset(2026, 4, 1, 9, 0, 0, TimeSpan.FromHours(2)), "100");
-            var current = CompareRun(root, "2026-04-08_090000", new DateTimeOffset(2026, 4, 8, 9, 0, 0, TimeSpan.FromHours(2)), "101");
+            // The window shows local time: created in the time zone of the computer, which is UTC on the build server.
+            static DateTimeOffset Local(int day) => new(new DateTime(2026, 4, day, 9, 0, 0, DateTimeKind.Local));
+            var old = CompareRun(root, "2026-04-01_090000", Local(1), "100");
+            var current = CompareRun(root, "2026-04-08_090000", Local(8), "101");
             var (vm, _, shell) = Create();
             vm.RunDirectory = current;
             // Without a selected earlier run nothing works.
             Assert.False(vm.CompareCommand.CanExecute(null));
             Assert.False(vm.OpenChangesWordCommand.CanExecute(null));
 
-            vm.SelectedEarlierRun = new ItDoku.Report.Compare.EarlierRun(old, new DateTimeOffset(2026, 4, 1, 9, 0, 0, TimeSpan.FromHours(2)));
+            vm.SelectedEarlierRun = new ItDoku.Report.Compare.EarlierRun(old, Local(1));
             await vm.CompareCommand.ExecuteAsync(null);
             Assert.NotNull(vm.Changes);
             Assert.StartsWith("Compared with the run of 2026-04-01 09:00", vm.CompareSummary);
