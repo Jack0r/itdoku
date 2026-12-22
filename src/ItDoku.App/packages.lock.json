@@ -510,7 +510,7 @@
         "type": "Project",
         "dependencies": {
           "ItDoku.Core": "[0.1.0, )",
-          "Lextm.SharpSnmpLib": "[12.5.8, )",
+          "Lextm.SharpSnmpLib": "[12.5.11, )",
           "Microsoft.PowerShell.SDK": "[7.6.11, )",
           "SSH.NET": "[2026.0.1, )",
           "System.DirectoryServices.Protocols": "[10.0.16, )"
@@ -543,9 +543,9 @@
       },
       "Lextm.SharpSnmpLib": {
         "type": "CentralTransitive",
-        "requested": "[12.5.8, )",
-        "resolved": "12.5.8",
-        "contentHash": "ls3t1W1AmXcfysJKLQY7G4q0X6l1QrRh/e7B34coOm95lnCbq3eldQSDOl/P7ZNlUKV2FjiMYqPc/pE2n3JKiA=="
+        "requested": "[12.5.11, )",
+        "resolved": "12.5.11",
+        "contentHash": "glWSiemOuyJousVNdWo9kXcIFs11OM9t1pCOKdtIKNy9SlbbLWxYGr/2TJoobKw/cW8jlNM3X2pKx7uXpB40Vg=="
       },
       "Microsoft.CodeAnalysis.CSharp": {
         "type": "CentralTransitive",

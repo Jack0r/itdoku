@@ -1,11 +1,13 @@
 # Dependencies and licenses
 
-All versions are set centrally in `Directory.Packages.props` and pinned by the `packages.lock.json` files.
+All versions are set centrally in `Directory.Packages.props` and pinned by the `packages.lock.json` files. Dependabot does not update
+the lock files of dependent projects: if its pull request fails at the restore, run `dotnet restore ItDoku.slnx --force-evaluate` and commit
+all lock files.
 
 | Package | Version | License | Purpose |
 |---|---|---|---|
 | Microsoft.PowerShell.SDK | 7.6.11 | MIT, see below | Embedded PowerShell (remote runspaces, CIM); line 7.6 = .NET 10, 7.7 needs .NET 11 |
-| Lextm.SharpSnmpLib | 12.5.8 | MIT | SNMP v2c/v3 (SHA-2 and AES-256 confirmed by a test) |
+| Lextm.SharpSnmpLib | 12.5.11 | MIT | SNMP v2c/v3 (SHA-2 and AES-256 confirmed by a test) |
 | SSH.NET | 2026.0.1 | MIT | SSH to Linux, network devices and storage |
 | System.DirectoryServices.Protocols | 10.0.16 | MIT | LDAP to domain controllers (SafeLdap); also comes with Microsoft.PowerShell.SDK |
 | DocumentFormat.OpenXml | 3.5.1 | MIT | Word documents and Excel tables without Office; reading RVTools exports (xlsx) |

@@ -6,7 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Microsoft.PowerShell.SDK" Version="7.6.11" />
-    <PackageVersion Include="Lextm.SharpSnmpLib" Version="12.5.8" />
+    <PackageVersion Include="Lextm.SharpSnmpLib" Version="12.5.11" />
     <PackageVersion Include="SSH.NET" Version="2026.0.1" />
     <!-- Same version that is included via Microsoft.PowerShell.SDK anyway; used directly here (SafeLdap). -->
     <PackageVersion Include="System.DirectoryServices.Protocols" Version="10.0.16" />
