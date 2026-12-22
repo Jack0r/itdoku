@@ -9,7 +9,7 @@ public sealed partial class WizardViewModelTests
 {
     private static ReportFiles MainReport(string run)
     {
-        var (word, html) = ReportWriter.MainFiles(run, "ZZZ QA Kunde", RedactionDate);
+        var (word, html) = ReportWriter.MainFiles(run, "ZZZ QA Customer", RedactionDate);
         return new ReportFiles(word, html);
     }
 
@@ -31,10 +31,10 @@ public sealed partial class WizardViewModelTests
             Assert.False(vm.OpenExcelCommand.CanExecute(null));
             await vm.CreateExcelCommand.ExecuteAsync(null);
 
-            var expected = ReportWriter.ExcelFile(run, "ZZZ QA Kunde", RedactionDate);
+            var expected = ReportWriter.ExcelFile(run, "ZZZ QA Customer", RedactionDate);
             Assert.Equal(expected, vm.Report!.Excel);
             Assert.True(File.Exists(expected));
-            Assert.StartsWith("Excel-Datei erzeugt", vm.ExcelStatus, StringComparison.Ordinal);
+            Assert.StartsWith("Excel file created", vm.ExcelStatus, StringComparison.Ordinal);
             Assert.False(vm.ExcelBusy);
             Assert.True(vm.OpenExcelCommand.CanExecute(null));
 
@@ -59,16 +59,16 @@ public sealed partial class WizardViewModelTests
         var (vm, shell, root) = CreateForRedaction();
         try
         {
-            CustomerRedactions.Update(root, "ZZZ QA Kunde", r => r.Introduction = "ZZZ QA Einleitung");
+            CustomerRedactions.Update(root, "ZZZ QA Customer", r => r.Introduction = "ZZZ QA introduction");
             var run = RedactionRun(root, RedactionWin("192.0.2.10", "zzzqa-srv01", "ZZZQA-SN-1"));
-            File.WriteAllText(CustomerRedactions.PathIn(run), "{ kaputt");
+            File.WriteAllText(CustomerRedactions.PathIn(run), "{ broken");
             vm.RunDirectory = run;
             vm.Report = MainReport(run);
 
             await vm.CreateExcelCommand.ExecuteAsync(null);
-            Assert.StartsWith("Excel-Datei nicht erzeugt: ", vm.ExcelStatus, StringComparison.Ordinal);
+            Assert.StartsWith("Excel file not created: ", vm.ExcelStatus, StringComparison.Ordinal);
             Assert.Null(vm.Report!.Excel);
-            Assert.False(File.Exists(ReportWriter.ExcelFile(run, "ZZZ QA Kunde", RedactionDate)));
+            Assert.False(File.Exists(ReportWriter.ExcelFile(run, "ZZZ QA Customer", RedactionDate)));
             Assert.False(vm.ExcelBusy);
             Assert.True(vm.CreateExcelCommand.CanExecute(null));
             Assert.Empty(shell.Opened);
@@ -90,7 +90,7 @@ public sealed partial class WizardViewModelTests
             vm.RunDirectory = run;
             vm.Report = MainReport(run);
             await vm.CreateExcelCommand.ExecuteAsync(null);
-            Assert.StartsWith("Excel-Datei nicht erzeugt: ", vm.ExcelStatus, StringComparison.Ordinal);
+            Assert.StartsWith("Excel file not created: ", vm.ExcelStatus, StringComparison.Ordinal);
             Assert.Contains("run.json", vm.ExcelStatus, StringComparison.Ordinal);
             Assert.Null(vm.Report!.Excel);
         }
@@ -104,10 +104,10 @@ public sealed partial class WizardViewModelTests
     public void While_excel_is_written_compare_new_run_redaction_and_excel_are_locked()
     {
         var (vm, _, _) = Create();
-        const string run = @"X:\Ausgabe\ZZZ QA\lauf";
+        const string run = @"X:\Output\ZZZ QA\run";
         vm.RunDirectory = run;
         vm.Report = new ReportFiles(run + @"\a.docx", run + @"\a.html");
-        vm.SelectedEarlierRun = new ItDoku.Report.Compare.EarlierRun(@"X:\Ausgabe\ZZZ QA\frueher", new DateTimeOffset(2026, 4, 1, 9, 0, 0, TimeSpan.FromHours(2)));
+        vm.SelectedEarlierRun = new ItDoku.Report.Compare.EarlierRun(@"X:\Output\ZZZ QA\earlier", new DateTimeOffset(2026, 4, 1, 9, 0, 0, TimeSpan.FromHours(2)));
         // Positive control: without the lock everything works.
         Assert.True(vm.CompareCommand.CanExecute(null));
         Assert.True(vm.NewRunCommand.CanExecute(null));
@@ -145,10 +145,10 @@ public sealed partial class WizardViewModelTests
     public void OpenExcel_opens_only_an_xlsx_inside_the_run_folder()
     {
         var (vm, _, shell) = Create();
-        const string run = @"X:\Ausgabe\ZZZ QA\lauf";
+        const string run = @"X:\Output\ZZZ QA\run";
         vm.RunDirectory = run;
 
-        foreach (var foreign in new[] { @"X:\Ausgabe\ZZZ QA\lauf-anders\a.xlsx", @"X:\Ausgabe\ZZZ QA\a.xlsx", run + @"\a.exe", run + @"\a.xlsx.lnk", run + @"\..\lauf-anders\a.xlsx" })
+        foreach (var foreign in new[] { @"X:\Output\ZZZ QA\run-other\a.xlsx", @"X:\Output\ZZZ QA\a.xlsx", run + @"\a.exe", run + @"\a.xlsx.lnk", run + @"\..\run-other\a.xlsx" })
         {
             vm.Report = new ReportFiles(run + @"\a.docx", run + @"\a.html", Excel: foreign);
             Assert.True(vm.OpenExcelCommand.CanExecute(null));

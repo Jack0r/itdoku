@@ -72,7 +72,7 @@ public sealed class LinuxTests
         @@itdoku filesystems
         Filesystem     Type 1024-blocks     Used Available Capacity Mounted on
         /dev/sda1      ext4    30832548 29000000    500000      99% /
-        /dev/sdb1      xfs    104857600 10000000  94857600      10% /srv/zzzqa daten
+        /dev/sdb1      xfs    104857600 10000000  94857600      10% /srv/zzzqa data
 
         @@itdoku disks
         NAME="sda" TYPE="disk" SIZE="32212254720" MODEL="zzzqa SSD " ROTA="0"
@@ -119,7 +119,7 @@ public sealed class LinuxTests
         ssh.service  loaded active running OpenBSD Secure Shell server
 
         @@itdoku services-failed
-        * zzzqa-backup.service loaded failed failed zzzqa Sicherung
+        * zzzqa-backup.service loaded failed failed zzzqa backup
 
         @@itdoku services-enabled
         cron.service enabled enabled
@@ -154,10 +154,10 @@ public sealed class LinuxTests
 
         @@itdoku cron
         /etc/crontab	17 * * * * root cd / && run-parts --report /etc/cron.hourly
-        /etc/cron.d/zzzqa	30 2 * * * root /usr/bin/mysqldump -uroot -pzzzqa-geheim zzzqa
-        /etc/cron.d/zzzqa	@reboot zzzqa-dienst /opt/zzzqa/start --token zzzqa-token
+        /etc/cron.d/zzzqa	30 2 * * * root /usr/bin/mysqldump -uroot -pzzzqa-secret zzzqa
+        /etc/cron.d/zzzqa	@reboot zzzqa-service /opt/zzzqa/start --token zzzqa-token
         /etc/cron.d/zzzqa	0 3 * * * root PGPASSWORD=zzzqa-pg pg_dump zzzqa
-        /etc/cron.d/zzzqa	0 4 * * * mysqldump -pzzzqa-ohnebenutzer zzzqa
+        /etc/cron.d/zzzqa	0 4 * * * mysqldump -pzzzqa-nouser zzzqa
         /etc/cron.d/zzzqa	0 5 * * * root /usr/bin/mysql%zzzqa-stdin
 
         @@itdoku cron-periodic
@@ -224,7 +224,7 @@ public sealed class LinuxTests
         Assert.Null(l["hardware"]!["serial"]); // without sudo
 
         var fs = l["filesystems"]!.AsArray();
-        Assert.Equal(["/", "/srv/zzzqa daten"], fs.Select(f => (string?)f!["mount"]));
+        Assert.Equal(["/", "/srv/zzzqa data"], fs.Select(f => (string?)f!["mount"]));
         Assert.Equal(500000L * 1024, (long?)fs[0]!["freeBytes"]);
         Assert.Equal(["sda", "sdb"], l["disks"]!.AsArray().Select(d => (string?)d!["name"])); // without drive (rom)
         Assert.Equal("zzzqa SSD", (string?)l["disks"]![0]!["model"]);
@@ -244,7 +244,7 @@ public sealed class LinuxTests
         Assert.Equal(["tcp|0.0.0.0|22", "tcp|::|22", "udp|127.0.0.1|323"],
             l["listening"]!.AsArray().Select(p => $"{p!["protocol"]}|{p["address"]}|{p["port"]}"));
         Assert.Equal(["cron.service", "ssh.service"], l["services"]!["running"]!.AsArray().Select(u => (string?)u!["unit"]));
-        Assert.Equal("zzzqa Sicherung", (string?)l["services"]!["failed"]![0]!["description"]);
+        Assert.Equal("zzzqa backup", (string?)l["services"]!["failed"]![0]!["description"]);
         Assert.Equal(2, l["services"]!["enabled"]!.AsArray().Count);
         Assert.Equal(("apt-daily.timer", "apt-daily.service"), ((string?)l["timers"]![0]!["timer"], (string?)l["timers"]![0]!["activates"]));
 
@@ -269,9 +269,9 @@ public sealed class LinuxTests
     public void Cron_keeps_schedule_and_program_but_never_arguments()
     {
         // Counter-check: the secrets really are in the output.
-        Assert.Contains("zzzqa-geheim", Output, StringComparison.Ordinal);
+        Assert.Contains("zzzqa-secret", Output, StringComparison.Ordinal);
         Assert.Contains("zzzqa-token", Output, StringComparison.Ordinal);
-        foreach (var secret in (string[])["zzzqa-pg", "zzzqa-ohnebenutzer", "zzzqa-stdin"]) Assert.Contains(secret, Output, StringComparison.Ordinal);
+        foreach (var secret in (string[])["zzzqa-pg", "zzzqa-nouser", "zzzqa-stdin"]) Assert.Contains(secret, Output, StringComparison.Ordinal);
 
         var l = Parse();
         var cron = l["cron"]!.AsArray().Select(c => $"{c!["source"]}|{c["schedule"]}|{c["user"]}|{c["program"]}").ToList();
@@ -279,24 +279,24 @@ public sealed class LinuxTests
         [
             "/etc/crontab|17 * * * *|root|cd",
             "/etc/cron.d/zzzqa|30 2 * * *|root|/usr/bin/mysqldump",
-            "/etc/cron.d/zzzqa|@reboot|zzzqa-dienst|/opt/zzzqa/start",
+            "/etc/cron.d/zzzqa|@reboot|zzzqa-service|/opt/zzzqa/start",
             // Environment before the command, line without a user field: nothing taken over; "%" (stdin) cut off.
-            "/etc/cron.d/zzzqa|0 3 * * *|root|(nicht übernommen)",
-            "/etc/cron.d/zzzqa|0 4 * * *|mysqldump|(nicht übernommen)",
+            "/etc/cron.d/zzzqa|0 3 * * *|root|(not included)",
+            "/etc/cron.d/zzzqa|0 4 * * *|mysqldump|(not included)",
             "/etc/cron.d/zzzqa|0 5 * * *|root|/usr/bin/mysql",
-            "/etc/cron.daily|täglich|root|logrotate",
+            "/etc/cron.daily|daily|root|logrotate",
             // User crontabs: only names; folders (atjobs/, crontabs/) and headings are not.
-            "Crontab des Benutzers||zzzqa-admin|",
+            "User crontab||zzzqa-admin|",
         ], cron);
         var json = l.ToJsonString();
-        foreach (var secret in (string[])["zzzqa-geheim", "zzzqa-token", "zzzqa-pg", "zzzqa-ohnebenutzer", "zzzqa-stdin"])
+        foreach (var secret in (string[])["zzzqa-secret", "zzzqa-token", "zzzqa-pg", "zzzqa-nouser", "zzzqa-stdin"])
             Assert.DoesNotContain(secret, json, StringComparison.Ordinal);
     }
 
     [Fact]
     public void A_section_counts_only_once()
     {
-        // Das zweite „meta“ (sudo=on, uid=0) am Ende könnte aus der Ausgabe eines Befehls stammen: Es zählt nicht.
+        // The second "meta" (sudo=on, uid=0) at the end could come from the output of a command: it does not count.
         var l = Parse();
         Assert.Equal((false, false), ((bool)l["sudo"]!, (bool)l["root"]!));
         // Counter-check: as the only "meta" it is read.
@@ -394,16 +394,16 @@ public sealed class LinuxTests
     public void Ssh_key_profile_problems()
     {
         var key = Path.Combine(Path.GetTempPath(), "itdoku-test-" + Guid.NewGuid().ToString("N"));
-        File.WriteAllText(key, "zzzqa kein echter Schlüssel");
+        File.WriteAllText(key, "zzzqa not a real key");
         try
         {
             Assert.Null(CollectorCatalog.ProfileProblem(Profile(CredentialPurpose.Linux, CredentialKind.SshKey, key)));
-            Assert.Contains("nur an Linux", CollectorCatalog.ProfileProblem(Profile(CredentialPurpose.All, CredentialKind.SshKey, key)), StringComparison.Ordinal);
-            Assert.Contains("nicht gefunden", CollectorCatalog.ProfileProblem(Profile(CredentialPurpose.Linux, CredentialKind.SshKey, key + ".fehlt")), StringComparison.Ordinal);
+            Assert.Contains("only sent to Linux", CollectorCatalog.ProfileProblem(Profile(CredentialPurpose.All, CredentialKind.SshKey, key)), StringComparison.Ordinal);
+            Assert.Contains("not found", CollectorCatalog.ProfileProblem(Profile(CredentialPurpose.Linux, CredentialKind.SshKey, key + ".missing")), StringComparison.Ordinal);
             // Shares are not even touched (no logon to the file server).
-            Assert.Contains("im Netzwerk", CollectorCatalog.ProfileProblem(Profile(CredentialPurpose.Linux, CredentialKind.SshKey, @"\\zzzqa-nas.invalid\keys\id_ed25519")), StringComparison.Ordinal);
-            var noUser = new CredentialProfile { Name = "ZZZ QA ohne Benutzer", Kind = CredentialKind.SshKey, Purpose = CredentialPurpose.Linux, KeyFile = key };
-            Assert.Contains("Benutzer", CollectorCatalog.ProfileProblem(noUser), StringComparison.Ordinal);
+            Assert.Contains("on the network", CollectorCatalog.ProfileProblem(Profile(CredentialPurpose.Linux, CredentialKind.SshKey, @"\\zzzqa-nas.invalid\keys\id_ed25519")), StringComparison.Ordinal);
+            var noUser = new CredentialProfile { Name = "ZZZ QA without account", Kind = CredentialKind.SshKey, Purpose = CredentialPurpose.Linux, KeyFile = key };
+            Assert.Contains("User", CollectorCatalog.ProfileProblem(noUser), StringComparison.Ordinal);
             // A password profile for Linux is also permitted.
             Assert.Null(CollectorCatalog.ProfileProblem(Profile(CredentialPurpose.Linux)));
         }
@@ -424,24 +424,24 @@ public sealed class LinuxTests
     public void Purpose_labels_say_that_all_excludes_linux()
     {
         // Since stage 4b without network devices, since 4c without storage systems (SSH CLI): deliberately changed text.
-        Assert.Equal("Alle Systeme außer SSH, Firewalls und WLAN-Controller", CredentialPurposes.Label(CredentialPurpose.All));
-        Assert.Equal("Nur Linux (SSH)", CredentialPurposes.Label(CredentialPurpose.Linux));
+        Assert.Equal("All systems except SSH, firewalls and WLAN controllers", CredentialPurposes.Label(CredentialPurpose.All));
+        Assert.Equal("Linux only (SSH)", CredentialPurposes.Label(CredentialPurpose.Linux));
         Assert.Contains(CredentialPurpose.Linux, CredentialPurposes.Values);
     }
 
     [Theory]
     [InlineData("Password: ", false, true)]
     [InlineData("zzzqa-doku@zzzqa-lx1's password: ", false, true)]
-    [InlineData("Kennwort:", false, true)]
+    [InlineData("Kennwort:", false, true)] // German SSH prompt
     [InlineData("Password: ", true, false)] // visible: not a password prompt
     [InlineData("Verification code: ", false, false)]
     [InlineData("New password: ", false, false)]
     [InlineData("Retype new password: ", false, false)]
-    [InlineData("Neues Kennwort: ", false, false)]
+    [InlineData("Neues Kennwort: ", false, false)] // German password change prompt
     [InlineData("You are required to change your password immediately (password expired)", false, false)]
     [InlineData("neumann@zzzqa-srv's password: ", false, true)] // words in user/host do not count
     [InlineData("zzzqa@exchange01's password: ", false, true)]
-    [InlineData("zzzqa@srv-neu's Password:", false, true)]
+    [InlineData("zzzqa@srv-neu's Password:", false, true)] // "neu" (German "new") in the host name does not count
     [InlineData("(current) UNIX password: ", false, false)] // password change
     [InlineData("Current password: ", false, false)]
     [InlineData("Re-enter password: ", false, false)]
@@ -464,42 +464,42 @@ public sealed class LinuxTests
     [Fact]
     public void Document_has_a_linux_chapter_with_hints()
     {
-        var doc = DocumentBuilder.Build("ZZZ QA Kunde", [LinuxOutput("192.0.2.70", Parse())], Now);
-        var chapter = Assert.Single(doc.Sections, s => s.Title == "Linux-Systeme");
+        var doc = DocumentBuilder.Build("ZZZ QA Customer", [LinuxOutput("192.0.2.70", Parse())], Now);
+        var chapter = Assert.Single(doc.Sections, s => s.Title == "Linux systems");
         var server = Assert.Single(chapter.Subsections, s => s.Title == "zzzqa-lx1.zzzqa.example");
         Assert.Equal("linux:192.0.2.70", server.Key);
         var texts = Texts(chapter).ToList();
         var note = Assert.Single(server.Blocks.OfType<ParagraphBlock>(), p => p.IsNote).Text;
-        Assert.Contains("1 fehlgeschlagene Dienste", note, StringComparison.Ordinal);
-        Assert.Contains("1 ausstehende Sicherheitsupdates", note, StringComparison.Ordinal);
-        Assert.Contains("Neustart ausstehend", note, StringComparison.Ordinal);
-        Assert.Contains("wenig Platz auf /", note, StringComparison.Ordinal);
-        Assert.Contains("Software-RAID md0 beeinträchtigt", note, StringComparison.Ordinal);
-        Assert.Contains("Anmeldung als root", note, StringComparison.Ordinal);
+        Assert.Contains("1 failed services", note, StringComparison.Ordinal);
+        Assert.Contains("1 pending security updates", note, StringComparison.Ordinal);
+        Assert.Contains("Reboot pending", note, StringComparison.Ordinal);
+        Assert.Contains("low space on /", note, StringComparison.Ordinal);
+        Assert.Contains("Software RAID md0 degraded", note, StringComparison.Ordinal);
+        Assert.Contains("SSH allows root login", note, StringComparison.Ordinal);
         Assert.Contains("2 (1)", texts); // Updates (of which security) in the overview
         Assert.Contains("zzzqa-backup.service", texts);
         Assert.Contains("/usr/bin/mysqldump", texts);
-        Assert.DoesNotContain(texts, t => t.Contains("zzzqa-geheim", StringComparison.Ordinal));
-        Assert.Contains("nur mit sudo lesbar", texts); // serial number
+        Assert.DoesNotContain(texts, t => t.Contains("zzzqa-secret", StringComparison.Ordinal));
+        Assert.Contains("readable only with sudo", texts); // serial number
 
         // Counter-check: an unremarkable system has no note.
-        var quiet = Parse(Output.Replace("zzzqa-backup.service loaded failed failed zzzqa Sicherung", "", StringComparison.Ordinal)
+        var quiet = Parse(Output.Replace("zzzqa-backup.service loaded failed failed zzzqa backup", "", StringComparison.Ordinal)
             .Replace("openssl/stable-security", "openssl/stable", StringComparison.Ordinal).Replace("reboot-required=yes", "", StringComparison.Ordinal)
             .Replace("29000000    500000", "10000000  20000000", StringComparison.Ordinal).Replace("[2/1] [U_]", "[2/2] [UU]", StringComparison.Ordinal)
             .Replace("PermitRootLogin yes", "PermitRootLogin no", StringComparison.Ordinal));
-        var quietDoc = DocumentBuilder.Build("ZZZ QA Kunde", [LinuxOutput("192.0.2.70", quiet)], Now);
-        var quietServer = quietDoc.Sections.Single(s => s.Title == "Linux-Systeme").Subsections.Single(s => s.Title == "zzzqa-lx1.zzzqa.example");
+        var quietDoc = DocumentBuilder.Build("ZZZ QA Customer", [LinuxOutput("192.0.2.70", quiet)], Now);
+        var quietServer = quietDoc.Sections.Single(s => s.Title == "Linux systems").Subsections.Single(s => s.Title == "zzzqa-lx1.zzzqa.example");
         Assert.DoesNotContain(quietServer.Blocks.OfType<ParagraphBlock>(), p => p.IsNote);
     }
 
     [Fact]
     public void Document_without_linux_has_no_chapter_and_failed_reads_are_listed()
     {
-        Assert.DoesNotContain(DocumentBuilder.Build("ZZZ QA Kunde", [], Now).Sections, s => s.Title == "Linux-Systeme");
+        Assert.DoesNotContain(DocumentBuilder.Build("ZZZ QA Customer", [], Now).Sections, s => s.Title == "Linux systems");
         var failed = new CollectorOutput { Collector = "linux", Target = "192.0.2.71", Category = CollectorCategory.Linux, Status = CollectStatus.Failed };
-        failed.Errors.Add("zzzqa abgelehnt");
-        var chapter = DocumentBuilder.Build("ZZZ QA Kunde", [failed], Now).Sections.Single(s => s.Title == "Linux-Systeme");
-        Assert.Contains("zzzqa abgelehnt", Texts(chapter));
+        failed.Errors.Add("zzzqa rejected");
+        var chapter = DocumentBuilder.Build("ZZZ QA Customer", [failed], Now).Sections.Single(s => s.Title == "Linux systems");
+        Assert.Contains("zzzqa rejected", Texts(chapter));
         Assert.DoesNotContain(chapter.Subsections, s => s.Key is not null);
     }
 
@@ -534,7 +534,7 @@ public sealed class LinuxTests
             .Replace("192.0.2.", "198.51.100.", StringComparison.Ordinal).Replace("zzzqa-lx1", "zzzqa-lx2", StringComparison.Ordinal)))]);
 
         Assert.Equal(["192.0.2.0/24", "198.51.100.0/24"], r.Subnets.Select(s => s.Cidr));
-        Assert.Equal(["192.0.2.1 (kein gelesener Router)"], r.Subnets[0].ReportedGateways); // default route via eth0
+        Assert.Equal(["192.0.2.1 (not a router that was read)"], r.Subnets[0].ReportedGateways); // default route via eth0
         Assert.Contains(r.Subnets[0].Systems, s => s.StartsWith("zzzqa-lx1", StringComparison.Ordinal));
         // Counter-check: the same bridge under an ordinary name appears as a subnet.
         var renamed = LogicalMap.Build([LinuxOutput("192.0.2.70", Parse(Output.Replace("docker0", "eth1", StringComparison.Ordinal)))]);
@@ -546,11 +546,11 @@ public sealed class LinuxTests
     [Theory]
     [InlineData("/usr/bin/mysqldump", "/usr/bin/mysqldump")]
     [InlineData("run-parts", "run-parts")]
-    [InlineData("PGPASSWORD=zzzqa", "(nicht übernommen)")]
-    [InlineData("-pzzzqa", "(nicht übernommen)")]
+    [InlineData("PGPASSWORD=zzzqa", "(not included)")]
+    [InlineData("-pzzzqa", "(not included)")]
     [InlineData("/usr/bin/mysql%zzzqa", "/usr/bin/mysql")]
-    [InlineData("%zzzqa", "(nicht übernommen)")]
-    [InlineData("$(cat", "(nicht übernommen)")]
+    [InlineData("%zzzqa", "(not included)")]
+    [InlineData("$(cat", "(not included)")]
     public void Cron_program_is_only_taken_when_it_looks_like_one(string word, string expected) =>
         Assert.Equal(expected, LinuxParser.CronProgram(word));
 
@@ -562,8 +562,8 @@ public sealed class LinuxTests
         var unknown = Parse(withoutVirt);
         Assert.Null((bool?)unknown["host"]!["physical"]);
         Assert.Null(unknown["host"]!["virtualization"]);
-        var doc = DocumentBuilder.Build("ZZZ QA Kunde", [LinuxOutput("192.0.2.70", unknown)], Now);
-        Assert.Contains("unbekannt", Texts(doc.Sections.Single(x => x.Title == "Linux-Systeme")));
+        var doc = DocumentBuilder.Build("ZZZ QA Customer", [LinuxOutput("192.0.2.70", unknown)], Now);
+        Assert.Contains("unknown", Texts(doc.Sections.Single(x => x.Title == "Linux systems")));
 
         // Without systemd-detect-virt, but with KVM in the model: virtual (the same rule as for Windows).
         var kvm = Parse(withoutVirt.Replace("product_name=ZQ-1000", "product_name=Standard PC (Q35 + ICH9, 2009)", StringComparison.Ordinal));
@@ -575,38 +575,38 @@ public sealed class LinuxTests
     {
         var l = Parse(Lf.Replace("PermitRootLogin yes\nPasswordAuthentication no\nPermitRootLogin no\n", "sshd_config=unreadable\n", StringComparison.Ordinal));
         Assert.Equal(false, (bool?)l["security"]!["sshdConfigReadable"]);
-        var texts = Texts(DocumentBuilder.Build("ZZZ QA Kunde", [LinuxOutput("192.0.2.70", l)], Now).Sections.Single(x => x.Title == "Linux-Systeme")).ToList();
-        Assert.Contains("nicht lesbar (nur mit sudo)", texts);
+        var texts = Texts(DocumentBuilder.Build("ZZZ QA Customer", [LinuxOutput("192.0.2.70", l)], Now).Sections.Single(x => x.Title == "Linux systems")).ToList();
+        Assert.Contains("not readable (only with sudo)", texts);
         // Counter-check: readable, but not set.
         var unset = Parse(Lf.Replace("PermitRootLogin yes\nPasswordAuthentication no\nPermitRootLogin no\n", "", StringComparison.Ordinal));
-        Assert.Contains("nicht gesetzt (Standard der Distribution)",
-            Texts(DocumentBuilder.Build("ZZZ QA Kunde", [LinuxOutput("192.0.2.70", unset)], Now).Sections.Single(x => x.Title == "Linux-Systeme")));
+        Assert.Contains("not set (distribution default)",
+            Texts(DocumentBuilder.Build("ZZZ QA Customer", [LinuxOutput("192.0.2.70", unset)], Now).Sections.Single(x => x.Title == "Linux systems")));
     }
 
     [Fact]
     public void Root_login_hint_names_key_only_when_passwords_are_off()
     {
-        var note = (string text) => Assert.Single(DocumentBuilder.Build("ZZZ QA Kunde", [LinuxOutput("192.0.2.70", Parse(text))], Now)
-            .Sections.Single(x => x.Title == "Linux-Systeme").Subsections[0].Blocks.OfType<ParagraphBlock>(), p => p.IsNote).Text;
-        Assert.Contains("Anmeldung als root (nur mit Schlüssel)", note(Lf), StringComparison.Ordinal);
-        Assert.DoesNotContain("nur mit Schlüssel", note(Lf.Replace("PasswordAuthentication no", "PasswordAuthentication yes", StringComparison.Ordinal)), StringComparison.Ordinal);
+        var note = (string text) => Assert.Single(DocumentBuilder.Build("ZZZ QA Customer", [LinuxOutput("192.0.2.70", Parse(text))], Now)
+            .Sections.Single(x => x.Title == "Linux systems").Subsections[0].Blocks.OfType<ParagraphBlock>(), p => p.IsNote).Text;
+        Assert.Contains("SSH allows root login (key only)", note(Lf), StringComparison.Ordinal);
+        Assert.DoesNotContain("(key only)", note(Lf.Replace("PasswordAuthentication no", "PasswordAuthentication yes", StringComparison.Ordinal)), StringComparison.Ordinal);
     }
 
     [Fact]
     public void Rpm_updates_with_wrapped_lines_and_unknown_security()
     {
         var rpm = Lf.Replace("dpkg=512", "rpm=700", StringComparison.Ordinal).Replace("sudo=\nuid=1001", "sudo=on\nuid=1001", StringComparison.Ordinal)
-            .Replace("@@itdoku updates-dnf\n", "@@itdoku updates-dnf\nzzzqa-sehr-langer-paketname-fuer-den-umbruch.x86_64\n        1.2-3.el9    appstream\nkernel.x86_64 5.14.0-503.el9 baseos\n", StringComparison.Ordinal)
+            .Replace("@@itdoku updates-dnf\n", "@@itdoku updates-dnf\nzzzqa-very-long-package-name-for-line-wrapping.x86_64\n        1.2-3.el9    appstream\nkernel.x86_64 5.14.0-503.el9 baseos\n", StringComparison.Ordinal)
             .Replace("@@itdoku updates-apt\nListing...\nopenssl/stable-security 3.0.15-1~deb12u1 amd64 [upgradable from: 3.0.14-1~deb12u2]\nzzzqa-tool/stable 2.0 amd64 [upgradable from: 1.0]\n", "@@itdoku updates-apt\n", StringComparison.Ordinal);
         var l = Parse(rpm);
-        Assert.Equal(["zzzqa-sehr-langer-paketname-fuer-den-umbruch|1.2-3.el9|appstream", "kernel|5.14.0-503.el9|baseos"],
+        Assert.Equal(["zzzqa-very-long-package-name-for-line-wrapping|1.2-3.el9|appstream", "kernel|5.14.0-503.el9|baseos"],
             l["packages"]!["updates"]!.AsArray().Select(u => $"{u!["name"]}|{u["version"]}|{u["source"]}"));
-        var texts = Texts(DocumentBuilder.Build("ZZZ QA Kunde", [LinuxOutput("192.0.2.70", l)], Now).Sections.Single(x => x.Title == "Linux-Systeme"));
-        Assert.Contains("2 (Sicherheit unbekannt)", texts);
+        var texts = Texts(DocumentBuilder.Build("ZZZ QA Customer", [LinuxOutput("192.0.2.70", l)], Now).Sections.Single(x => x.Title == "Linux systems"));
+        Assert.Contains("2 (security unknown)", texts);
         // Counter-check: without sudo it stays unknown for rpm, not "none".
         var withoutSudo = Parse(rpm.Replace("sudo=on\nuid=1001", "sudo=\nuid=1001", StringComparison.Ordinal)
-            .Replace("@@itdoku updates-dnf\nzzzqa-sehr-langer-paketname-fuer-den-umbruch.x86_64\n        1.2-3.el9    appstream\nkernel.x86_64 5.14.0-503.el9 baseos\n", "@@itdoku updates-dnf\n", StringComparison.Ordinal));
-        Assert.Contains("unbekannt (nur mit sudo)", Texts(DocumentBuilder.Build("ZZZ QA Kunde", [LinuxOutput("192.0.2.70", withoutSudo)], Now).Sections.Single(x => x.Title == "Linux-Systeme")));
+            .Replace("@@itdoku updates-dnf\nzzzqa-very-long-package-name-for-line-wrapping.x86_64\n        1.2-3.el9    appstream\nkernel.x86_64 5.14.0-503.el9 baseos\n", "@@itdoku updates-dnf\n", StringComparison.Ordinal));
+        Assert.Contains("unknown (only with sudo)", Texts(DocumentBuilder.Build("ZZZ QA Customer", [LinuxOutput("192.0.2.70", withoutSudo)], Now).Sections.Single(x => x.Title == "Linux systems")));
     }
 
     [Fact]
@@ -634,7 +634,7 @@ public sealed class LinuxTests
     public async Task First_failure_ends_the_wait()
     {
         var never = new TaskCompletionSource().Task;
-        var failing = Task.FromException(new InvalidDataException("zu groß"));
+        var failing = Task.FromException(new InvalidDataException("too large"));
         // Without this behavior the test would hang (never does not end); xUnit otherwise aborts it via the time limit.
         await Assert.ThrowsAsync<InvalidDataException>(() => SafeSsh.FirstFailureAsync([never, failing]).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
         await SafeSsh.FirstFailureAsync([Task.CompletedTask, Task.CompletedTask]);
@@ -659,7 +659,7 @@ public sealed class LinuxTests
             // Differing key or other type: abort.
             Assert.False(next.Verify("192.0.2.70", "ssh-ed25519 SHA256:zzzqa2"));
             Assert.False(next.Verify("192.0.2.70", "ecdsa-sha2-nistp256 SHA256:zzzqa1"));
-            Assert.False(File.Exists(file + ".neu"));
+            Assert.False(File.Exists(file + ".new"));
         }
         finally
         {
@@ -680,9 +680,9 @@ public sealed class LinuxTests
     [Fact]
     public void Container_bridges_are_left_out_of_the_interface_table()
     {
-        var texts = Texts(DocumentBuilder.Build("ZZZ QA Kunde", [LinuxOutput("192.0.2.70", Parse())], Now).Sections.Single(x => x.Title == "Linux-Systeme")).ToList();
+        var texts = Texts(DocumentBuilder.Build("ZZZ QA Customer", [LinuxOutput("192.0.2.70", Parse())], Now).Sections.Single(x => x.Title == "Linux systems")).ToList();
         Assert.Contains("eth0", texts);
         Assert.DoesNotContain("docker0", texts);
-        Assert.Contains(texts, t => t.StartsWith("Dazu 1 interne Schnittstellen", StringComparison.Ordinal));
+        Assert.Contains(texts, t => t.StartsWith("Plus 1 internal interfaces", StringComparison.Ordinal));
     }
 }

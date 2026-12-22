@@ -116,7 +116,7 @@ public sealed class DeviceShellTests
         var (shell, device, _) = Create();
         using var _s = shell;
         device.Respond = l => l == " " ? "\x1B[2J\x1B[H\r\nsw01# " : null;
-        device.Emit("#########\r\n# Nur fuer Befugte #\r\n#########\r\nPress any key to continue");
+        device.Emit("#########\r\n# Authorized only #\r\n#########\r\nPress any key to continue");
 
         await shell.StartAsync(Ct);
 
@@ -134,14 +134,14 @@ public sealed class DeviceShellTests
         await shell.StartAsync(Ct);
         device.Respond = l => l switch
         {
-            "show version" => "show version\r\nZeile 1\r\nZeile 2\r\n --More-- ",
-            " " => "\b\b\b\b\b\b\b\b\b\b          \b\b\b\b\b\b\b\b\b\bZeile 3\r\nsw01#",
+            "show version" => "show version\r\nLine 1\r\nLine 2\r\n --More-- ",
+            " " => "\b\b\b\b\b\b\b\b\b\b          \b\b\b\b\b\b\b\b\b\bLine 3\r\nsw01#",
             _ => null,
         };
 
         var output = await shell.RunAsync("show version", Ct);
 
-        Assert.Equal("Zeile 1\nZeile 2\nZeile 3\n", output);
+        Assert.Equal("Line 1\nLine 2\nLine 3\n", output);
         Assert.Equal(["show version", " "], device.Received);
         Assert.Contains(audit.Entries, e => e.Operation == "show version" && e.Outcome == "ok");
     }
@@ -161,7 +161,7 @@ public sealed class DeviceShellTests
 
         await Assert.ThrowsAsync<ReadOnlyViolationException>(() => shell.RunAsync(command, Ct));
         Assert.Empty(device.Received);
-        Assert.Contains(audit.Entries, e => e.Outcome == "blockiert");
+        Assert.Contains(audit.Entries, e => e.Outcome == "blocked");
 
         // Counter-check: an allowed command goes out.
         device.Respond = l => l == "show running-config" ? "show running-config\r\nhostname sw01\r\nsw01#" : null;
@@ -186,8 +186,8 @@ public sealed class DeviceShellTests
         device.Respond = l => l == "show version" ? $"show version\r\n{prompt}" : null;
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => shell.RunAsync("show version", Ct));
-        Assert.Contains("Konfigurationsmodus", ex.Message, StringComparison.Ordinal);
-        Assert.Contains(audit.Entries, e => e.Outcome == "abgebrochen");
+        Assert.Contains("configuration mode", ex.Message, StringComparison.Ordinal);
+        Assert.Contains(audit.Entries, e => e.Outcome == "aborted");
     }
 
     [Fact]
@@ -233,13 +233,13 @@ public sealed class DeviceShellTests
         device.Respond = l =>
         {
             if (l != "show version") return null;
-            device.Emit("show version\r\nZeile 1X");
-            device.Emit("\b\r\nZeile 2\r\n\x1B[24");
+            device.Emit("show version\r\nLine 1X");
+            device.Emit("\b\r\nLine 2\r\n\x1B[24");
             device.Emit(";1Hsw01#");
             return null;
         };
 
-        Assert.Equal("Zeile 1\nZeile 2\n", await shell.RunAsync("show version", Ct));
+        Assert.Equal("Line 1\nLine 2\n", await shell.RunAsync("show version", Ct));
     }
 
     [Fact]
@@ -266,7 +266,7 @@ public sealed class DeviceShellTests
         {
             device.Respond = _ => "x\r\n --More-- ";
             var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => pages.RunAsync("show version", Ct));
-            Assert.Contains("zu viele Seiten", ex.Message, StringComparison.Ordinal);
+            Assert.Contains("too many pages", ex.Message, StringComparison.Ordinal);
             Assert.Equal(4, device.Received.Count); // command and three spaces
         }
 
@@ -276,7 +276,7 @@ public sealed class DeviceShellTests
         {
             device2.Respond = l => l == "show version" ? string.Concat(Enumerable.Repeat("0123456789\r\n", 20)) + "sw01#" : null;
             var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => output.RunAsync("show version", Ct));
-            Assert.Contains("größer als", ex.Message, StringComparison.Ordinal);
+            Assert.Contains("larger than", ex.Message, StringComparison.Ordinal);
         }
 
         // Text without a line end does not fill up the memory.
@@ -285,7 +285,7 @@ public sealed class DeviceShellTests
         {
             device3.Respond = l => l == "show version" ? new string('x', 2000) : null;
             var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => pending.RunAsync("show version", Ct));
-            Assert.Contains("ohne Zeilenende", ex.Message, StringComparison.Ordinal);
+            Assert.Contains("without a line ending", ex.Message, StringComparison.Ordinal);
         }
 
         // Counter-check: just below all limits it goes through.
@@ -324,15 +324,15 @@ public sealed class DeviceShellTests
         device.Respond = l => l switch
         {
             "enable" => "enable\r\nPassword: ",
-            "ZZZgeheim" => "\r\nsw01#",
+            "ZZZsecret" => "\r\nsw01#",
             _ => null,
         };
 
-        Assert.True(await shell.EnableAsync(() => "ZZZgeheim", Ct));
+        Assert.True(await shell.EnableAsync(() => "ZZZsecret", Ct));
 
         Assert.Equal("sw01#", shell.Prompt);
-        Assert.Equal(["enable", "ZZZgeheim"], device.Received);
-        Assert.DoesNotContain(audit.Entries, e => (e.Operation + e.Outcome + e.Detail).Contains("ZZZgeheim", StringComparison.Ordinal));
+        Assert.Equal(["enable", "ZZZsecret"], device.Received);
+        Assert.DoesNotContain(audit.Entries, e => (e.Operation + e.Outcome + e.Detail).Contains("ZZZsecret", StringComparison.Ordinal));
         Assert.Contains(audit.Entries, e => e.Operation == "enable" && e.Outcome == "ok");
     }
 
@@ -352,11 +352,11 @@ public sealed class DeviceShellTests
         Assert.False(await shell.EnableAsync(() => "ZZZfalsch", Ct));
 
         Assert.Equal(["enable", "ZZZfalsch"], device.Received);
-        Assert.Contains(audit.Entries, e => e.Operation == "enable" && e.Outcome == "abgelehnt");
+        Assert.Contains(audit.Entries, e => e.Operation == "enable" && e.Outcome == "rejected");
     }
 
     [Theory]
-    [InlineData("Passwört")]
+    [InlineData("Passwört")] // non-ASCII on purpose
     [InlineData("abc\rreload")]
     [InlineData("")]
     public async Task Enable_secrets_outside_printable_ascii_are_never_sent(string secret)
@@ -367,7 +367,7 @@ public sealed class DeviceShellTests
 
         Assert.False(await shell.EnableAsync(() => secret, Ct));
         Assert.Empty(device.Received);
-        Assert.Contains(audit.Entries, e => e.Operation == "enable" && e.Outcome == "nicht gesendet");
+        Assert.Contains(audit.Entries, e => e.Operation == "enable" && e.Outcome == "not sent");
         Assert.True(DeviceShell.IsSendableSecret("Abc-123!~ x")); // Counter-check
     }
 
@@ -381,7 +381,7 @@ public sealed class DeviceShellTests
         await shell.StartAsync(Ct);
         device.Respond = l => l == "enable" ? "enable\r\nUsername: " : null;
 
-        Assert.False(await shell.EnableAsync(() => "ZZZgeheim", Ct));
+        Assert.False(await shell.EnableAsync(() => "ZZZsecret", Ct));
         Assert.Equal(["enable"], device.Received);
     }
 
@@ -393,7 +393,7 @@ public sealed class DeviceShellTests
         {
             device.Emit("<HPE>");
             await comware.StartAsync(Ct);
-            Assert.False(await comware.EnableAsync(() => "ZZZgeheim", Ct));
+            Assert.False(await comware.EnableAsync(() => "ZZZsecret", Ct));
             Assert.Empty(device.Received);
         }
 
@@ -402,7 +402,7 @@ public sealed class DeviceShellTests
         {
             device2.Emit("sw01#");
             await privileged.StartAsync(Ct);
-            Assert.True(await privileged.EnableAsync(() => "ZZZgeheim", Ct));
+            Assert.True(await privileged.EnableAsync(() => "ZZZsecret", Ct));
             Assert.Empty(device2.Received);
         }
     }
@@ -416,7 +416,7 @@ public sealed class DeviceShellTests
         await shell.StartAsync(Ct);
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => shell.RunAsync("show version", Ct));
-        Assert.Contains("Zeitlimit", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("Timeout", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]

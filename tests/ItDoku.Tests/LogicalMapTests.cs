@@ -93,7 +93,7 @@ public sealed class LogicalMapTests : IDisposable
 
         Assert.Equal(["192.0.2.0/24", "198.51.100.0/24"], r.Subnets.Select(s => s.Cidr));
         var router = Assert.Single(r.Graph.Nodes, n => n.Kind == MapNodeKind.Network);
-        Assert.Equal("Router / Layer-3", router.Detail);
+        Assert.Equal("Router / layer 3", router.Detail);
         Assert.Equal(2, r.Graph.Links.Count);
         Assert.All(r.Graph.Links, l => Assert.Equal(MapLinkSource.Address, l.Source));
         Assert.Contains(r.Graph.Links, l => l.PortA == "Vlan10 192.0.2.1" && l.B == "net:192.0.2.0/24");
@@ -141,7 +141,7 @@ public sealed class LogicalMapTests : IDisposable
         Assert.Equal(isRouter, r.Graph.Nodes.Any(n => n.Kind == MapNodeKind.Network));
         Assert.Equal(isRouter ? 2 : 0, r.Graph.Links.Count);
         if (variant == "unknown-forwarding")
-            Assert.Equal("Routing unbekannt", r.Graph.Nodes.Single(n => n.Kind == MapNodeKind.Network).Detail);
+            Assert.Equal("Routing unknown", r.Graph.Nodes.Single(n => n.Kind == MapNodeKind.Network).Detail);
         if (!isRouter && variant != "windows-snmp")
             Assert.Contains("zzzqa-l3", Subnet(r, "192.0.2.0/24").Systems);
     }
@@ -270,7 +270,7 @@ public sealed class LogicalMapTests : IDisposable
         b.Data["proxmox"]!["nodes"]![0]!["name"] = "pve";
         var r = LogicalMap.Build([a, b, Windows("198.51.100.50", "zzzqa-win1")]);
         Assert.Equal(["pve (198.51.100.20)", "pve (198.51.100.21)", "zzzqa-win1"], Subnet(r, "198.51.100.0/24").Systems);
-        Assert.Contains("3 Systeme", r.Graph.Nodes.Single(n => n.Id == "net:198.51.100.0/24").Detail, StringComparison.Ordinal);
+        Assert.Contains("3 systems", r.Graph.Nodes.Single(n => n.Id == "net:198.51.100.0/24").Detail, StringComparison.Ordinal);
         // Counter-check: a system with two addresses in the same network appears once and without an address.
         var multi = Windows("198.51.100.60", "zzzqa-multi");
         multi.Data["networkAdapters"]![0]!["IPAddress"] = new JsonArray("198.51.100.60", "198.51.100.61");
@@ -286,14 +286,14 @@ public sealed class LogicalMapTests : IDisposable
         var wrongMask = Windows("192.0.2.60", "zzzqa-mask", mask: "255.255.254.0", gateway: "192.0.2.253");
         var r = LogicalMap.Build([Router(), wrongMask]);
         Assert.Equal([("192.0.2.0/23", "192.0.2.0/24")], r.Overlaps);
-        Assert.Equal(["192.0.2.253 (kein gelesener Router)"], Subnet(r, "192.0.2.0/23").ReportedGateways);
+        Assert.Equal(["192.0.2.253 (not a router that was read)"], Subnet(r, "192.0.2.0/23").ReportedGateways);
         // Counter-check: adjacent networks do not overlap, and the router's gateway has been read.
         var ok = LogicalMap.Build([Router(), Windows("192.0.2.50", "zzzqa-win1")]);
         Assert.Empty(ok.Overlaps);
         Assert.Equal(["192.0.2.1"], Subnet(ok, "192.0.2.0/24").ReportedGateways);
         var doc = DocumentBuilder.Build("ZZZ QA", [Router(), wrongMask], When);
-        Assert.Contains(doc.Sections.Single(s => s.Title == "Netzwerkkarte").Subsections.Single().Blocks.OfType<ParagraphBlock>(),
-            p => p.Text.Contains("192.0.2.0/23 enthält 192.0.2.0/24", StringComparison.Ordinal));
+        Assert.Contains(doc.Sections.Single(s => s.Title == "Network map").Subsections.Single().Blocks.OfType<ParagraphBlock>(),
+            p => p.Text.Contains("192.0.2.0/23 contains 192.0.2.0/24", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -336,7 +336,7 @@ public sealed class LogicalMapTests : IDisposable
         var r = LogicalMap.Build([esx, bmc]);
         Assert.Equal(["BMC 192.0.2.41", "zzzqa-esx1"], Subnet(r, "192.0.2.0/24").Systems);
         Assert.Equal(["zzzqa-esx1"], Subnet(r, "198.51.100.0/24").Systems);
-        Assert.Equal(["192.0.2.1 (kein gelesener Router)"], Subnet(r, "192.0.2.0/24").ReportedGateways);
+        Assert.Equal(["192.0.2.1 (not a router that was read)"], Subnet(r, "192.0.2.0/24").ReportedGateways);
         // An ESXi host with two networks is not a router.
         Assert.Empty(r.Graph.Links);
     }
@@ -401,13 +401,13 @@ public sealed class LogicalMapTests : IDisposable
     [Fact]
     public void Logical_view_appears_without_a_physical_map()
     {
-        var doc = DocumentBuilder.Build("ZZZ QA Kunde", [Router(), Windows("192.0.2.50", "zzzqa-win1")], When);
-        var map = doc.Sections.Single(s => s.Title == "Netzwerkkarte");
+        var doc = DocumentBuilder.Build("ZZZ QA Customer", [Router(), Windows("192.0.2.50", "zzzqa-win1")], When);
+        var map = doc.Sections.Single(s => s.Title == "Network map");
         var logical = Assert.Single(map.Subsections);
-        Assert.Equal("Logische Ansicht", logical.Title);
-        Assert.Equal("Netzwerkkarte (logisch)", Assert.Single(doc.Figures()).Title);
+        Assert.Equal("Logical view", logical.Title);
+        Assert.Equal("Network map (logical)", Assert.Single(doc.Figures()).Title);
         // The note about draw.io and Word is in the chapter even without a physical map.
-        Assert.Contains(map.Blocks.OfType<ParagraphBlock>(), p => p.Text.Contains("draw.io-Datei", StringComparison.Ordinal));
+        Assert.Contains(map.Blocks.OfType<ParagraphBlock>(), p => p.Text.Contains("draw.io file", StringComparison.Ordinal));
         var table = logical.Blocks.OfType<TableBlock>().Single();
         Assert.Contains(table.Rows, r => r[0] == "192.0.2.0/24" && r[1] == "10" && r[2] == "zzzqa-l3 (Vlan10, 192.0.2.1)" && r[3] == "192.0.2.1" && r[4] == "zzzqa-win1");
     }
@@ -416,16 +416,16 @@ public sealed class LogicalMapTests : IDisposable
     public void Two_subnets_without_router_give_a_table_only_and_one_subnet_nothing()
     {
         var two = DocumentBuilder.Build("ZZZ QA", [Windows("192.0.2.50", "zzzqa-a"), Windows("198.51.100.50", "zzzqa-b", gateway: null)], When);
-        var logical = two.Sections.Single(s => s.Title == "Netzwerkkarte").Subsections.Single(s => s.Title == "Logische Ansicht");
+        var logical = two.Sections.Single(s => s.Title == "Network map").Subsections.Single(s => s.Title == "Logical view");
         Assert.Equal(2, logical.Blocks.OfType<TableBlock>().Single().Rows.Count);
         Assert.Empty(two.Figures());
         var one = DocumentBuilder.Build("ZZZ QA", [Windows("192.0.2.50", "zzzqa-a"), Windows("192.0.2.51", "zzzqa-b")], When);
-        Assert.DoesNotContain(one.Sections, s => s.Title == "Netzwerkkarte");
+        Assert.DoesNotContain(one.Sections, s => s.Title == "Network map");
         // A server with a second network card (iSCSI) alone does not produce a view either.
         var iscsi = Windows("192.0.2.50", "zzzqa-a");
         iscsi.Data["networkAdapters"]!.AsArray().Add(new JsonObject { ["IPAddress"] = new JsonArray("198.51.100.50"), ["IPSubnet"] = new JsonArray("255.255.255.0") });
         Assert.Equal(2, LogicalMap.Build([iscsi]).Subnets.Count);
-        Assert.DoesNotContain(DocumentBuilder.Build("ZZZ QA", [iscsi], When).Sections, s => s.Title == "Netzwerkkarte");
+        Assert.DoesNotContain(DocumentBuilder.Build("ZZZ QA", [iscsi], When).Sections, s => s.Title == "Network map");
     }
 
     [Fact]
@@ -433,15 +433,15 @@ public sealed class LogicalMapTests : IDisposable
     {
         var outputs = Enumerable.Range(1, 12).Select(i => Windows($"192.0.2.{100 + i}", $"zzzqa-srv{i:00}")).Append(Router()).ToList();
         var doc = DocumentBuilder.Build("ZZZ QA", outputs, When);
-        var row = doc.Sections.Single(s => s.Title == "Netzwerkkarte").Subsections.Single().Blocks.OfType<TableBlock>().Single()
+        var row = doc.Sections.Single(s => s.Title == "Network map").Subsections.Single().Blocks.OfType<TableBlock>().Single()
             .Rows.Single(r => r[0] == "192.0.2.0/24");
-        Assert.EndsWith(" und 2 weitere", row[4], StringComparison.Ordinal);
-        Assert.Equal(DocumentBuilder.MaxSubnetSystemsShown, row[4].Split(" und ")[0].Split(", ").Length);
+        Assert.EndsWith(" and 2 more", row[4], StringComparison.Ordinal);
+        Assert.Equal(DocumentBuilder.MaxSubnetSystemsShown, row[4].Split(" and ")[0].Split(", ").Length);
     }
 
     /// <summary>Physical and logical map together: two figures with their own parts and identifiers.</summary>
     private static DocumentModel Both() =>
-        DocumentBuilder.Build("ZZZ QA Kunde", [.. NetworkMapTests.Scenario(), Router(target: "192.0.2.254")], When);
+        DocumentBuilder.Build("ZZZ QA Customer", [.. NetworkMapTests.Scenario(), Router(target: "192.0.2.254")], When);
 
     [Fact]
     public void Word_holds_both_maps_with_distinct_ids()
@@ -449,7 +449,7 @@ public sealed class LogicalMapTests : IDisposable
         Directory.CreateDirectory(_dir);
         var path = Path.Combine(_dir, "maps.docx");
         var doc = Both();
-        Assert.Equal(["Netzwerkkarte (physisch)", "Netzwerkkarte (logisch)"], doc.Figures().Select(f => f.Title));
+        Assert.Equal(["Network map (physical)", "Network map (logical)"], doc.Figures().Select(f => f.Title));
         WordRenderer.Render(doc, path);
         using var word = WordprocessingDocument.Open(path, isEditable: false);
         var errors = new OpenXmlValidator().Validate(word, TestContext.Current.CancellationToken).Select(e => $"{e.Path?.XPath}: {e.Description}").ToList();
@@ -468,7 +468,7 @@ public sealed class LogicalMapTests : IDisposable
     {
         var x = XDocument.Parse(DrawIoWriter.Write(Both().Figures()));
         var pages = x.Descendants("diagram").ToList();
-        Assert.Equal(["Netzwerkkarte (physisch)", "Netzwerkkarte (logisch)"], pages.Select(p => p.Attribute("name")!.Value));
+        Assert.Equal(["Network map (physical)", "Network map (logical)"], pages.Select(p => p.Attribute("name")!.Value));
         Assert.Equal(2, pages.Select(p => p.Attribute("id")!.Value).Distinct().Count());
         // Edges refer only to boxes of their own page.
         foreach (var page in pages)

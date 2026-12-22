@@ -131,7 +131,7 @@ public static partial class ProxmoxTokens
     public static string SecretProblem => Tr("The token secret is a UUID (36 characters, e.g. 01234567-89ab-cdef-0123-456789abcdef).");
 
     // Like pve-access-control (Auth/Plugin.pm): user without spaces, ":" and "/" (an @ is allowed, e.g. for AD realms
-    // "max@firma.de@ad"; the realm follows the last @), here additionally only printable ASCII without the header's
+    // "max@example.com@ad"; the realm follows the last @), here additionally only printable ASCII without the header's
     // separators; realm and token name: a letter, then letters, digits, . - _. \z instead of $: $ would allow a \n at the end.
     [System.Text.RegularExpressions.GeneratedRegex(@"\A(?=[!-~]+\z)[^:/=,;""!]{1,64}@[A-Za-z][A-Za-z0-9.\-_]{1,31}![A-Za-z][A-Za-z0-9.\-_]{1,63}\z")]
     private static partial System.Text.RegularExpressions.Regex IdPattern();

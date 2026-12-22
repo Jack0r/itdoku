@@ -33,7 +33,7 @@ public sealed class ProfileRestrictionTests
     {
         var a = Server("192.0.2.10");
         var b = Server("192.0.2.11");
-        var onlyA = Profile("nur-a", CredentialPurpose.Windows, "192.0.2.10");
+        var onlyA = Profile("only-a", CredentialPurpose.Windows, "192.0.2.10");
 
         var jobs = CollectorCatalog.Plan([a, b], [onlyA]);
 
@@ -41,7 +41,7 @@ public sealed class ProfileRestrictionTests
         // Counter-check: not on the other server, there the signed-in account as without a profile.
         Assert.Equal([null], WindowsCredentials(jobs, b));
         // Positive control: without the restriction the same profile would go to both.
-        var unrestricted = Profile("alle", CredentialPurpose.Windows);
+        var unrestricted = Profile("all", CredentialPurpose.Windows);
         var both = CollectorCatalog.Plan([a, b], [unrestricted]);
         Assert.Equal([unrestricted], WindowsCredentials(both, a));
         Assert.Equal([unrestricted], WindowsCredentials(both, b));
@@ -78,8 +78,8 @@ public sealed class ProfileRestrictionTests
     {
         var special = Server("192.0.2.30");
         var normal = Server("192.0.2.31");
-        var general = Profile("allgemein", CredentialPurpose.Windows);
-        var exception = Profile("ausnahme", CredentialPurpose.Windows, "192.0.2.30");
+        var general = Profile("general", CredentialPurpose.Windows);
+        var exception = Profile("exception", CredentialPurpose.Windows, "192.0.2.30");
 
         var jobs = CollectorCatalog.Plan([special, normal], [general, exception]);
 
@@ -95,7 +95,7 @@ public sealed class ProfileRestrictionTests
         // A domain controller server: Windows and AD read the same target. An exception only for SSH (Linux purpose) does not
         // fit there at all and must not displace the general Windows profile.
         var server = Server("192.0.2.40");
-        var general = Profile("allgemein", CredentialPurpose.Windows);
+        var general = Profile("general", CredentialPurpose.Windows);
         var sshOnly = Profile("linux", CredentialPurpose.Linux, "192.0.2.40");
 
         Assert.Equal([general], WindowsCredentials(CollectorCatalog.Plan([server], [general, sshOnly]), server));

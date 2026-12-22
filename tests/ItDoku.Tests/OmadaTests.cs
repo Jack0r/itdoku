@@ -25,7 +25,7 @@ public sealed class OmadaTests
 
     internal static CredentialProfile KeyProfile(string secret = OmadaFake.Key) => new()
     {
-        Name = "ZZZ QA Omada-Schlüssel", Kind = CredentialKind.ApiKey, UserName = "omada", Purpose = CredentialPurpose.Wlan, Secret = CredentialProfile.ToSecure(secret),
+        Name = "ZZZ QA Omada key", Kind = CredentialKind.ApiKey, UserName = "omada", Purpose = CredentialPurpose.Wlan, Secret = CredentialProfile.ToSecure(secret),
     };
 
     internal static CredentialProfile ClientProfile(string secret = OmadaFake.ClientSecret) => KeyProfile($"{OmadaFake.ClientId}:{secret}");
@@ -83,33 +83,33 @@ public sealed class OmadaTests
         Assert.Null(error);
         Assert.Empty(output.Errors);
         var d = output.Data["wlan"]!;
-        Assert.Equal(("omada", "TP-Link", "Omada Hardware-Controller OC200", "6.4.0.12", "Open API (API-Schlüssel)", "zzzqa-omada"),
+        Assert.Equal(("omada", "TP-Link", "Omada hardware controller OC200", "6.4.0.12", "Open API (API key)", "zzzqa-omada"),
             (Str(d, "platform"), Str(d, "vendor"), Str(d["system"], "controller"), Str(d["system"], "version"), Str(d["system"], "api"), Str(d["system"], "hostname")));
-        Assert.Equal(("ZZZQA Zentrale", "Office"), (Str(d["sites"]![0], "name"), Str(d["sites"]![0], "reference")));
+        Assert.Equal(("ZZZQA Headquarters", "Office"), (Str(d["sites"]![0], "name"), Str(d["sites"]![0], "reference")));
 
-        var ap = Named(d, "devices", "ZZZQA AP Flur");
-        Assert.Equal(("Access Point", "EAP245(EU) v3.0", "192.0.2.21", "02-00-00-00-00-01", "5.1.0", "verbunden", "true"),
+        var ap = Named(d, "devices", "ZZZQA AP Hallway");
+        Assert.Equal(("Access Point", "EAP245(EU) v3.0", "192.0.2.21", "02-00-00-00-00-01", "5.1.0", "connected", "true"),
             (Str(ap, "type"), Str(ap, "model"), Str(ap, "ip"), Str(ap, "mac"), Str(ap, "firmware"), Str(ap, "state"), Str(ap, "connected")));
-        Assert.Equal(("getrennt", "false"), (Str(Named(d, "devices", "ZZZQA Switch"), "state"), Str(Named(d, "devices", "ZZZQA Switch"), "connected")));
+        Assert.Equal(("disconnected", "false"), (Str(Named(d, "devices", "ZZZQA Switch"), "state"), Str(Named(d, "devices", "ZZZQA Switch"), "connected")));
         // Waiting for adoption: not an outage, so no "connected" value.
         var router = Named(d, "devices", "ZZZQA Router");
-        Assert.Equal(("Gateway", "wartet auf Übernahme", null), (Str(router, "type"), Str(router, "state"), Str(router, "connected")));
+        Assert.Equal(("Gateway", "waiting for adoption", null), (Str(router, "type"), Str(router, "state"), Str(router, "connected")));
 
         var lan = Named(d, "networks", "ZZZQA LAN");
-        Assert.Equal(("1", "192.0.2.1/24", "Gateway-Schnittstelle", "true"), (Str(lan, "vlan"), Str(lan, "subnet"), Str(lan, "purpose"), Str(lan, "dhcp")));
-        Assert.Equal(("40-41", "nur VLAN (ohne Gateway-Schnittstelle)"), (Str(Named(d, "networks", "ZZZQA Kameras"), "vlan"), Str(Named(d, "networks", "ZZZQA Kameras"), "purpose")));
+        Assert.Equal(("1", "192.0.2.1/24", "Gateway interface", "true"), (Str(lan, "vlan"), Str(lan, "subnet"), Str(lan, "purpose"), Str(lan, "dhcp")));
+        Assert.Equal(("40-41", "VLAN only (without gateway interface)"), (Str(Named(d, "networks", "ZZZQA Cameras"), "vlan"), Str(Named(d, "networks", "ZZZQA Cameras"), "purpose")));
 
         var nps = Named(d, "radius", "ZZZQA NPS");
         Assert.Equal(("192.0.2.10:1812", "192.0.2.10:1813"), (J(nps["servers"]), J(nps["accounting"])));
-        Assert.Equal("eingebauter RADIUS-Server des Controllers", J(Named(d, "radius", "ZZZQA Intern")["servers"]));
+        Assert.Equal("built-in RADIUS server of the controller", J(Named(d, "radius", "ZZZQA Internal")["servers"]));
 
-        var office = Named(d, "ssids", "ZZZQA Büro");
-        Assert.Equal(("true", "WPA-Personal", "personal", "2,4 GHz,5 GHz", "false", "false"),
+        var office = Named(d, "ssids", "ZZZQA Café"); // non-ASCII name on purpose (UTF-8 decoding)
+        Assert.Equal(("true", "WPA-Personal", "personal", "2.4 GHz,5 GHz", "false", "false"),
             (Str(office, "enabled"), Str(office, "security"), Str(office, "securityClass"), J(office["bands"]), Str(office, "hidden"), Str(office, "guest")));
-        var guest = Named(d, "ssids", "ZZZQA Gast");
-        Assert.Equal(("offen", "30", "ZZZQA Gast", "true", "5 GHz"), (Str(guest, "security"), Str(guest, "vlan"), Str(guest, "network"), Str(guest, "guest"), J(guest["bands"])));
+        var guest = Named(d, "ssids", "ZZZQA Guest");
+        Assert.Equal(("open", "30", "ZZZQA Guest", "true", "5 GHz"), (Str(guest, "security"), Str(guest, "vlan"), Str(guest, "network"), Str(guest, "guest"), J(guest["bands"])));
         var radius = Named(d, "ssids", "ZZZQA Radius");
-        Assert.Equal(("false", "WPA-Enterprise", "true", "2,4 GHz,5 GHz,6 GHz"), (Str(radius, "enabled"), Str(radius, "security"), Str(radius, "hidden"), J(radius["bands"])));
+        Assert.Equal(("false", "WPA-Enterprise", "true", "2.4 GHz,5 GHz,6 GHz"), (Str(radius, "enabled"), Str(radius, "security"), Str(radius, "hidden"), J(radius["bands"])));
 
         // Administrators: only name and role, no email.
         var admin = Assert.Single(d["admins"]!.AsArray())!;
@@ -117,10 +117,10 @@ public sealed class OmadaTests
         Assert.Equal(("zzzqa-admin", "Master Administrator"), (Str(admin, "name"), Str(admin, "role")));
 
         var findings = J(d["findings"]);
-        Assert.Contains("SSID „ZZZQA Gast“ (Site ZZZQA Zentrale) ist offen", findings, StringComparison.Ordinal);
-        Assert.Contains("1 Gerät ist nicht mit dem Controller verbunden: ZZZQA Switch.", findings, StringComparison.Ordinal);
+        Assert.Contains("SSID \"ZZZQA Guest\" (site ZZZQA Headquarters) is open", findings, StringComparison.Ordinal);
+        Assert.Contains("1 device is not connected to the controller: ZZZQA Switch.", findings, StringComparison.Ordinal);
         Assert.DoesNotContain("ZZZQA Router", findings, StringComparison.Ordinal);
-        Assert.Contains(output.Warnings, w => w.Contains("WPA-Version", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.Contains("WPA version", StringComparison.Ordinal));
         NoSecrets(fake, output, audit);
         Assert.Contains(fake.Responses, r => r.Contains("zzzqa@example.invalid", StringComparison.Ordinal));
 
@@ -141,9 +141,9 @@ public sealed class OmadaTests
         Assert.Null(error);
         var text = DocumentText(output);
         Assert.Contains("zzzqa-omada", text, StringComparison.Ordinal);
-        Assert.Contains("ZZZQA Gast | ja | offen | ZZZQA Gast (VLAN 30) | 5 GHz", text, StringComparison.Ordinal);
+        Assert.Contains("ZZZQA Guest | yes | open | ZZZQA Guest (VLAN 30) | 5 GHz", text, StringComparison.Ordinal);
         Assert.Contains("ZZZQA NPS | 192.0.2.10:1812 | 192.0.2.10:1813", text, StringComparison.Ordinal);
-        Assert.Contains("ZZZQA AP Flur | Access Point | EAP245(EU) v3.0 | 192.0.2.21 | 02-00-00-00-00-01 | 5.1.0 | verbunden", text, StringComparison.Ordinal);
+        Assert.Contains("ZZZQA AP Hallway | Access Point | EAP245(EU) v3.0 | 192.0.2.21 | 02-00-00-00-00-01 | 5.1.0 | connected", text, StringComparison.Ordinal);
         Assert.Contains("zzzqa-admin | Master Administrator", text, StringComparison.Ordinal);
     }
 
@@ -154,11 +154,11 @@ public sealed class OmadaTests
         var (output, error, audit) = await Collect(fake, ClientProfile());
         Assert.Null(error);
         var d = output.Data["wlan"]!;
-        Assert.Equal("Open API (Client-ID und Secret)", Str(d["system"], "api"));
+        Assert.Equal("Open API (client ID and secret)", Str(d["system"], "api"));
         Assert.Equal(3, d["devices"]!.AsArray().Count);
         // The user list is not available with client ID and secret: not an empty list, but a note.
         Assert.Null(d["admins"]);
-        Assert.Contains(output.Warnings, w => w.StartsWith("Administratoren:", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.StartsWith("Administrators:", StringComparison.Ordinal));
         NoSecrets(fake, output, audit);
 
         var token = Assert.Single(fake.Requests, r => r.Method == "POST");
@@ -174,7 +174,7 @@ public sealed class OmadaTests
     public async Task Wrong_client_secret_is_rejected_here_after_the_token_request_only()
     {
         var fake = new OmadaFake();
-        var (_, error, _) = await Collect(fake, ClientProfile("zzzqa-falsch"));
+        var (_, error, _) = await Collect(fake, ClientProfile("zzzqa-wrong"));
         Assert.True(Assert.IsType<AuthenticationFailedException>(error).TargetOnly);
         Assert.Single(fake.Requests, r => r.Method == "POST");
         Assert.DoesNotContain(fake.Requests, r => r.Path.StartsWith("/openapi/v", StringComparison.Ordinal));
@@ -184,7 +184,7 @@ public sealed class OmadaTests
     public async Task Wrong_key_is_rejected_here_after_one_request()
     {
         var fake = new OmadaFake();
-        var (_, error, _) = await Collect(fake, KeyProfile("AK-zzzqa-falsch"));
+        var (_, error, _) = await Collect(fake, KeyProfile("AK-zzzqa-wrong"));
         Assert.True(Assert.IsType<AuthenticationFailedException>(error).TargetOnly);
         Assert.Single(fake.Requests, r => r.Path.StartsWith("/openapi/", StringComparison.Ordinal));
         // Likewise if the controller answers with 401 instead of an error code.
@@ -194,9 +194,9 @@ public sealed class OmadaTests
     }
 
     [Theory]
-    [InlineData("6.3.0.8", true, "erst ab Controller 6.4")]
-    [InlineData("5.9.31", true, "noch keine Open API")]
-    [InlineData("5.9.31", false, "noch keine Open API")]
+    [InlineData("6.3.0.8", true, "only from controller 6.4")]
+    [InlineData("5.9.31", true, "no Open API yet")]
+    [InlineData("5.9.31", false, "no Open API yet")]
     public async Task Too_old_controllers_get_no_credentials_and_hand_over(string version, bool key, string hint)
     {
         var fake = new OmadaFake(version);
@@ -213,14 +213,14 @@ public sealed class OmadaTests
         var dir = Path.Combine(Path.GetTempPath(), "itdoku-test-" + Guid.NewGuid().ToString("N"));
         try
         {
-            using var store = RunStore.Create(dir, "ZZZ QA Kunde", DateTimeOffset.Now);
+            using var store = RunStore.Create(dir, "ZZZ QA Customer", DateTimeOffset.Now);
             var target = DeviceList.Apply([], [new NetworkDeviceEntry("127.0.0.1", $"omada:{server.Port}")]).Single();
             var runner = new CollectionRunner(Settings(new MemoryAuditSink()), store, new SyncProgress<RunEvent>(_ => { }), new RunOptions { Parallelism = 1 });
             var key = KeyProfile();
             var client = ClientProfile();
             var output = Assert.Single(await runner.RunAsync([new CollectJob(target, new WlanCollector(), [key, client])], Ct));
             Assert.Equal(CollectStatus.Ok, output.Status);
-            Assert.Equal("Open API (Client-ID und Secret)", Str(output.Data["wlan"]!["system"], "api"));
+            Assert.Equal("Open API (client ID and secret)", Str(output.Data["wlan"]!["system"], "api"));
             Assert.False(key.IsDisabled);
             Assert.False(client.IsDisabled);
         }
@@ -235,7 +235,7 @@ public sealed class OmadaTests
     {
         var fake = new OmadaFake { NoInfo = true };
         var (_, error, _) = await Collect(fake, KeyProfile());
-        Assert.Contains("omada@<Omada-ID>", Assert.IsType<IOException>(error).Message, StringComparison.Ordinal);
+        Assert.Contains("omada@<Omada ID>", Assert.IsType<IOException>(error).Message, StringComparison.Ordinal);
         Assert.Equal(["/api/info"], fake.Requests.Select(r => r.Path));
         Assert.DoesNotContain(fake.Requests, r => r.Raw.Contains(OmadaFake.Key, StringComparison.Ordinal));
 
@@ -251,7 +251,7 @@ public sealed class OmadaTests
     {
         var fake = new OmadaFake();
         var (_, error, _) = await Collect(fake, KeyProfile(), "@ffffffffffffffffffffffffffffffff");
-        Assert.Contains("kennt die Omada-ID", Assert.IsType<IOException>(error).Message, StringComparison.Ordinal);
+        Assert.Contains("does not know the Omada ID", Assert.IsType<IOException>(error).Message, StringComparison.Ordinal);
         Assert.Contains(fake.Requests, r => r.Path.StartsWith("/openapi/v1/ffffffffffffffffffffffffffffffff/", StringComparison.Ordinal));
     }
 
@@ -266,7 +266,7 @@ public sealed class OmadaTests
         Assert.Equal(3, d["networks"]!.AsArray().Count);
         Assert.Contains(fake.Requests, r => r.Path.EndsWith($"/wlans/{OmadaFake.WlanGroup}/ssids", StringComparison.Ordinal));
         Assert.Contains(fake.Requests, r => r.Path == $"/openapi/v1/{OmadaFake.Id}/sites/{OmadaFake.Site}/lan-networks");
-        Assert.DoesNotContain(output.Warnings, w => w.Contains("nicht lesbar", StringComparison.Ordinal));
+        Assert.DoesNotContain(output.Warnings, w => w.Contains("not readable", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -302,7 +302,7 @@ public sealed class OmadaTests
         Assert.Null(error);
         Assert.Empty(output.Data["wlan"]!["devices"]!.AsArray());
         Assert.Equal(3, output.Data["wlan"]!["ssids"]!.AsArray().Count);
-        Assert.Contains(output.Warnings, w => w.StartsWith("Geräte: nicht lesbar", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.StartsWith("Devices: not readable", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -319,12 +319,12 @@ public sealed class OmadaTests
     public async Task Device_text_in_error_messages_has_no_control_characters()
     {
         var fake = new OmadaFake { Override = (p, _) => p.EndsWith("/devices", StringComparison.Ordinal)
-            ? TestHttpServer.Response(200, """{"errorCode":-39999,"msg":"kaputt\u001b[2J‮umgedreht"}""") : null };
+            ? TestHttpServer.Response(200, """{"errorCode":-39999,"msg":"broken\u001b[2J‮reversed"}""") : null };
         var (output, error, _) = await Collect(fake, KeyProfile());
         Assert.Null(error);
         var message = Assert.Single(output.Warnings, e => e.Contains("-39999", StringComparison.Ordinal));
         Assert.DoesNotContain(message, c => char.IsControl(c) || c == '‮');
-        Assert.Contains("kaputt", message, StringComparison.Ordinal);
+        Assert.Contains("broken", message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -350,7 +350,7 @@ public sealed class OmadaTests
         var (output, error, _) = await Collect(fake, KeyProfile());
         Assert.Null(error);
         Assert.Single(output.Data["wlan"]!["devices"]!.AsArray());
-        Assert.Contains(output.Warnings, w => w.StartsWith("Geräte: Liste nicht vollständig", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.StartsWith("Devices: list not complete", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -358,7 +358,7 @@ public sealed class OmadaTests
     {
         var fake = new OmadaFake { Override = (p, _) => p == "sites" ? TestHttpServer.Response(200, """{"errorCode":0,"result":{"totalRows":1,"data":[{"siteId":"../x","name":"ZZZQA"}]}}""") : null };
         var (_, error, _) = await Collect(fake, KeyProfile());
-        Assert.Contains("unerwarteter Form", Assert.IsType<IOException>(error).Message, StringComparison.Ordinal);
+        Assert.Contains("unexpected form", Assert.IsType<IOException>(error).Message, StringComparison.Ordinal);
         Assert.DoesNotContain(fake.Requests, r => r.Path.Contains("/sites/", StringComparison.Ordinal));
     }
 
@@ -377,8 +377,8 @@ public sealed class OmadaTests
         Assert.Null(WlanPlatforms.Parse("omada@../x"));
         Assert.Null(WlanPlatforms.Parse("omada@"));
         Assert.Null(DeviceList.EntryProblem("192.0.2.7", "omada:443@" + OmadaFake.Id));
-        Assert.Contains("nur bei Omada", DeviceList.EntryProblem("192.0.2.7", "unifi@abc"), StringComparison.Ordinal);
-        Assert.Contains("Port", DeviceList.EntryProblem("192.0.2.7", "omada:0"), StringComparison.Ordinal);
+        Assert.Contains("only for Omada", DeviceList.EntryProblem("192.0.2.7", "unifi@abc"), StringComparison.Ordinal);
+        Assert.Contains("port", DeviceList.EntryProblem("192.0.2.7", "omada:0"), StringComparison.Ordinal);
 
         var t = DeviceList.Apply([], [new NetworkDeviceEntry("192.0.2.7", "omada@" + OmadaFake.Id)]).Single();
         Assert.Equal(OmadaFake.Id, WlanPlatforms.ListedControllerId(t));
@@ -423,7 +423,7 @@ public sealed class OmadaTests
         Assert.NotNull(CollectorCatalog.ProfileProblem(KeyProfile("AK zzzqa")));
         Assert.NotNull(CollectorCatalog.ProfileProblem(KeyProfile("zzzqa/client:secret")));
         Assert.NotNull(CollectorCatalog.ProfileProblem(KeyProfile("zzzqaclient:")));
-        Assert.NotNull(CollectorCatalog.ProfileProblem(KeyProfile("zzzqaä")));
+        Assert.NotNull(CollectorCatalog.ProfileProblem(KeyProfile("zzzqaä" /* non-ASCII on purpose */)));
         Assert.Contains(ApiKeyPlatforms.All, p => p.Id == "omada" && p.Purpose == CredentialPurpose.Wlan);
         // The UniFi check stays (counter-check: a UniFi key may contain a colon).
         Assert.Null(CollectorCatalog.ProfileProblem(UniFiTests.KeyProfile("zzzqa:unifi")));
@@ -495,7 +495,7 @@ public sealed class OmadaTests
         var d = output.Data["wlan"]!;
         Assert.Equal((3, 3), (d["ssids"]!.AsArray().Count, d["networks"]!.AsArray().Count));
         Assert.Contains(fake.Requests, r => r.Path == $"/openapi/v1/{OmadaFake.Id}/sites/{OmadaFake.Site}/lan-networks");
-        Assert.DoesNotContain(output.Warnings, w => w.Contains("nicht lesbar", StringComparison.Ordinal));
+        Assert.DoesNotContain(output.Warnings, w => w.Contains("not readable", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -504,20 +504,20 @@ public sealed class OmadaTests
         var odd = new OmadaFake
         {
             Override = (p, _) => p.EndsWith("/wireless-network/ssids", StringComparison.Ordinal)
-                ? Ssids("""{"id":"s9","name":"ZZZQA Alt","description":true,"security":1,"broadcast":true}""",
-                        """{"id":"s2","name":"ZZZQA Gast","description":true,"security":0,"broadcast":true}""")
+                ? Ssids("""{"id":"s9","name":"ZZZQA Old","description":true,"security":1,"broadcast":true}""",
+                        """{"id":"s2","name":"ZZZQA Guest","description":true,"security":0,"broadcast":true}""")
                 : null,
         };
         var (output, error, _) = await Collect(odd, KeyProfile());
         Assert.Null(error);
-        Assert.Contains(output.Warnings, w => w.Contains("unbekannte Sicherheitsart (Typ 1)", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.Contains("unknown security type (type 1)", StringComparison.Ordinal));
         // Only open and unknown SSIDs: no note about the WPA version.
-        Assert.DoesNotContain(output.Warnings, w => w.Contains("WPA-Version", StringComparison.Ordinal));
+        Assert.DoesNotContain(output.Warnings, w => w.Contains("WPA version", StringComparison.Ordinal));
 
         // Counter-check: the normal SSIDs (WPA-Personal, -Enterprise) with WPA note and without unknown type.
         var (normal, _, _) = await Collect(new OmadaFake(), KeyProfile());
-        Assert.DoesNotContain(normal.Warnings, w => w.Contains("unbekannte Sicherheitsart", StringComparison.Ordinal));
-        Assert.Contains(normal.Warnings, w => w.Contains("WPA-Version", StringComparison.Ordinal));
+        Assert.DoesNotContain(normal.Warnings, w => w.Contains("unknown security type", StringComparison.Ordinal));
+        Assert.Contains(normal.Warnings, w => w.Contains("WPA version", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -528,13 +528,13 @@ public sealed class OmadaTests
         {
             Override = (p, q) => !p.EndsWith("/devices", StringComparison.Ordinal) ? null
                 : q.StartsWith("page=1&", StringComparison.Ordinal) ? OmadaFake.Ok($"{{\"data\":[{full}]}}")
-                : OmadaFake.Ok("""{"data":[{"mac":"02-00-00-00-ff-01","name":"ZZZQA letzte","type":"ap"}]}"""),
+                : OmadaFake.Ok("""{"data":[{"mac":"02-00-00-00-ff-01","name":"ZZZQA last","type":"ap"}]}"""),
         };
         var (output, error, _) = await Collect(fake, KeyProfile());
         Assert.Null(error);
         Assert.Equal(["page=1&pageSize=1000", "page=2&pageSize=1000"], fake.Requests.Where(r => r.Path.EndsWith("/devices", StringComparison.Ordinal)).Select(r => r.Query));
-        Assert.Contains(output.Data["wlan"]!["devices"]!.AsArray(), x => Str(x, "name") == "ZZZQA letzte");
-        Assert.DoesNotContain(output.Warnings, w => w.Contains("nicht vollständig", StringComparison.Ordinal));
+        Assert.Contains(output.Data["wlan"]!["devices"]!.AsArray(), x => Str(x, "name") == "ZZZQA last");
+        Assert.DoesNotContain(output.Warnings, w => w.Contains("not complete", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -564,7 +564,7 @@ public sealed class OmadaTests
         };
         var (moreOutput, _, _) = await Collect(more, KeyProfile());
         Assert.Equal(2, more.Requests.Count(r => r.Path.EndsWith("/devices", StringComparison.Ordinal)));
-        Assert.Contains(moreOutput.Warnings, w => w.StartsWith("Geräte: Liste nicht vollständig", StringComparison.Ordinal));
+        Assert.Contains(moreOutput.Warnings, w => w.StartsWith("Devices: list not complete", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -572,10 +572,10 @@ public sealed class OmadaTests
     {
         var fake = new OmadaFake { LyingTotal = true };
         var (output, _, _) = await Collect(fake, KeyProfile());
-        Assert.Contains(output.Warnings, w => w.StartsWith("Geräte: Liste nicht vollständig", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.StartsWith("Devices: list not complete", StringComparison.Ordinal));
         // Counter-check: with a matching total, no note.
         var (normal, _, _) = await Collect(new OmadaFake(), KeyProfile());
-        Assert.DoesNotContain(normal.Warnings, w => w.Contains("nicht vollständig", StringComparison.Ordinal));
+        Assert.DoesNotContain(normal.Warnings, w => w.Contains("not complete", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -616,11 +616,11 @@ public sealed class OmadaTests
     {
         var fake = new OmadaFake();
         var (output, error, _) = await Collect(fake, ClientProfile(), "@ffffffffffffffffffffffffffffffff");
-        Assert.Contains("kennt die Omada-ID", Assert.IsType<IOException>(error).Message, StringComparison.Ordinal);
+        Assert.Contains("does not know the Omada ID", Assert.IsType<IOException>(error).Message, StringComparison.Ordinal);
         Assert.Single(fake.Requests, r => r.Method == "POST");
         Assert.DoesNotContain(fake.Requests, r => r.Path.StartsWith("/openapi/v", StringComparison.Ordinal));
         // Entered and reported Omada ID differ: note.
-        Assert.Contains(output.Warnings, w => w.Contains("weicht von der des Controllers", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.Contains("differs from that of the controller", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -629,13 +629,13 @@ public sealed class OmadaTests
         var fake = new OmadaFake();
         var (output, error, audit) = await Collect(fake, ClientProfile(), "@" + OmadaFake.Id);
         Assert.Null(error);
-        Assert.DoesNotContain(output.Warnings, w => w.Contains("weicht", StringComparison.Ordinal));
+        Assert.DoesNotContain(output.Warnings, w => w.Contains("differs", StringComparison.Ordinal));
         NoSecrets(fake, output, audit);
     }
 
     [Theory]
     [InlineData(429, "{}", "HTTP 429")]
-    [InlineData(200, "<html>Wartung</html>", "kein JSON")]
+    [InlineData(200, "<html>Maintenance</html>", "not a JSON")]
     public async Task Rate_limit_and_non_json_cost_only_that_section(int status, string body, string hint)
     {
         var fake = new OmadaFake { Override = (p, _) => p.EndsWith("/devices", StringComparison.Ordinal) ? TestHttpServer.Response(status, body) : null };
@@ -663,7 +663,7 @@ public sealed class OmadaTests
     {
         var fake = new OmadaFake { Override = (p, _) => p == "sites" ? Err(-1005, "Operation forbidden") : null };
         var (_, error, _) = await Collect(fake, KeyProfile());
-        Assert.Contains("Siteliste nicht lesbar", Assert.IsType<ProfileNotSuitableException>(error).Message, StringComparison.Ordinal);
+        Assert.Contains("site list not readable", Assert.IsType<ProfileNotSuitableException>(error).Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -672,11 +672,11 @@ public sealed class OmadaTests
         var fake = new OmadaFake { Override = (p, _) => p == "users" ? Err(-1005, "Operation forbidden") : null };
         var (output, error, _) = await Collect(fake, KeyProfile());
         Assert.Null(error);
-        var hint = Assert.Single(output.Warnings, w => w.StartsWith("Administratoren:", StringComparison.Ordinal));
-        Assert.Contains("API-Schlüssel hat keine Rechte", hint, StringComparison.Ordinal);
+        var hint = Assert.Single(output.Warnings, w => w.StartsWith("Administrators:", StringComparison.Ordinal));
+        Assert.Contains("API key has no permissions", hint, StringComparison.Ordinal);
         // Counter-check: with client ID and secret, the note about "Authorization Code".
         var (client, _, _) = await Collect(new OmadaFake(), ClientProfile());
-        Assert.Contains("Authorization Code", Assert.Single(client.Warnings, w => w.StartsWith("Administratoren:", StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.Contains("Authorization Code", Assert.Single(client.Warnings, w => w.StartsWith("Administrators:", StringComparison.Ordinal)), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -689,7 +689,7 @@ public sealed class OmadaTests
         };
         var (deniedOutput, deniedError, _) = await Collect(denied, ClientProfile());
         Assert.Null(deniedError);
-        Assert.Contains(deniedOutput.Warnings, w => w.Contains("SSIDs", StringComparison.Ordinal) && w.Contains("nicht lesbar", StringComparison.Ordinal));
+        Assert.Contains(deniedOutput.Warnings, w => w.Contains("SSIDs", StringComparison.Ordinal) && w.Contains("not readable", StringComparison.Ordinal));
 
         // The same group reported twice: only one request.
         var twice = new OmadaFake(version: "5.13.30.8")
@@ -716,6 +716,6 @@ public sealed class OmadaTests
         var perGroup = many.Requests.Where(r => r.Path.Contains("/wireless-network/wlans/", StringComparison.Ordinal)).Select(r => r.Path).ToList();
         Assert.Equal(OmadaReader.MaxWlanGroups, perGroup.Count);
         Assert.Equal(perGroup.Count, perGroup.Distinct().Count());
-        Assert.Contains(manyOutput.Warnings, w => w.Contains($"mehr als {OmadaReader.MaxWlanGroups} WLAN-Gruppen", StringComparison.Ordinal));
+        Assert.Contains(manyOutput.Warnings, w => w.Contains($"more than {OmadaReader.MaxWlanGroups} WLAN groups", StringComparison.Ordinal));
     }
 }

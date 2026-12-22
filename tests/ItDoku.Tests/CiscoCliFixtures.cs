@@ -44,9 +44,9 @@ internal static class CiscoCliFixtures
 
         AP Name               Slots    AP Model              Ethernet MAC    Radio MAC       Location                          Country     IP Address                                 State
         -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-        zzzqa-ap-flur-og2-sehr-lang  3 C9130AXI-E            0200.0000.0031  0200.0000.1001  default location                  DE          192.0.2.31                                 Registered
-        zzzqa-ap-lager          2      AIR-AP1852I-E-K9      0200.0000.0032  0200.0000.1002                                    DE          192.0.2.32                                 Registered
-        zzzqa-ap-neu            2      C9120AXI-E            0200.0000.0033  0200.0000.1003  Halle 3, Tor B                    DE          192.0.2.33                                 Downloading
+        zzzqa-ap-hall-fl2-very-long  3 C9130AXI-E            0200.0000.0031  0200.0000.1001  default location                  DE          192.0.2.31                                 Registered
+        zzzqa-ap-depot          2      AIR-AP1852I-E-K9      0200.0000.0032  0200.0000.1002                                    DE          192.0.2.32                                 Registered
+        zzzqa-ap-new            2      C9120AXI-E            0200.0000.0033  0200.0000.1003  Hall 3, Gate B                    DE          192.0.2.33                                 Downloading
         """;
 
     public const string ApTags = """
@@ -55,17 +55,17 @@ internal static class CiscoCliFixtures
 
         AP Name   AP Mac      Site Tag Name     Policy Tag Name     RF Tag Name   Misconfigured    Tag Source
         ----------------------------------------------------------------------------------------------------------
-        zzzqa-ap-flur-og2-sehr-lang  0200.0000.0031   ZZZQA-Zentrale   ZZZQA-PT   default-rf-tag    No      Static
-        zzzqa-ap-lager  0200.0000.0032   ZZZQA-Lager   ZZZQA-PT2   default-rf-tag    No      Location
-        zzzqa-ap-neu  0200.0000.0033   default-site-tag   default-policy-tag   default-rf-tag    Yes     Default
+        zzzqa-ap-hall-fl2-very-long  0200.0000.0031   ZZZQA-Main   ZZZQA-PT   default-rf-tag    No      Static
+        zzzqa-ap-depot  0200.0000.0032   ZZZQA-Depot   ZZZQA-PT2   default-rf-tag    No      Location
+        zzzqa-ap-new  0200.0000.0033   default-site-tag   default-policy-tag   default-rf-tag    Yes     Default
         """;
 
     public const string Radio24 = """
 
         AP Name  Mac Address     Slot    Admin State    Oper State    Width    Txpwr           Channel    Mode
         ---------------------------------------------------------------------------------------------------------------------------------------------------------
-        zzzqa-ap-flur-og2-sehr-lang    0200.0000.1001  0       Enabled        Up            20       *1/8 (23 dBm)    (6)*      Local
-        zzzqa-ap-lager    0200.0000.1002  0       Disabled       Down          20       *1/8 (20 dBm)    (1)*      Flex
+        zzzqa-ap-hall-fl2-very-long    0200.0000.1001  0       Enabled        Up            20       *1/8 (23 dBm)    (6)*      Local
+        zzzqa-ap-depot    0200.0000.1002  0       Disabled       Down          20       *1/8 (20 dBm)    (1)*      Flex
         """;
 
     // Slot 2 before slot 1: the order in the document comes from the slot number, not from the output.
@@ -73,9 +73,9 @@ internal static class CiscoCliFixtures
 
         AP Name  MAC Address     Slot    Admin State    Oper State    Width    Txpwr           Channel    Mode
         ---------------------------------------------------------------------------------------------------------------------------------------------------------
-        zzzqa-ap-flur-og2-sehr-lang    0200.0000.1001  2       Enabled        Down          20       *1/8 (15 dBm)   (100)*        Local
-        zzzqa-ap-flur-og2-sehr-lang    0200.0000.1001  1       Enabled        Up            40       *2/8 (21 dBm)    (36)*      Local
-        zzzqa-ap-lager    0200.0000.1002  1       Enabled        Up            80       *2/8 (19 dBm)    (52)       Flex
+        zzzqa-ap-hall-fl2-very-long    0200.0000.1001  2       Enabled        Down          20       *1/8 (15 dBm)   (100)*        Local
+        zzzqa-ap-hall-fl2-very-long    0200.0000.1001  1       Enabled        Up            40       *2/8 (21 dBm)    (36)*      Local
+        zzzqa-ap-depot    0200.0000.1002  1       Enabled        Up            80       *2/8 (19 dBm)    (52)       Flex
         """;
 
     public const string Rejected = """
@@ -88,12 +88,12 @@ internal static class CiscoCliFixtures
 
         ID    Profile Name    SSID        Status        Security
         -------------------------------------------------------------------------------------------
-        1     ZZZQA-Corp      ZZZQA Büro    UP          [WPA2][802.1x][AES]
-        2     ZZZQA-Psk       ZZZQA Lager   UP          [WPA2][PSK][AES]
-        3     ZZZQA-Gast      ZZZQA Gast    UP          [open],[Web Auth]
-        4     ZZZQA-Wep       ZZZQA Alt     DOWN        [WEP]
-        5     ZZZQA-Sae       ZZZQA Neu     UP          [WPA3][SAE][AES]
-        6     ZZZQA-Nur       ZZZQA Nur     DOWN        [WPA2][PSK][AES]
+        1     ZZZQA-Corp      ZZZQA Office  UP          [WPA2][802.1x][AES]
+        2     ZZZQA-Psk       ZZZQA Depot   UP          [WPA2][PSK][AES]
+        3     ZZZQA-Guest      ZZZQA Guest   UP          [open],[Web Auth]
+        4     ZZZQA-Wep       ZZZQA Old     DOWN        [WEP]
+        5     ZZZQA-Sae       ZZZQA New     UP          [WPA3][SAE][AES]
+        6     ZZZQA-Only       ZZZQA Only    DOWN        [WPA2][PSK][AES]
         """;
 
     public const string Config = """
@@ -129,43 +129,43 @@ internal static class CiscoCliFixtures
         !
         snmp-server community ZZZCANARY76 RO
         !
-        wireless profile policy ZZZQA-PP-Buero
+        wireless profile policy ZZZQA-PP-Office
          vlan 10
          no shutdown
-        wireless profile policy ZZZQA-PP-Gast
-         vlan ZZZQA-GAST
+        wireless profile policy ZZZQA-PP-Guest
+         vlan ZZZQA-GUEST
          no shutdown
-        wireless profile policy ZZZQA-PP-Aus
-         description "abgeschaltet"
+        wireless profile policy ZZZQA-PP-Off
+         description "disabled"
         !
         wireless tag policy ZZZQA-PT
-         wlan ZZZQA-Corp policy ZZZQA-PP-Buero
-         wlan ZZZQA-Gast policy ZZZQA-PP-Gast
-         wlan ZZZQA-Psk policy ZZZQA-PP-Buero
+         wlan ZZZQA-Corp policy ZZZQA-PP-Office
+         wlan ZZZQA-Guest policy ZZZQA-PP-Guest
+         wlan ZZZQA-Psk policy ZZZQA-PP-Office
         wireless tag policy ZZZQA-PT2
-         wlan ZZZQA-Psk policy ZZZQA-PP-Gast
+         wlan ZZZQA-Psk policy ZZZQA-PP-Guest
         !
-        wlan ZZZQA-Corp 1 "ZZZQA Büro"
+        wlan ZZZQA-Corp 1 "ZZZQA Office"
          security dot1x authentication-list ZZZQA-ISE
          no shutdown
-        wlan ZZZQA-Psk 2 "ZZZQA Lager"
+        wlan ZZZQA-Psk 2 "ZZZQA Depot"
          no security wpa akm dot1x
          security wpa wpa1
          security wpa akm psk
          security wpa psk set-key ascii 8 ZZZCANARY77
          no shutdown
-        wlan ZZZQA-Gast 3 "ZZZQA Gast"
+        wlan ZZZQA-Guest 3 "ZZZQA Guest"
          no broadcast-ssid
          no security wpa
          no security wpa wpa2
          no security wpa akm dot1x
          security web-auth authentication-list ZZZQA-WEB
          no shutdown
-        wlan ZZZQA-Wep 4 "ZZZQA Alt"
+        wlan ZZZQA-Wep 4 "ZZZQA Old"
          no security wpa
          security static-wep-key encryption 104 ascii 0 ZZZCANARY78 1
          shutdown
-        wlan ZZZQA-Sae 5 "ZZZQA Neu"
+        wlan ZZZQA-Sae 5 "ZZZQA New"
          no security wpa akm dot1x
          no security wpa wpa2
          security wpa wpa3

@@ -347,7 +347,7 @@ public sealed class SafeSnmpTests
         await snmp.WalkAsync(IfDescr, Ct);
 
         var walks = audit.Entries.Where(e => e.Operation == $"WALK {IfDescr}").Select(e => e.Outcome).ToArray();
-        Assert.Equal(["10 Werte (gekürzt)", "30 Werte"], walks);
+        Assert.Equal(["10 values (truncated)", "30 values"], walks);
     }
 
     [Fact]
@@ -436,7 +436,7 @@ public sealed class SafeSnmpTests
     public async Task Forbidden_oids_are_rejected_before_any_packet(string oid)
     {
         await using var agent = Agent();
-        agent.SetText(oid + ".1", "zzzqa-geheim");
+        agent.SetText(oid + ".1", "zzzqa-secret");
         var snmp = await Connect(agent, V2());
 
         await Assert.ThrowsAsync<ReadOnlyViolationException>(() => snmp.GetAsync([oid], Ct));
@@ -469,14 +469,14 @@ public sealed class SafeSnmpTests
     public async Task Wrong_community_gives_no_response_after_two_attempts()
     {
         await using var agent = Agent();
-        var snmp = await Connect(agent, V2("zzzqa-falsch"), Transport(timeoutMs: 300));
+        var snmp = await Connect(agent, V2("zzzqa-wrong"), Transport(timeoutMs: 300));
 
         var ex = await Assert.ThrowsAsync<SnmpNoResponseException>(() => snmp.GetAsync([SysName], Ct));
 
         Assert.IsAssignableFrom<TimeoutException>(ex);
         await agent.WaitForRequestsAsync(2, Ct);
         Assert.Equal(2, agent.Requests.Count);
-        Assert.All(agent.Requests, r => Assert.Equal(("zzzqa-falsch", false), (r.Community, r.Answered)));
+        Assert.All(agent.Requests, r => Assert.Equal(("zzzqa-wrong", false), (r.Community, r.Answered)));
 
         // Positive control: the same device with the right community answers.
         var good = await Connect(agent, V2(), Transport(timeoutMs: 300));
@@ -487,7 +487,7 @@ public sealed class SafeSnmpTests
     public async Task Wrong_community_in_walk_gives_no_response()
     {
         await using var agent = WithIfDescr(Agent(), 5);
-        var snmp = await Connect(agent, V2("zzzqa-falsch"), Transport(timeoutMs: 300));
+        var snmp = await Connect(agent, V2("zzzqa-wrong"), Transport(timeoutMs: 300));
 
         await Assert.ThrowsAsync<SnmpNoResponseException>(() => snmp.WalkAsync(IfDescr, Ct));
         await agent.WaitForRequestsAsync(2, Ct);
@@ -559,7 +559,7 @@ public sealed class SafeSnmpTests
     public async Task V3_unknown_user_is_rejected_for_this_device_only()
     {
         await using var agent = Agent();
-        var profile = V3(user: "zzzqa-unbekannt");
+        var profile = V3(user: "zzzqa-unknown");
         var snmp = await Connect(agent, profile);
 
         var ex = await Assert.ThrowsAsync<AuthenticationFailedException>(() => snmp.GetAsync([SysName], Ct));
@@ -577,7 +577,7 @@ public sealed class SafeSnmpTests
     public async Task V3_wrong_passphrase_is_rejected_for_this_device_only()
     {
         await using var agent = Agent();
-        var profile = V3(auth: "zzzqa-falsche-passphrase");
+        var profile = V3(auth: "zzzqa-wrong-passphrase");
         var snmp = await Connect(agent, profile);
 
         var ex = await Assert.ThrowsAsync<AuthenticationFailedException>(() => snmp.WalkAsync("1.3.6.1.2.1.1", Ct));
@@ -599,12 +599,12 @@ public sealed class SafeSnmpTests
     {
         var audit = new MemoryAuditSink();
         await using var agent = Agent();
-        var snmp = await Connect(agent, V3(auth: "zzzqa-falsche-passphrase"), Transport(audit));
+        var snmp = await Connect(agent, V3(auth: "zzzqa-wrong-passphrase"), Transport(audit));
 
         await Assert.ThrowsAsync<AuthenticationFailedException>(() => snmp.GetAsync([SysName], Ct));
 
-        Assert.Contains(audit.Entries, e => e is { Operation: "v3-Anmeldung", Outcome: "abgelehnt" });
-        Assert.DoesNotContain(audit.Entries, e => AuditText(e).Contains("zzzqa-falsche-passphrase", StringComparison.Ordinal)
+        Assert.Contains(audit.Entries, e => e is { Operation: "v3 logon", Outcome: "rejected" });
+        Assert.DoesNotContain(audit.Entries, e => AuditText(e).Contains("zzzqa-wrong-passphrase", StringComparison.Ordinal)
             || AuditText(e).Contains(PrivPass, StringComparison.Ordinal));
     }
 
@@ -654,7 +654,7 @@ public sealed class SafeSnmpTests
         await using var agent = Agent();
         var profile = V2();
         var snmp = await Connect(agent, profile);
-        profile.Disable("ZZZ QA gesperrt");
+        profile.Disable("ZZZ QA disabled");
 
         await Assert.ThrowsAsync<AuthenticationFailedException>(() => snmp.GetAsync([SysName], Ct));
         await Assert.ThrowsAsync<AuthenticationFailedException>(() => snmp.WalkAsync("1.3.6.1.2.1.1", Ct));
@@ -668,7 +668,7 @@ public sealed class SafeSnmpTests
     public async Task Non_snmp_profiles_and_targets_outside_scope_are_refused()
     {
         await using var agent = Agent();
-        var password = new CredentialProfile { Name = "ZZZ QA Kennwort", Kind = CredentialKind.UserPassword, UserName = "zzzqa", Secret = CredentialProfile.ToSecure("x") };
+        var password = new CredentialProfile { Name = "ZZZ QA Password", Kind = CredentialKind.UserPassword, UserName = "zzzqa", Secret = CredentialProfile.ToSecure("x") };
 
         await Assert.ThrowsAsync<ArgumentException>(() => Connect(agent, password));
         await Assert.ThrowsAsync<ScopeViolationException>(() => SafeSnmp.CreateAsync(Transport(), "127.0.0.2", V2(), Ct, agent.Port));
@@ -686,18 +686,18 @@ public sealed class SafeSnmpTests
         var snmp = await Connect(agent, V2(), transport);
         await snmp.GetAsync([SysName], Ct);
         await snmp.WalkAsync(IfDescr, Ct);
-        var wrong = await Connect(agent, V2("zzzqa-falsche-community"), transport);
+        var wrong = await Connect(agent, V2("zzzqa-wrong-community"), transport);
         await Assert.ThrowsAsync<SnmpNoResponseException>(() => wrong.GetAsync([SysName], Ct));
         await Assert.ThrowsAsync<SnmpNoResponseException>(() => wrong.WalkAsync(IfDescr, Ct));
 
         // Counter-check: the entries exist (success and error), just without the community.
-        Assert.Contains(audit.Entries, e => e.Operation == $"GET {SysName}" && e.Outcome == "1 Werte");
-        Assert.Contains(audit.Entries, e => e.Operation == $"WALK {IfDescr}" && e.Outcome == "3 Werte");
-        Assert.Contains(audit.Entries, e => e.Operation == $"GET {SysName}" && e.Outcome == "keine Antwort");
-        Assert.Contains(audit.Entries, e => e.Operation == $"WALK {IfDescr}" && e.Outcome == "keine Antwort");
+        Assert.Contains(audit.Entries, e => e.Operation == $"GET {SysName}" && e.Outcome == "1 values");
+        Assert.Contains(audit.Entries, e => e.Operation == $"WALK {IfDescr}" && e.Outcome == "3 values");
+        Assert.Contains(audit.Entries, e => e.Operation == $"GET {SysName}" && e.Outcome == "no response");
+        Assert.Contains(audit.Entries, e => e.Operation == $"WALK {IfDescr}" && e.Outcome == "no response");
         Assert.All(audit.Entries, e => Assert.Equal(("127.0.0.1", "SNMP"), (e.Target, e.Transport)));
         Assert.DoesNotContain(audit.Entries, e => AuditText(e).Contains(Community, StringComparison.Ordinal)
-            || AuditText(e).Contains("zzzqa-falsche-community", StringComparison.Ordinal));
+            || AuditText(e).Contains("zzzqa-wrong-community", StringComparison.Ordinal));
     }
 
     [Fact]

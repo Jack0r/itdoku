@@ -13,11 +13,11 @@ namespace ItDoku.Tests;
 internal sealed class SantricityFake
 {
     public const string User = "zzzqa-monitor";
-    public const string Password = "ZZZQA-San:\"Kennwort&\\";
+    public const string Password = "ZZZQA-San:\"Password&\\";
     public const string Wwn = "600A0980ZZZQA00000000000000000001";
     public const string Serial = "ZZZQA0060";
 
-    public static readonly string[] Secrets = ["ZZZQA-chap-geheim", "ZZZQA-meta-geheim", "ZZZQA-objekt-geheim", "ZZZQA-echo-geheim"];
+    public static readonly string[] Secrets = ["ZZZQA-chap-secret", "ZZZQA-meta-secret", "ZZZQA-object-secret", "ZZZQA-echo-secret"];
 
     private const string Tray = "0E00000000000000000000000000000000000099";
     private const string Ddp = "04000000600A0980ZZZQA0000000000000000001";
@@ -117,7 +117,7 @@ internal sealed class SantricityFake
                 """),
             "volumes" => Json(200, $$$"""
                 [{"volumeRef":"{{{Vol}}}","label":"zzzqa-vmfs01","volumeGroupRef":"{{{Ddp}}}","capacity":"1099511627776","raidLevel":"raidDiskPool",
-                  "wwn":"600A0980ZZZQA0000000000000000V01","mapped":true,"status":"optimal","metadata":[{"key":"chap","value":"ZZZQA-meta-geheim"}]}]
+                  "wwn":"600A0980ZZZQA0000000000000000V01","mapped":true,"status":"optimal","metadata":[{"key":"chap","value":"ZZZQA-meta-secret"}]}]
                 """),
             "thin-volumes" => Json(200, $$$"""
                 [{"volumeRef":"{{{Thin}}}","label":"zzzqa-thin","volumeGroupRef":"{{{Ddp}}}","capacity":"2199023255552",
@@ -129,7 +129,7 @@ internal sealed class SantricityFake
                 [{"hostRef":"{{{Esx}}}","label":"zzzqa-esx01","clusterRef":"{{{Cluster}}}","hostTypeIndex":10,
                   "hostSidePorts":[{"type":"fc","address":"100000109BZZQA01","label":"p1"},{"type":"fc","address":"100000109BZZQA02","label":"p2"}],
                   "initiators":[{"label":"i1","configuredAuthMethods":{"authMethodData":[{"authMethod":"chap",
-                    "chapSecret":{"type":"pkcs5Sha2Aes","pkcs5Data":"ZZZQA-chap-geheim"}}]}}]},
+                    "chapSecret":{"type":"pkcs5Sha2Aes","pkcs5Data":"ZZZQA-chap-secret"}}]}}]},
                  {"hostRef":"{{{Win}}}","label":"zzzqa-win01","clusterRef":"0000000000000000000000000000000000000000","hostTypeIndex":99,
                   "hostSidePorts":[{"type":"iscsi","address":"iqn.1991-05.com.microsoft:zzzqa-win01"}],
                   "initiators":[{"configuredAuthMethods":{"authMethodData":[{"authMethod":"none"}]}}]}]
@@ -153,7 +153,7 @@ internal sealed class SantricityFake
             "snapshot-groups" => Json(200, """[{"label":"zzzqa-sg1"},{"label":"zzzqa-sg2"}]"""),
             "failures" => Json(200, """
                 [{"failureType":"failedDrive","objectType":"drive","objectRef":"0100000000000000000000000000000000000002",
-                  "objectData":{"text":"ZZZQA-objekt-geheim"}}]
+                  "objectData":{"text":"ZZZQA-object-secret"}}]
                 """),
             _ => TestHttpServer.Response(404, ""),
         };
@@ -164,5 +164,5 @@ internal sealed class SantricityFake
 
     /// <summary>Error response as with SANtricity; the text is a decoy (ITDoku only takes over "retcode").</summary>
     internal static string Error(int status, string retcode) =>
-        Json(status, $$$"""{"errorMessage":"ZZZQA-echo-geheim","localizedMessage":"ZZZQA-echo-geheim","retcode":"{{{retcode}}}","codeType":"devicemgrerror"}""");
+        Json(status, $$$"""{"errorMessage":"ZZZQA-echo-secret","localizedMessage":"ZZZQA-echo-secret","retcode":"{{{retcode}}}","codeType":"devicemgrerror"}""");
 }

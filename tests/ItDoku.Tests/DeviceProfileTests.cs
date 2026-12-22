@@ -16,7 +16,7 @@ public sealed class DeviceProfileTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private const string SysObjectId = "1.3.6.1.2.1.1.2.0";
-    private const string DecoyText = "zzzqa-geheim-koeder";
+    private const string DecoyText = "zzzqa-secret-decoy";
 
     // Words that must not occur in any read object name (passwords, keys, communities, scripts).
     private static readonly string[] ForbiddenWords =
@@ -45,7 +45,7 @@ public sealed class DeviceProfileTests
     public void All_embedded_profiles_load()
     {
         var all = DeviceProfiles.All;
-        Assert.True(all.Count >= 15, $"nur {all.Count} Profile eingebettet");
+        Assert.True(all.Count >= 15, $"only {all.Count} profiles embedded");
         Assert.Equal(all.Count, all.Select(p => p.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count());
         Assert.All(all, p =>
         {
@@ -69,13 +69,13 @@ public sealed class DeviceProfileTests
               "tables": [ { "title": "T", "entry": "1.3.6.1.4.1.99999.1.1", "object": "e", "read": "sequence",
                             "columns": [ { "column": 2, "label": "L", "object": "c" } ] } ] }
             """;
-        Assert.Equal("zzzqa", DeviceProfiles.Parse(valid, "gültig").Vendor);
+        Assert.Equal("zzzqa", DeviceProfiles.Parse(valid, "valid").Vendor);
 
         // Counter-checks: typo in the field name, missing read mode, unknown mode, walk without an anchor.
-        Assert.Throws<InvalidOperationException>(() => DeviceProfiles.Parse(valid.Replace("\"title\"", "\"titel\""), "tippfehler"));
-        Assert.Throws<InvalidOperationException>(() => DeviceProfiles.Parse(valid.Replace("\"read\": \"sequence\",", ""), "ohne-modus"));
-        Assert.Throws<InvalidOperationException>(() => DeviceProfiles.Parse(valid.Replace("sequence", "bulk"), "modus"));
-        Assert.Throws<InvalidOperationException>(() => DeviceProfiles.Parse(valid.Replace("sequence", "walk"), "ohne-anker"));
+        Assert.Throws<InvalidOperationException>(() => DeviceProfiles.Parse(valid.Replace("\"title\"", "\"titlee\""), "typo"));
+        Assert.Throws<InvalidOperationException>(() => DeviceProfiles.Parse(valid.Replace("\"read\": \"sequence\",", ""), "no-mode"));
+        Assert.Throws<InvalidOperationException>(() => DeviceProfiles.Parse(valid.Replace("sequence", "bulk"), "mode"));
+        Assert.Throws<InvalidOperationException>(() => DeviceProfiles.Parse(valid.Replace("sequence", "walk"), "no-anchor"));
     }
 
     [Fact]
@@ -96,7 +96,7 @@ public sealed class DeviceProfileTests
     {
         // Two profiles with the same prefix: at most one may be without a probe (that is then the fallback).
         var groups = DeviceProfiles.All.SelectMany(p => p.Match.ObjectIds.Select(o => (Oid: o, Profile: p))).GroupBy(x => x.Oid);
-        Assert.All(groups, g => Assert.True(g.Count(x => x.Profile.Match.Probe is null) <= 1, $"{g.Key}: mehrere Profile ohne Probe"));
+        Assert.All(groups, g => Assert.True(g.Count(x => x.Profile.Match.Probe is null) <= 1, $"{g.Key}: several profiles without a probe"));
     }
 
     // ---------- Allow and block ----------
@@ -121,7 +121,7 @@ public sealed class DeviceProfileTests
         var all = DeviceProfiles.All;
         Assert.Contains(all, p => p.Denied.Count > 0);
         Assert.All(all.SelectMany(p => p.Denied.Select(d => (p.Name, d.Oid))),
-            x => Assert.True(SafeSnmp.DeniedRoots.Any(r => SafeSnmp.IsUnder(x.Oid, r)), $"{x.Name}: Sperre {x.Oid} fehlt in SafeSnmp"));
+            x => Assert.True(SafeSnmp.DeniedRoots.Any(r => SafeSnmp.IsUnder(x.Oid, r)), $"{x.Name}: block {x.Oid} is missing in SafeSnmp"));
         // No profile reads anything from a blocked tree.
         Assert.All(all.SelectMany(DeviceProfiles.Oids), o => Assert.DoesNotContain(SafeSnmp.DeniedRoots, r => SafeSnmp.IsUnder(o, r)));
 
@@ -136,12 +136,12 @@ public sealed class DeviceProfileTests
     {
         foreach (var t in p.Tables.Where(t => t.Read == "walk"))
         {
-            if (t.Anchor is not { } anchor || p.Values.All(v => v.Oid != anchor)) { yield return $"{t.Object}: Anker fehlt in den Werten"; continue; }
+            if (t.Anchor is not { } anchor || p.Values.All(v => v.Oid != anchor)) { yield return $"{t.Object}: anchor is missing from the values"; continue; }
             foreach (var c in t.Columns.Select(c => c.Oid(t)))
             {
-                if (CompareOid(anchor, c) <= 0) yield return $"{t.Object}: Anker {anchor} liegt nicht hinter {c}";
+                if (CompareOid(anchor, c) <= 0) yield return $"{t.Object}: anchor {anchor} is not after {c}";
                 foreach (var d in denied.Where(d => CompareOid(d, c) > 0 && CompareOid(d, anchor) <= 0))
-                    yield return $"{t.Object}: gesperrter Baum {d} zwischen {c} und Anker";
+                    yield return $"{t.Object}: blocked tree {d} between {c} and anchor";
             }
         }
     }
@@ -216,7 +216,7 @@ public sealed class DeviceProfileTests
         // Profile and scalars yes, table no (with a note); not a single walk in the MikroTik tree.
         Assert.Equal("zzzqa RB5009", (string?)snmp["profile"]!["model"]);
         Assert.Empty(snmp["profile"]!["tables"]!.AsArray());
-        Assert.Contains(output.Warnings, w => w.Contains("Ankerobjekt", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.Contains("anchor object", StringComparison.Ordinal));
         Assert.DoesNotContain(agent.Requests, r => r.Oids.Any(o => o.StartsWith($"{Mt}.3.100", StringComparison.Ordinal)));
         Assert.DoesNotContain(MtScriptRun, agent.Served);
     }
@@ -234,7 +234,7 @@ public sealed class DeviceProfileTests
             foreach (var c in table.Columns)
                 agent.SetText($"{c.Oid(table)}.{row}", $"zzzqa-{c.Column}-{row}");
         // Row 40: beyond a whole empty block, is no longer searched.
-        agent.SetText($"{table.Columns[0].Oid(table)}.40", "zzzqa-weit");
+        agent.SetText($"{table.Columns[0].Oid(table)}.40", "zzzqa-far");
         await using (agent)
         {
             var (snmp, _) = await Read(agent);
@@ -283,7 +283,7 @@ public sealed class DeviceProfileTests
     public async Task Generic_object_id_is_probed_and_a_silent_probe_ends_probing()
     {
         var generic = DeviceProfiles.All.Where(p => p.Match.ProbeGeneric && p.Match.Probe is not null).ToList();
-        Assert.True(generic.Count >= 2, "mindestens zwei Profile mit allgemeiner Kennung nötig");
+        Assert.True(generic.Count >= 2, "at least two profiles with a generic identifier required");
 
         // The second probe answers: this profile.
         await using (var agent = SnmpCollectorTests.MinimalAgent().SetOid(SysObjectId, "1.3.6.1.4.1.8072.3.2.10").SetText(generic[1].Match.Probe!, "zzzqa"))
@@ -329,7 +329,7 @@ public sealed class DeviceProfileTests
         }
 
         // If the device stays silent on the probe: no profile, and the device does not count as gone silent (no further query).
-        await using (var silent = SnmpCollectorTests.MinimalAgent().SetOid(SysObjectId, objectId).SetText(profile.Values[0].Oid, "zzzqa-wert"))
+        await using (var silent = SnmpCollectorTests.MinimalAgent().SetOid(SysObjectId, objectId).SetText(profile.Values[0].Oid, "zzzqa-value"))
         {
             silent.DropOids.Add(profile.Match.Probe!);
             var (snmp, output) = await Read(silent);
@@ -373,12 +373,12 @@ public sealed class DeviceProfileTests
         Assert.Contains(1000, temp.Starts!);
         var descr = temp.Columns[0].Oid(temp);
         await using var agent = SnmpCollectorTests.MinimalAgent().SetOid(SysObjectId, "1.3.6.1.4.1.9.1.2695")
-            .SetText($"{descr}.1005", "zzzqa Mitglied 1").SetText($"{descr}.2005", "zzzqa Mitglied 2")
+            .SetText($"{descr}.1005", "zzzqa Member 1").SetText($"{descr}.2005", "zzzqa Member 2")
             // Beyond a whole empty block: is no longer searched.
-            .SetText($"{descr}.1020", "zzzqa-weit");
+            .SetText($"{descr}.1020", "zzzqa-far");
         var (snmp, _) = await Read(agent);
 
-        var read = snmp["profile"]!["tables"]!.AsArray().Single(t => (string?)t!["title"] == "Temperatur")!;
+        var read = snmp["profile"]!["tables"]!.AsArray().Single(t => (string?)t!["title"] == "Temperature")!;
         Assert.Equal(["1005", "2005"], read["rows"]!.AsArray().Select(r => (string?)r!["index"]));
         // Found via the start values, not by counting on: the block from 0 stayed empty and ended there.
         Assert.DoesNotContain(agent.Requests, r => r.Oids.Contains($"{descr}.8"));
@@ -392,11 +392,11 @@ public sealed class DeviceProfileTests
         var profile = DeviceProfiles.Parse("""
             { "vendor": "zzzqa", "mib": "X", "source": "https://example.test", "class": "storage",
               "match": { "objectIds": ["1.3.6.1.4.1.99999"] },
-              "values": [ { "label": "Speicher", "oid": "1.3.6.1.4.1.99999.1.0", "object": "m", "format": "kilobytes" } ],
-              "tables": [ { "title": "Platten", "entry": "1.3.6.1.4.1.99999.2.1", "object": "e", "read": "sequence",
-                            "columns": [ { "column": 2, "label": "Platte", "object": "id", "name": true },
-                                         { "column": 3, "label": "Zustand", "object": "s", "problems": [ "Warning" ] },
-                                         { "column": 4, "label": "Größe", "object": "c", "format": "bytes" } ] } ] }
+              "values": [ { "label": "Memory", "oid": "1.3.6.1.4.1.99999.1.0", "object": "m", "format": "kilobytes" } ],
+              "tables": [ { "title": "Disks", "entry": "1.3.6.1.4.1.99999.2.1", "object": "e", "read": "sequence",
+                            "columns": [ { "column": 2, "label": "Disk", "object": "id", "name": true },
+                                         { "column": 3, "label": "State", "object": "s", "problems": [ "Warning" ] },
+                                         { "column": 4, "label": "Size", "object": "c", "format": "bytes" } ] } ] }
             """, "test");
         var col = "1.3.6.1.4.1.99999.2.1";
         static SnmpValue V(string oid, string value, string type = "OctetString") => new(oid, value, type);
@@ -412,9 +412,9 @@ public sealed class DeviceProfileTests
 
         Assert.Equal("2 GB", (string?)built["values"]![0]!["value"]);
         var row = built["tables"]![0]!["rows"]![0]!["cells"]!.AsArray().Select(c => (string?)c).ToList();
-        Assert.Equal("7,3 TB", row[2]);
+        Assert.Equal("7.3 TB", row[2]);
         // Case does not matter; the name column is a number and gets its heading.
-        Assert.Equal(["Platten Platte 3: Zustand „WARNING“"], built["deviceProblems"]!.AsArray().Select(n => (string?)n));
+        Assert.Equal(["Disks Disk 3: State \"WARNING\""], built["deviceProblems"]!.AsArray().Select(n => (string?)n));
         // Counter-check: "Good" is not a problem; without the format it would stay the raw number.
         var raw = ProfileReader.Build(profile with { Values = [profile.Values[0] with { Format = null }] }, values, tables);
         Assert.Equal("2097152", (string?)raw["values"]![0]!["value"]);
@@ -430,18 +430,18 @@ public sealed class DeviceProfileTests
                             "columns": [ { "column": 2, "label": "L", "object": "c", "format": "bytes" },
                                          { "column": 3, "label": "M", "object": "d" } ] } ] }
             """;
-        Assert.Equal([0, 1000], DeviceProfiles.Parse(valid, "gültig").Tables[0].Starts);
+        Assert.Equal([0, 1000], DeviceProfiles.Parse(valid, "valid").Tables[0].Starts);
         Assert.Throws<InvalidOperationException>(() => DeviceProfiles.Parse(valid.Replace("\"bytes\"", "\"megabytes\""), "format"));
-        Assert.Throws<InvalidOperationException>(() => DeviceProfiles.Parse(valid.Replace("\"column\": 3", "\"column\": 2"), "doppelt"));
-        Assert.Throws<InvalidOperationException>(() => DeviceProfiles.Parse(valid.Replace("\"starts\": [ 0, 1000 ]", "\"starts\": [ ]"), "leer"));
-        Assert.Throws<InvalidOperationException>(() => DeviceProfiles.Parse(valid.Replace("sequence", "entity"), "starts-ohne-sequence"));
-        Assert.Throws<InvalidOperationException>(() => DeviceProfiles.Parse(valid.Replace("[ 0, 1000 ]", "[ -1 ]"), "negativ"));
-        Assert.Throws<InvalidOperationException>(() => DeviceProfiles.Parse(valid.Replace("[ 0, 1000 ]", "[ 0, 0 ]"), "doppelter-start"));
+        Assert.Throws<InvalidOperationException>(() => DeviceProfiles.Parse(valid.Replace("\"column\": 3", "\"column\": 2"), "duplicate"));
+        Assert.Throws<InvalidOperationException>(() => DeviceProfiles.Parse(valid.Replace("\"starts\": [ 0, 1000 ]", "\"starts\": [ ]"), "empty"));
+        Assert.Throws<InvalidOperationException>(() => DeviceProfiles.Parse(valid.Replace("sequence", "entity"), "starts-without-sequence"));
+        Assert.Throws<InvalidOperationException>(() => DeviceProfiles.Parse(valid.Replace("[ 0, 1000 ]", "[ -1 ]"), "negative"));
+        Assert.Throws<InvalidOperationException>(() => DeviceProfiles.Parse(valid.Replace("[ 0, 1000 ]", "[ 0, 0 ]"), "duplicate-start"));
         Assert.Throws<InvalidOperationException>(() => DeviceProfiles.Parse(valid.Replace("\"object\": \"c\"", "\"object\": \"c\", \"name\": true")
-            .Replace("\"object\": \"d\"", "\"object\": \"d\", \"name\": true"), "zwei-namen"));
+            .Replace("\"object\": \"d\"", "\"object\": \"d\", \"name\": true"), "two-names"));
         Assert.Throws<InvalidOperationException>(() => DeviceProfiles.Parse(valid.Replace("\"label\": \"M\", \"object\": \"d\"",
-            "\"label\": \"M\", \"object\": \"d\", \"states\": { \"1\": \"ok\" }, \"problems\": [ \"2\" ]"), "problem-ohne-zustand"));
-        Assert.Throws<InvalidOperationException>(() => DeviceProfiles.Parse(valid.Replace("\"format\": \"bytes\"", "\"format\": \"bytes\", \"unit\": \"GB\""), "format-und-einheit"));
+            "\"label\": \"M\", \"object\": \"d\", \"states\": { \"1\": \"ok\" }, \"problems\": [ \"2\" ]"), "problem-without-state"));
+        Assert.Throws<InvalidOperationException>(() => DeviceProfiles.Parse(valid.Replace("\"format\": \"bytes\"", "\"format\": \"bytes\", \"unit\": \"GB\""), "format-and-unit"));
     }
 
     [Fact]
@@ -460,18 +460,18 @@ public sealed class DeviceProfileTests
 
         Assert.Equal("storage", (string?)snmp["class"]);
         Assert.Equal("zzzqa DS923+", (string?)snmp["profile"]!["model"]);
-        Assert.Contains(output.Errors.Concat(output.Warnings), m => m.Contains("Geräteprofil", StringComparison.Ordinal) || m.Contains("antwortet nicht", StringComparison.Ordinal));
-        var section = DocumentBuilder.Build("ZZZ QA Kunde", [output], DateTimeOffset.Now).Sections.Single(s => s.Title == "Speichersysteme (SNMP)");
-        Assert.Contains(section.Subsections, s => s.Title == "Hinweise zur Abfrage");
+        Assert.Contains(output.Errors.Concat(output.Warnings), m => m.Contains("device profile", StringComparison.Ordinal) || m.Contains("no longer responds", StringComparison.Ordinal));
+        var section = DocumentBuilder.Build("ZZZ QA Customer", [output], DateTimeOffset.Now).Sections.Single(s => s.Title == "Storage systems (SNMP)");
+        Assert.Contains(section.Subsections, s => s.Title == "Query notes");
         Assert.Contains("zzzqa DS923+", Text(section), StringComparison.Ordinal);
 
         // Counter-check: the same device without a dropout reads the disk and has no notes.
         await using var fine = Nas();
         var (okSnmp, okOutput) = await Read(fine);
         Assert.Empty(okOutput.Errors);
-        Assert.Contains(okSnmp["profile"]!["tables"]!.AsArray(), t => (string?)t!["title"] == "Platten");
-        var okSection = DocumentBuilder.Build("ZZZ QA Kunde", [okOutput], DateTimeOffset.Now).Sections.Single(s => s.Title == "Speichersysteme (SNMP)");
-        Assert.Equal(okOutput.Warnings.Count > 0, okSection.Subsections.Any(s => s.Title == "Hinweise zur Abfrage"));
+        Assert.Contains(okSnmp["profile"]!["tables"]!.AsArray(), t => (string?)t!["title"] == "Drives");
+        var okSection = DocumentBuilder.Build("ZZZ QA Customer", [okOutput], DateTimeOffset.Now).Sections.Single(s => s.Title == "Storage systems (SNMP)");
+        Assert.Equal(okOutput.Warnings.Count > 0, okSection.Subsections.Any(s => s.Title == "Query notes"));
     }
 
     // ---------- Document ----------
@@ -489,17 +489,17 @@ public sealed class DeviceProfileTests
     {
         await using var agent = MikroTik(anchor: true);
         var (_, output) = await Read(agent);
-        var text = Text(DocumentBuilder.Build("ZZZ QA Kunde", [output], DateTimeOffset.Now).Sections.Single(s => s.Title == "Netzwerkgeräte (SNMP)"));
+        var text = Text(DocumentBuilder.Build("ZZZ QA Customer", [output], DateTimeOffset.Now).Sections.Single(s => s.Title == "Network devices (SNMP)"));
         Assert.Contains("zzzqa RB5009", text, StringComparison.Ordinal);
         Assert.Contains("ZZZQA-MT1", text, StringComparison.Ordinal);
-        Assert.Contains("Herstellerwerte", text, StringComparison.Ordinal);
+        Assert.Contains("Vendor values", text, StringComparison.Ordinal);
         Assert.Contains("zzzqa-fan1", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("Profil fehlt", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Profile missing", text, StringComparison.Ordinal);
 
         // Counter-check: unknown vendor → "Profile missing".
         await using var unknown = SnmpCollectorTests.MinimalAgent().SetOid(SysObjectId, "1.3.6.1.4.1.99999.1");
         var (_, other) = await Read(unknown);
-        var otherText = Text(DocumentBuilder.Build("ZZZ QA Kunde", [other], DateTimeOffset.Now).Sections.Single(s => s.Title == "Netzwerkgeräte (SNMP)"));
-        Assert.Contains("Profil fehlt", otherText, StringComparison.Ordinal);
+        var otherText = Text(DocumentBuilder.Build("ZZZ QA Customer", [other], DateTimeOffset.Now).Sections.Single(s => s.Title == "Network devices (SNMP)"));
+        Assert.Contains("Profile missing", otherText, StringComparison.Ordinal);
     }
 }

@@ -14,13 +14,13 @@ namespace ItDoku.Tests;
 internal sealed class UnityFake
 {
     public const string User = "zzzqa-operator";
-    public const string Password = "ZZZQA-Unity:\"Kennwort&";
-    public const string Cookie = "value3&1&value1&ZZZQA%2Bsitzung%0A&value2&0123abcd";
+    public const string Password = "ZZZQA-Unity:\"Password&";
+    public const string Cookie = "value3&1&value1&ZZZQA%2Bsession%0A&value2&0123abcd";
     public const string Csrf = "ZZZQAcsrf+Token/0123=";
     public const string Serial = "CKMZZZQA0001";
 
-    public static readonly string[] Secrets = ["ZZZQA-community-geheim", "ZZZQA-chap-geheim", "ZZZQA-hash-geheim", "ZZZQA-health-geheim",
-        "ZZZQA-kommentar-geheim", "ZZZQA-echo-geheim"];
+    public static readonly string[] Secrets = ["ZZZQA-community-secret", "ZZZQA-chap-secret", "ZZZQA-hash-secret", "ZZZQA-health-secret",
+        "ZZZQA-comment-secret", "ZZZQA-echo-secret"];
 
     public ConcurrentQueue<(string Method, string Path, string Query, string Raw)> Requests { get; } = new();
     public ConcurrentQueue<string> Responses { get; } = new();
@@ -100,16 +100,16 @@ internal sealed class UnityFake
         }
         if (!session) return Error(401, 131149829);
         if (method != "GET" || !path.StartsWith("/api/types/", StringComparison.Ordinal) || !path.EndsWith("/instances", StringComparison.Ordinal))
-            return TestHttpServer.Response(404, "<html>nicht hier</html>");
+            return TestHttpServer.Response(404, "<html>not here</html>");
         var key = path["/api/types/".Length..^"/instances".Length];
         if (Override?.Invoke(key) is { } answer) return answer;
-        const string ok = """{"value":5,"descriptionIds":["ALRT_COMPONENT_OK"],"descriptions":["ZZZQA-health-geheim"]}""";
-        const string bad = """{"value":20,"descriptionIds":["ALRT_X"],"descriptions":["ZZZQA-health-geheim"]}""";
+        const string ok = """{"value":5,"descriptionIds":["ALRT_COMPONENT_OK"],"descriptions":["ZZZQA-health-secret"]}""";
+        const string bad = """{"value":20,"descriptionIds":["ALRT_X"],"descriptions":["ZZZQA-health-secret"]}""";
         return key switch
         {
             "system" => List($$"""
                 {"id":"0","name":"zzzqa-unity01","model":"Unity 480F","serialNumber":"{{Serial}}","platform":"Platform2",
-                "isAllFlash":true,"health":{{ok}},"snmpCommunity":"ZZZQA-community-geheim"}
+                "isAllFlash":true,"health":{{ok}},"snmpCommunity":"ZZZQA-community-secret"}
                 """),
             "installedSoftwareVersion" => List("""{"id":"0","version":"5.4.0","fullVersion":"5.4.0.0.5.094","releaseDate":"2024-01-01T00:00:00.000Z"}"""),
             "storageProcessor" => List($$"""
@@ -136,8 +136,8 @@ internal sealed class UnityFake
                 """),
             "host" => List($$"""{"id":"Host_1","name":"zzzqa-esx01","osType":"VMware ESXi 8.0","health":{{ok}}}"""),
             "hostInitiator" => List("""
-                {"id":"HostInitiator_1","initiatorId":"iqn.1998-01.com.vmware:zzzqa-esx01","parentHost":{"id":"Host_1","name":"anderer-name"},
-                "chapUserName":"zzzqa","chapSecret":"ZZZQA-chap-geheim"}
+                {"id":"HostInitiator_1","initiatorId":"iqn.1998-01.com.vmware:zzzqa-esx01","parentHost":{"id":"Host_1","name":"other-name"},
+                "chapUserName":"zzzqa","chapSecret":"ZZZQA-chap-secret"}
                 """),
             "hostLUN" => List("""{"id":"Host_1_sv_1","hlu":1,"host":{"id":"Host_1","name":"zzzqa-esx01"},"lun":{"id":"sv_1","name":"zzzqa-vmfs01"}}"""),
             "nasServer" => List($$"""
@@ -145,14 +145,14 @@ internal sealed class UnityFake
                 "isReplicationDestination":false,"health":{{ok}}}
                 """),
             "filesystem" => List($$"""
-                {"id":"fs_1","name":"zzzqa-daten","sizeTotal":1099511627776,"sizeUsed":274877906944,"nasServer":{"id":"nas_1","name":"zzzqa-nas01"},
+                {"id":"fs_1","name":"zzzqa-data","sizeTotal":1099511627776,"sizeUsed":274877906944,"nasServer":{"id":"nas_1","name":"zzzqa-nas01"},
                 "pool":{"id":"pool_1","name":"zzzqa-pool"},"health":{{ok}}}
                 """),
             "cifsShare" => List("""
-                {"id":"SMBShare_1","name":"zzzqa-daten","path":"/","description":"ZZZQA Abteilung password: ZZZQA-kommentar-geheim",
-                "isABEEnabled":true,"isEncryptionEnabled":false,"isContinuousAvailabilityEnabled":false,"filesystem":{"id":"fs_1","name":"zzzqa-daten"}}
+                {"id":"SMBShare_1","name":"zzzqa-data","path":"/","description":"ZZZQA Department password: ZZZQA-comment-secret",
+                "isABEEnabled":true,"isEncryptionEnabled":false,"isContinuousAvailabilityEnabled":false,"filesystem":{"id":"fs_1","name":"zzzqa-data"}}
                 """),
-            "nfsShare" => List("""{"id":"NFSShare_1","name":"zzzqa-nfs","path":"/","defaultAccess":0,"minSecurity":0,"filesystem":{"id":"fs_1","name":"zzzqa-daten"}}"""),
+            "nfsShare" => List("""{"id":"NFSShare_1","name":"zzzqa-nfs","path":"/","defaultAccess":0,"minSecurity":0,"filesystem":{"id":"fs_1","name":"zzzqa-data"}}"""),
             "fileInterface" => List("""
                 {"id":"if_1","name":"zzzqa-nas01-if","ipAddress":"192.0.2.101","netmask":"255.255.255.0","gateway":"192.0.2.1","vlanId":30,
                 "nasServer":{"id":"nas_1","name":"zzzqa-nas01"}}
@@ -166,7 +166,7 @@ internal sealed class UnityFake
                 "remoteSystem":{"id":"RS_1","name":"zzzqa-unity-dr"},"health":{{bad}}}
                 """),
             "user" => List("""
-                {"id":"user_admin","name":"admin","role":{"id":"administrator"},"password":"ZZZQA-hash-geheim"},
+                {"id":"user_admin","name":"admin","role":{"id":"administrator"},"password":"ZZZQA-hash-secret"},
                 {"id":"user_zzzqa","name":"zzzqa-operator","role":{"id":"operator"}}
                 """),
             "license" => List("""
@@ -196,5 +196,5 @@ internal sealed class UnityFake
 
     internal static string Error(int status, long code) =>
         TestHttpServer.Response(status, "{\"error\":{\"errorCode\":" + code + ",\"httpStatusCode\":" + status
-            + ",\"messages\":[{\"en-US\":\"ZZZQA-echo-geheim abgelehnt\"}],\"created\":\"2026-11-30T08:00:00.000Z\"}}", "Content-Type: application/json");
+            + ",\"messages\":[{\"en-US\":\"ZZZQA-echo-secret rejected\"}],\"created\":\"2026-11-30T08:00:00.000Z\"}}", "Content-Type: application/json");
 }

@@ -14,8 +14,8 @@ public sealed partial class CliRunPathTests : IDisposable
 {
     // Without umlaut: the console of the CLI writes in the OEM code page when redirected.
     private const string Rejected = "is on the network or behind a link";
-    private const string Unc = @"\\zzzqa.example.invalid\freigabe\lauf";
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "itdoku-cli-pfad-" + Guid.NewGuid().ToString("N"));
+    private const string Unc = @"\\zzzqa.example.invalid\share\run";
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "itdoku-cli-path-" + Guid.NewGuid().ToString("N"));
 
     public CliRunPathTests() => Directory.CreateDirectory(_dir);
 
@@ -33,7 +33,7 @@ public sealed partial class CliRunPathTests : IDisposable
         Assert.NotNull(dir);
         var config = AppContext.BaseDirectory.Contains(@"\Release\", StringComparison.OrdinalIgnoreCase) ? "Release" : "Debug";
         var exe = Path.Combine(dir.FullName, "src", "ItDoku.Cli", "bin", config, "net10.0-windows", "itdoku-cli.exe");
-        if (!File.Exists(exe)) Assert.Fail($"{exe} fehlt: zuerst dotnet build ItDoku.slnx");
+        if (!File.Exists(exe)) Assert.Fail($"{exe} is missing: first run dotnet build ItDoku.slnx");
         return exe;
     }
 
@@ -47,15 +47,15 @@ public sealed partial class CliRunPathTests : IDisposable
         if (!p.WaitForExit(TimeSpan.FromSeconds(120)))
         {
             p.Kill(entireProcessTree: true);
-            Assert.Fail("itdoku-cli beendet sich nicht: " + string.Join(" ", args));
+            Assert.Fail("itdoku-cli does not exit: " + string.Join(" ", args));
         }
         return (p.ExitCode, stdout.Result, stderr.Result);
     }
 
     private string NewRun(DateTimeOffset start)
     {
-        using var store = RunStore.Create(_dir, "ZZZ QA Kunde", start);
-        store.WriteJson("run.json", new RunInfo("ZZZ QA Kunde", start));
+        using var store = RunStore.Create(_dir, "ZZZ QA Customer", start);
+        store.WriteJson("run.json", new RunInfo("ZZZ QA Customer", start));
         store.WriteJson("targets.json", new[] { new Target { Address = "192.0.2.10" } });
         store.WriteRaw(new CollectorOutput
         {
@@ -83,7 +83,7 @@ public sealed partial class CliRunPathTests : IDisposable
     public void Report_rejects_a_run_behind_a_junction_without_writing_there()
     {
         var run = NewRun(Earlier);
-        var link = Junction("verknuepft", run);
+        var link = Junction("linked", run);
         var (exit, _, err) = Run("report", "--run", link);
         Assert.Equal(1, exit);
         Assert.Contains("--run", err, StringComparison.Ordinal);
@@ -113,8 +113,8 @@ public sealed partial class CliRunPathTests : IDisposable
     {
         var old = NewRun(Earlier);
         var run = NewRun(Later);
-        var oldLink = Junction("alt-verknuepft", old);
-        var newLink = Junction("neu-verknuepft", run);
+        var oldLink = Junction("old-linked", old);
+        var newLink = Junction("new-linked", run);
 
         var (exit, _, err) = Run("compare", "--run", newLink, "--old", old);
         Assert.Equal(1, exit);

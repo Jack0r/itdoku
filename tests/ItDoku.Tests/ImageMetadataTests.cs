@@ -14,10 +14,10 @@ namespace ItDoku.Tests;
 /// </summary>
 public sealed partial class ImageMetadataTests : IDisposable
 {
-    private const string Secret = "ZZZQA-GEHEIM";
-    private const string Customer = "ZZZ QA Kunde Metadaten";
+    private const string Secret = "ZZZQA-SECRET";
+    private const string Customer = "ZZZ QA Customer Metadata";
     private static readonly DateTimeOffset Date = new(2026, 7, 13, 9, 0, 0, TimeSpan.FromHours(2));
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "itdoku-metadaten-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "itdoku-metadata-" + Guid.NewGuid().ToString("N"));
 
     public ImageMetadataTests() => Directory.CreateDirectory(_root);
 
@@ -75,7 +75,7 @@ public sealed partial class ImageMetadataTests : IDisposable
     {
         var (ihdr, idat1, idat2, iend) = Parts();
         return Png(ihdr,
-            ("tEXt", Ascii("Author\0" + Secret + "-PNG-Autor")),
+            ("tEXt", Ascii("Author\0" + Secret + "-PNG-Author")),
             ("pHYs", [0, 0, 0x0B, 0x13, 0, 0, 0x0B, 0x13, 1]),
             ("eXIf", Ascii("MM\0*" + Secret + "-PNG-EXIF GPS 52.5 13.4")),
             ("gAMA", [0, 0, 0xB1, 0x8F]),
@@ -83,7 +83,7 @@ public sealed partial class ImageMetadataTests : IDisposable
             ("tIME", [0x07, 0xEA, 7, 13, 9, 0, 0]),
             ("zTXt", Ascii("Comment\0\0" + Secret)),
             idat1,
-            ("zzQA", Ascii(Secret + "-PNG-unbekannt")),
+            ("zzQA", Ascii(Secret + "-PNG-unknown")),
             idat2,
             iend);
     }
@@ -95,7 +95,7 @@ public sealed partial class ImageMetadataTests : IDisposable
         return Png(ihdr, ("pHYs", [0, 0, 0x0B, 0x13, 0, 0, 0x0B, 0x13, 1]), ("gAMA", [0, 0, 0xB1, 0x8F]), idat1, idat2, iend);
     }
 
-    private static byte[] Trailing => Ascii(Secret + "-ANHANG nach dem Bildende");
+    private static byte[] Trailing => Ascii(Secret + "-TRAILER after the end of the image");
 
     // ---------- Test data: JPEG ----------
 
@@ -109,7 +109,7 @@ public sealed partial class ImageMetadataTests : IDisposable
     private static byte[] Dqt => Seg(0xDB, [0, .. Enumerable.Repeat((byte)1, 64)]);
     private static byte[] Dht => Seg(0xC4, [0, 1, .. new byte[15], 0]);
     private static byte[] Sos => Seg(0xDA, [3, 1, 0x00, 2, 0x11, 3, 0x11, 0, 0x3F, 0]);
-    private static byte[] IccApp2 => Seg(0xE2, [.. Ascii("ICC_PROFILE\0"), 1, 1, .. Ascii("ZZZQA-Farbprofil-bleibt")]);
+    private static byte[] IccApp2 => Seg(0xE2, [.. Ascii("ICC_PROFILE\0"), 1, 1, .. Ascii("ZZZQA-Colorprofile-stays")]);
     private static byte[] AdobeApp14 => Seg(0xEE, [.. Ascii("Adobe"), 0, 100, 0, 0, 0, 0, 1]);
 
     /// <summary>Image data after SOS: stuffed byte FF 00, restart marker FF D3 and a fill byte FF before the end of
@@ -120,7 +120,7 @@ public sealed partial class ImageMetadataTests : IDisposable
     private static byte[] JpegWithMetadata() =>
     [
         .. Soi, .. App0,
-        .. Seg(0xE1, [.. Ascii("Exif\0\0MM\0*"), .. Ascii(Secret + "-EXIF Autor zzzqa GPS 52.5 13.4")]),
+        .. Seg(0xE1, [.. Ascii("Exif\0\0MM\0*"), .. Ascii(Secret + "-EXIF Author zzzqa GPS 52.5 13.4")]),
         .. Seg(0xE1, Ascii("http://ns.adobe.com/xap/1.0/\0<x:xmpmeta>" + Secret + "-XMP</x:xmpmeta>")),
         .. IccApp2,
         .. Seg(0xE2, Ascii("FPXR\0" + Secret + "-FPXR")),
@@ -128,9 +128,9 @@ public sealed partial class ImageMetadataTests : IDisposable
         .. Seg(0xED, Ascii("Photoshop 3.0\08BIM" + Secret + "-IPTC")),
         .. AdobeApp14,
         .. Seg(0xEF, Ascii(Secret + "-APP15")),
-        .. Seg(0xFE, Ascii(Secret + "-Kommentar 1")),
+        .. Seg(0xFE, Ascii(Secret + "-Comment 1")),
         .. Dqt, .. Sof0, .. Dht,
-        .. Seg(0xFE, Ascii(Secret + "-Kommentar 2")),
+        .. Seg(0xFE, Ascii(Secret + "-Comment 2")),
         .. Sos, .. Scan, .. Eoi,
     ];
 
@@ -147,9 +147,9 @@ public sealed partial class ImageMetadataTests : IDisposable
     {
         byte[] input = [.. PngWithMetadata(), .. Trailing];
         // Counter-check of the input: the markers really are in it.
-        Assert.True(Contains(input, Secret + "-PNG-Autor"));
+        Assert.True(Contains(input, Secret + "-PNG-Author"));
         Assert.True(Contains(input, Secret + "-PNG-EXIF"));
-        Assert.True(Contains(input, Secret + "-ANHANG"));
+        Assert.True(Contains(input, Secret + "-TRAILER"));
 
         var stripped = ImageMetadata.Strip(input);
         Assert.NotNull(stripped);
@@ -237,7 +237,7 @@ public sealed partial class ImageMetadataTests : IDisposable
         var full = PngWithMetadata();
         Assert.NotNull(ImageMetadata.Strip(full)); // Positive control: complete is read
         for (var n = 0; n < full.Length; n++)
-            Assert.True(ImageMetadata.Strip(full.AsSpan(0, n)) is null, $"Abgeschnitten nach {n} von {full.Length} Bytes ergab ein Bild.");
+            Assert.True(ImageMetadata.Strip(full.AsSpan(0, n)) is null, $"Truncated after {n} of {full.Length} bytes still produced an image.");
     }
 
     // ---------- JPEG ----------
@@ -246,8 +246,8 @@ public sealed partial class ImageMetadataTests : IDisposable
     public void Jpeg_metadata_and_appended_bytes_are_removed_and_the_image_stays()
     {
         byte[] input = [.. JpegWithMetadata(), .. Trailing];
-        foreach (var m in new[] { "-EXIF", "-XMP", "-FPXR", "-APP3", "-IPTC", "-APP15", "-Kommentar 1", "-Kommentar 2", "-ANHANG" })
-            Assert.True(Contains(input, Secret + m), $"Testdaten ohne {m}");
+        foreach (var m in new[] { "-EXIF", "-XMP", "-FPXR", "-APP3", "-IPTC", "-APP15", "-Comment 1", "-Comment 2", "-TRAILER" })
+            Assert.True(Contains(input, Secret + m), $"test data without {m}");
 
         var stripped = ImageMetadata.Strip(input);
         Assert.NotNull(stripped);
@@ -378,7 +378,7 @@ public sealed partial class ImageMetadataTests : IDisposable
         var full = JpegWithMetadata();
         Assert.NotNull(ImageMetadata.Strip(full)); // Positive control
         for (var n = 0; n < full.Length; n++)
-            Assert.True(ImageMetadata.Strip(full.AsSpan(0, n)) is null, $"Abgeschnitten nach {n} von {full.Length} Bytes ergab ein Bild.");
+            Assert.True(ImageMetadata.Strip(full.AsSpan(0, n)) is null, $"Truncated after {n} of {full.Length} bytes still produced an image.");
     }
 
     [Fact]
@@ -417,7 +417,7 @@ public sealed partial class ImageMetadataTests : IDisposable
     public void Stored_logos_are_read_without_metadata_and_unreadable_ones_unchanged()
     {
         var png = PngWithMetadata();
-        var dir = Path.Combine(_root, "kunde");
+        var dir = Path.Combine(_root, "customer");
         Directory.CreateDirectory(dir);
         File.WriteAllBytes(Path.Combine(dir, "logo.png"), [.. png, .. Trailing]);
         File.WriteAllBytes(Path.Combine(dir, "company-logo.png"), [.. png, .. Trailing]);
@@ -454,9 +454,9 @@ public sealed partial class ImageMetadataTests : IDisposable
         foreach (var broken in new[] { PngWithMetadata()[..^1], JpegWithMetadata()[..^2] })
         {
             var ex = Assert.Throws<InvalidDataException>(() => CustomerRedactions.ImportLogo(_root, Customer, broken));
-            Assert.Equal("Das Logo ist kein vollständiges PNG- oder JPEG-Bild.", ex.Message);
+            Assert.Equal("The logo is not a complete PNG or JPEG image.", ex.Message);
             ex = Assert.Throws<InvalidDataException>(() => CompanyTemplates.ImportLogo(_root, broken));
-            Assert.Equal("Das Logo ist kein vollständiges PNG- oder JPEG-Bild.", ex.Message);
+            Assert.Equal("The logo is not a complete PNG or JPEG image.", ex.Message);
         }
         Assert.Equal(JpegExpected(), File.ReadAllBytes(Path.Combine(customerDir, "logo.jpg")));
         Assert.Equal(PngExpected(), File.ReadAllBytes(Path.Combine(_root, "company-logo.png")));
@@ -465,24 +465,24 @@ public sealed partial class ImageMetadataTests : IDisposable
     [Fact]
     public void LogoFile_strips_metadata_and_rejects_incomplete_images()
     {
-        var dir = Path.Combine(_root, "wahl");
+        var dir = Path.Combine(_root, "choice");
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, "foto.jpg");
         File.WriteAllBytes(path, [.. JpegWithMetadata(), .. Trailing]);
         var (bytes, message) = LogoFile.Read(path);
         Assert.Equal(JpegExpected(), bytes);
-        Assert.Equal("Neues Logo gewählt (foto.jpg); wird beim Speichern übernommen.", message);
+        Assert.Equal("New logo selected (foto.jpg); it is applied when saving.", message);
 
         // Header is right, the rest broken: the new message, no logo.
-        foreach (var broken in new[] { [.. PngSignature, .. Ascii("ZZZ QA kaputt")], JpegWithMetadata()[..^2], PngWithMetadata()[..^1] })
+        foreach (var broken in new[] { [.. PngSignature, .. Ascii("ZZZ QA broken")], JpegWithMetadata()[..^2], PngWithMetadata()[..^1] })
         {
             File.WriteAllBytes(path, broken);
             (bytes, message) = LogoFile.Read(path);
             Assert.Null(bytes);
-            Assert.Equal("Das Logo ist kein vollständiges PNG- oder JPEG-Bild.", message);
+            Assert.Equal("The logo is not a complete PNG or JPEG image.", message);
         }
         // Counter-check: not an image at all keeps the old message.
-        File.WriteAllBytes(path, Ascii("ZZZ QA kein Bild"));
-        Assert.Equal("Das Logo muss ein PNG- oder JPEG-Bild sein.", LogoFile.Read(path).Message);
+        File.WriteAllBytes(path, Ascii("ZZZ QA not an image"));
+        Assert.Equal("The logo must be a PNG or JPEG image.", LogoFile.Read(path).Message);
     }
 }

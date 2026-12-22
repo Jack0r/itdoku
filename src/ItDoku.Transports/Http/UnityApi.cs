@@ -316,7 +316,7 @@ public sealed partial class SafeUnityApi : IDisposable
                 404 => new(null, false, Tr($"not available in this Unity version (HTTP 404, code {code})")),
                 400 or 422 => new(null, false, Tr($"request not accepted by this Unity version (HTTP {(int)response.StatusCode}, code "
                                                   + $"{code}; unknown field?)")),
-                _ => throw new IOException($"Unity: {Short(request)}: HTTP {(int)response.StatusCode}, Code {code}"),
+                _ => throw new IOException($"Unity: {Short(request)}: HTTP {(int)response.StatusCode}, code {code}"),
             };
         }
         try

@@ -48,7 +48,7 @@ public sealed class PanOsTests
             if (Raw.TryGetValue(key, out var raw)) return raw;
             return responses.TryGetValue(key, out var body)
                 ? TestHttpServer.Response(200, body, "Content-Type: application/xml")
-                : TestHttpServer.Response(200, "<response status=\"error\" code=\"17\"><msg><line>unbekannt</line></msg></response>", "Content-Type: application/xml");
+                : TestHttpServer.Response(200, "<response status=\"error\" code=\"17\"><msg><line>unknown</line></msg></response>", "Content-Type: application/xml");
         }
     }
 
@@ -93,13 +93,13 @@ public sealed class PanOsTests
 
         Assert.Equal("panos", d["platform"]!.GetValue<string>());
         var sys = d["system"]!;
-        Assert.Equal(("ZZZQA-PA1", "Palo Alto PA-440", PanOsFixtures.Serial, "PAN-OS 11.1.4-h7", "kein Cluster"),
+        Assert.Equal(("ZZZQA-PA1", "Palo Alto PA-440", PanOsFixtures.Serial, "PAN-OS 11.1.4-h7", "no cluster"),
             (Str(sys, "hostname"), Str(sys, "model"), Str(sys, "serial"), Str(sys, "version"), Str(sys, "ha")));
 
         // Rules complete and in order; without "log-end" PAN-OS logs the session end.
         Assert.Equal([1, 2, 3, 4, 5, 6, 7, 8], d["rules"]!.AsArray().Select(r => r!["position"]!.GetValue<int>()));
         var r1 = Rule(d, 1);
-        Assert.Equal(("ZZZQA Alles", "allow", true, true), (Str(r1, "name"), Str(r1, "action"), r1["enabled"]!.GetValue<bool>(), r1["log"]!.GetValue<bool>()));
+        Assert.Equal(("ZZZQA Allow All", "allow", true, true), (Str(r1, "name"), Str(r1, "action"), r1["enabled"]!.GetValue<bool>(), r1["log"]!.GetValue<bool>()));
         Assert.Equal(("trust", "untrust", "any", "any", "any", "any"), (J(r1["from"]), J(r1["to"]), J(r1["source"]), J(r1["destination"]), J(r1["service"]), J(r1["application"])));
         Assert.Null(r1["users"]); // "any" is not a restriction to users
         Assert.Equal((1234L, "2025-11-29 07:06 UTC"), (r1["hits"]!.GetValue<long>(), Str(r1, "lastHit")));
@@ -110,24 +110,24 @@ public sealed class PanOsTests
         var r3 = Rule(d, 3);
         Assert.Equal(("deny", false), (Str(r3, "action"), r3["enabled"]!.GetValue<bool>()));
         var r4 = Rule(d, 4);
-        Assert.Equal("Kategorie social-networking", J(r4["application"]));
-        Assert.Equal((true, "nur Sitzungsbeginn"), (r4["log"]!.GetValue<bool>(), Str(r4, "logMode")));
-        Assert.Equal(("any", "nicht any"), (J(Rule(d, 5)["source"]), J(Rule(d, 5)["destination"])));
-        Assert.Equal(@"zzzqa\vpn-gruppe", J(Rule(d, 6)["users"]));
+        Assert.Equal("category social-networking", J(r4["application"]));
+        Assert.Equal((true, "session start only"), (r4["log"]!.GetValue<bool>(), Str(r4, "logMode")));
+        Assert.Equal(("any", "not any"), (J(Rule(d, 5)["source"]), J(Rule(d, 5)["destination"])));
+        Assert.Equal(@"zzzqa\vpn-group", J(Rule(d, 6)["users"]));
         Assert.Equal("reject", Str(Rule(d, 7), "action"));
         Assert.Null(Rule(d, 8)["action"]); // no action: no assumption
         Assert.Null(Rule(d, 8)["hits"]); // no counter delivered
         Assert.True(d["hitCounts"]!.GetValue<bool>());
 
         // Interfaces and zones.
-        Assert.Equal(("layer3", "203.0.113.2/29", "Profil ZZZQA-Ping", "ZZZQA WAN"),
+        Assert.Equal(("layer3", "203.0.113.2/29", "Profile ZZZQA-Ping", "ZZZQA WAN"),
             (Str(Named(d, "interfaces", "ethernet1/1"), "type"), Str(Named(d, "interfaces", "ethernet1/1"), "address"), J(Named(d, "interfaces", "ethernet1/1")["access"]),
              Str(Named(d, "interfaces", "ethernet1/1"), "description")));
         var vlan = Named(d, "interfaces", "ethernet1/2.10");
         Assert.Equal(("Subinterface", "198.51.100.1/24", "ethernet1/2", 10L), (Str(vlan, "type"), Str(vlan, "address"), Str(vlan, "parent"), vlan["vlan"]!.GetValue<long>()));
-        Assert.StartsWith("ZZZQA Gäste", Str(vlan, "description"), StringComparison.Ordinal);
+        Assert.StartsWith("ZZZQA Guests", Str(vlan, "description"), StringComparison.Ordinal);
         Assert.Equal("DHCP", Str(Named(d, "interfaces", "ethernet1/3"), "address"));
-        Assert.Equal("Teil von ae1", Str(Named(d, "interfaces", "ethernet1/4"), "type"));
+        Assert.Equal("part of ae1", Str(Named(d, "interfaces", "ethernet1/4"), "type"));
         Assert.Equal(("layer2", "tunnel"), (Str(Named(d, "interfaces", "ae1"), "type"), Str(Named(d, "interfaces", "tunnel.1"), "type")));
         // Without the management profile no judgment about management from outside.
         Assert.DoesNotContain(d["interfaces"]!.AsArray(), i => i!["wanAccess"] is not null);
@@ -135,24 +135,24 @@ public sealed class PanOsTests
 
         // NAT.
         var outbound = Named(d, "nat", "ZZZQA Outbound");
-        Assert.Equal(("Quell-NAT", "Zone untrust", "any → any", "Quelle Adresse von ethernet1/1"),
+        Assert.Equal(("Source NAT", "Zone untrust", "any → any", "Source address of ethernet1/1"),
             (Str(outbound, "type"), Str(outbound, "interface"), Str(outbound, "original"), Str(outbound, "translated")));
         var webIn = Named(d, "nat", "ZZZQA Web-In");
-        Assert.Equal(("Ziel-NAT (deaktiviert)", "ethernet1/1", "any → 203.0.113.3 (service-https)", "Ziel 192.0.2.10:443"),
+        Assert.Equal(("Destination NAT (disabled)", "ethernet1/1", "any → 203.0.113.3 (service-https)", "Destination 192.0.2.10:443"),
             (Str(webIn, "type"), Str(webIn, "interface"), Str(webIn, "original"), Str(webIn, "translated")));
-        var fixedNat = Named(d, "nat", "ZZZQA Statisch");
-        Assert.Equal(("Quell-NAT (bidirektional, auch eingehend)", "192.0.2.20 → any", "Quelle 203.0.113.6"),
+        var fixedNat = Named(d, "nat", "ZZZQA Static");
+        Assert.Equal(("Source NAT (bidirectional, also inbound)", "192.0.2.20 → any", "Source 203.0.113.6"),
             (Str(fixedNat, "type"), Str(fixedNat, "original"), Str(fixedNat, "translated")));
-        Assert.Equal(("Quell-NAT", "Quelle 203.0.113.4, 203.0.113.5"), (Str(Named(d, "nat", "ZZZQA Pool"), "type"), Str(Named(d, "nat", "ZZZQA Pool"), "translated")));
+        Assert.Equal(("Source NAT", "Source 203.0.113.4, 203.0.113.5"), (Str(Named(d, "nat", "ZZZQA Pool"), "type"), Str(Named(d, "nat", "ZZZQA Pool"), "translated")));
 
         // VPN: gateway data on the tunnel, without keys; ITDoku does not read status on PAN-OS.
-        var filiale = Named(d, "vpn", "ZZZQA-Filiale");
+        var branch = Named(d, "vpn", "ZZZQA-Branch");
         Assert.Equal(("203.0.113.50", "IKEv2", "PSK", "tunnel.1", "default", null),
-            (Str(filiale, "remote"), Str(filiale, "ike"), Str(filiale, "auth"), Str(filiale, "interface"), Str(filiale, "proposal"), Str(filiale, "status")));
-        Assert.Equal(["192.0.2.0/24 ↔ 198.51.100.128/25"], Strings(filiale["networks"]));
-        Assert.Equal(("dynamisch (Einwahl)", "IKEv1", "Zertifikat"), (Str(Named(d, "vpn", "ZZZQA-Einwahl"), "remote"), Str(Named(d, "vpn", "ZZZQA-Einwahl"), "ike"),
-            Str(Named(d, "vpn", "ZZZQA-Einwahl"), "auth")));
-        Assert.Equal("manuelle Schlüssel", Str(Named(d, "vpn", "ZZZQA-Manuell"), "auth"));
+            (Str(branch, "remote"), Str(branch, "ike"), Str(branch, "auth"), Str(branch, "interface"), Str(branch, "proposal"), Str(branch, "status")));
+        Assert.Equal(["192.0.2.0/24 ↔ 198.51.100.128/25"], Strings(branch["networks"]));
+        Assert.Equal(("dynamic (dial-in)", "IKEv1", "Certificate"), (Str(Named(d, "vpn", "ZZZQA-Dialin"), "remote"), Str(Named(d, "vpn", "ZZZQA-Dialin"), "ike"),
+            Str(Named(d, "vpn", "ZZZQA-Dialin"), "auth")));
+        Assert.Equal("manual keys", Str(Named(d, "vpn", "ZZZQA-Manual"), "auth"));
 
         // Settings.
         var settings = d["settings"]!;
@@ -163,20 +163,20 @@ public sealed class PanOsTests
         // Routes.
         var routes = d["routes"]!.AsArray();
         Assert.Equal(("0.0.0.0/0", "203.0.113.1", "ethernet1/1"), (Str(routes[0], "destination"), Str(routes[0], "gateway"), Str(routes[0], "interface")));
-        Assert.Equal(("10.98.0.0/16", "verwerfen (discard)", 200L), (Str(routes[1], "destination"), Str(routes[1], "gateway"), routes[1]!["distance"]!.GetValue<long>()));
+        Assert.Equal(("10.98.0.0/16", "drop (discard)", 200L), (Str(routes[1], "destination"), Str(routes[1], "gateway"), routes[1]!["distance"]!.GetValue<long>()));
         Assert.Null(Str(routes[0], "comment")); // only one virtual router: no name needed
 
         // Objects from vsys1 and "shared".
         string? Value(string list, string name) => Str(Named(d, list, name), "value");
-        Assert.Equal(("192.0.2.0/24", "192.0.2.100-192.0.2.120", "zzzqa.example", "192.0.2.53", "ZZZQA-LAN, ZZZQA-Range", "dynamisch: 'zzzqa-tag'"),
+        Assert.Equal(("192.0.2.0/24", "192.0.2.100-192.0.2.120", "zzzqa.example", "192.0.2.53", "ZZZQA-LAN, ZZZQA-Range", "dynamic: 'zzzqa-tag'"),
             (Value("addresses", "ZZZQA-LAN"), Value("addresses", "ZZZQA-Range"), Value("addresses", "ZZZQA-FQDN"), Value("addresses", "ZZZQA-DNS"),
-             Value("addresses", "ZZZQA-Gruppe"), Value("addresses", "ZZZQA-Dyn")));
-        Assert.Equal("ip-netmask, gemeinsam", Str(Named(d, "addresses", "ZZZQA-DNS"), "type"));
-        Assert.Equal(("TCP 8443", "UDP 514", "UDP, gemeinsam", "ZZZQA-8443, ZZZQA-Syslog"),
-            (Value("services", "ZZZQA-8443"), Value("services", "ZZZQA-Syslog"), Str(Named(d, "services", "ZZZQA-Syslog"), "type"), Value("services", "ZZZQA-Dienste")));
+             Value("addresses", "ZZZQA-Group"), Value("addresses", "ZZZQA-Dyn")));
+        Assert.Equal("ip-netmask, shared", Str(Named(d, "addresses", "ZZZQA-DNS"), "type"));
+        Assert.Equal(("TCP 8443", "UDP 514", "UDP, shared", "ZZZQA-8443, ZZZQA-Syslog"),
+            (Value("services", "ZZZQA-8443"), Value("services", "ZZZQA-Syslog"), Str(Named(d, "services", "ZZZQA-Syslog"), "type"), Value("services", "ZZZQA-Services")));
 
         // Administrators: name and role; PAN-OS does not know 2FA and restriction per admin.
-        Assert.Equal(["superuser", "superreader", "eigene Rolle ZZZQA-Rolle"], d["admins"]!.AsArray().Select(a => Str(a, "profile")!).ToArray());
+        Assert.Equal(["superuser", "superreader", "custom role ZZZQA-Role"], d["admins"]!.AsArray().Select(a => Str(a, "profile")!).ToArray());
         Assert.All(d["admins"]!.AsArray(), a => Assert.Null(a!["twoFactor"]));
     }
 
@@ -186,16 +186,16 @@ public sealed class PanOsTests
         var (output, server) = await Collect(new Fake(PanOsFixtures.Responses()));
         await using var _ = server;
         var findings = Strings(output.Data["firewall"]!["findings"]);
-        Assert.Contains("Regel „ZZZQA Alles“ (Nr. 1, trust → untrust) erlaubt jeden Verkehr (Quelle, Ziel und Dienst „any“).", findings);
-        Assert.Contains("1 Regel ist deaktiviert: ZZZQA Alt.", findings);
-        Assert.Contains("1 erlaubende Regel protokolliert keinen Verkehr: ZZZQA Web.", findings);
-        Assert.Contains(findings, f => f.StartsWith("1 aktive Regel hat keine Treffer", StringComparison.Ordinal) && f.EndsWith(": ZZZQA Web.", StringComparison.Ordinal));
-        Assert.Contains("SNMPv1/v2c-Community konfiguriert (unverschlüsselt).", findings);
+        Assert.Contains("Rule \"ZZZQA Allow All\" (No. 1, trust → untrust) allows all traffic (source, destination and service \"any\").", findings);
+        Assert.Contains("1 rule is disabled: ZZZQA Old.", findings);
+        Assert.Contains("1 allow rule logs no traffic: ZZZQA Web.", findings);
+        Assert.Contains(findings, f => f.StartsWith("1 active rule has no hits", StringComparison.Ordinal) && f.EndsWith(": ZZZQA Web.", StringComparison.Ordinal));
+        Assert.Contains("SNMPv1/v2c community configured (unencrypted).", findings);
         // Counter-checks: rule 4 only for one URL category, rule 5 negated destination, rule 6 only for users, rule 8 without
         // action: no "any traffic"; rule 4 logs the session start; NTP and syslog set.
-        Assert.Single(findings, f => f.Contains("erlaubt jeden Verkehr", StringComparison.Ordinal));
-        Assert.DoesNotContain("Kein NTP-Server konfiguriert.", findings);
-        Assert.DoesNotContain(findings, f => f.Contains("Protokollserver", StringComparison.Ordinal));
+        Assert.Single(findings, f => f.Contains("allows all traffic", StringComparison.Ordinal));
+        Assert.DoesNotContain("No NTP server configured.", findings);
+        Assert.DoesNotContain(findings, f => f.Contains("external log server", StringComparison.Ordinal));
         Assert.Equal(5, findings.Length);
     }
 
@@ -218,8 +218,8 @@ public sealed class PanOsTests
         }
         // Positive control: comments and descriptions are in there, only the secret is not.
         Assert.Contains("Ticket 4711", raw, StringComparison.Ordinal);
-        Assert.Contains("ZZZQA Gäste", text, StringComparison.Ordinal);
-        Assert.Contains("ZZZQA internes Netz", text, StringComparison.Ordinal);
+        Assert.Contains("ZZZQA Guests", text, StringComparison.Ordinal);
+        Assert.Contains("ZZZQA internal network", text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -264,18 +264,18 @@ public sealed class PanOsTests
         var d = output.Data["firewall"]!;
 
         Assert.Equal(3, output.Warnings.Count);
-        Assert.Contains(output.Warnings, w => w.StartsWith("IKE-Gateways lesen", StringComparison.Ordinal) && w.Contains("keine Leserechte (Code 15", StringComparison.Ordinal));
-        Assert.Equal(("tunnel.1", null), (Str(Named(d, "vpn", "ZZZQA-Filiale"), "interface"), Str(Named(d, "vpn", "ZZZQA-Filiale"), "remote")));
-        Assert.Contains(output.Warnings, w => w.StartsWith("Administratoren lesen", StringComparison.Ordinal) && w.Contains("keine Leserechte (Code 16", StringComparison.Ordinal));
-        Assert.Contains(output.Warnings, w => w.StartsWith("Trefferzähler lesen", StringComparison.Ordinal) && w.Contains("keine Leserechte (HTTP 403", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.StartsWith("Read IKE gateways", StringComparison.Ordinal) && w.Contains("no read permissions (code 15", StringComparison.Ordinal));
+        Assert.Equal(("tunnel.1", null), (Str(Named(d, "vpn", "ZZZQA-Branch"), "interface"), Str(Named(d, "vpn", "ZZZQA-Branch"), "remote")));
+        Assert.Contains(output.Warnings, w => w.StartsWith("Read administrators", StringComparison.Ordinal) && w.Contains("no read permissions (code 16", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.StartsWith("Read hit counters", StringComparison.Ordinal) && w.Contains("no read permissions (HTTP 403", StringComparison.Ordinal));
         Assert.Equal(CollectStatus.Partial, output.Status);
-        Assert.Equal("GlobalProtect: nicht eingerichtet", Str(d["settings"], "remoteAccess"));
+        Assert.Equal("GlobalProtect: not set up", Str(d["settings"], "remoteAccess"));
         Assert.Empty(d["nat"]!.AsArray());
         Assert.Empty(d["admins"]!.AsArray());
         Assert.False(d["hitCounts"]!.GetValue<bool>());
         var findings = Strings(d["findings"]);
-        Assert.Contains("Kein externer Protokollserver (Syslog, FortiAnalyzer, Panorama o. Ä.) konfiguriert.", findings);
-        Assert.DoesNotContain(findings, f => f.Contains("Treffer", StringComparison.Ordinal));
+        Assert.Contains("No external log server (syslog, FortiAnalyzer, Panorama or similar) configured.", findings);
+        Assert.DoesNotContain(findings, f => f.Contains("no hits", StringComparison.Ordinal));
         // Positive control: the other sections are there.
         Assert.Equal(8, d["rules"]!.AsArray().Count);
         Assert.NotEmpty(d["vpn"]!.AsArray());
@@ -295,13 +295,13 @@ public sealed class PanOsTests
         await using var _ = server;
         var d = output.Data["firewall"]!;
 
-        Assert.Contains(output.Warnings, w => w.Contains("nur vsys1", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.Contains("only vsys1", StringComparison.Ordinal));
         Assert.Contains(output.Warnings, w => w.Contains("Panorama", StringComparison.Ordinal));
         Assert.Contains(output.Warnings, w => w.Contains("Advanced Routing", StringComparison.Ordinal));
-        Assert.Equal("Active-Passive (dieses Gerät: passive)", Str(d["system"], "ha"));
+        Assert.Equal("Active-Passive (this device: passive)", Str(d["system"], "ha"));
         // Panorama is an external log destination: no note "no log server".
         Assert.Equal("Panorama 192.0.2.60", J(d["settings"]!["syslog"]));
-        Assert.DoesNotContain(Strings(d["findings"]), f => f.Contains("Protokollserver", StringComparison.Ordinal));
+        Assert.DoesNotContain(Strings(d["findings"]), f => f.Contains("external log server", StringComparison.Ordinal));
         Assert.Empty(d["routes"]!.AsArray());
     }
 
@@ -318,8 +318,8 @@ public sealed class PanOsTests
         await using var _ = server;
         var d = output.Data["firewall"]!;
         Assert.Equal(judged, d["hitCounts"]!.GetValue<bool>());
-        Assert.Equal(judged, Strings(d["findings"]).Any(f => f.Contains("keine Treffer", StringComparison.Ordinal)));
-        Assert.Equal(!judged, output.Warnings.Any(w => w.Contains("HA-Zustand", StringComparison.Ordinal)));
+        Assert.Equal(judged, Strings(d["findings"]).Any(f => f.Contains("no hits", StringComparison.Ordinal)));
+        Assert.Equal(!judged, output.Warnings.Any(w => w.Contains("HA state", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -330,13 +330,13 @@ public sealed class PanOsTests
         var doc = DocumentBuilder.Build("ZZZ QA", [output], DateTimeOffset.Now);
         var device = Assert.Single(Assert.Single(doc.Sections, s => s.Title == "Firewalls").Subsections);
         Assert.Equal("ZZZQA-PA1", device.Title);
-        var rules = device.Subsections.Single(s => s.Title == "Regeln").Blocks.OfType<TableBlock>().Single();
-        Assert.Equal(["Nr.", "Name", "Aktion", "Von", "Nach", "Quelle", "Ziel", "Dienst / Anwendung", "Log", "Treffer", "Kommentar"], rules.Header);
+        var rules = device.Subsections.Single(s => s.Title == "Rules").Blocks.OfType<TableBlock>().Single();
+        Assert.Equal(["No.", "Name", "Action", "From", "To", "Source", "Target", "Service / application", "Log", "Hits", "Comment"], rules.Header);
         Assert.Equal(8, rules.Rows.Count);
         Assert.Equal("application-default / web-browsing, ssl", rules.Rows[1][7]);
-        Assert.Equal("ablehnen", rules.Rows[6][2]);
-        Assert.Equal("nur Sitzungsbeginn", rules.Rows[3][8]);
-        Assert.Equal(5, device.Subsections.Single(s => s.Title == "Hinweise").Blocks.OfType<TableBlock>().Single().Rows.Count);
+        Assert.Equal("reject", rules.Rows[6][2]);
+        Assert.Equal("session start only", rules.Rows[3][8]);
+        Assert.Equal(5, device.Subsections.Single(s => s.Title == "Notes").Blocks.OfType<TableBlock>().Single().Rows.Count);
     }
 
     [Fact]
@@ -349,13 +349,13 @@ public sealed class PanOsTests
         Assert.True(auth.TargetOnly);
         Assert.Single(rejected.Requests);
 
-        await using var server = TestHttpServer.ForRequests(_ => TestHttpServer.Response(200, "<html><body>Anmeldung</body></html>", "Content-Type: text/html"), tls: true);
+        await using var server = TestHttpServer.ForRequests(_ => TestHttpServer.Response(200, "<html><body>Login</body></html>", "Content-Type: text/html"), tls: true);
         var target = DeviceList.Apply([], [new NetworkDeviceEntry("127.0.0.1", $"panos:{server.Port}")]).Single();
         var output = new CollectorOutput { Collector = "firewall", Target = target.Address, Category = CollectorCategory.Network };
         var settings = new TransportSettings(ScopePolicy.Parse(["127.0.0.1"]), new MemoryAuditSink()) { Timeout = TimeSpan.FromSeconds(10) };
         var ctx = new CollectContext(target, Profile(), settings, output, _ => { }, Ct);
         var ex = await Assert.ThrowsAsync<IOException>(() => new FirewallCollector().CollectAsync(ctx, Ct));
-        Assert.Contains("keine Antwort der PAN-OS-API", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("no response from the PAN-OS API", ex.Message, StringComparison.Ordinal);
         Assert.Single(server.Requests);
         Assert.Null(output.Data["firewall"]);
     }

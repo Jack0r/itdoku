@@ -208,10 +208,10 @@ internal static class UpsReader
     private static readonly PerLanguage<string[]> EatonBatteryByLanguage = new(() => ["", Tr("charging"), Tr("discharging"), Tr("Float charge"), Tr("Resting"), Tr("unknown"), Tr("disconnected"), Tr("being tested"), Tr("Check battery")]);
     private static string[] RfcSource => RfcSourceByLanguage.Value;
 
-    private static readonly PerLanguage<string[]> RfcSourceByLanguage = new(() => ["", "sonstige", Tr("none (output off)"), "normal", "Bypass", Tr("Battery"), "Booster", "Reducer"]);
+    private static readonly PerLanguage<string[]> RfcSourceByLanguage = new(() => ["", Tr("other"), Tr("none (output off)"), "normal", "Bypass", Tr("Battery"), "Booster", "Reducer"]);
     private static string[] EatonSource => EatonSourceByLanguage.Value;
 
-    private static readonly PerLanguage<string[]> EatonSourceByLanguage = new(() => ["", "sonstige", Tr("none (output off)"), "normal", "Bypass", Tr("Battery"), "Booster", "Reducer", Tr("Parallel operation (capacity)"),
+    private static readonly PerLanguage<string[]> EatonSourceByLanguage = new(() => ["", Tr("other"), Tr("none (output off)"), "normal", "Bypass", Tr("Battery"), "Booster", "Reducer", Tr("Parallel operation (capacity)"),
          Tr("Parallel operation (redundant)"), Tr("High efficiency"), Tr("Maintenance bypass"), "ESS"]);
     private static string[] ApcOutput => ApcOutputByLanguage.Value;
 
@@ -220,13 +220,13 @@ internal static class UpsReader
          Tr("Battery test"), Tr("Emergency bypass"), Tr("Bypass standby"), Tr("Power saving mode"), Tr("Spot mode"), "eConversion"]);
     private static string[] RfcTest => RfcTestByLanguage.Value;
 
-    private static readonly PerLanguage<string[]> RfcTestByLanguage = new(() => ["", "bestanden", Tr("Warning"), Tr("Error"), Tr("aborted"), Tr("running"), Tr("no test performed")]);
+    private static readonly PerLanguage<string[]> RfcTestByLanguage = new(() => ["", Tr("passed"), Tr("Warning"), Tr("Error"), Tr("aborted"), Tr("running"), Tr("no test performed")]);
     private static string[] ApcTest => ApcTestByLanguage.Value;
 
-    private static readonly PerLanguage<string[]> ApcTestByLanguage = new(() => ["", "bestanden", Tr("failed"), Tr("invalid test"), Tr("running")]);
+    private static readonly PerLanguage<string[]> ApcTestByLanguage = new(() => ["", Tr("passed"), Tr("failed"), Tr("invalid test"), Tr("running")]);
     private static string[] EatonTest => EatonTestByLanguage.Value;
 
-    private static readonly PerLanguage<string[]> EatonTestByLanguage = new(() => ["", Tr("unknown"), "bestanden", Tr("failed"), Tr("running"), Tr("not supported"), Tr("inhibited"), Tr("scheduled")]);
+    private static readonly PerLanguage<string[]> EatonTestByLanguage = new(() => ["", Tr("unknown"), Tr("passed"), Tr("failed"), Tr("running"), Tr("not supported"), Tr("inhibited"), Tr("scheduled")]);
 
     // upsWellKnownAlarms (RFC 1628, 1.3.6.1.2.1.33.1.6.3.n)
     private static string[] RfcAlarms => RfcAlarmsByLanguage.Value;

@@ -38,10 +38,10 @@ public sealed partial class ExcelExportTests
         Assert.DoesNotContain("SRV-QA-02", AllParts(excel), StringComparison.OrdinalIgnoreCase);
         var before = Hash(excel);
 
-        File.WriteAllText(CustomerRedactions.PathIn(run), "{ kaputt");
+        File.WriteAllText(CustomerRedactions.PathIn(run), "{ broken");
         var files = ReportWriter.WriteAll(run, Customer, RunDate, writeDrawIo: false);
         Assert.Equal(before, Hash(excel));
-        Assert.Contains("Excel-Datei ist deshalb nicht neu geschrieben", files.RedactionNote, StringComparison.Ordinal);
+        Assert.Contains("The Excel file has therefore not been rewritten", files.RedactionNote, StringComparison.Ordinal);
         Assert.DoesNotContain("SRV-QA-02", AllParts(excel), StringComparison.OrdinalIgnoreCase);
 
         // Counter-check: without an existing file no new one is created either (it would be unredacted).
@@ -49,7 +49,7 @@ public sealed partial class ExcelExportTests
         files = ReportWriter.WriteAll(run, Customer, RunDate, writeDrawIo: false, excel: true);
         Assert.Null(files.Excel);
         Assert.False(File.Exists(excel));
-        Assert.Contains("Excel-Datei ist deshalb nicht geschrieben", files.RedactionNote, StringComparison.Ordinal);
+        Assert.Contains("The Excel file has therefore not been written", files.RedactionNote, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -59,15 +59,15 @@ public sealed partial class ExcelExportTests
         CustomerRedactions.Update(_dir, Customer, r => r.HiddenDevices.Add(new HiddenDevice { Label = "ZZZ QA", Addresses = ["192.0.2.11"] }));
         var excel = ReportWriter.WriteWithCustomerRedaction(run, Customer, RunDate, excel: true).Excel!;
         // Customer file broken, the copy in the run folder still applies; the Excel file is also open.
-        File.WriteAllText(CustomerRedactions.PathIn(RunStore.CustomerDirectory(_dir, Customer)), "{ kaputt");
+        File.WriteAllText(CustomerRedactions.PathIn(RunStore.CustomerDirectory(_dir, Customer)), "{ broken");
         ReportFiles files;
         using (new FileStream(excel, FileMode.Open, FileAccess.Read, FileShare.None))
         {
             files = ReportWriter.WriteWithCustomerRedaction(run, Customer, RunDate);
         }
-        Assert.Contains("mit der zuletzt angewandten Redaktion", files.RedactionNote, StringComparison.Ordinal);
-        Assert.DoesNotContain("ohne Redaktion", files.RedactionNote, StringComparison.Ordinal);
-        Assert.Contains("Excel-Datei ist nicht neu geschrieben", files.RedactionNote, StringComparison.Ordinal);
+        Assert.Contains("with the last applied document edits", files.RedactionNote, StringComparison.Ordinal);
+        Assert.DoesNotContain("without document edits", files.RedactionNote, StringComparison.Ordinal);
+        Assert.Contains("The Excel file has not been rewritten", files.RedactionNote, StringComparison.Ordinal);
         Assert.DoesNotContain("SRV-QA-02", File.ReadAllText(files.Html), StringComparison.OrdinalIgnoreCase);
     }
 
@@ -84,7 +84,7 @@ public sealed partial class ExcelExportTests
         {
             files = CompareWriter.Write(old, run, ct: TestContext.Current.CancellationToken);
         }
-        Assert.Contains("Excel-Datei", files.MainNote, StringComparison.Ordinal);
+        Assert.Contains("Excel file", files.MainNote, StringComparison.Ordinal);
         // Counter-check: free, then without a note.
         Assert.Null(CompareWriter.Write(old, run, ct: TestContext.Current.CancellationToken).MainNote);
     }
@@ -94,7 +94,7 @@ public sealed partial class ExcelExportTests
         using var store = RunStore.Create(_dir, Customer, date);
         store.WriteJson("run.json", new RunInfo(Customer, date));
         store.WriteJson("targets.json", new[] { new Target { Address = "192.0.2.10" } });
-        store.WriteRaw(Windows("192.0.2.10", "SRV-QA-01", "ZZZ QA Erstes"));
+        store.WriteRaw(Windows("192.0.2.10", "SRV-QA-01", "ZZZ QA First"));
         return store.Directory;
     }
 
@@ -112,16 +112,16 @@ public sealed partial class ExcelExportTests
 
         Assert.True(Quoted(Assert.Single(cells, c => c.InnerText.StartsWith("=cmd|", StringComparison.Ordinal))));
         // Counter-check: ordinary text without prefix.
-        Assert.False(Quoted(Assert.Single(cells, c => c.InnerText == "ZZZ QA Werkzeug")));
+        Assert.False(Quoted(Assert.Single(cells, c => c.InnerText == "ZZZ QA Tool")));
     }
 
     [Fact]
     public void Header_and_sheet_link_from_device_data_are_marked_as_text_too()
     {
         // Header row from device keys, sheet name from a device name.
-        var sheet = new ExcelSheet("=Blatt", "ZZZ QA", "ZZZ QA", ["=Kopf", "Wert"], [["a", "b"]], [ExcelColumnKind.Text, ExcelColumnKind.Text]);
+        var sheet = new ExcelSheet("=Sheet", "ZZZ QA", "ZZZ QA", ["=Header", "Value"], [["a", "b"]], [ExcelColumnKind.Text, ExcelColumnKind.Text]);
         var stream = new MemoryStream();
-        ExcelRenderer.Render(new ExcelWorkbook("ZZZ QA", "ZZZ QA Kunde", RunDate, [sheet]), DocumentStyle.Default.Colors, stream);
+        ExcelRenderer.Render(new ExcelWorkbook("ZZZ QA", "ZZZ QA Customer", RunDate, [sheet]), DocumentStyle.Default.Colors, stream);
         stream.Position = 0;
         using var xlsx = SpreadsheetDocument.Open(stream, false);
         Assert.Empty(new DocumentFormat.OpenXml.Validation.OpenXmlValidator().Validate(xlsx, TestContext.Current.CancellationToken));
@@ -129,13 +129,13 @@ public sealed partial class ExcelExportTests
         var cells = xlsx.WorkbookPart.WorksheetParts.SelectMany(p => p.Worksheet!.Descendants<Cell>()).ToList();
         CellFormat Format(Cell c) => formats[(int)(c.StyleIndex?.Value ?? 0)];
 
-        var head = Format(Assert.Single(cells, c => c.InnerText == "=Kopf"));
+        var head = Format(Assert.Single(cells, c => c.InnerText == "=Header"));
         Assert.True(head.QuotePrefix?.Value);
         Assert.Equal(1u, head.FontId?.Value); // the header row's appearance is kept
-        var link = Format(Assert.Single(cells, c => c.InnerText == "=Blatt"));
+        var link = Format(Assert.Single(cells, c => c.InnerText == "=Sheet"));
         Assert.True(link.QuotePrefix?.Value);
         Assert.Equal(2u, link.FontId?.Value);
         // Counter-check: the ordinary header cell without prefix.
-        Assert.NotEqual(true, Format(Assert.Single(cells, c => c.InnerText == "Wert")).QuotePrefix?.Value);
+        Assert.NotEqual(true, Format(Assert.Single(cells, c => c.InnerText == "Value")).QuotePrefix?.Value);
     }
 }

@@ -132,10 +132,10 @@ public sealed class ClusterTests
         var shared = new RunShared();
         var first = Output("zzzqa-hv01");
         var broken = Cluster();
-        broken.Failures["MSCluster_Node"] = new InvalidOperationException("Zugriff verweigert");
+        broken.Failures["MSCluster_Node"] = new InvalidOperationException("Access denied");
         await WindowsCollector.ReadDetailsAsync(Context(first, shared), broken, productType: 3, DateTimeOffset.Now);
         Assert.Null(first.Data["cluster"]);
-        Assert.Contains(first.Warnings, w => w.StartsWith("Failover-Cluster lesen: Zugriff verweigert", StringComparison.Ordinal));
+        Assert.Contains(first.Warnings, w => w.StartsWith("Read failover cluster: Access denied", StringComparison.Ordinal));
 
         var second = Output("zzzqa-hv02");
         await WindowsCollector.ReadDetailsAsync(Context(second, shared), Cluster(), productType: 3, DateTimeOffset.Now);
@@ -149,14 +149,14 @@ public sealed class ClusterTests
         var shared = new RunShared();
         var first = Output("zzzqa-hv01");
         var cim = Cluster();
-        cim.Failures["MSCluster_DiskPartition"] = new InvalidOperationException("Ungültige Klasse");
+        cim.Failures["MSCluster_DiskPartition"] = new InvalidOperationException("Invalid class");
         await WindowsCollector.ReadDetailsAsync(Context(first, shared), cim, productType: 3, DateTimeOffset.Now);
         var c = first.Data["cluster"]!;
         Assert.Equal(2, c["nodes"]!.AsArray().Count);
         Assert.Equal(3, c["groups"]!.AsArray().Count);
         Assert.NotNull(c["networks"]);
         Assert.Null(c["volumes"]);
-        Assert.Single(first.Warnings, w => w.StartsWith("Cluster-Datenträger lesen: Ungültige Klasse", StringComparison.Ordinal));
+        Assert.Single(first.Warnings, w => w.StartsWith("Read cluster disks: Invalid class", StringComparison.Ordinal));
         Assert.Equal(CollectStatus.Partial, first.Status);
         // The core is read: another node does not read again (otherwise the same note per node).
         var second = Output("zzzqa-hv02");
@@ -173,13 +173,13 @@ public sealed class ClusterTests
         cim.Answer(Ns, "MSCluster_ClusterSharedVolume", Row(("Name", "Cluster Disk 1"), ("VolumeName", @"\\?\Volume{bbbb}\")));
         cim.Answer(Ns, "MSCluster_DiskPartition",
             Row(("Path", @"\\?\Volume{bbbb}"), ("VolumeLabel", "CSV1"), ("FileSystem", "CSVFS"), ("TotalSize", 1024u), ("FreeSpace", 512u)),
-            Row(("Path", @"\\?\Volume{cccc}"), ("VolumeLabel", "Daten"), ("FileSystem", "NTFS"), ("TotalSize", 1024u), ("FreeSpace", 512u)));
+            Row(("Path", @"\\?\Volume{cccc}"), ("VolumeLabel", "Data"), ("FileSystem", "NTFS"), ("TotalSize", 1024u), ("FreeSpace", 512u)));
         var volumes = Read(cim)["volumes"]!.AsArray();
         var csv = volumes.Single(v => (string?)v!["label"] == "CSV1")!;
         Assert.True((bool?)csv["sharedVolume"]);
         Assert.Equal("ZZZQA-HV01", (string?)csv["ownerNode"]);
         // Counter-check: the other GUID path is not a CSV.
-        Assert.False((bool?)volumes.Single(v => (string?)v!["label"] == "Daten")!["sharedVolume"]);
+        Assert.False((bool?)volumes.Single(v => (string?)v!["label"] == "Data")!["sharedVolume"]);
     }
 
     [Fact]
@@ -190,7 +190,7 @@ public sealed class ClusterTests
         await WindowsCollector.ReadDetailsAsync(Context(output), cim, productType: 3, DateTimeOffset.Now);
         Assert.Null(output.Data["clusterName"]);
         Assert.DoesNotContain(cim.Queries, q => q.Ns == Ns);
-        Assert.DoesNotContain(output.Warnings, w => w.Contains("Cluster", StringComparison.Ordinal));
+        Assert.DoesNotContain(output.Warnings, w => w.Contains("cluster", StringComparison.OrdinalIgnoreCase));
         // Counter-check: with namespace it is read.
         var clustered = Output("zzzqa-hv01");
         var withCluster = Cluster();
@@ -209,7 +209,7 @@ public sealed class ClusterTests
     }
 
     private static List<string> ClusterTexts(params CollectorOutput[] outputs) =>
-        DocumentBuilder.Build("ZZZ QA Kunde", outputs, DateTimeOffset.Now).Sections.SingleOrDefault(s => s.Title == "Failover-Cluster") is { } s
+        DocumentBuilder.Build("ZZZ QA Customer", outputs, DateTimeOffset.Now).Sections.SingleOrDefault(s => s.Title == "Failover cluster") is { } s
             ? Texts(s).ToList()
             : [];
 
@@ -221,13 +221,13 @@ public sealed class ClusterTests
         Assert.Contains("Cluster zzzqa-clu", texts);
         Assert.Contains("Windows Server 2022", texts);
         Assert.Contains(texts, t => t.StartsWith("File Share Witness (File Share Witness, online)", StringComparison.Ordinal));
-        Assert.Contains("Nicht aktive Knoten: ZZZQA-HV02 (angehalten).", texts);
-        Assert.Contains("ja (dynamisch entzogen)", texts);
-        Assert.Contains("Rollen nicht online: ZZZQA-VM-APP (fehlgeschlagen).", texts);
+        Assert.Contains("Inactive nodes: ZZZQA-HV02 (paused).", texts);
+        Assert.Contains("yes (dynamically removed)", texts);
+        Assert.Contains("Roles not online: ZZZQA-VM-APP (failed).", texts);
         Assert.Contains("Virtual Machine ZZZQA-VM-APP", texts);
-        Assert.Contains(texts, t => t.StartsWith(@"Weniger als 10 % frei: C:\ClusterStorage\Volume2.", StringComparison.Ordinal) && t.EndsWith("Volle CSVs halten VMs an.", StringComparison.Ordinal));
+        Assert.Contains(texts, t => t.StartsWith(@"Less than 10% free: C:\ClusterStorage\Volume2.", StringComparison.Ordinal) && t.EndsWith("Full CSVs pause VMs.", StringComparison.Ordinal));
         Assert.DoesNotContain(texts, t => t.Contains(@"Volume1.", StringComparison.Ordinal));
-        Assert.Contains("Cluster und Clients", texts);
+        Assert.Contains("cluster and clients", texts);
         // Core roles are not in the role table.
         Assert.DoesNotContain("Cluster Group", texts);
     }
@@ -241,12 +241,12 @@ public sealed class ClusterTests
         cim.Answer(Ns, "MSCluster_ResourceGroup",
             Row(("Name", "Available Storage"), ("GroupType", 2u), ("OwnerNode", "ZZZQA-HV01"), ("State", 1)),
             Row(("Name", "ZZZQA-VM-DC"), ("GroupType", 111u), ("OwnerNode", "ZZZQA-HV01"), ("State", 0), ("IsCore", false)));
-        cim.Answer(Ns, "MSCluster_DiskPartition", Row(("Path", "Q:"), ("VolumeLabel", "Daten"), ("TotalSize", 1000u), ("FreeSpace", 10u)));
+        cim.Answer(Ns, "MSCluster_DiskPartition", Row(("Path", "Q:"), ("VolumeLabel", "Data"), ("TotalSize", 1000u), ("FreeSpace", 10u)));
         var texts = ClusterTexts(Node("zzzqa-hv01", "zzzqa-clu", Read(cim)));
         Assert.DoesNotContain("Available Storage", texts);
-        Assert.DoesNotContain(texts, t => t.StartsWith("Rollen nicht online", StringComparison.Ordinal));
+        Assert.DoesNotContain(texts, t => t.StartsWith("Roles not online", StringComparison.Ordinal));
         Assert.Contains("ZZZQA-VM-DC", texts); // Counter-check: a real role remains
-        Assert.Contains("Weniger als 10 % frei: Q:.", texts);
+        Assert.Contains("Less than 10% free: Q:.", texts);
     }
 
     [Fact]
@@ -254,7 +254,7 @@ public sealed class ClusterTests
     {
         Assert.Empty(ClusterTexts(Node("zzzqa-srv01", null, null)));
         var texts = ClusterTexts(Node("zzzqa-hv01", "zzzqa-clu", null));
-        Assert.Contains(texts, t => t.StartsWith("Der Cluster konnte von keinem Knoten gelesen werden", StringComparison.Ordinal));
+        Assert.Contains(texts, t => t.StartsWith("The cluster could not be read from any node", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -267,8 +267,8 @@ public sealed class ClusterTests
         cim.Answer(Ns, "MSCluster_Resource", Row(("Name", "Virtual Machine ZZZQA-VM-DC"), ("Type", "Virtual Machine"), ("State", 2)));
         cim.Answer(Ns, "MSCluster_DiskPartition", Row(("Path", @"C:\ClusterStorage\Volume1"), ("TotalSize", 1000u), ("FreeSpace", 500u)));
         var texts = ClusterTexts(Node("zzzqa-hv01", "zzzqa-clu", Read(cim)));
-        Assert.Contains("Virtuelle Maschine", texts);
-        Assert.DoesNotContain(texts, t => t.StartsWith("Nicht aktive Knoten", StringComparison.Ordinal) || t.StartsWith("Rollen nicht online", StringComparison.Ordinal)
-                                          || t.StartsWith("Weniger als", StringComparison.Ordinal) || t == "Fehlgeschlagene Ressourcen");
+        Assert.Contains("Virtual machine", texts);
+        Assert.DoesNotContain(texts, t => t.StartsWith("Inactive nodes", StringComparison.Ordinal) || t.StartsWith("Roles not online", StringComparison.Ordinal)
+                                          || t.StartsWith("Less than", StringComparison.Ordinal) || t == "Failed resources");
     }
 }

@@ -55,13 +55,13 @@ public sealed class DnsNamesTests
     {
         var (servers, problems) = DnsNames.Usable(Scope(), [entry, "10.0.0.4"]);
         Assert.Equal([IPAddress.Parse("10.0.0.4")], servers); // Positive control in the same list
-        Assert.Contains("bitte als IP-Adresse", Assert.Single(problems));
+        Assert.Contains("specify it as an IP address", Assert.Single(problems));
     }
 
     [Theory]
-    [InlineData("10.0.1.5", "außerhalb")]
-    [InlineData("10.0.0.1", "ausgeschlossen")]
-    [InlineData("8.8.8.8", "außerhalb")]
+    [InlineData("10.0.1.5", "outside")]
+    [InlineData("10.0.0.1", "is excluded")]
+    [InlineData("8.8.8.8", "outside")]
     public void Usable_reports_servers_the_scope_does_not_allow(string entry, string reason)
     {
         var (servers, problems) = DnsNames.Usable(Scope("10.0.0.0/24", "10.0.0.1"), [entry]);
@@ -69,7 +69,7 @@ public sealed class DnsNamesTests
         var p = Assert.Single(problems);
         Assert.Contains(entry, p);
         Assert.Contains(reason, p);
-        Assert.Contains("Bereich ergänzen", p);
+        Assert.Contains("add the range", p);
     }
 
     // ---------- Lookup against a fake server ----------
@@ -141,20 +141,20 @@ public sealed class DnsNamesTests
     public async Task Of_several_ptr_names_the_one_pointing_back_wins()
     {
         await using var server = DnsTestServer.Start();
-        server.Ptrs[DeviceRev] = ["zzzqa-alt", "zzzqa-neu", "zzzqa-dritt"];
+        server.Ptrs[DeviceRev] = ["zzzqa-alt", "zzzqa-neu", "zzzqa-third"];
         server.Addresses["zzzqa-alt"] = [IPAddress.Parse("192.0.2.99")];
         server.Addresses["zzzqa-neu"] = [Device];
-        server.Addresses["zzzqa-dritt"] = [Device];
+        server.Addresses["zzzqa-third"] = [Device];
         var names = new DnsNames(Loopback(), [IPAddress.Loopback], TimeSpan.FromSeconds(5), server.Port);
         var r = await names.LookupAsync(Device, Ct);
         Assert.Equal(TargetFacts.DnsOk, r!.Check);
         Assert.Equal("zzzqa-neu", r.Name);
         // No further cross-check after the hit.
-        Assert.DoesNotContain(server.Queries, q => q.Name == "zzzqa-dritt");
+        Assert.DoesNotContain(server.Queries, q => q.Name == "zzzqa-third");
 
         // If none points back: the first one, as mismatched.
         server.Addresses["zzzqa-neu"] = [IPAddress.Parse("192.0.2.98")];
-        server.Addresses["zzzqa-dritt"] = [IPAddress.Parse("192.0.2.97")];
+        server.Addresses["zzzqa-third"] = [IPAddress.Parse("192.0.2.97")];
         var none = await names.LookupAsync(Device, Ct);
         Assert.Equal(TargetFacts.DnsDiffers, none!.Check);
         Assert.Equal("zzzqa-alt", none.Name);
@@ -465,7 +465,7 @@ public sealed class DnsNamesTests
                 bool b => !b,
                 TimeSpan s => s + TimeSpan.FromSeconds(1),
                 IReadOnlyList<int> => new List<int> { 9991, 9992 },
-                var other => throw new InvalidOperationException($"{p.Name} ({other?.GetType().Name}): Typ im Test ergänzen"),
+                var other => throw new InvalidOperationException($"{p.Name} ({other?.GetType().Name}): add the type to the test"),
             };
             p.SetValue(options, value);
             Assert.NotEqual(p.GetValue(defaults), p.GetValue(options));
@@ -508,12 +508,12 @@ public sealed class DnsNamesTests
         var s = DnsSuggestions.Suggest(Scope(), [IPAddress.Parse("10.0.0.1"), IPAddress.Parse("10.0.0.20")], known, []);
         // Numerically, not as text: 10.0.0.3 before 10.0.0.20.
         Assert.Equal(["10.0.0.3", "10.0.0.20", "10.0.0.5", "10.0.0.1"], s.Select(x => x.Address));
-        Assert.StartsWith("Domänencontroller", s[0].Reason);
-        Assert.Contains("DNS-Port offen", s[0].Reason);
+        Assert.StartsWith("Domain controller", s[0].Reason);
+        Assert.Contains("DNS port open", s[0].Reason);
         // If the DC is also on the network card, it stays a DC; without port 53 it does not say so.
-        Assert.Equal("Domänencontroller zzzqa-dc02.example.invalid (Kerberos und LDAP offen)", s[1].Reason);
-        Assert.Equal("DNS-Port offen", s[2].Reason);
-        Assert.Equal("DNS-Server dieses Rechners", s[3].Reason);
+        Assert.Equal("Domain controller zzzqa-dc02.example.invalid (Kerberos and LDAP open)", s[1].Reason);
+        Assert.Equal("DNS port open", s[2].Reason);
+        Assert.Equal("DNS server of this computer", s[3].Reason);
         Assert.All(s, x => Assert.Null(x.Problem));
     }
 
@@ -535,11 +535,11 @@ public sealed class DnsNamesTests
     {
         var s = DnsSuggestions.Suggest(Scope("10.0.0.0/28"), [IPAddress.Parse("192.168.178.1")], [Known("10.0.0.5", 53), Known("10.0.0.20", 53)], []);
         Assert.Null(s.Single(x => x.Address == "10.0.0.5").Problem);
-        Assert.Contains("Bereich ergänzen", s.Single(x => x.Address == "10.0.0.20").Problem);
-        Assert.Contains("Bereich ergänzen", s.Single(x => x.Address == "192.168.178.1").Problem);
+        Assert.Contains("add the range", s.Single(x => x.Address == "10.0.0.20").Problem);
+        Assert.Contains("add the range", s.Single(x => x.Address == "192.168.178.1").Problem);
         // Without a readable range: all of them with a hint.
         var noScope = DnsSuggestions.Suggest(null, [], [Known("10.0.0.5", 53)], []);
-        Assert.Equal("Zielbereiche prüfen", Assert.Single(noScope).Problem);
+        Assert.Equal("Check the target ranges", Assert.Single(noScope).Problem);
     }
 
     [Fact]
@@ -568,10 +568,10 @@ public sealed class DnsNamesTests
         var ok = WithDns(TargetFacts.DnsOk);
         ok.Fingerprints[TargetFacts.NetBiosName] = "ZZZQA-SRV01";
         Assert.Equal("zzzqa-srv01.example.invalid (DNS)", TargetFacts.NameOf(ok));
-        Assert.Equal("zzzqa-srv01.example.invalid (PTR veraltet?)", TargetFacts.NameOf(WithDns(TargetFacts.DnsDiffers)));
-        Assert.Equal("zzzqa-srv01.example.invalid (DNS, ungeprüft)", TargetFacts.NameOf(WithDns(TargetFacts.DnsUnverified)));
-        ok.HostName = "zzzqa-verbinden";
-        Assert.Equal("zzzqa-verbinden", TargetFacts.NameOf(ok));
+        Assert.Equal("zzzqa-srv01.example.invalid (PTR outdated?)", TargetFacts.NameOf(WithDns(TargetFacts.DnsDiffers)));
+        Assert.Equal("zzzqa-srv01.example.invalid (DNS, unverified)", TargetFacts.NameOf(WithDns(TargetFacts.DnsUnverified)));
+        ok.HostName = "zzzqa-connect";
+        Assert.Equal("zzzqa-connect", TargetFacts.NameOf(ok));
         var nb = Ip();
         nb.Fingerprints[TargetFacts.NetBiosName] = "ZZZQA-SRV01";
         Assert.Equal("ZZZQA-SRV01 (NetBIOS)", TargetFacts.NameOf(nb));
@@ -581,9 +581,9 @@ public sealed class DnsNamesTests
     [Fact]
     public void Dns_note_only_for_noteworthy_checks()
     {
-        Assert.Equal("PTR veraltet? (zzzqa-srv01.example.invalid zeigt nicht auf 192.0.2.10)", TargetFacts.DnsNote(WithDns(TargetFacts.DnsDiffers)));
-        Assert.Equal("kein PTR-Eintrag", TargetFacts.DnsNote(WithDns(TargetFacts.DnsMissing, null)));
-        Assert.Equal("DNS-Name nicht gegengeprüft", TargetFacts.DnsNote(WithDns(TargetFacts.DnsUnverified)));
+        Assert.Equal("PTR outdated? (zzzqa-srv01.example.invalid does not point to 192.0.2.10)", TargetFacts.DnsNote(WithDns(TargetFacts.DnsDiffers)));
+        Assert.Equal("no PTR record", TargetFacts.DnsNote(WithDns(TargetFacts.DnsMissing, null)));
+        Assert.Equal("DNS name not cross-checked", TargetFacts.DnsNote(WithDns(TargetFacts.DnsUnverified)));
         Assert.Null(TargetFacts.DnsNote(WithDns(TargetFacts.DnsOk)));
         Assert.Null(TargetFacts.DnsNote(WithDns(TargetFacts.DnsNoAnswer, null)));
         Assert.Null(TargetFacts.DnsNote(Ip()));
@@ -594,7 +594,7 @@ public sealed class DnsNamesTests
     {
         var t = WithDns(TargetFacts.DnsMissing, null);
         t.Fingerprints[TargetFacts.PingTtl] = "128";
-        Assert.Equal("kein PTR-Eintrag · TTL 128", TargetFacts.Summary(t));
+        Assert.Equal("no PTR record · TTL 128", TargetFacts.Summary(t));
         var plain = Ip();
         plain.Fingerprints[TargetFacts.PingTtl] = "128";
         Assert.Equal("TTL 128", TargetFacts.Summary(plain));

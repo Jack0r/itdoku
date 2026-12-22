@@ -14,9 +14,9 @@ namespace ItDoku.Tests;
 /// path via the ReportWriter.</summary>
 public sealed partial class CompanyDocumentTests : IDisposable
 {
-    private const string Customer = "ZZZ QA Kunde Vorlage";
+    private const string Customer = "ZZZ QA Customer template";
     private static readonly DateTimeOffset Date = new(2026, 5, 18, 9, 0, 0, TimeSpan.FromHours(2));
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "itdoku-vorlage-dok-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "itdoku-template-doc-" + Guid.NewGuid().ToString("N"));
 
     public CompanyDocumentTests() => Directory.CreateDirectory(_root);
 
@@ -32,13 +32,13 @@ public sealed partial class CompanyDocumentTests : IDisposable
 
     private static CompanyTemplate Full(string color = "#E3007A") => new()
     {
-        Name = "ZZZ QA Systemhaus GmbH",
-        Address = "Musterweg 1\n12345 ZZZ QA Stadt",
+        Name = "ZZZ QA IT Services Ltd",
+        Address = "Sample Road 1\n12345 ZZZ QA Town",
         Phone = "0000 000000",
-        Email = "kontakt@example.invalid",
-        Web = "https://systemhaus.example.invalid",
+        Email = "contact@example.invalid",
+        Web = "https://itservices.example.invalid",
         AccentColor = color,
-        Confidentiality = "Vertraulich – nur für ZZZ QA",
+        Confidentiality = "Confidential – ZZZ QA only",
     };
 
     private static CollectorOutput Win(string target, string name, string serial) => new()
@@ -96,7 +96,7 @@ public sealed partial class CompanyDocumentTests : IDisposable
         var header = Assert.Single(word.MainDocumentPart.HeaderParts).Header!.InnerText;
         Assert.Equal(Customer, header);
         var footer = Assert.Single(word.MainDocumentPart.FooterParts).Footer!;
-        Assert.StartsWith("Seite ", footer.InnerText.Replace(" PAGE ", "").Replace(" NUMPAGES ", ""), StringComparison.Ordinal);
+        Assert.StartsWith("Page ", footer.InnerText.Replace(" PAGE ", "").Replace(" NUMPAGES ", ""), StringComparison.Ordinal);
         Assert.DoesNotContain(word.MainDocumentPart.Document.Body.Descendants<ParagraphStyleId>(), s => s.Val == "CoverCompany" || s.Val == "CoverDetail");
         Assert.DoesNotContain(word.MainDocumentPart.Document.Body.Descendants<DocumentFormat.OpenXml.Drawing.Wordprocessing.DocProperties>(), p => p.Id! == 9001U);
     }
@@ -131,7 +131,7 @@ public sealed partial class CompanyDocumentTests : IDisposable
         Assert.Equal(2, cells.Count);
         var left = cells[0].Descendants<DocumentFormat.OpenXml.Drawing.Wordprocessing.DocProperties>().Single();
         var right = cells[1].Descendants<DocumentFormat.OpenXml.Drawing.Wordprocessing.DocProperties>().Single();
-        Assert.Equal((9001U, "Firmenlogo"), (left.Id!.Value, left.Name!.Value));
+        Assert.Equal((9001U, "Company logo"), (left.Id!.Value, left.Name!.Value));
         Assert.Equal((9000U, "Logo"), (right.Id!.Value, right.Name!.Value));
         Assert.All(table.GetFirstChild<TableProperties>()!.GetFirstChild<TableBorders>()!.ChildElements,
             b => Assert.Equal(BorderValues.None, ((BorderType)b).Val!.Value));
@@ -139,12 +139,12 @@ public sealed partial class CompanyDocumentTests : IDisposable
 
         // Company details on the cover page, address line by line.
         var texts = body.Descendants<Paragraph>().Select(p => p.InnerText).ToList();
-        Assert.Contains("ZZZ QA Systemhaus GmbH", texts);
-        Assert.Contains("Musterweg 1", texts);
-        Assert.Contains("12345 ZZZ QA Stadt", texts);
-        Assert.Contains("Telefon: 0000 000000", texts);
-        Assert.Contains("E-Mail: kontakt@example.invalid", texts);
-        Assert.Contains("https://systemhaus.example.invalid", texts);
+        Assert.Contains("ZZZ QA IT Services Ltd", texts);
+        Assert.Contains("Sample Road 1", texts);
+        Assert.Contains("12345 ZZZ QA Town", texts);
+        Assert.Contains("Phone: 0000 000000", texts);
+        Assert.Contains("Email: contact@example.invalid", texts);
+        Assert.Contains("https://itservices.example.invalid", texts);
 
         // Table of contents starts on page 2 via PageBreakBefore; no additional break paragraph (otherwise an empty page).
         var toc = body.Descendants<Paragraph>().First(p => p.Descendants<FieldCode>().Any(c => c.Text.Contains("TOC", StringComparison.Ordinal)));
@@ -158,8 +158,8 @@ public sealed partial class CompanyDocumentTests : IDisposable
         var footer = Assert.Single(main.FooterParts);
         Assert.Equal(main.GetIdOfPart(header), section.Elements<HeaderReference>().Single().Id!.Value);
         Assert.Equal(main.GetIdOfPart(footer), section.Elements<FooterReference>().Single().Id!.Value);
-        Assert.Equal("ZZZ QA Systemhaus GmbH · " + Customer, header.Header!.InnerText);
-        Assert.StartsWith("Vertraulich – nur für ZZZ QA", footer.Footer!.InnerText, StringComparison.Ordinal);
+        Assert.Equal("ZZZ QA IT Services Ltd · " + Customer, header.Header!.InnerText);
+        Assert.StartsWith("Confidential – ZZZ QA only", footer.Footer!.InnerText, StringComparison.Ordinal);
         var codes = footer.Footer.Descendants<FieldCode>().Select(c => c.Text.Trim()).ToList();
         Assert.Equal(["PAGE", "NUMPAGES"], codes);
         Assert.Equal(2, footer.Footer.Descendants<FieldChar>().Count(c => c.FieldCharType!.Value == FieldCharValues.Begin));
@@ -175,7 +175,7 @@ public sealed partial class CompanyDocumentTests : IDisposable
             var first = Assert.IsType<Paragraph>(word.MainDocumentPart!.Document!.Body!.ChildElements.First());
             Assert.Equal(9000U, first.Descendants<DocumentFormat.OpenXml.Drawing.Wordprocessing.DocProperties>().Single().Id!.Value);
         }
-        using (var word = Open(Word(Doc(new DocumentStyle(new CompanyTemplate { Name = "ZZZ QA Firma" }, FirmLogo)))))
+        using (var word = Open(Word(Doc(new DocumentStyle(new CompanyTemplate { Name = "ZZZ QA Company" }, FirmLogo)))))
         {
             var errors = ValidationErrors(word);
             Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors.Take(6)));
@@ -190,8 +190,8 @@ public sealed partial class CompanyDocumentTests : IDisposable
     public void Word_cleans_control_characters_from_template_texts()
     {
         var company = Full();
-        company.Name = "ZZZ QA\u0001 Firma";
-        company.Confidentiality = "Vertraulich\u0007";
+        company.Name = "ZZZ QA\u0001 Company";
+        company.Confidentiality = "Confidential\u0007";
         using var word = Open(Word(Doc(new DocumentStyle(company))));
         var errors = ValidationErrors(word);
         Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors.Take(6)));
@@ -236,13 +236,13 @@ public sealed partial class CompanyDocumentTests : IDisposable
         var first = Assert.IsType<Paragraph>(body.ChildElements.First());
         Assert.Equal("Title", first.ParagraphProperties?.ParagraphStyleId?.Val?.Value);
         Assert.Equal(doc.Title, first.InnerText);
-        Assert.Contains($"Kunde: {Customer} · Stand: {Date.ToLocalTime():dd.MM.yyyy}", body.Elements<Paragraph>().Select(p => p.InnerText));
+        Assert.Contains($"Customer: {Customer} · As of: {Date.ToLocalTime():yyyy-MM-dd}", body.Elements<Paragraph>().Select(p => p.InnerText));
         var header = Assert.Single(main.HeaderParts);
         var footer = Assert.Single(main.FooterParts);
         Assert.Equal(main.GetIdOfPart(header), section.Elements<HeaderReference>().Single().Id!.Value);
         Assert.Equal(main.GetIdOfPart(footer), section.Elements<FooterReference>().Single().Id!.Value);
-        Assert.Equal("ZZZ QA Systemhaus GmbH · " + Customer, header.Header!.InnerText);
-        Assert.StartsWith("Vertraulich – nur für ZZZ QA", footer.Footer!.InnerText, StringComparison.Ordinal);
+        Assert.Equal("ZZZ QA IT Services Ltd · " + Customer, header.Header!.InnerText);
+        Assert.StartsWith("Confidential – ZZZ QA only", footer.Footer!.InnerText, StringComparison.Ordinal);
         Assert.Equal(style.Colors.Title, StyleColor(word, "Title"));
         Assert.Equal(style.Colors.Title, StyleColor(word, "Heading1"));
         // Chapters still exist (only without page breaks).
@@ -311,7 +311,7 @@ public sealed partial class CompanyDocumentTests : IDisposable
         var company = Full();
         company.Confidentiality = Hostile;
         company.Name = "<b>ZZZ QA & Co</b>";
-        company.Address = "Zeile <1>\nZeile \"2\"";
+        company.Address = "Line <1>\nLine \"2\"";
         var doc = Doc(new DocumentStyle(company, FirmLogo), CustomerLogo);
         Assert.Empty(doc.Figures()); // otherwise the map script would legitimately be in the document
         var raw = HtmlRenderer.Render(doc);
@@ -331,20 +331,20 @@ public sealed partial class CompanyDocumentTests : IDisposable
         // Positive control: decoded, the texts are visibly in the document.
         var decoded = WebUtility.HtmlDecode(raw);
         Assert.Contains("<b>ZZZ QA & Co</b>", decoded, StringComparison.Ordinal);
-        Assert.Contains("Zeile <1>", decoded, StringComparison.Ordinal);
+        Assert.Contains("Line <1>", decoded, StringComparison.Ordinal);
         var footer = Regex.Match(raw, "<footer class=\"doc\">(.*?)</footer>").Groups[1].Value;
         Assert.Equal(Hostile + " · <b>ZZZ QA & Co</b>", WebUtility.HtmlDecode(footer));
         // Logos: company with its own class, customer as before.
-        Assert.Contains("class=\"logo company\" alt=\"Firmenlogo\"", raw, StringComparison.Ordinal);
+        Assert.Contains("class=\"logo company\" alt=\"Company logo\"", raw, StringComparison.Ordinal);
         Assert.Contains("class=\"logo\" alt=\"Logo\"", raw, StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData("Vertraulich", "\"Vertraulich\"")]
+    [InlineData("Confidential", "\"Confidential\"")]
     [InlineData("a\"b", "\"a\\22 b\"")]
     [InlineData("x\ny", "\"x\\A y\"")]
     [InlineData("</style>", "\"\\3C \\2F style\\3E \"")]
-    [InlineData("Größe 1", "\"Größe 1\"")]
+    [InlineData("Größe 1", "\"Größe 1\"")] // non-ASCII letters must pass unescaped
     [InlineData("\\", "\"\\5C \"")]
     public void CssString_escapes_everything_but_letters_digits_and_spaces(string input, string expected) =>
         Assert.Equal(expected, HtmlRenderer.CssString(input));

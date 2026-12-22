@@ -41,7 +41,7 @@ public sealed class SecurityReviewTests : IDisposable
         {
             Interlocked.Increment(ref calls);
             await Task.Delay(50, Ct);
-            throw new AuthenticationFailedException("abgelehnt");
+            throw new AuthenticationFailedException("rejected");
         });
         var profile = Profile();
         var jobs = Enumerable.Range(1, 8).Select(i => new CollectJob(new Target { Address = $"10.0.0.{i}" }, collector, [profile])).ToArray();
@@ -72,7 +72,7 @@ public sealed class SecurityReviewTests : IDisposable
         var runner = new CollectionRunner(Local(), store, new SyncProgress<RunEvent>(_ => { }), new RunOptions { Parallelism = 6 });
 
         await runner.RunAsync(jobs, Ct);
-        Assert.True(maxParallel > 1, $"höchstens {maxParallel} gleichzeitig");
+        Assert.True(maxParallel > 1, $"at most {maxParallel} at the same time");
     }
 
     // H2: recognize logon errors independent of language
@@ -81,11 +81,11 @@ public sealed class SecurityReviewTests : IDisposable
     {
         Assert.True(AuthErrors.IsAuthFailure(new Win32Exception(1326)));
         Assert.True(AuthErrors.IsAuthFailure(new InvalidOperationException("x", new Win32Exception(1909))));
-        Assert.True(AuthErrors.IsAuthFailure(new Exception("Fehler 0x8007052E beim Verbinden")));
+        Assert.True(AuthErrors.IsAuthFailure(new Exception("Fehler 0x8007052E beim Verbinden"))); // German Windows output
         Assert.True(AuthErrors.IsAuthFailure(new IOException("x") { HResult = unchecked((int)0x80070005) }));
         // Counter-check: "file not found" or network errors are not logon errors
         Assert.False(AuthErrors.IsAuthFailure(new Win32Exception(2)));
-        Assert.False(AuthErrors.IsAuthFailure(new IOException("Netzwerkpfad nicht gefunden") { HResult = unchecked((int)0x80070035) }));
+        Assert.False(AuthErrors.IsAuthFailure(new IOException("Netzwerkpfad nicht gefunden") { HResult = unchecked((int)0x80070035) })); // German Windows output
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public sealed class SecurityReviewTests : IDisposable
 
         // Counter-check: 200 leaves the profile usable
         await using var ok = new TestHttpServer();
-        var good = Profile("gut");
+        var good = Profile("good");
         using var resp = await http.SendAsync(new HttpRequestMessage(HttpMethod.Get, ok.BaseUri), Ct, good);
         Assert.False(good.IsDisabled);
     }
@@ -201,8 +201,8 @@ public sealed class SecurityReviewTests : IDisposable
         await using var server = new TestHttpServer();
         var audit = new MemoryAuditSink();
         using var http = new SafeHttp(Local(audit));
-        using var resp = await http.GetAsync(new Uri(server.BaseUri, "api/status?access_token=GEHEIM123"), Ct);
-        Assert.DoesNotContain(audit.Entries, e => (e.Operation + e.Detail).Contains("GEHEIM123", StringComparison.Ordinal));
+        using var resp = await http.GetAsync(new Uri(server.BaseUri, "api/status?access_token=SECRET123"), Ct);
+        Assert.DoesNotContain(audit.Entries, e => (e.Operation + e.Detail).Contains("SECRET123", StringComparison.Ordinal));
         Assert.Contains(audit.Entries, e => e.Operation == "GET /api/status");
     }
 

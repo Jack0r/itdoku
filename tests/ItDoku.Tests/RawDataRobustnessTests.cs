@@ -13,9 +13,9 @@ namespace ItDoku.Tests;
 public sealed class RawDataRobustnessTests : IDisposable
 {
     private static readonly DateTimeOffset At = new(2026, 7, 14, 10, 0, 0, TimeSpan.FromHours(2));
-    private const string FallbackNote = "konnte nicht erzeugt werden";
+    private const string FallbackNote = "This chapter could not be generated";
 
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "itdoku-rohdaten-" + Guid.NewGuid().ToString("N"));
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "itdoku-rawdata-" + Guid.NewGuid().ToString("N"));
 
     public RawDataRobustnessTests() => Directory.CreateDirectory(_dir);
 
@@ -37,7 +37,7 @@ public sealed class RawDataRobustnessTests : IDisposable
     {
         Assert.Equal("ZZZ QA", Fmt.Field(Obj, "s")!.GetValue<string>());
         Assert.IsType<JsonObject>(Fmt.Field(Obj, "o"));
-        Assert.Null(Fmt.Field(Obj, "fehlt"));
+        Assert.Null(Fmt.Field(Obj, "missing"));
         Assert.Null(Fmt.Field(null, "s"));
         // Counter-check for the guard: the JsonNode indexer throws here.
         JsonNode array = new JsonArray(1, 2);
@@ -119,7 +119,7 @@ public sealed class RawDataRobustnessTests : IDisposable
     [InlineData("1.5", null)]
     [InlineData("1e300", null)]
     [InlineData("\"7\"", 7)]
-    [InlineData("\"sieben\"", null)]
+    [InlineData("\"seven\"", null)]
     public void Int_only_accepts_whole_numbers_in_the_int_range(string json, int? expected)
     {
         Assert.Equal(expected, Fmt.Int(JsonNode.Parse("{\"v\":" + json + "}"), "v"));
@@ -136,8 +136,8 @@ public sealed class RawDataRobustnessTests : IDisposable
         Assert.Equal("", Fmt.DateText(null));
         // Positive control in local time (like the document).
         var d = new DateTimeOffset(2026, 7, 14, 12, 0, 0, TimeSpan.Zero);
-        Assert.Equal(d.ToLocalTime().ToString("dd.MM.yyyy", CultureInfo.InvariantCulture), Fmt.DateText(d));
-        Assert.Equal(d.ToLocalTime().ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture), Fmt.DateTimeText(d));
+        Assert.Equal(d.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Fmt.DateText(d));
+        Assert.Equal(d.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture), Fmt.DateTimeText(d));
     }
 
     [Fact]
@@ -148,8 +148,8 @@ public sealed class RawDataRobustnessTests : IDisposable
         Assert.Equal("", Fmt.Percent(1, 0));
         Assert.Equal("", Fmt.Percent(null, 4));
         // Positive control
-        Assert.Equal("25 %", Fmt.Percent(1, 4));
-        Assert.Equal("150 %", Fmt.Percent(3, 2));
+        Assert.Equal("25%", Fmt.Percent(1, 4));
+        Assert.Equal("150%", Fmt.Percent(3, 2));
     }
 
     [Fact]
@@ -183,8 +183,8 @@ public sealed class RawDataRobustnessTests : IDisposable
             ["antivirus"] = new JsonObject { ["defender"] = new JsonObject { ["AntivirusEnabled"] = true, ["RealTimeProtectionEnabled"] = true } },
             ["smbServer"] = new JsonObject { ["EnableSMB1Protocol"] = true },
             ["hotfixes"] = new JsonArray(new JsonObject { ["HotFixID"] = "KB0000001", ["InstalledOn"] = "2025-01-01T00:00:00+01:00" }),
-            ["services"] = new JsonArray(new JsonObject { ["Name"] = "svc", ["DisplayName"] = "ZZZ QA Dienst", ["State"] = "Running", ["StartMode"] = "Auto" }),
-            ["software"] = new JsonArray(new JsonObject { ["name"] = "ZZZ QA Programm", ["version"] = "1.0" }),
+            ["services"] = new JsonArray(new JsonObject { ["Name"] = "svc", ["DisplayName"] = "ZZZ QA Service", ["State"] = "Running", ["StartMode"] = "Auto" }),
+            ["software"] = new JsonArray(new JsonObject { ["name"] = "ZZZ QA Program", ["version"] = "1.0" }),
             ["certificates"] = new JsonArray(new JsonObject { ["subject"] = "CN=zzzqa.example.invalid", ["store"] = "My", ["notAfter"] = "2026-07-20T00:00:00+02:00" }),
         },
     };
@@ -199,9 +199,9 @@ public sealed class RawDataRobustnessTests : IDisposable
             {
                 ["dnsName"] = "zzzqa.example.invalid", ["netbios"] = "ZZZQA",
                 ["organizationalUnits"] = new JsonArray(new JsonObject { ["path"] = "OU=ZZZ QA,DC=zzzqa,DC=example,DC=invalid", ["name"] = "ZZZ QA" }),
-                ["gpos"] = new JsonArray(new JsonObject { ["name"] = "ZZZ QA Richtlinie", ["guid"] = "{00000000-0000-0000-0000-000000000001}" }),
+                ["gpos"] = new JsonArray(new JsonObject { ["name"] = "ZZZ QA Policy", ["guid"] = "{00000000-0000-0000-0000-000000000001}" }),
             },
-            ["forest"] = forest ?? new JsonObject { ["name"] = "zzzqa.example.invalid", ["sites"] = new JsonArray(new JsonObject { ["name"] = "ZZZ-QA-Standort" }) },
+            ["forest"] = forest ?? new JsonObject { ["name"] = "zzzqa.example.invalid", ["sites"] = new JsonArray(new JsonObject { ["name"] = "ZZZ-QA-Site" }) },
             ["replication"] = new JsonArray(new JsonObject { ["sourceServer"] = "zzzqa-dc02", ["namingContext"] = "DC=zzzqa", ["lastResult"] = 0 }),
         },
     };
@@ -218,7 +218,7 @@ public sealed class RawDataRobustnessTests : IDisposable
                 ["vms"] = new JsonArray(new JsonObject
                 {
                     ["name"] = "zzzqa-vm01", ["host"] = "zzzqa-esx01", ["powerState"] = "poweredOn",
-                    ["snapshots"] = new JsonArray(new JsonObject { ["name"] = "vor Update", ["created"] = "2025-01-01T00:00:00+01:00" }),
+                    ["snapshots"] = new JsonArray(new JsonObject { ["name"] = "before update", ["created"] = "2025-01-01T00:00:00+01:00" }),
                 }),
                 ["datastores"] = new JsonArray(new JsonObject { ["name"] = "ZZZQA-DS1", ["freeBytes"] = 1, ["capacityBytes"] = 1000, ["accessible"] = true }),
             },
@@ -270,10 +270,10 @@ public sealed class RawDataRobustnessTests : IDisposable
         ["configBackup"] = new JsonObject { ["enabled"] = true, ["lastSuccess"] = "2026-01-01T00:00:00+01:00" },
     };
 
-    private static DocumentModel Build(params CollectorOutput[] outputs) => DocumentBuilder.Build("ZZZ QA Kunde", outputs, At);
+    private static DocumentModel Build(params CollectorOutput[] outputs) => DocumentBuilder.Build("ZZZ QA Customer", outputs, At);
 
     private static DocumentModel Build(CollectorOutput[] outputs, RedactionInput redaction) =>
-        DocumentBuilder.Build("ZZZ QA Kunde", outputs, At, outputs.Select(o => new Target { Address = o.Target }).ToList(), redaction: redaction);
+        DocumentBuilder.Build("ZZZ QA Customer", outputs, At, outputs.Select(o => new Target { Address = o.Target }).ToList(), redaction: redaction);
 
     private static CollectorOutput Linux() => new()
     {
@@ -314,7 +314,7 @@ public sealed class RawDataRobustnessTests : IDisposable
         var normal = Assert.Single(valid.Sections, s => s.Id == DocumentBuilder.Chapters.ActiveDirectory);
         Assert.False(IsFallback(normal));
         Assert.Equal(ad.Title, normal.Title);
-        Assert.Contains(Texts(normal), t => t.Contains("Gruppenrichtlinienobjekte", StringComparison.Ordinal));
+        Assert.Contains(Texts(normal), t => t.Contains("group policy objects", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -336,16 +336,16 @@ public sealed class RawDataRobustnessTests : IDisposable
         var compared = 0;
         foreach (var s in normal.Sections.Where(s => s.Id is not null && titles!.ContainsKey(s.Id)))
         {
-            Assert.True(titles![s.Id!] == s.Title, $"Kapitel {s.Id}: Ersatztitel „{titles[s.Id!]}“, normal „{s.Title}“");
+            Assert.True(titles![s.Id!] == s.Title, $"Chapter {s.Id}: fallback title \"{titles[s.Id!]}\", normal \"{s.Title}\"");
             compared++;
         }
-        Assert.True(compared >= 6, $"nur {compared} Kapitel verglichen");
+        Assert.True(compared >= 6, $"only {compared} chapters compared");
     }
 
     [Fact]
     public void Vsphere_hosts_as_text_does_not_break_the_document()
     {
-        var doc = Build(Windows(), Vcenter(hosts: JsonValue.Create("ZZZ QA kein Array")));
+        var doc = Build(Windows(), Vcenter(hosts: JsonValue.Create("ZZZ QA not an array")));
         Assert.False(IsFallback(Assert.Single(doc.Sections, s => s.Id == DocumentBuilder.Chapters.Windows)));
         Assert.DoesNotContain(doc.Sections, s => s.Id != DocumentBuilder.Chapters.Vsphere && IsFallback(s));
     }
@@ -387,10 +387,10 @@ public sealed class RawDataRobustnessTests : IDisposable
     private static readonly (string Name, Func<JsonNode?> Make)[] Replacements =
     [
         ("Text", () => JsonValue.Create("ZZZ QA")),
-        ("Liste", () => new JsonArray(1, "x", null)),
+        ("List", () => new JsonArray(1, "x", null)),
         ("1e300", () => JsonValue.Create(1e300)),
         ("2^32", () => JsonValue.Create(4294967296L)),
-        ("leeres Objekt", () => new JsonObject()),
+        ("empty object", () => new JsonObject()),
         ("null", () => null),
     ];
 
@@ -401,8 +401,8 @@ public sealed class RawDataRobustnessTests : IDisposable
         // With document edits, recognizing hidden devices and the suggestions in the document run as well.
         var redaction = new RedactionInput(new CustomerRedaction
         {
-            Customer = "ZZZ QA Kunde",
-            HiddenDevices = [new HiddenDevice { Label = "ZZZ QA ausgeblendet", Serials = ["ZZZQA-NIRGENDS"], Addresses = ["192.0.2.250"] }],
+            Customer = "ZZZ QA Customer",
+            HiddenDevices = [new HiddenDevice { Label = "ZZZ QA hidden", Serials = ["ZZZQA-NOWHERE"], Addresses = ["192.0.2.250"] }],
         });
         var escaped = new List<string>();
         var fallbacks = new List<string>();
@@ -419,7 +419,7 @@ public sealed class RawDataRobustnessTests : IDisposable
                     try
                     {
                         var doc = Build(outputs);
-                        fallbacks.AddRange(doc.Sections.Where(IsFallback).Select(s => $"{bases[i].Collector}:{path}={name} → Ersatzkapitel {s.Id}"));
+                        fallbacks.AddRange(doc.Sections.Where(IsFallback).Select(s => $"{bases[i].Collector}:{path}={name} → fallback chapter {s.Id}"));
                     }
                     catch (Exception ex)
                     {
@@ -431,7 +431,7 @@ public sealed class RawDataRobustnessTests : IDisposable
                     }
                     catch (Exception ex)
                     {
-                        escaped.Add($"Build mit Redaktion {bases[i].Collector}:{path}={name}: {ex.GetType().Name}: {ex.Message}");
+                        escaped.Add($"Build with edits {bases[i].Collector}:{path}={name}: {ex.GetType().Name}: {ex.Message}");
                     }
                     try
                     {
@@ -443,8 +443,8 @@ public sealed class RawDataRobustnessTests : IDisposable
                     }
                 }
         }
-        TestContext.Current.TestOutputHelper?.WriteLine($"{tried} Abwandlungen, {fallbacks.Count} Ersatzkapitel:\n" + string.Join("\n", fallbacks.Distinct()));
-        Assert.True(tried > 200, $"nur {tried} Abwandlungen");
+        TestContext.Current.TestOutputHelper?.WriteLine($"{tried} variants, {fallbacks.Count} fallback chapters:\n" + string.Join("\n", fallbacks.Distinct()));
+        Assert.True(tried > 200, $"only {tried} variants");
         Assert.True(escaped.Count == 0, string.Join("\n", escaped.Distinct().Take(40)));
     }
 
@@ -465,7 +465,7 @@ public sealed class RawDataRobustnessTests : IDisposable
     {
         var doc = Build(Windows(), SnmpWith(where));
         var broken = doc.Sections.Where(IsFallback).Select(s => s.Id).ToList();
-        Assert.True(broken.Count == 0, $"{where}: Ersatzkapitel " + string.Join(", ", broken));
+        Assert.True(broken.Count == 0, $"{where}: fallback chapters " + string.Join(", ", broken));
         Assert.Contains("Gi1/0/1", Cells(Assert.Single(doc.Sections, s => s.Id == DocumentBuilder.Chapters.Snmp)));
     }
 
@@ -514,13 +514,13 @@ public sealed class RawDataRobustnessTests : IDisposable
 
     // ---------- netcli configuration ----------
 
-    public static TheoryData<string> NoTextConfigs => new() { "zahl", "liste", "objekt", "null" };
+    public static TheoryData<string> NoTextConfigs => new() { "number", "list", "object", "null" };
 
     private static JsonNode? NoText(string kind) => kind switch
     {
-        "zahl" => JsonValue.Create(42),
-        "liste" => new JsonArray("hostname ZZZQA-SW1"),
-        "objekt" => new JsonObject { ["text"] = "x" },
+        "number" => JsonValue.Create(42),
+        "list" => new JsonArray("hostname ZZZQA-SW1"),
+        "object" => new JsonObject { ["text"] = "x" },
         _ => null,
     };
 
@@ -539,8 +539,8 @@ public sealed class RawDataRobustnessTests : IDisposable
 
     private string RunWith(params CollectorOutput[] outputs)
     {
-        using var store = RunStore.Create(_dir, "ZZZ QA Kunde", At);
-        store.WriteJson("run.json", new RunInfo("ZZZ QA Kunde", At));
+        using var store = RunStore.Create(_dir, "ZZZ QA Customer", At);
+        store.WriteJson("run.json", new RunInfo("ZZZ QA Customer", At));
         foreach (var o in outputs) store.WriteRaw(o);
         return store.Directory;
     }
@@ -550,7 +550,7 @@ public sealed class RawDataRobustnessTests : IDisposable
     public void ReportWriter_skips_a_config_that_is_not_text(string kind)
     {
         var run = RunWith(NetCli(NoText(kind)));
-        var files = ReportWriter.WriteAll(run, "ZZZ QA Kunde", At);
+        var files = ReportWriter.WriteAll(run, "ZZZ QA Customer", At);
         Assert.True(File.Exists(files.Html));
         var configs = Path.Combine(run, DocumentBuilder.ConfigFolder);
         Assert.True(!Directory.Exists(configs) || !Directory.EnumerateFiles(configs).Any());
@@ -560,13 +560,13 @@ public sealed class RawDataRobustnessTests : IDisposable
     public void ReportWriter_writes_a_config_that_is_text()
     {
         var run = RunWith(NetCli("hostname ZZZQA-SW1\n"));
-        ReportWriter.WriteAll(run, "ZZZ QA Kunde", At);
+        ReportWriter.WriteAll(run, "ZZZ QA Customer", At);
         var file = Assert.Single(Directory.EnumerateFiles(Path.Combine(run, DocumentBuilder.ConfigFolder)));
         Assert.Contains("hostname ZZZQA-SW1", File.ReadAllText(file), StringComparison.Ordinal);
     }
 
     private static RunData Side(string folder, DateTimeOffset start, CollectorOutput o) =>
-        new(new RunSide(folder, "ZZZ QA Kunde", start, ["192.0.2.0/24"], []), [o], [new Target { Address = o.Target }]);
+        new(new RunSide(folder, "ZZZ QA Customer", start, ["192.0.2.0/24"], []), [o], [new Target { Address = o.Target }]);
 
     [Theory]
     [MemberData(nameof(NoTextConfigs))]
@@ -588,7 +588,7 @@ public sealed class RawDataRobustnessTests : IDisposable
         var old = Side("2026-07-01_090000", At.AddDays(-13), NetCli("hostname ZZZQA-SW1\nvlan 10\n"));
         var same = RunComparer.Compare(old, Side("2026-07-14_100000", At, NetCli("hostname ZZZQA-SW1\nvlan 10\n")), ct: ct);
         var changed = RunComparer.Compare(old, Side("2026-07-14_100000", At, NetCli("hostname ZZZQA-SW1\nvlan 20\n")), ct: ct);
-        Assert.True(changed.ChangeCount > same.ChangeCount, $"geändert {changed.ChangeCount}, gleich {same.ChangeCount}");
+        Assert.True(changed.ChangeCount > same.ChangeCount, $"changed {changed.ChangeCount}, same {same.ChangeCount}");
     }
 
     // ---------- Obj: objects only ----------
@@ -599,7 +599,7 @@ public sealed class RawDataRobustnessTests : IDisposable
         Assert.IsType<JsonObject>(Fmt.Obj(Obj, "o"));
         Assert.Null(Fmt.Obj(Obj, "a"));
         Assert.Null(Fmt.Obj(Obj, "s"));
-        Assert.Null(Fmt.Obj(Obj, "fehlt"));
+        Assert.Null(Fmt.Obj(Obj, "missing"));
         Assert.Null(Fmt.Obj(new JsonArray(1), "o"));
         Assert.Null(Fmt.Obj(null, "o"));
     }
@@ -615,13 +615,13 @@ public sealed class RawDataRobustnessTests : IDisposable
     {
         var o = Windows();
         o.Data["smbServer"] = new JsonArray(new JsonObject { ["EnableSMB1Protocol"] = true });
-        Assert.Equal("nicht ermittelt", KeyValue(Build(o), "SMB1 (Server)"));
+        Assert.Equal("not determined", KeyValue(Build(o), "SMB1 (Server)"));
 
         // Counter-checks: as an object "active" or "off".
-        Assert.Equal("aktiv", KeyValue(Build(Windows()), "SMB1 (Server)"));
+        Assert.Equal("active", KeyValue(Build(Windows()), "SMB1 (Server)"));
         var off = Windows();
         off.Data["smbServer"] = new JsonObject { ["EnableSMB1Protocol"] = false };
-        Assert.Equal("aus", KeyValue(Build(off), "SMB1 (Server)"));
+        Assert.Equal("off", KeyValue(Build(off), "SMB1 (Server)"));
     }
 
     [Fact]
@@ -629,30 +629,30 @@ public sealed class RawDataRobustnessTests : IDisposable
     {
         var o = Windows();
         o.Data["antivirus"] = new JsonObject { ["defender"] = new JsonArray(new JsonObject { ["AntivirusEnabled"] = true }) };
-        Assert.Equal("unbekannt", KeyValue(Build(o), "Virenschutz"));
+        Assert.Equal("unknown", KeyValue(Build(o), "Antivirus"));
         Assert.Null(DocumentBuilder.ActiveDefender(o.Data["antivirus"]));
 
         // Counter-check: active as an object.
-        Assert.Equal("Microsoft Defender (aktiv)", KeyValue(Build(Windows()), "Virenschutz"));
+        Assert.Equal("Microsoft Defender (active)", KeyValue(Build(Windows()), "Antivirus"));
         Assert.NotNull(DocumentBuilder.ActiveDefender(Windows().Data["antivirus"]));
     }
 
     // ---------- Hidden devices with unexpected raw data ----------
 
-    public static TheoryData<string> BrokenCollectors => new() { "linux-liste", "snmp-zahl", "windows-os-liste", "ad-dc-text" };
+    public static TheoryData<string> BrokenCollectors => new() { "linux-list", "snmp-number", "windows-os-list", "ad-dc-text" };
 
     private static CollectorOutput Broken(string kind) => kind switch
     {
-        "linux-liste" => new CollectorOutput { Collector = "linux", Target = "192.0.2.40", CollectedAt = At, Data = new JsonObject { ["linux"] = new JsonArray() } },
-        "snmp-zahl" => new CollectorOutput { Collector = "snmp", Target = "192.0.2.41", CollectedAt = At, Data = new JsonObject { ["snmp"] = 1 } },
-        "windows-os-liste" => new CollectorOutput { Collector = "windows", Target = "192.0.2.42", CollectedAt = At, Data = new JsonObject { ["os"] = new JsonArray(1) } },
+        "linux-list" => new CollectorOutput { Collector = "linux", Target = "192.0.2.40", CollectedAt = At, Data = new JsonObject { ["linux"] = new JsonArray() } },
+        "snmp-number" => new CollectorOutput { Collector = "snmp", Target = "192.0.2.41", CollectedAt = At, Data = new JsonObject { ["snmp"] = 1 } },
+        "windows-os-list" => new CollectorOutput { Collector = "windows", Target = "192.0.2.42", CollectedAt = At, Data = new JsonObject { ["os"] = new JsonArray(1) } },
         _ => new CollectorOutput { Collector = "activedirectory", Target = "192.0.2.43", CollectedAt = At, Data = new JsonObject { ["dc"] = "x" } },
     };
 
     private static CustomerRedaction HidingRedaction() => new()
     {
-        Customer = "ZZZ QA Kunde",
-        HiddenDevices = [new HiddenDevice { Label = "ZZZ QA ausgeblendet", Serials = ["ZZZQA-SN-2"], Names = ["zzzqa-srv02"] }],
+        Customer = "ZZZ QA Customer",
+        HiddenDevices = [new HiddenDevice { Label = "ZZZ QA hidden", Serials = ["ZZZQA-SN-2"], Names = ["zzzqa-srv02"] }],
     };
 
     [Theory]
@@ -665,33 +665,33 @@ public sealed class RawDataRobustnessTests : IDisposable
         var targets = outputs.Select(o => new Target { Address = o.Target }).ToList();
         var redaction = HidingRedaction();
 
-        var doc = DocumentBuilder.Build("ZZZ QA Kunde", outputs, At, targets, redaction: new RedactionInput(redaction));
+        var doc = DocumentBuilder.Build("ZZZ QA Customer", outputs, At, targets, redaction: new RedactionInput(redaction));
         var windows = Assert.Single(doc.Sections, s => s.Id == DocumentBuilder.Chapters.Windows);
         Assert.DoesNotContain(AllSections(windows), s => s.Title.Contains("zzzqa-srv02", StringComparison.OrdinalIgnoreCase)); // hidden still applies
         Assert.Contains(AllSections(windows), s => s.Title.Contains("zzzqa-srv01", StringComparison.OrdinalIgnoreCase));
         DocumentRedaction.HideDevices(redaction, targets, outputs);
 
         var run = RunWith(outputs);
-        ReportWriter.WriteAll(run, "ZZZ QA Kunde", At, redaction: new RedactionInput(redaction));
+        ReportWriter.WriteAll(run, "ZZZ QA Customer", At, redaction: new RedactionInput(redaction));
 
         // Comparison: the copy of the edits in the newer run hides on both sides.
         var ct = TestContext.Current.CancellationToken;
-        RunComparer.Compare(new RunData(new RunSide("alt", "ZZZ QA Kunde", At.AddDays(-7), ["192.0.2.0/24"], []), outputs, targets),
-            new RunData(new RunSide("neu", "ZZZ QA Kunde", At, ["192.0.2.0/24"], []), outputs, targets), ct: ct);
+        RunComparer.Compare(new RunData(new RunSide("old", "ZZZ QA Customer", At.AddDays(-7), ["192.0.2.0/24"], []), outputs, targets),
+            new RunData(new RunSide("new", "ZZZ QA Customer", At, ["192.0.2.0/24"], []), outputs, targets), ct: ct);
         var older = RunWithStart(At.AddDays(-7), outputs);
         CustomerRedactions.WriteCopy(run, redaction, null);
         CompareWriter.Write(older, run, ct);
 
         // Counter-check without edits: the hidden device appears.
-        var plain = DocumentBuilder.Build("ZZZ QA Kunde", outputs, At, targets);
+        var plain = DocumentBuilder.Build("ZZZ QA Customer", outputs, At, targets);
         Assert.Contains(AllSections(Assert.Single(plain.Sections, s => s.Id == DocumentBuilder.Chapters.Windows)),
             s => s.Title.Contains("zzzqa-srv02", StringComparison.OrdinalIgnoreCase));
     }
 
     private string RunWithStart(DateTimeOffset start, params CollectorOutput[] outputs)
     {
-        using var store = RunStore.Create(_dir, "ZZZ QA Kunde", start);
-        store.WriteJson("run.json", new RunInfo("ZZZ QA Kunde", start));
+        using var store = RunStore.Create(_dir, "ZZZ QA Customer", start);
+        store.WriteJson("run.json", new RunInfo("ZZZ QA Customer", start));
         store.WriteJson("targets.json", outputs.Select(o => new Target { Address = o.Target }).ToArray());
         foreach (var o in outputs) store.WriteRaw(o);
         return store.Directory;

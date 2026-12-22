@@ -259,7 +259,7 @@ internal static class AireOsReader
         var model = SnmpReader.Text(scalars.GetValueOrDefault(MachineModel));
         var version = SnmpReader.Text(scalars.GetValueOrDefault(ProductVersion));
         var hostname = WlanJson.Text(system, "name");
-        SetText(data.System, "controller", model is null ? Tr("Cisco AireOS controller") : $"Cisco AireOS-Controller ({model})");
+        SetText(data.System, "controller", model is null ? Tr("Cisco AireOS controller") : $"{Tr("Cisco AireOS controller")} ({model})");
         SetText(data.System, "api", Tr("SNMP (AIRESPACE and CISCO-LWAPP MIBs)"));
         SetText(data.System, "version", version);
         SetText(data.System, "hostname", hostname);

@@ -99,7 +99,7 @@ public sealed class AccentColorsTests
         var (hOut, sOut, lOut) = Hsl(c.Title);
         Assert.True(lOut < lIn);
         if (sIn == 0) Assert.Equal(0, sOut, 6);
-        else Assert.True(HueDistance(hIn, hOut) <= 3, $"Farbton {hIn:0.0}° -> {hOut:0.0}° ({c.Title})");
+        else Assert.True(HueDistance(hIn, hOut) <= 3, $"hue {hIn:0.0}° -> {hOut:0.0}° ({c.Title})");
         // Only as much darker as necessary: just above the limit, not far above it.
         Assert.True(AccentColors.ContrastOnWhite(c.Title) < 5.0, $"{c.Title}: {AccentColors.ContrastOnWhite(c.Title)}");
     }
@@ -121,12 +121,12 @@ public sealed class AccentColorsTests
     private const string E3007A = "E3007A";
 
     [Fact]
-    public void AdjustmentNote_names_the_new_color_in_german()
+    public void AdjustmentNote_names_the_new_color()
     {
         var note = AccentColors.AdjustmentNote("#FFCC00");
         Assert.NotNull(note);
-        Assert.Contains("4,5 : 1", note, StringComparison.Ordinal);
-        Assert.StartsWith("Für die Lesbarkeit auf Weiß abgedunkelt auf #", note, StringComparison.Ordinal);
+        Assert.Contains("4.5 : 1", note, StringComparison.Ordinal);
+        Assert.StartsWith("Darkened to #8F7200 for readability on white", note, StringComparison.Ordinal);
         // Counter-check: a readable color needs no note.
         Assert.Null(AccentColors.AdjustmentNote("#000000"));
     }

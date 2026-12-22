@@ -236,7 +236,7 @@ public sealed partial class SafePowerStoreApi : IDisposable
                 HttpStatusCode.NotFound => new(null, false, Tr($"not available in this PowerStore version (HTTP 404, code {code})")),
                 HttpStatusCode.BadRequest => new(null, false, Tr($"request not accepted by this PowerStore version (HTTP 400, code "
                                                                  + $"{code}; unknown field?)")),
-                _ => throw new IOException($"PowerStore: {Short(request)}: HTTP {(int)response.StatusCode}, Code {code}"),
+                _ => throw new IOException($"PowerStore: {Short(request)}: HTTP {(int)response.StatusCode}, code {code}"),
             };
         }
         try

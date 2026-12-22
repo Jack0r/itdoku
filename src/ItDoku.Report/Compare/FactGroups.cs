@@ -37,8 +37,8 @@ internal static class FactGroups
     private static readonly PerLanguage<Dictionary<string, string>> RuleLabelsByLanguage = new(() => new(StringComparer.Ordinal)
     {
         ["id"] = "ID", ["name"] = "Name", ["enabled"] = Tr("active"), ["action"] = Tr("Action"), ["from"] = Tr("From"), ["to"] = Tr("To"),
-        ["source"] = Tr("Source"), ["destination"] = Tr("Target"), ["service"] = Tr("Service"), ["application"] = Tr("Application"), ["users"] = Tr("User"),
-        ["log"] = Tr("Protocol"), ["logMode"] = Tr("Protocol type"), ["nat"] = "NAT", ["comment"] = Tr("Comment"), ["schedule"] = Tr("Schedule"),
+        ["source"] = Tr("Source"), ["destination"] = Tr("Destination"), ["service"] = Tr("Service"), ["application"] = Tr("Application"), ["users"] = Tr("User"),
+        ["log"] = Tr("Log"), ["logMode"] = Tr("Log type"), ["nat"] = "NAT", ["comment"] = Tr("Comment"), ["schedule"] = Tr("Schedule"),
     });
 
     private static Dictionary<string, string> PolicyLabels => PolicyLabelsByLanguage.Value;

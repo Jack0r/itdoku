@@ -19,7 +19,7 @@ public sealed class StorageSnmpTests
     private const string HrStorage = "1.3.6.1.2.1.25.2.3.1";
     private const string HrSwRun = "1.3.6.1.2.1.25.4.2.1.5.1"; // hrSWRunParameters: blocked
     private const string NsExtend = "1.3.6.1.4.1.8072.1.3.2.3.1.2.1"; // executes a command: blocked
-    private const string DecoyText = "zzzqa-geheim-koeder";
+    private const string DecoyText = "zzzqa-secret-decoy";
 
     private static SnmpTestAgent Synology() =>
         SnmpCollectorTests.MinimalAgent()
@@ -63,12 +63,12 @@ public sealed class StorageSnmpTests
         Assert.Equal("storage", (string?)snmp["class"]);
         var profile = snmp["profile"]!;
         Assert.Equal(("Synology", "zzzqa DS923+", "ZZZQA-NAS1"), ((string?)profile["vendor"], (string?)profile["model"], (string?)profile["serial"]));
-        var disks = profile["tables"]!.AsArray().Single(t => (string?)t!["title"] == "Platten")!;
+        var disks = profile["tables"]!.AsArray().Single(t => (string?)t!["title"] == "Drives")!;
         Assert.Equal(["0", "1"], disks["rows"]!.AsArray().Select(r => (string?)r!["index"]));
         var problems = profile["deviceProblems"]!.AsArray().Select(n => (string?)n).ToList();
-        Assert.Contains("Netzteil „Fehler“", problems);
-        Assert.Contains(problems, p => p!.Contains("Disk 2", StringComparison.Ordinal) && p.Contains("kritisch", StringComparison.Ordinal));
-        Assert.Contains(problems, p => p!.Contains("beeinträchtigt", StringComparison.Ordinal));
+        Assert.Contains("Power supply \"Error\"", problems);
+        Assert.Contains(problems, p => p!.Contains("Disk 2", StringComparison.Ordinal) && p.Contains("critical", StringComparison.Ordinal));
+        Assert.Contains(problems, p => p!.Contains("degraded", StringComparison.Ordinal));
         // Counter-check: the healthy disk produces no note.
         Assert.DoesNotContain(problems, p => p!.Contains("Disk 1", StringComparison.Ordinal));
 
@@ -90,15 +90,15 @@ public sealed class StorageSnmpTests
     {
         await using var agent = Synology();
         var (_, output) = await Read(agent);
-        var doc = DocumentBuilder.Build("ZZZ QA Kunde", [output], DateTimeOffset.Now);
+        var doc = DocumentBuilder.Build("ZZZ QA Customer", [output], DateTimeOffset.Now);
 
-        var section = doc.Sections.Single(s => s.Title == "Speichersysteme (SNMP)");
-        Assert.DoesNotContain(doc.Sections, s => s.Title == "Netzwerkgeräte (SNMP)");
+        var section = doc.Sections.Single(s => s.Title == "Storage systems (SNMP)");
+        Assert.DoesNotContain(doc.Sections, s => s.Title == "Network devices (SNMP)");
         var device = Assert.Single(section.Subsections);
-        Assert.Contains(device.Subsections, s => s.Title == "Datenträger (HOST-RESOURCES)");
-        Assert.Contains(device.Subsections, s => s.Title == "Herstellerwerte");
+        Assert.Contains(device.Subsections, s => s.Title == "Volumes (HOST-RESOURCES)");
+        Assert.Contains(device.Subsections, s => s.Title == "Vendor values");
         // What the NAS itself reports as a problem is shown as a note on the device.
-        Assert.Contains("Gerät meldet: Netzteil „Fehler“", DeviceProfileTests.Text(device), StringComparison.Ordinal);
+        Assert.Contains("Device reports: Power supply \"Error\"", DeviceProfileTests.Text(device), StringComparison.Ordinal);
 
         // Counter-check: without the Synology probe it is a Linux device without a profile in the network chapter, without
         // HOST-RESOURCES.
@@ -106,7 +106,7 @@ public sealed class StorageSnmpTests
         var (snmp, other) = await Read(plain);
         Assert.Null(snmp["storage"]);
         Assert.DoesNotContain(plain.Requests, r => r.Oids.Any(o => o.StartsWith(HrStorage, StringComparison.Ordinal)));
-        Assert.Contains(DocumentBuilder.Build("ZZZ QA Kunde", [other], DateTimeOffset.Now).Sections, s => s.Title == "Netzwerkgeräte (SNMP)");
+        Assert.Contains(DocumentBuilder.Build("ZZZ QA Customer", [other], DateTimeOffset.Now).Sections, s => s.Title == "Network devices (SNMP)");
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public sealed class StorageSnmpTests
         var list = HostStorageReader.Build(rows, values);
 
         var one = Assert.Single(list);
-        Assert.Equal("Netzwerk", (string?)one!["kind"]);
+        Assert.Equal("Network", (string?)one!["kind"]);
         // No invented bytes without a unit size.
         Assert.Null(one["sizeBytes"]);
 

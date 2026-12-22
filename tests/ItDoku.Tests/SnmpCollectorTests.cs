@@ -67,7 +67,7 @@ public sealed class SnmpCollectorTests
     // Decoys outside the allowed trees (USM table, vendor-specific area): must never be read.
     private const string DecoyUsm = "1.3.6.1.6.3.15.1.2.2.1.2.1";
     private const string DecoyVendor = "1.3.6.1.4.1.9.2.1.1.0";
-    private const string DecoyText = "zzzqa-geheim-koeder";
+    private const string DecoyText = "zzzqa-secret-decoy";
 
     internal static TransportSettings Transport(MemoryAuditSink? audit = null) =>
         new(ScopePolicy.Parse(["127.0.0.1"]), audit ?? new MemoryAuditSink()) { Timeout = TimeSpan.FromSeconds(5) };
@@ -101,15 +101,15 @@ public sealed class SnmpCollectorTests
             .SetText(SysDescr, "zzzqa Switch OS 17.9")
             .SetOid(SysObjectId, "1.3.6.1.4.1.9.1.2695")
             .SetTimeTicks(SysUpTime, 8_640_099) // 1 day and 0.99 s: whole seconds, truncated
-            .SetText(SysContact, "zzzqa-netz@example.test")
-            .SetText(SysLocation, "zzzqa Serverraum");
+            .SetText(SysContact, "zzzqa-net@example.test")
+            .SetText(SysLocation, "zzzqa server room");
 
         // ENTITY-MIB: chassis, module, power supply are taken over, port (10) and sensor (8) are not.
         a.SetInteger($"{Ent}.5.1", 3).SetInteger($"{Ent}.5.2", 9).SetInteger($"{Ent}.5.3", 6).SetInteger($"{Ent}.5.4", 10).SetInteger($"{Ent}.5.5", 8);
         a.SetText($"{Ent}.2.1", "zzzqa Chassis").SetText($"{Ent}.7.1", "zzzqa-chassis-1").SetText($"{Ent}.13.1", "zzzqa-C9300")
             .SetText($"{Ent}.11.1", "ZZZQA0001").SetText($"{Ent}.10.1", "17.9.4").SetText($"{Ent}.9.1", "1.2").SetText($"{Ent}.8.1", "V01");
-        a.SetText($"{Ent}.7.2", "zzzqa-modul-1").SetText($"{Ent}.13.2", "zzzqa-NM-8X").SetText($"{Ent}.11.2", "ZZZQA0002");
-        a.SetText($"{Ent}.7.3", "zzzqa-netzteil-1").SetText($"{Ent}.13.3", "zzzqa-PWR-715").SetText($"{Ent}.11.3", "ZZZQA0003");
+        a.SetText($"{Ent}.7.2", "zzzqa-module-1").SetText($"{Ent}.13.2", "zzzqa-NM-8X").SetText($"{Ent}.11.2", "ZZZQA0002");
+        a.SetText($"{Ent}.7.3", "zzzqa-psu-1").SetText($"{Ent}.13.3", "zzzqa-PWR-715").SetText($"{Ent}.11.3", "ZZZQA0003");
         a.SetText($"{Ent}.7.4", "zzzqa-entity-port").SetText($"{Ent}.7.5", "zzzqa-entity-sensor");
 
         // IF-MIB
@@ -132,7 +132,7 @@ public sealed class SnmpCollectorTests
         a.SetInteger($"{Stp}.15.1.3.1", 5).SetInteger($"{Stp}.15.1.3.2", 2).SetInteger($"{Stp}.15.1.3.3", 5);
 
         // Q-BRIDGE: byte 0, highest bit = bridge port 1
-        a.SetText($"{VlanStatic}.1.10", "zzzqa-daten").SetBytes($"{VlanStatic}.2.10", [0xA0]).SetBytes($"{VlanStatic}.4.10", [0xA0]);
+        a.SetText($"{VlanStatic}.1.10", "zzzqa-data").SetBytes($"{VlanStatic}.2.10", [0xA0]).SetBytes($"{VlanStatic}.4.10", [0xA0]);
         foreach (var vid in new[] { 20, 21, 22 })
             a.SetText($"{VlanStatic}.1.{vid}", $"zzzqa-vlan{vid}").SetBytes($"{VlanStatic}.2.{vid}", [0xC0]).SetBytes($"{VlanStatic}.4.{vid}", [0x00]);
         a.SetInteger($"{Pvid}.1", 10).SetInteger($"{Pvid}.2", 1).SetInteger($"{Pvid}.3", 10);
@@ -239,8 +239,8 @@ public sealed class SnmpCollectorTests
         var sys = data["system"]!;
         Assert.Equal("zzzqa-sw1", (string?)sys["name"]);
         Assert.Equal("zzzqa Switch OS 17.9", (string?)sys["description"]);
-        Assert.Equal("zzzqa Serverraum", (string?)sys["location"]);
-        Assert.Equal("zzzqa-netz@example.test", (string?)sys["contact"]);
+        Assert.Equal("zzzqa server room", (string?)sys["location"]);
+        Assert.Equal("zzzqa-net@example.test", (string?)sys["contact"]);
         Assert.Equal(86400L, (long?)sys["uptimeSeconds"]);
         Assert.Equal("1.3.6.1.4.1.9.1.2695", (string?)sys["objectId"]);
         Assert.Equal("Cisco", (string?)sys["vendor"]);
@@ -289,7 +289,7 @@ public sealed class SnmpCollectorTests
         Assert.Equal((10, 1, 10), ((int?)p1["pvid"], (int?)p2["pvid"], (int?)p3["pvid"]));
         var vlans = data["vlans"]!.AsArray().OfType<JsonObject>().ToList();
         Assert.Equal([10, 20, 21, 22], vlans.Select(v => (int)v["id"]!));
-        Assert.Equal(("zzzqa-daten", 2, 0), ((string?)vlans[0]["name"], (int?)vlans[0]["untaggedPorts"], (int?)vlans[0]["taggedPorts"]));
+        Assert.Equal(("zzzqa-data", 2, 0), ((string?)vlans[0]["name"], (int?)vlans[0]["untaggedPorts"], (int?)vlans[0]["taggedPorts"]));
         Assert.Equal((0, 2), ((int?)vlans[1]["untaggedPorts"], (int?)vlans[1]["taggedPorts"]));
 
         // LAG: only port 2 is a member; "itself" and 0 mean no aggregation
@@ -493,8 +493,8 @@ public sealed class SnmpCollectorTests
         var (data, output) = await Read(agent);
 
         Assert.Equal(CollectStatus.Partial, output.Status);
-        Assert.Contains(output.Warnings, w => w.StartsWith("Ports lesen:", StringComparison.Ordinal) && w.Contains("GenError", StringComparison.Ordinal));
-        Assert.Contains(output.Warnings, w => w.StartsWith("Module lesen:", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.StartsWith("Read ports:", StringComparison.Ordinal) && w.Contains("GenError", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.StartsWith("Read modules:", StringComparison.Ordinal));
         // System data comes via GET and is there.
         Assert.Equal("zzzqa-sw1", (string?)data["system"]!["name"]);
         Assert.Equal("Cisco", (string?)data["system"]!["vendor"]);
@@ -526,7 +526,7 @@ public sealed class SnmpCollectorTests
     public async Task Non_snmp_profile_is_refused_without_a_packet()
     {
         await using var agent = MinimalAgent();
-        var password = new CredentialProfile { Name = "ZZZ QA Kennwort", Kind = CredentialKind.UserPassword, UserName = "zzzqa", Secret = CredentialProfile.ToSecure("x") };
+        var password = new CredentialProfile { Name = "ZZZ QA Password", Kind = CredentialKind.UserPassword, UserName = "zzzqa", Secret = CredentialProfile.ToSecure("x") };
         var (ctx, _) = Context(password);
         await Assert.ThrowsAsync<InvalidOperationException>(() => new SnmpCollector { Port = agent.Port }.CollectAsync(ctx, Ct));
         Assert.Empty(agent.Requests);
@@ -565,7 +565,7 @@ public sealed class SnmpCollectorTests
         Assert.NotNull(first.Data["snmp"]);
         Assert.Equal(CollectStatus.Covered, second.Status);
         Assert.Empty(second.Data);
-        Assert.Contains(second.Warnings, w => w.Contains("Bridge-MAC 02:00:5E:AA:00:01", StringComparison.Ordinal));
+        Assert.Contains(second.Warnings, w => w.Contains("bridge MAC 02:00:5E:AA:00:01", StringComparison.Ordinal));
 
         // Counter-check: without a bridge MAC (router, access point) every address is read.
         await using var router = MinimalAgent(bridgeMac: false);
@@ -658,11 +658,11 @@ public sealed class SnmpCollectorTests
     public void Absent_only_when_every_attempt_had_no_answer()
     {
         var c = new SnmpCollector();
-        var silent = $"10.0.0.1: {SnmpTexts.NoAnswer} mit Profil „ZZZ QA“ (kein SNMP)";
+        var silent = $"10.0.0.1: {SnmpTexts.NoAnswer} with profile \"ZZZ QA\" (no SNMP)";
         Assert.True(c.IsAbsent([silent]));
         Assert.True(c.IsAbsent([silent, silent]));
         Assert.False(c.IsAbsent([]));
-        Assert.False(c.IsAbsent([silent, "10.0.0.1: Anmeldung per SNMPv3 abgelehnt (Konto auf diesem Gerät unbekannt oder Kennwort falsch)"]));
+        Assert.False(c.IsAbsent([silent, "10.0.0.1: logon via SNMPv3 rejected (account unknown on this device or wrong password)"]));
     }
 
     [Fact]
@@ -681,7 +681,7 @@ public sealed class SnmpCollectorTests
         var windows = CollectorCatalog.Plan([new Target { Address = "10.0.0.2", Kind = TargetKind.Windows }], [v2, v3]);
         Assert.DoesNotContain(windows, j => j.Collector.Name == "snmp");
         Assert.All(windows, j => Assert.DoesNotContain(j.Credentials, c => c is { Kind: CredentialKind.SnmpCommunity or CredentialKind.SnmpV3 }));
-        var password = new CredentialProfile { Name = "ZZZ QA Kennwort", Kind = CredentialKind.UserPassword, UserName = @"ZZZQA\admin", Secret = CredentialProfile.ToSecure("x") };
+        var password = new CredentialProfile { Name = "ZZZ QA Password", Kind = CredentialKind.UserPassword, UserName = @"ZZZQA\admin", Secret = CredentialProfile.ToSecure("x") };
         Assert.DoesNotContain(CollectorCatalog.Plan([device], [password]), j => j.Collector.Name == "snmp");
         Assert.Contains(CollectorCatalog.All, c => c is SnmpCollector);
     }
@@ -690,7 +690,7 @@ public sealed class SnmpCollectorTests
     private sealed class InOrder : ICollector
     {
         public string Name => "snmp-inorder";
-        public string DisplayName => "SNMP (Reihenfolge wie eingetragen)";
+        public string DisplayName => "SNMP (order as entered)";
         public CollectorCategory Category => CollectorCategory.Network;
         public CredentialPurpose Purpose => CredentialPurpose.All;
         public IReadOnlySet<CredentialKind> CredentialKinds { get; } = new HashSet<CredentialKind> { CredentialKind.SnmpV3, CredentialKind.SnmpCommunity };
@@ -702,14 +702,14 @@ public sealed class SnmpCollectorTests
         new() { Name = "ZZZ QA v3", Kind = CredentialKind.SnmpV3, UserName = user, SnmpAuth = auth, SnmpPriv = priv };
 
     [Theory]
-    [InlineData(null, "SNMPv3-Benutzer fehlt.")]
-    [InlineData("", "SNMPv3-Benutzer fehlt.")]
-    [InlineData("zzzqa-123456789012345678901234567", "SNMPv3-Benutzer: 1 bis 32 Zeichen")] // 33 characters
-    [InlineData("zzzqa\tdoku", "SNMPv3-Benutzer: 1 bis 32 Zeichen")]
-    [InlineData("zzzqa\ndoku", "SNMPv3-Benutzer: 1 bis 32 Zeichen")]
-    [InlineData(" zzzqa", "SNMPv3-Benutzer: 1 bis 32 Zeichen")]
-    [InlineData("zzzqa ", "SNMPv3-Benutzer: 1 bis 32 Zeichen")]
-    [InlineData("zzzqä", "SNMPv3-Benutzer: 1 bis 32 Zeichen")]
+    [InlineData(null, "SNMPv3 user is missing.")]
+    [InlineData("", "SNMPv3 user is missing.")]
+    [InlineData("zzzqa-123456789012345678901234567", "SNMPv3 user: 1 to 32 characters")] // 33 characters
+    [InlineData("zzzqa\tdocs", "SNMPv3 user: 1 to 32 characters")]
+    [InlineData("zzzqa\ndocs", "SNMPv3 user: 1 to 32 characters")]
+    [InlineData(" zzzqa", "SNMPv3 user: 1 to 32 characters")]
+    [InlineData("zzzqa ", "SNMPv3 user: 1 to 32 characters")]
+    [InlineData("zzzqä", "SNMPv3 user: 1 to 32 characters")] // non-ASCII user name is what is refused here
     public void Invalid_v3_users_are_refused(string? user, string expected)
     {
         var problem = CollectorCatalog.ProfileProblem(V3Candidate(user));
@@ -720,7 +720,7 @@ public sealed class SnmpCollectorTests
 
     [Theory]
     [InlineData("zzzqa-doku")]
-    [InlineData("zzzqa doku@netz")]
+    [InlineData("zzzqa docs@net")]
     [InlineData("zzzqa-12345678901234567890123456")] // exactly 32 characters
     [InlineData("z")]
     public void Valid_v3_users_are_accepted(string user)
@@ -732,7 +732,7 @@ public sealed class SnmpCollectorTests
     [Fact]
     public void V3_needs_auth_and_privacy()
     {
-        const string expected = "SNMPv3 nur mit Authentifizierung und Verschlüsselung (authPriv).";
+        const string expected = "SNMPv3 only with authentication and encryption (authPriv).";
         Assert.Equal(expected, CollectorCatalog.ProfileProblem(V3Candidate("zzzqa", auth: SnmpAuthProtocol.None)));
         Assert.Equal(expected, CollectorCatalog.ProfileProblem(V3Candidate("zzzqa", priv: SnmpPrivProtocol.None)));
         // Counter-check: old algorithms are allowed (legacy devices), a community needs neither user nor algorithm.
@@ -752,7 +752,7 @@ public sealed class SnmpCollectorTests
     // ---------- Document ----------
 
     private static Section SnmpDoc(params CollectorOutput[] outputs) =>
-        DocumentBuilder.Build("ZZZ QA Kunde", outputs, DateTimeOffset.Now).Sections.Single(s => s.Title == "Netzwerkgeräte (SNMP)");
+        DocumentBuilder.Build("ZZZ QA Customer", outputs, DateTimeOffset.Now).Sections.Single(s => s.Title == "Network devices (SNMP)");
 
     private static TableBlock Table(Section device, string title) =>
         device.Subsections.Single(s => s.Title == title).Blocks.OfType<TableBlock>().Single();
@@ -770,41 +770,41 @@ public sealed class SnmpCollectorTests
 
         var section = SnmpDoc(output);
         var texts = WindowsDetailsTests.Texts(section).ToList();
-        Assert.Contains("1 Netzwerkgerät über SNMP gelesen.", texts);
+        Assert.Contains("1 network device read via SNMP.", texts);
         var device = Assert.Single(section.Subsections, s => s.Title == "zzzqa-sw1");
-        Assert.Equal("Cisco", Value(device, "Hersteller"));
-        Assert.Equal("zzzqa-C9300", Value(device, "Modell"));
-        Assert.Equal("ZZZQA0001", Value(device, "Seriennummer"));
+        Assert.Equal("Cisco", Value(device, "Manufacturer"));
+        Assert.Equal("zzzqa-C9300", Value(device, "Model"));
+        Assert.Equal("ZZZQA0001", Value(device, "Serial number"));
         Assert.Equal("17.9.4", Value(device, "Software"));
-        Assert.Equal("1 Tage (Zähler läuft nach 497 Tagen über)", Value(device, "Laufzeit"));
-        Assert.Equal("15 W von 370 W", Value(device, "PoE-Leistung"));
-        Assert.Equal("127.0.0.1 (SNMPv2c)", Value(device, "Gelesen über"));
+        Assert.Equal("1 days (counter wraps after 497 days)", Value(device, "Uptime"));
+        Assert.Equal("15 W of 370 W", Value(device, "PoE power"));
+        Assert.Equal("127.0.0.1 (SNMPv2c)", Value(device, "Read via"));
 
-        Assert.Contains("4 Ports, davon 2 mit Link.", WindowsDetailsTests.Texts(device.Subsections.Single(s => s.Title == "Ports")));
+        Assert.Contains("4 ports, of which 2 with link.", WindowsDetailsTests.Texts(device.Subsections.Single(s => s.Title == "Ports")));
         var ports = Table(device, "Ports");
-        Assert.Equal(["Gi1/0/1", "zzzqa Uplink", "Link", "1 Gbit/s", "U 10, T 20–22", "", "an (Klasse 2)", "2", "zzzqa-core1 (zzzqa-ge-0/0/1)"], Row(ports, "Gi1/0/1"));
-        Assert.Equal(["Te1/0/2", "", "Link", "10 Gbit/s", "T 20–22, PVID 1", "Po1", "bereit", "1", "zzzqa-ap-chassis (zzzqa-eth0)"], Row(ports, "Te1/0/2"));
+        Assert.Equal(["Gi1/0/1", "zzzqa Uplink", "Link", "1 Gbit/s", "U 10, T 20–22", "", "on (class 2)", "2", "zzzqa-core1 (zzzqa-ge-0/0/1)"], Row(ports, "Gi1/0/1"));
+        Assert.Equal(["Te1/0/2", "", "Link", "10 Gbit/s", "T 20–22, PVID 1", "Po1", "ready", "1", "zzzqa-ap-chassis (zzzqa-eth0)"], Row(ports, "Te1/0/2"));
         // Disabled port: no speed, a PVID equal to the untagged VLAN is not named separately.
-        Assert.Equal(["zzzqa GigabitEthernet1/0/3", "", "deaktiviert", "", "U 10", "", "", "", "zzzqa-phone1 (Port 1)"], Row(ports, "zzzqa GigabitEthernet1/0/3"));
+        Assert.Equal(["zzzqa GigabitEthernet1/0/3", "", "disabled", "", "U 10", "", "", "", "zzzqa-phone1 (Port 1)"], Row(ports, "zzzqa GigabitEthernet1/0/3"));
         Assert.Equal("Aggregation", Row(ports, "Po1")[5]);
         Assert.DoesNotContain(ports.Rows, r => r[0] == "Vl10"); // VLAN interface does not belong to the ports
-        Assert.Equal(["Vl10", "", "Link", "192.0.2.10/255.255.255.0"], Row(Table(device, "Weitere Schnittstellen"), "Vl10"));
+        Assert.Equal(["Vl10", "", "Link", "192.0.2.10/255.255.255.0"], Row(Table(device, "Other interfaces"), "Vl10"));
 
         var vlans = Table(device, "VLANs");
-        Assert.Equal(["10", "zzzqa-daten", "2", "0"], Row(vlans, "10"));
+        Assert.Equal(["10", "zzzqa-data", "2", "0"], Row(vlans, "10"));
         Assert.Equal(["20", "zzzqa-vlan20", "0", "2"], Row(vlans, "20"));
 
-        var neighbors = Table(device, "Nachbarn (LLDP/CDP)");
+        var neighbors = Table(device, "Neighbors (LLDP/CDP)");
         Assert.Equal(["Gi1/0/1", "LLDP", "zzzqa-core1", "zzzqa-ge-0/0/1", "192.0.2.1", "zzzqa Core OS"], Row(neighbors, "Gi1/0/1"));
         Assert.Equal(["zzzqa GigabitEthernet1/0/3", "CDP", "zzzqa-phone1", "Port 1", "192.0.2.50", "zzzqa IP Phone"], Row(neighbors, "zzzqa GigabitEthernet1/0/3"));
-        Assert.Equal(["192.0.2.10", "255.255.255.0", "Vl10"], Row(Table(device, "IP-Adressen"), "192.0.2.10"));
-        Assert.Equal(["0.0.0.0", "0.0.0.0", "192.0.2.1", "Vl10", "statisch"], Row(Table(device, "Routen"), "0.0.0.0"));
-        Assert.Contains(texts, t => t.StartsWith("MAC-Tabelle: 3 Einträge, ARP-Tabelle: 1 Einträge", StringComparison.Ordinal));
+        Assert.Equal(["192.0.2.10", "255.255.255.0", "Vl10"], Row(Table(device, "IP addresses"), "192.0.2.10"));
+        Assert.Equal(["0.0.0.0", "0.0.0.0", "192.0.2.1", "Vl10", "static"], Row(Table(device, "Routes"), "0.0.0.0"));
+        Assert.Contains(texts, t => t.StartsWith("MAC table: 3 entries, ARP table: 1 entries", StringComparison.Ordinal));
 
         // v2c is unencrypted: stated openly. No note about the query when reading is complete.
-        Assert.Contains(section.Blocks.OfType<ParagraphBlock>(), p => p.IsNote && p.Text.StartsWith("Über SNMPv2c gelesen", StringComparison.Ordinal)
+        Assert.Contains(section.Blocks.OfType<ParagraphBlock>(), p => p.IsNote && p.Text.StartsWith("Read via SNMPv2c", StringComparison.Ordinal)
                                                                     && p.Text.Contains("zzzqa-sw1", StringComparison.Ordinal));
-        Assert.DoesNotContain(section.Subsections, s => s.Title == "Hinweise zur Abfrage");
+        Assert.DoesNotContain(section.Subsections, s => s.Title == "Query notes");
         Assert.DoesNotContain(texts, t => t.Contains(Community, StringComparison.Ordinal));
     }
 
@@ -815,13 +815,13 @@ public sealed class SnmpCollectorTests
         var (_, output) = await Read(agent, V3());
         var section = SnmpDoc(output);
         Assert.DoesNotContain(section.Blocks.OfType<ParagraphBlock>(), p => p.Text.Contains("SNMPv2c", StringComparison.Ordinal));
-        Assert.Equal("127.0.0.1 (SNMPv3)", Value(section.Subsections.Single(s => s.Title == "zzzqa-sw1"), "Gelesen über"));
+        Assert.Equal("127.0.0.1 (SNMPv3)", Value(section.Subsections.Single(s => s.Title == "zzzqa-sw1"), "Read via"));
     }
 
     private static CollectorOutput Silent(string address) => new()
     {
         Collector = "snmp", Target = address, Category = CollectorCategory.Network, Status = CollectStatus.Skipped,
-        Errors = { $"{address}: {SnmpTexts.NoAnswer} mit Profil „ZZZ QA SNMP v2c“ (kein SNMP, Port gefiltert oder Community falsch)" },
+        Errors = { $"{address}: {SnmpTexts.NoAnswer} with profile \"ZZZ QA SNMP v2c\" (no SNMP, port filtered or wrong community)" },
     };
 
     [Fact]
@@ -830,44 +830,44 @@ public sealed class SnmpCollectorTests
         var failed = new CollectorOutput
         {
             Collector = "snmp", Target = "10.0.0.9", Category = CollectorCategory.Network, Status = CollectStatus.Failed,
-            Errors = { "10.0.0.9: Anmeldung per SNMPv3 abgelehnt (Konto auf diesem Gerät unbekannt oder Kennwort falsch)" },
+            Errors = { "10.0.0.9: logon via SNMPv3 rejected (account unknown on this device or wrong password)" },
         };
         var section = SnmpDoc(Silent("10.0.0.7"), Silent("10.0.0.5"), failed);
         var texts = WindowsDetailsTests.Texts(section).ToList();
 
-        Assert.Contains("Kein Netzwerkgerät konnte über SNMP gelesen werden.", texts);
-        Assert.Contains("Ohne SNMP-Antwort (kein SNMP, Port 161 gefiltert oder Zugang falsch): 10.0.0.5, 10.0.0.7.", texts);
-        var hints = Assert.Single(section.Subsections, s => s.Title == "Hinweise zur Abfrage");
+        Assert.Contains("No network device could be read via SNMP.", texts);
+        Assert.Contains("No SNMP response (no SNMP, port 161 filtered or wrong credentials): 10.0.0.5, 10.0.0.7.", texts);
+        var hints = Assert.Single(section.Subsections, s => s.Title == "Query notes");
         var row = Assert.Single(((TableBlock)hints.Blocks.Single()).Rows);
         Assert.Equal("10.0.0.9", row[0]);
-        Assert.Contains("abgelehnt", row[1], StringComparison.Ordinal);
-        Assert.DoesNotContain(texts, t => t.Contains("10.0.0.9", StringComparison.Ordinal) && t.StartsWith("Ohne SNMP-Antwort", StringComparison.Ordinal));
+        Assert.Contains("rejected", row[1], StringComparison.Ordinal);
+        Assert.DoesNotContain(texts, t => t.Contains("10.0.0.9", StringComparison.Ordinal) && t.StartsWith("No SNMP response", StringComparison.Ordinal));
 
         // Edge case: Skipped, but with another error as well – not a "silent" target.
         var mixed = Silent("10.0.0.8");
-        mixed.Errors.Add("10.0.0.8: zzzqa anderer Fehler");
+        mixed.Errors.Add("10.0.0.8: zzzqa other error");
         var mixedSection = SnmpDoc(mixed);
-        Assert.DoesNotContain(WindowsDetailsTests.Texts(mixedSection), t => t.StartsWith("Ohne SNMP-Antwort", StringComparison.Ordinal));
-        Assert.Single(mixedSection.Subsections, s => s.Title == "Hinweise zur Abfrage");
+        Assert.DoesNotContain(WindowsDetailsTests.Texts(mixedSection), t => t.StartsWith("No SNMP response", StringComparison.Ordinal));
+        Assert.Single(mixedSection.Subsections, s => s.Title == "Query notes");
     }
 
     [Fact]
     public void Many_silent_targets_are_cut_off_with_a_count()
     {
         var outputs = Enumerable.Range(1, DocumentBuilder.MaxNoAnswerShown + 3).Select(i => Silent($"10.0.{i / 250}.{i % 250 + 1}")).ToArray();
-        var paragraph = Assert.Single(WindowsDetailsTests.Texts(SnmpDoc(outputs)), t => t.StartsWith("Ohne SNMP-Antwort", StringComparison.Ordinal));
-        Assert.EndsWith(" und 3 weitere.", paragraph, StringComparison.Ordinal);
+        var paragraph = Assert.Single(WindowsDetailsTests.Texts(SnmpDoc(outputs)), t => t.StartsWith("No SNMP response", StringComparison.Ordinal));
+        Assert.EndsWith(" and 3 more.", paragraph, StringComparison.Ordinal);
 
         // Counter-check: exactly at the limit without an addition.
         var exact = Enumerable.Range(1, DocumentBuilder.MaxNoAnswerShown).Select(i => Silent($"10.0.{i / 250}.{i % 250 + 1}")).ToArray();
-        var exactParagraph = Assert.Single(WindowsDetailsTests.Texts(SnmpDoc(exact)), t => t.StartsWith("Ohne SNMP-Antwort", StringComparison.Ordinal));
-        Assert.DoesNotContain("weitere", exactParagraph, StringComparison.Ordinal);
+        var exactParagraph = Assert.Single(WindowsDetailsTests.Texts(SnmpDoc(exact)), t => t.StartsWith("No SNMP response", StringComparison.Ordinal));
+        Assert.DoesNotContain(" more", exactParagraph, StringComparison.Ordinal);
     }
 
     [Fact]
     public void No_snmp_chapter_without_snmp_outputs() =>
-        Assert.DoesNotContain(DocumentBuilder.Build("ZZZ QA Kunde", [new CollectorOutput { Collector = "windows", Target = "10.0.0.1" }], DateTimeOffset.Now).Sections,
-            s => s.Title == "Netzwerkgeräte (SNMP)");
+        Assert.DoesNotContain(DocumentBuilder.Build("ZZZ QA Customer", [new CollectorOutput { Collector = "windows", Target = "10.0.0.1" }], DateTimeOffset.Now).Sections,
+            s => s.Title == "Network devices (SNMP)");
 
     [Theory]
     [InlineData(new[] { 1, 2, 3, 5 }, "1–3, 5")]

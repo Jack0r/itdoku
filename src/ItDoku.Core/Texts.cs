@@ -32,6 +32,9 @@ public static class Texts
     /// <summary>Number formats of the current language (independent of the Windows settings of the computer).</summary>
     public static CultureInfo Culture => Current == Language.German ? GermanCulture : EnglishCulture;
 
+    /// <summary>Percent value in the notation of the language: "88%" or "88 %".</summary>
+    public static string Percent(decimal value) => value.ToString("0", Culture) + (Current == Language.German ? " %" : "%");
+
     /// <summary>English dates are written year first: 03/04/2026 would be read differently in the US and the UK.</summary>
     public static string DateFormat => Current == Language.German ? "dd.MM.yyyy" : "yyyy-MM-dd";
 

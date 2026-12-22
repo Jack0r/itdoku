@@ -36,7 +36,7 @@ public sealed partial class RunComparerTests : IDisposable
             ["computerSystem"] = new JsonObject { ["DNSHostName"] = name, ["Manufacturer"] = "Contoso", ["Model"] = "QA Server" },
             ["bios"] = new JsonObject { ["SMBIOSBIOSVersion"] = "2.1.0", ["SerialNumber"] = serial },
         },
-        Errors = status == CollectStatus.Failed ? ["Zugriff verweigert (ZZZQA)"] : [],
+        Errors = status == CollectStatus.Failed ? ["Access denied (ZZZQA)"] : [],
     };
 
     private static JsonObject Rule(int id, string name, string action = "allow", long hits = 0) => new()
@@ -78,11 +78,11 @@ public sealed partial class RunComparerTests : IDisposable
         {
             ["name"] = "Domain Admins", ["sid"] = "S-1-5-21-0-0-0-512",
             ["members"] = new JsonArray(admins.Select(a => (JsonNode)new JsonObject
-                { ["name"] = a, ["type"] = "Benutzer", ["enabled"] = true, ["lastLogon"] = "2026-03-01T08:00:00Z" }).ToArray()),
+                { ["name"] = a, ["type"] = "User", ["enabled"] = true, ["lastLogon"] = "2026-03-01T08:00:00Z" }).ToArray()),
         }),
         ["gpos"] = new JsonArray(new JsonObject
         {
-            ["guid"] = "{00000000-0000-0000-0000-00000000ZZZQ}", ["name"] = "ZZZQA Basis", ["flags"] = 0,
+            ["guid"] = "{00000000-0000-0000-0000-00000000ZZZQ}", ["name"] = "ZZZQA Baseline", ["flags"] = 0,
             ["userVersion"] = gpoVersion, ["computerVersion"] = gpoVersion, ["changed"] = "2026-03-01T08:00:00Z",
         }),
         ["organizationalUnits"] = new JsonArray(new JsonObject { ["path"] = "ZZZQA / Server", ["name"] = "Server", ["blockInheritance"] = false }),
@@ -90,7 +90,7 @@ public sealed partial class RunComparerTests : IDisposable
         ["users"] = new JsonObject
         {
             ["total"] = total, ["enabled"] = 30, ["disabled"] = total - 30, ["inactiveDays"] = 90, ["neverLoggedOn"] = 2, ["passwordNotRequired"] = 0,
-            ["inactive"] = new JsonArray(), ["passwordNeverExpires"] = new JsonArray(new JsonObject { ["name"] = "zzzqa-svc", ["displayName"] = "ZZZQA Dienst" }),
+            ["inactive"] = new JsonArray(), ["passwordNeverExpires"] = new JsonArray(new JsonObject { ["name"] = "zzzqa-svc", ["displayName"] = "ZZZQA Service" }),
         },
         ["computers"] = new JsonObject { ["total"] = 12, ["enabled"] = 12, ["disabled"] = 0 },
     };
@@ -127,13 +127,13 @@ public sealed partial class RunComparerTests : IDisposable
     }
 
     private static RunData Run(string folder, DateTimeOffset start, IEnumerable<CollectorOutput> outputs, IEnumerable<Target> targets, string[]? ranges = null) =>
-        new(new RunSide(folder, "ZZZQA Kunde", start, ranges ?? ["192.0.2.0/24"], []), outputs.ToList(), targets.ToList());
+        new(new RunSide(folder, "ZZZQA Customer", start, ranges ?? ["192.0.2.0/24"], []), outputs.ToList(), targets.ToList());
 
     private static RunData OldRun() => Run("2026-03-02_090000", OldStart,
         [
             Win("192.0.2.10", "ZZZQA-DC01", "20348", "ZZZQA-SN-0001"),
             Win("192.0.2.11", "ZZZQA-APP01", "20348", "ZZZQA-SN-0002"),
-            Firewall(Rule(1, "lan-out"), Rule(2, "dmz-web"), Rule(3, "alt-vpn"), Rule(5, "deny-all", "deny", hits: 10)),
+            Firewall(Rule(1, "lan-out"), Rule(2, "dmz-web"), Rule(3, "old-vpn"), Rule(5, "deny-all", "deny", hits: 10)),
             Ad(Domain(["Administrator"])),
             Switch(Config),
         ],
@@ -146,14 +146,14 @@ public sealed partial class RunComparerTests : IDisposable
     private static RunData ChangedRun() => Run("2026-03-09_090000", NewStart,
         [
             Win("192.0.2.10", "ZZZQA-DC01", "20348.2340", "ZZZQA-SN-0001"),
-            // dmz-web: action changed and moved to the top; alt-vpn removed; new rule 4; hit counter changes (does not count).
-            Firewall(Rule(2, "dmz-web", "deny"), Rule(1, "lan-out"), Rule(5, "deny-all", "deny", hits: 999), Rule(4, "neu-rdp")),
+            // dmz-web: action changed and moved to the top; old-vpn removed; new rule 4; hit counter changes (does not count).
+            Firewall(Rule(2, "dmz-web", "deny"), Rule(1, "lan-out"), Rule(5, "deny-all", "deny", hits: 999), Rule(4, "new-rdp")),
             Ad(Domain(["Administrator", "zzzqa-admin2"], gpoVersion: 2)),
             Switch(Config.Replace("09:00:00 UTC Mon Mar 2", "11:30:00 UTC Mon Mar 9").Replace("vlan 10", "vlan 20")),
         ],
         [
             T("192.0.2.1", "zzzqa-fw"), T("192.0.2.2", "zzzqa-sw1"), T("192.0.2.10", "zzzqa-dc01.zzzqa.example.invalid"),
-            T("192.0.2.50", mac: "00-00-5E-00-53-50"), T("192.0.2.60", "zzzqa-neu"),
+            T("192.0.2.50", mac: "00-00-5E-00-53-50"), T("192.0.2.60", "zzzqa-new"),
         ]);
 
     /// <summary>Canonical text form of all changes (golden master; stays bit-identical unless a rule is deliberately
@@ -191,20 +191,20 @@ public sealed partial class RunComparerTests : IDisposable
         var c = RunComparer.Compare(OldRun(), ChangedRun(), ct: Ct);
 
         Assert.Contains(c.Changes, x => x is { Area: CompareArea.Devices, Kind: ChangeKind.Changed, Field: "Build", Before: "20348", After: "20348.2340" }
-                                         && x.Note == "wiedererkannt über Seriennummer");
-        Assert.Contains(c.Changes, x => x is { Area: CompareArea.Devices, Kind: ChangeKind.Added, Item: "zzzqa-neu" });
+                                         && x.Note == "recognized by serial number");
+        Assert.Contains(c.Changes, x => x is { Area: CompareArea.Devices, Kind: ChangeKind.Added, Item: "zzzqa-new" });
         Assert.Contains(c.Changes, x => x is { Area: CompareArea.Devices, Kind: ChangeKind.Removed, Item: "ZZZQA-APP01" });
-        Assert.Contains(c.Changes, x => x is { Area: CompareArea.Firewall, Kind: ChangeKind.Changed, Item: "dmz-web", Field: "Aktion", Before: "allow", After: "deny" });
-        Assert.Contains(c.Changes, x => x is { Area: CompareArea.Firewall, Kind: ChangeKind.Added, Item: "neu-rdp" });
-        Assert.Contains(c.Changes, x => x is { Area: CompareArea.Firewall, Kind: ChangeKind.Removed, Item: "alt-vpn" });
+        Assert.Contains(c.Changes, x => x is { Area: CompareArea.Firewall, Kind: ChangeKind.Changed, Item: "dmz-web", Field: "Action", Before: "allow", After: "deny" });
+        Assert.Contains(c.Changes, x => x is { Area: CompareArea.Firewall, Kind: ChangeKind.Added, Item: "new-rdp" });
+        Assert.Contains(c.Changes, x => x is { Area: CompareArea.Firewall, Kind: ChangeKind.Removed, Item: "old-vpn" });
         Assert.Single(c.Changes, x => x is { Area: CompareArea.Firewall, Kind: ChangeKind.Moved });
-        Assert.Contains(c.Changes, x => x is { Area: CompareArea.ActiveDirectory, Topic: "Privilegierte Gruppen", Kind: ChangeKind.Added, Item: "zzzqa-admin2 in Domain Admins" });
-        Assert.Contains(c.Changes, x => x is { Area: CompareArea.ActiveDirectory, Topic: "Gruppenrichtlinien", Kind: ChangeKind.Changed, Before: "1 / 1", After: "2 / 2" });
+        Assert.Contains(c.Changes, x => x is { Area: CompareArea.ActiveDirectory, Topic: "Privileged groups", Kind: ChangeKind.Added, Item: "zzzqa-admin2 in Domain Admins" });
+        Assert.Contains(c.Changes, x => x is { Area: CompareArea.ActiveDirectory, Topic: "Group policies", Kind: ChangeKind.Changed, Before: "1 / 1", After: "2 / 2" });
         var cfg = Assert.Single(c.Configs);
         Assert.Equal([new DiffLine(true, 5, " switchport access vlan 10"), new DiffLine(false, 5, " switchport access vlan 20")], cfg.Lines);
 
         // Running values do not count: hit counters, positions, last logon, timestamps of the configuration.
-        Assert.DoesNotContain(c.Changes, x => x.Field is "hits" or "Treffer" or "position" or "lastLogon");
+        Assert.DoesNotContain(c.Changes, x => x.Field is "hits" or "Hits" or "position" or "lastLogon");
         Assert.DoesNotContain(c.Changes, x => x is { Area: CompareArea.Firewall, Item: "deny-all" });
         Assert.Equal(10, c.ChangeCount);
     }
@@ -213,15 +213,15 @@ public sealed partial class RunComparerTests : IDisposable
     public void GoldenMaster()
     {
         var expected = string.Join("\n",
-            "Devices|ZZZQA-DC01||Changed|ZZZQA-DC01|Build|20348|20348.2340|wiedererkannt über Seriennummer",
-            "Devices|zzzqa-neu||Added|zzzqa-neu||||192.0.2.60",
+            "Devices|ZZZQA-DC01||Changed|ZZZQA-DC01|Build|20348|20348.2340|recognized by serial number",
+            "Devices|zzzqa-new||Added|zzzqa-new||||192.0.2.60",
             "Devices|ZZZQA-APP01||Removed|ZZZQA-APP01||||192.0.2.11",
-            "ActiveDirectory|Domäne zzzqa.example.invalid|Privilegierte Gruppen|Added|zzzqa-admin2 in Domain Admins||||Art: Benutzer; aktiviert: ja",
-            "ActiveDirectory|Domäne zzzqa.example.invalid|Gruppenrichtlinien|Changed|ZZZQA Basis|Version (Benutzer / Computer)|1 / 1|2 / 2|",
-            "Firewall|ZZZQA-FW (192.0.2.1)|Regeln|Changed|dmz-web|Aktion|allow|deny|",
-            "Firewall|ZZZQA-FW (192.0.2.1)|Regeln|Added|neu-rdp||||Aktion: allow; Dienst: HTTPS; ID: 4; Nach: wan; Name: neu-rdp; Quelle: any; Von: lan; Ziel: any; aktiv: ja",
-            "Firewall|ZZZQA-FW (192.0.2.1)|Regeln|Removed|alt-vpn||||Aktion: allow; Dienst: HTTPS; ID: 3; Nach: wan; Name: alt-vpn; Quelle: any; Von: lan; Ziel: any; aktiv: ja",
-            "Firewall|ZZZQA-FW (192.0.2.1)|Regeln|Moved|lan-out|Position|1|2|",
+            "ActiveDirectory|Domain zzzqa.example.invalid|Privileged groups|Added|zzzqa-admin2 in Domain Admins||||Kind: User; enabled: yes",
+            "ActiveDirectory|Domain zzzqa.example.invalid|Group policies|Changed|ZZZQA Baseline|Version (user / computer)|1 / 1|2 / 2|",
+            "Firewall|ZZZQA-FW (192.0.2.1)|Rules|Changed|dmz-web|Action|allow|deny|",
+            "Firewall|ZZZQA-FW (192.0.2.1)|Rules|Added|new-rdp||||Action: allow; Destination: any; From: lan; ID: 4; Name: new-rdp; Service: HTTPS; Source: any; To: wan; active: yes",
+            "Firewall|ZZZQA-FW (192.0.2.1)|Rules|Removed|old-vpn||||Action: allow; Destination: any; From: lan; ID: 3; Name: old-vpn; Service: HTTPS; Source: any; To: wan; active: yes",
+            "Firewall|ZZZQA-FW (192.0.2.1)|Rules|Moved|lan-out|Position|1|2|",
             "Config|ZZZQA-SW1 (192.0.2.2)|2",
             "  -5:  switchport access vlan 10",
             "  +5:  switchport access vlan 20",
@@ -247,9 +247,9 @@ public sealed partial class RunComparerTests : IDisposable
         Assert.DoesNotContain(c.Changes, x => x.Kind == ChangeKind.Removed);
         Assert.Empty(c.Configs);
         Assert.Contains(c.Changes, x => x is { Area: CompareArea.Devices, Kind: ChangeKind.NotComparable, Item: "ZZZQA-APP01" }
-                                         && x.Note!.Contains("Zugriff verweigert (ZZZQA)"));
+                                         && x.Note!.Contains("Access denied (ZZZQA)"));
         Assert.Contains(c.Changes, x => x is { Area: CompareArea.Firewall, Kind: ChangeKind.NotComparable } && x.Note!.Contains("HTTP 401"));
-        Assert.Contains(c.Changes, x => x is { Area: CompareArea.ActiveDirectory, Topic: "Privilegierte Gruppen", Kind: ChangeKind.NotComparable });
+        Assert.Contains(c.Changes, x => x is { Area: CompareArea.ActiveDirectory, Topic: "Privileged groups", Kind: ChangeKind.NotComparable });
         Assert.Contains(c.Changes, x => x is { Area: CompareArea.Config, Kind: ChangeKind.NotComparable });
 
         // The other way round (previously not read, now read) likewise nothing "new" except as "first recorded".
@@ -266,13 +266,13 @@ public sealed partial class RunComparerTests : IDisposable
         var without = Run("b", NewStart, [Win("192.0.2.10", "ZZZQA-DC01", "20348", "ZZZQA-SN-0001")], [T("192.0.2.10")]);
         var c = RunComparer.Compare(old, without, ct: Ct);
         Assert.DoesNotContain(c.Changes, x => x.Area != CompareArea.Devices && x.Kind != ChangeKind.NotComparable);
-        Assert.Contains(c.Changes, x => x is { Area: CompareArea.Firewall, Kind: ChangeKind.NotComparable, Note: "im neuen Lauf nicht abgefragt" });
+        Assert.Contains(c.Changes, x => x is { Area: CompareArea.Firewall, Kind: ChangeKind.NotComparable, Note: "not queried in the new run" });
 
         // Different data format: do not compare. Counter-check: same format with the same change is compared.
         var outputs = ChangedRun().Outputs.Select(o => o.Collector == "activedirectory" ? Ad(Domain(["Administrator", "zzzqa-admin2"]), schema: 2) : o).ToList();
         var schema = RunComparer.Compare(old, ChangedRun() with { Outputs = outputs }, ct: Ct);
         Assert.DoesNotContain(schema.Changes, x => x is { Area: CompareArea.ActiveDirectory } && x.Kind != ChangeKind.NotComparable);
-        Assert.Contains(schema.Changes, x => x is { Area: CompareArea.ActiveDirectory, Kind: ChangeKind.NotComparable } && x.Note!.Contains("Datenformat"));
+        Assert.Contains(schema.Changes, x => x is { Area: CompareArea.ActiveDirectory, Kind: ChangeKind.NotComparable } && x.Note!.Contains("Data format"));
         Assert.Contains(RunComparer.Compare(old, ChangedRun(), ct: Ct).Changes, x => x is { Area: CompareArea.ActiveDirectory, Kind: ChangeKind.Added });
     }
 
@@ -283,7 +283,7 @@ public sealed partial class RunComparerTests : IDisposable
         var narrow = ChangedRun() with { Side = ChangedRun().Side with { Ranges = ["192.0.2.0/24"], Exclusions = ["192.0.2.11"] } };
         var c = RunComparer.Compare(old, narrow, ct: Ct);
         Assert.DoesNotContain(c.Changes, x => x is { Area: CompareArea.Devices, Kind: ChangeKind.Removed, Item: "ZZZQA-APP01" });
-        Assert.Contains(c.Changes, x => x is { Area: CompareArea.Devices, Kind: ChangeKind.NotComparable, Item: "ZZZQA-APP01", Note: "liegt außerhalb des Suchbereichs des neuen Laufs" });
+        Assert.Contains(c.Changes, x => x is { Area: CompareArea.Devices, Kind: ChangeKind.NotComparable, Item: "ZZZQA-APP01", Note: "is outside the discovery range of the newer run" });
 
         // Unknown discovery range (old run folder without project.json): likewise not "removed".
         var unknown = ChangedRun() with { Side = ChangedRun().Side with { Ranges = null } };
@@ -297,7 +297,7 @@ public sealed partial class RunComparerTests : IDisposable
         var moved = Run("b", NewStart, [Win("192.0.2.20", "ZZZQA-DC01", "20348", "ZZZQA-SN-0001")], [T("192.0.2.20")]);
         var c = RunComparer.Compare(old, moved, ct: Ct);
         var change = Assert.Single(c.Changes);
-        Assert.Equal(("Adresse", "192.0.2.10", "192.0.2.20", "wiedererkannt über Seriennummer"), (change.Field, change.Before, change.After, change.Note));
+        Assert.Equal(("Address", "192.0.2.10", "192.0.2.20", "recognized by serial number"), (change.Field, change.Before, change.After, change.Note));
 
         // Counter-check: placeholder instead of serial number and a different name: two different devices (new and no longer
         // found).
@@ -315,7 +315,7 @@ public sealed partial class RunComparerTests : IDisposable
         var @new = Run("b", NewStart, [], [T("192.0.2.51", mac: "00:00:5e:00:53:50")]);
         // Unread in both runs: no data to compare, but not "new" and "no longer found" either.
         Assert.Empty(RunComparer.Compare(old, @new, ct: Ct).Changes);
-        Assert.Equal("MAC-Adresse", Assert.Single(RunComparer.Match(DeviceFacts.Build(old.Targets, []), DeviceFacts.Build(@new.Targets, []))).By);
+        Assert.Equal("MAC address", Assert.Single(RunComparer.Match(DeviceFacts.Build(old.Targets, []), DeviceFacts.Build(@new.Targets, []))).By);
         // Counter-check: different MAC, then two different devices.
         var otherMac = Run("b", NewStart, [], [T("192.0.2.51", mac: "00-00-5E-00-53-51")]);
         Assert.Equal([ChangeKind.Added, ChangeKind.Removed], RunComparer.Compare(old, otherMac, ct: Ct).Changes.Select(x => x.Kind).Order().ToList());
@@ -337,7 +337,7 @@ public sealed partial class RunComparerTests : IDisposable
         var server = Assert.Single(devices);
         Assert.Equal("ZZZQA-DC01", server.DisplayName);
         Assert.Equal(["192.0.2.10", "192.0.2.110"], server.Addresses);
-        Assert.Equal("7.00", Assert.Single(Assert.Single(server.Attributes["BMC-Firmware"]).Value));
+        Assert.Equal("7.00", Assert.Single(Assert.Single(server.Attributes["BMC firmware"]).Value));
         // Counter-check: without a common serial number they remain two devices.
         var other = bmc.Data["redfish"]!["systems"]![0]!;
         other["serialNumber"] = "ZZZQA-SN-0099";
@@ -357,7 +357,7 @@ public sealed partial class RunComparerTests : IDisposable
         var c = RunComparer.Compare(old, @new, ct: Ct);
         Assert.DoesNotContain(c.Changes, x => x is { Area: CompareArea.Devices, Kind: ChangeKind.Removed });
         Assert.Contains(c.Changes, x => x is { Area: CompareArea.Devices, Kind: ChangeKind.NotComparable, Item: "ZZZQA-APP01" }
-                                         && x.Note!.Contains("abgewählt"));
+                                         && x.Note!.Contains("deselected"));
         // Positive control: without the deselection (device not found at all any more) it is "no longer found".
         Assert.Contains(RunComparer.Compare(old, ChangedRun(), ct: Ct).Changes, x => x is { Area: CompareArea.Devices, Kind: ChangeKind.Removed, Item: "ZZZQA-APP01" });
     }
@@ -378,7 +378,7 @@ public sealed partial class RunComparerTests : IDisposable
                 }).ToArray()),
             },
         },
-        Warnings = status == CollectStatus.Partial ? ["Hosts lesen: Zeitüberschreitung (ZZZQA)"] : [],
+        Warnings = status == CollectStatus.Partial ? ["Read hosts: timeout (ZZZQA)"] : [],
     };
 
     [Theory]
@@ -398,8 +398,8 @@ public sealed partial class RunComparerTests : IDisposable
     }
 
     [Theory]
-    [InlineData("Regeln lesen: Zeitüberschreitung (ZZZQA)")]
-    [InlineData("Regeln: mehr als 2000 Einträge, nur die ersten übernommen (Hinweise gelten nur für diese)")]
+    [InlineData("Read rules: timeout (ZZZQA)")]
+    [InlineData("Rules: more than 2000 entries, only the first ones included (notes apply only to these)")]
     public void PartlyReadRulesAreNotComparable(string warning)
     {
         var old = OldRun();
@@ -488,17 +488,17 @@ public sealed partial class RunComparerTests : IDisposable
     public void LoopbackTargetMergesWithItsOwnOutputOnly()
     {
         // 127.0.0.1 is no good for recognition across runs, but discovery target and own query are the same device.
-        var one = Assert.Single(DeviceFacts.Build([T("127.0.0.1")], [Win("127.0.0.1", "ZZZQA-LOKAL", "1", "ZZZQA-SN-LOKAL")]));
+        var one = Assert.Single(DeviceFacts.Build([T("127.0.0.1")], [Win("127.0.0.1", "ZZZQA-LOCAL", "1", "ZZZQA-SN-LOKAL")]));
         Assert.Empty(one.Addresses);
         Assert.True(one.Read);
         // Counter-check: the query of another target remains a device of its own.
         Assert.Equal(2, DeviceFacts.Build([T("127.0.0.1")], [Win("192.0.2.20", "ZZZQA-PC1", "1", "ZZZQA-SN-PC1")]).Count);
         // Across runs: recognized by the name, not by 127.0.0.1 (a different machine under loopback is not "changed").
-        var old = Run("a", OldStart, [Win("127.0.0.1", "ZZZQA-LOKAL", "1", "")], [T("127.0.0.1")]);
-        Assert.Empty(RunComparer.Compare(old, Run("b", NewStart, [Win("127.0.0.1", "ZZZQA-LOKAL", "1", "")], [T("127.0.0.1")]), ct: Ct).Changes);
-        var other = RunComparer.Compare(old, Run("b", NewStart, [Win("127.0.0.1", "ZZZQA-ANDERER", "1", "")], [T("127.0.0.1")]), ct: Ct).Changes;
+        var old = Run("a", OldStart, [Win("127.0.0.1", "ZZZQA-LOCAL", "1", "")], [T("127.0.0.1")]);
+        Assert.Empty(RunComparer.Compare(old, Run("b", NewStart, [Win("127.0.0.1", "ZZZQA-LOCAL", "1", "")], [T("127.0.0.1")]), ct: Ct).Changes);
+        var other = RunComparer.Compare(old, Run("b", NewStart, [Win("127.0.0.1", "ZZZQA-OTHER", "1", "")], [T("127.0.0.1")]), ct: Ct).Changes;
         Assert.Equal([ChangeKind.NotComparable, ChangeKind.FirstRead], other.Select(x => x.Kind).Order().ToList());
-        Assert.Contains("lokalen Adresse", other.Single(x => x.Kind == ChangeKind.NotComparable).Note);
+        Assert.Contains("local address", other.Single(x => x.Kind == ChangeKind.NotComparable).Note);
     }
 
     [Fact]
@@ -522,7 +522,7 @@ public sealed partial class RunComparerTests : IDisposable
         var old = Run("a", OldStart, [Firewall(rules)], [T("192.0.2.1")]);
         var reversed = Run("b", NewStart, [Firewall([.. Enumerable.Range(1, 1500).Reverse().Select(i => Rule(i, $"r{i}"))])], [T("192.0.2.1")]);
         var c = RunComparer.Compare(old, reversed, ct: Ct);
-        Assert.Contains(c.Changes, x => x is { Area: CompareArea.Firewall, Kind: ChangeKind.NotComparable, Item: "Reihenfolge" });
+        Assert.Contains(c.Changes, x => x is { Area: CompareArea.Firewall, Kind: ChangeKind.NotComparable, Item: "Order" });
         Assert.DoesNotContain(c.Changes, x => x.Kind == ChangeKind.Moved);
         // Counter-check: a single move in the same list is recognized as such.
         var one = Enumerable.Range(1, 1500).Select(i => Rule(i, $"r{i}")).ToList();
@@ -563,7 +563,7 @@ public sealed partial class RunComparerTests : IDisposable
     {
         // Exactly 10 differences (5 lines replaced): limit 10 is enough, 9 is not.
         var a = Enumerable.Range(0, 20).Select(i => "z" + i).ToArray();
-        var b = a.Select((l, i) => i % 4 == 0 ? l + "-neu" : l).ToArray();
+        var b = a.Select((l, i) => i % 4 == 0 ? l + "-new" : l).ToArray();
         Assert.Equal(10, ConfigDiff.Script(a, b, maxEdits: 10, ct: Ct)!.Count);
         Assert.Null(ConfigDiff.Script(a, b, maxEdits: 9, ct: Ct));
     }
@@ -594,7 +594,7 @@ public sealed partial class RunComparerTests : IDisposable
         var c = new RunComparison { Old = OldRun().Side, New = ChangedRun().Side };
         c.Configs.Add(change);
         c.AreasRead.Add(CompareArea.Config);
-        Assert.Contains("nicht an welcher Stelle", System.Net.WebUtility.HtmlDecode(HtmlRenderer.Render(ComparisonReport.Build(c))));
+        Assert.Contains("added is listed, not where", System.Net.WebUtility.HtmlDecode(HtmlRenderer.Render(ComparisonReport.Build(c))));
         // Counter-check: few differences, then with order and without the remark.
         Assert.False(ConfigDiff.Compare("sw", Config, Config.Replace("vlan 10", "vlan 20"), ct: Ct)!.Unordered);
     }
@@ -607,7 +607,7 @@ public sealed partial class RunComparerTests : IDisposable
         var a = OldRun();
         var reordered = a.Outputs.Reverse().Select(o => o.Collector switch
         {
-            "firewall" => Firewall(Rule(1, "lan-out", hits: 5), Rule(2, "dmz-web", hits: 6), Rule(3, "alt-vpn", hits: 7), Rule(5, "deny-all", "deny", hits: 8)),
+            "firewall" => Firewall(Rule(1, "lan-out", hits: 5), Rule(2, "dmz-web", hits: 6), Rule(3, "old-vpn", hits: 7), Rule(5, "deny-all", "deny", hits: 8)),
             "netcli" => Switch(Config.Replace("09:00:00 UTC Mon Mar 2", "23:59:59 UTC Sun Mar 8")),
             _ => o,
         }).ToList();
@@ -615,7 +615,7 @@ public sealed partial class RunComparerTests : IDisposable
         var b = Run("b", NewStart, reordered, targets);
         Assert.Equal("", Dump(RunComparer.Compare(a, b, ct: Ct)));
         // Counter-check: a changed rule in the same reordered data is found.
-        var changedRule = reordered.Select(o => o.Collector == "firewall" ? Firewall(Rule(1, "lan-out"), Rule(2, "dmz-web", "deny"), Rule(3, "alt-vpn"), Rule(5, "deny-all", "deny")) : o).ToList();
+        var changedRule = reordered.Select(o => o.Collector == "firewall" ? Firewall(Rule(1, "lan-out"), Rule(2, "dmz-web", "deny"), Rule(3, "old-vpn"), Rule(5, "deny-all", "deny")) : o).ToList();
         Assert.Equal(1, RunComparer.Compare(a, Run("b", NewStart, changedRule, targets), ct: Ct).ChangeCount);
     }
 
@@ -657,8 +657,8 @@ public sealed partial class RunComparerTests : IDisposable
     [Fact]
     public void ScriptGivesUpAboveTheLimitAndFallbackStillFindsAllLines()
     {
-        var a = Enumerable.Range(0, 50).Select(i => "alt" + i).ToArray();
-        var b = Enumerable.Range(0, 50).Select(i => "neu" + i).ToArray();
+        var a = Enumerable.Range(0, 50).Select(i => "old" + i).ToArray();
+        var b = Enumerable.Range(0, 50).Select(i => "new" + i).ToArray();
         Assert.Null(ConfigDiff.Script(a, b, maxEdits: 10, ct: Ct));
         Assert.NotNull(ConfigDiff.Script(a, b, maxEdits: 100, ct: Ct));
         var unordered = ConfigDiff.Unordered(a, b);
@@ -692,12 +692,12 @@ public sealed partial class RunComparerTests : IDisposable
     {
         // Previously only 192.0.2.0/25 searched; the new device is in the upper half: first recorded, not "new".
         var narrowOld = OldRun() with { Side = OldRun().Side with { Ranges = ["192.0.2.0/25"] } };
-        var @new = ChangedRun() with { Targets = [.. ChangedRun().Targets, T("192.0.2.200", "zzzqa-oben")] };
+        var @new = ChangedRun() with { Targets = [.. ChangedRun().Targets, T("192.0.2.200", "zzzqa-upper")] };
         var c = RunComparer.Compare(narrowOld, @new, ct: Ct);
-        Assert.Contains(c.Changes, x => x is { Area: CompareArea.Devices, Kind: ChangeKind.FirstRead, Item: "zzzqa-oben" }
-                                         && x.Note!.Contains("außerhalb des Suchbereichs des früheren Laufs"));
+        Assert.Contains(c.Changes, x => x is { Area: CompareArea.Devices, Kind: ChangeKind.FirstRead, Item: "zzzqa-upper" }
+                                         && x.Note!.Contains("is outside the discovery range of the previous run"));
         // Positive control: within the earlier range an unknown device is "new".
-        Assert.Contains(c.Changes, x => x is { Area: CompareArea.Devices, Kind: ChangeKind.Added, Item: "zzzqa-neu" });
+        Assert.Contains(c.Changes, x => x is { Area: CompareArea.Devices, Kind: ChangeKind.Added, Item: "zzzqa-new" });
 
         // Previously no complete discovery (Ranges null) or no device list: likewise not "new".
         var unsearched = OldRun() with { Side = OldRun().Side with { Ranges = null } };
@@ -711,10 +711,10 @@ public sealed partial class RunComparerTests : IDisposable
         // The same server entered once by name, once by IP: no address change.
         var byName = Run("a", OldStart, [Win("srv01.zzzqa.example.invalid", "ZZZQA-SRV01", "1", "ZZZQA-SN-SRV01")], [T("srv01.zzzqa.example.invalid")]);
         var byIp = Run("b", NewStart, [Win("192.0.2.10", "ZZZQA-SRV01", "1", "ZZZQA-SN-SRV01")], [T("192.0.2.10")]);
-        Assert.DoesNotContain(RunComparer.Compare(byName, byIp, ct: Ct).Changes, x => x.Field == "Adresse");
+        Assert.DoesNotContain(RunComparer.Compare(byName, byIp, ct: Ct).Changes, x => x.Field == "Address");
         // Counter-check: between two IP addresses it is.
         var otherIp = Run("b", NewStart, [Win("192.0.2.11", "ZZZQA-SRV01", "1", "ZZZQA-SN-SRV01")], [T("192.0.2.11")]);
-        Assert.Contains(RunComparer.Compare(Run("a", OldStart, byIp.Outputs, byIp.Targets), otherIp, ct: Ct).Changes, x => x.Field == "Adresse");
+        Assert.Contains(RunComparer.Compare(Run("a", OldStart, byIp.Outputs, byIp.Targets), otherIp, ct: Ct).Changes, x => x.Field == "Address");
     }
 
     [Fact]
@@ -725,12 +725,12 @@ public sealed partial class RunComparerTests : IDisposable
         var old = Run("a", OldStart, [Win("192.0.2.20", "ZZZQA-PC1", "1", "")], [T("192.0.2.20", mac: "00-00-5E-00-53-20")]);
         var moved = Run("b", NewStart, [Win("192.0.2.21", "ZZZQA-PC1", "1", "")], [T("192.0.2.21", mac: "00-00-5E-00-53-20")]);
         var byMac = RunComparer.Compare(old, moved, ct: Ct);
-        Assert.Contains(byMac.Changes, x => x.Note == "wiedererkannt über MAC-Adresse");
+        Assert.Contains(byMac.Changes, x => x.Note == "recognized by MAC address");
         Assert.DoesNotContain("DHCP", Text(byMac));
         // Counter-check: matched only by the address (different name, no serial number, no MAC): with note.
         var renamed = Run("b", NewStart, [Win("192.0.2.20", "ZZZQA-PC9", "2", "")], [T("192.0.2.20")]);
         var byAddress = RunComparer.Compare(Run("a", OldStart, old.Outputs, [T("192.0.2.20")]), renamed, ct: Ct);
-        Assert.Contains(byAddress.Changes, x => x.Note == "wiedererkannt über Adresse");
+        Assert.Contains(byAddress.Changes, x => x.Note == "recognized by address");
         Assert.Contains("DHCP", Text(byAddress));
     }
 
@@ -740,36 +740,36 @@ public sealed partial class RunComparerTests : IDisposable
         // Same accounts, only someone has become inactive or logged on for the first time in the meantime: no change.
         var before = Domain(["Administrator"]);
         var after = Domain(["Administrator"]);
-        after["users"]!["inactive"] = new JsonArray(new JsonObject { ["name"] = "zzzqa-alt" });
+        after["users"]!["inactive"] = new JsonArray(new JsonObject { ["name"] = "zzzqa-old" });
         after["users"]!["neverLoggedOn"] = 1;
         var old = Run("a", OldStart, [Ad(before)], [T("192.0.2.10")]);
         Assert.DoesNotContain(RunComparer.Compare(old, Run("b", NewStart, [Ad(after)], [T("192.0.2.10")]), ct: Ct).Changes, x => x.Area == CompareArea.ActiveDirectory);
         // Counter-check: more accounts in total is a change.
         Assert.Contains(RunComparer.Compare(old, Run("b", NewStart, [Ad(Domain(["Administrator"], total: 41))], [T("192.0.2.10")]), ct: Ct).Changes,
-            x => x is { Area: CompareArea.ActiveDirectory, Field: "gesamt", Before: "40", After: "41" });
+            x => x is { Area: CompareArea.ActiveDirectory, Field: "total", Before: "40", After: "41" });
     }
 
     [Fact]
     public void UnreadableRawFileIsNoDevice()
     {
         // The "target" of an unreadable raw file is only its folder name: no additional device.
-        var broken = new CollectorOutput { Collector = "windows", Target = "srv01_192.0.2.10", Status = CollectStatus.Failed, Errors = [RunStore.UnreadableRaw + " (srv01_192.0.2.10\\windows.json): kaputt"] };
+        var broken = new CollectorOutput { Collector = "windows", Target = "srv01_192.0.2.10", Status = CollectStatus.Failed, Errors = [RunStore.UnreadableRaw + " (srv01_192.0.2.10\\windows.json): broken"] };
         Assert.Single(DeviceFacts.Build([T("192.0.2.10")], [broken]));
         // Counter-check: an ordinary failed query of another target is a device of its own (unread).
-        var failed = new CollectorOutput { Collector = "windows", Target = "192.0.2.11", Status = CollectStatus.Failed, Errors = ["Zugriff verweigert (ZZZQA)"] };
+        var failed = new CollectorOutput { Collector = "windows", Target = "192.0.2.11", Status = CollectStatus.Failed, Errors = ["Access denied (ZZZQA)"] };
         Assert.Equal(2, DeviceFacts.Build([T("192.0.2.10")], [failed]).Count);
     }
 
     [Fact]
     public void RunFolderWithoutCompleteSearchRemovesNothing()
     {
-        // Laufordner ohne discovery.json (Suche abgebrochen oder ausgeschaltet): nichts ist „nicht mehr gefunden“.
+        // Run folder without discovery.json (discovery canceled or switched off): nothing is "no longer found".
         var oldDir = WriteRun("2026-03-02_090000", OldStart, OldRun());
         var newDir = WriteRun("2026-03-09_090000", NewStart, ChangedRun(), search: false);
         var c = CompareWriter.Write(oldDir, newDir, ct: Ct).Comparison;
         Assert.DoesNotContain(c.Changes, x => x is { Area: CompareArea.Devices, Kind: ChangeKind.Removed });
         Assert.Contains(c.Changes, x => x is { Area: CompareArea.Devices, Kind: ChangeKind.NotComparable, Item: "ZZZQA-APP01" }
-                                         && x.Note!.Contains("keine vollständige Gerätesuche"));
+                                         && x.Note!.Contains("there was no complete discovery"));
         // Positive control: with the record of the complete discovery APP01 is no longer found.
         var searched = WriteRun("2026-03-10_090000", NewStart.AddDays(1), ChangedRun());
         Assert.Contains(CompareWriter.Write(oldDir, searched, ct: Ct).Comparison.Changes, x => x is { Area: CompareArea.Devices, Kind: ChangeKind.Removed, Item: "ZZZQA-APP01" });
@@ -779,15 +779,15 @@ public sealed partial class RunComparerTests : IDisposable
     public void DeselectedAndUnreadableTargetListsRemoveNothing()
     {
         var oldDir = WriteRun("2026-03-02_090000", OldStart, OldRun());
-        // Abgewählt (deselected.json wie von RunSession geschrieben): nicht vergleichbar statt entfernt.
+        // Deselected (deselected.json as written by RunSession): not comparable instead of removed.
         var newDir = WriteRun("2026-03-09_090000", NewStart, ChangedRun());
         File.WriteAllText(Path.Combine(newDir, DeselectedTargets.FileName), "[\"192.0.2.11\"]");
         var c = CompareWriter.Write(oldDir, newDir, ct: Ct).Comparison;
         Assert.DoesNotContain(c.Changes, x => x is { Area: CompareArea.Devices, Kind: ChangeKind.Removed });
-        Assert.Contains(c.Changes, x => x is { Kind: ChangeKind.NotComparable, Item: "ZZZQA-APP01" } && x.Note!.Contains("abgewählt"));
+        Assert.Contains(c.Changes, x => x is { Kind: ChangeKind.NotComparable, Item: "ZZZQA-APP01" } && x.Note!.Contains("deselected"));
         // Unreadable targets.json: likewise nothing removed.
         var brokenDir = WriteRun("2026-03-10_090000", NewStart.AddDays(1), ChangedRun());
-        File.WriteAllText(Path.Combine(brokenDir, "targets.json"), "{ kaputt");
+        File.WriteAllText(Path.Combine(brokenDir, "targets.json"), "{ broken");
         Assert.DoesNotContain(CompareWriter.Write(oldDir, brokenDir, ct: Ct).Comparison.Changes, x => x is { Area: CompareArea.Devices, Kind: ChangeKind.Removed });
         // Positive control: the same runs without deselection and with a readable list report APP01 as no longer found.
         var plainDir = WriteRun("2026-03-11_090000", NewStart.AddDays(2), ChangedRun());
@@ -798,7 +798,7 @@ public sealed partial class RunComparerTests : IDisposable
 
     /// <param name="search">Write the record of a complete discovery (as RunSession does after a discovery that ran to
     /// completion).</param>
-    private string WriteRun(string folder, DateTimeOffset start, RunData data, string customer = "ZZZQA Kunde", bool search = true)
+    private string WriteRun(string folder, DateTimeOffset start, RunData data, string customer = "ZZZQA Customer", bool search = true)
     {
         var dir = Path.Combine(_dir, RunStore.SafeName(customer), folder);
         Directory.CreateDirectory(dir);
@@ -823,23 +823,23 @@ public sealed partial class RunComparerTests : IDisposable
     {
         var oldDir = WriteRun("2026-03-02_090000", OldStart, OldRun());
         var newDir = WriteRun("2026-03-09_090000", NewStart, ChangedRun());
-        var outside = Path.Combine(_dir, "fremd.json");
-        File.WriteAllText(outside, "ZZZ QA außerhalb");
+        var outside = Path.Combine(_dir, "foreign.json");
+        File.WriteAllText(outside, "ZZZ QA outside");
         TestJunction.HardLink(Path.Combine(newDir, CompareWriter.IndexFile), outside);
 
         var files = CompareWriter.Write(oldDir, newDir, ct: Ct);
 
-        Assert.Equal("ZZZ QA außerhalb", File.ReadAllText(outside));
+        Assert.Equal("ZZZ QA outside", File.ReadAllText(outside));
         // Positive control: the index in the run folder is written and names the report.
         Assert.Single(CompareWriter.ReadIndex(newDir));
 
         // Likewise the change report itself (HTML; Word goes the same way as the main document).
-        var htmlOutside = Path.Combine(_dir, "fremd.html");
-        File.WriteAllText(htmlOutside, "ZZZ QA außerhalb");
+        var htmlOutside = Path.Combine(_dir, "foreign.html");
+        File.WriteAllText(htmlOutside, "ZZZ QA outside");
         File.Delete(files.Html);
         TestJunction.HardLink(files.Html, htmlOutside);
         CompareWriter.Write(oldDir, newDir, ct: Ct);
-        Assert.Equal("ZZZ QA außerhalb", File.ReadAllText(htmlOutside));
+        Assert.Equal("ZZZ QA outside", File.ReadAllText(htmlOutside));
         Assert.Contains("zzzqa-admin2 in Domain Admins", Html(files.Html));
     }
 
@@ -847,15 +847,15 @@ public sealed partial class RunComparerTests : IDisposable
     public void WriterCreatesReportAndHintInMainDocument()
     {
         // Folder names deliberately in reverse order to the start time: the selection follows run.json, not the name.
-        var oldDir = WriteRun("b-frueher", OldStart, OldRun());
-        var newDir = WriteRun("a-neuer", NewStart, ChangedRun());
+        var oldDir = WriteRun("b-earlier", OldStart, OldRun());
+        var newDir = WriteRun("a-newer", NewStart, ChangedRun());
 
         var earlier = CompareWriter.EarlierRuns(newDir);
         Assert.Equal(oldDir, Assert.Single(earlier).Directory);
         Assert.Empty(CompareWriter.EarlierRuns(oldDir));
 
-        var main = ReportWriter.MainFiles(newDir, "ZZZQA Kunde", NewStart);
-        Assert.DoesNotContain("Änderungen gegenüber früheren Läufen", Html(main.Html));
+        var main = ReportWriter.MainFiles(newDir, "ZZZQA Customer", NewStart);
+        Assert.DoesNotContain("Changes compared with earlier runs", Html(main.Html));
 
         var files = CompareWriter.Write(oldDir, newDir, ct: Ct);
         Assert.Null(files.MainNote);
@@ -864,7 +864,7 @@ public sealed partial class RunComparerTests : IDisposable
         var html = Html(files.Html);
         Assert.Contains("zzzqa-admin2 in Domain Admins", html);
         Assert.Contains("switchport access vlan 20", html);
-        Assert.Contains("Änderungen gegenüber früheren Läufen", Html(main.Html));
+        Assert.Contains("Changes compared with earlier runs", Html(main.Html));
         Assert.Contains(Path.GetFileName(files.Word), Html(main.Html));
         Assert.Single(CompareWriter.ReadIndex(newDir));
 
@@ -878,7 +878,7 @@ public sealed partial class RunComparerTests : IDisposable
     {
         var oldDir = WriteRun("2026-03-02_090000", OldStart, OldRun());
         var newDir = WriteRun("2026-03-09_090000", NewStart, ChangedRun());
-        var main = ReportWriter.MainFiles(newDir, "ZZZQA Kunde", NewStart);
+        var main = ReportWriter.MainFiles(newDir, "ZZZQA Customer", NewStart);
         // Edited in Word: Word file clearly newer than the HTML file.
         File.SetLastWriteTimeUtc(main.Word, File.GetLastWriteTimeUtc(main.Html) + TimeSpan.FromMinutes(10));
         var edited = File.ReadAllBytes(main.Word);
@@ -886,12 +886,12 @@ public sealed partial class RunComparerTests : IDisposable
         var files = CompareWriter.Write(oldDir, newDir, ct: Ct);
         Assert.NotNull(files.MainNote);
         Assert.Equal(edited, File.ReadAllBytes(main.Word));
-        Assert.DoesNotContain("Änderungen gegenüber früheren Läufen", Html(main.Html));
+        Assert.DoesNotContain("Changes compared with earlier runs", Html(main.Html));
 
         // Counter-check: not edited, then the main document is rewritten with the note.
         File.SetLastWriteTimeUtc(main.Word, File.GetLastWriteTimeUtc(main.Html));
         Assert.Null(CompareWriter.Write(oldDir, newDir, ct: Ct).MainNote);
-        Assert.Contains("Änderungen gegenüber früheren Läufen", Html(main.Html));
+        Assert.Contains("Changes compared with earlier runs", Html(main.Html));
     }
 
     [Fact]
@@ -899,7 +899,7 @@ public sealed partial class RunComparerTests : IDisposable
     {
         var oldDir = WriteRun("2026-03-02_090000", OldStart, OldRun());
         var newDir = WriteRun("2026-03-09_090000", NewStart, ChangedRun());
-        var foreign = WriteRun("2026-03-10_090000", NewStart.AddDays(1), ChangedRun(), customer: "ZZZQA Anderer");
+        var foreign = WriteRun("2026-03-10_090000", NewStart.AddDays(1), ChangedRun(), customer: "ZZZQA Other");
 
         Assert.Throws<ArgumentException>(() => CompareWriter.Write(newDir, oldDir, ct: Ct));
         Assert.Throws<ArgumentException>(() => CompareWriter.Write(newDir, newDir, ct: Ct));
@@ -915,13 +915,13 @@ public sealed partial class RunComparerTests : IDisposable
         static string Text(RunComparison c) => System.Net.WebUtility.HtmlDecode(HtmlRenderer.Render(ComparisonReport.Build(c)));
         // Read but equal: "No changes."; read in neither run: that is stated, not "no changes".
         var same = Text(RunComparer.Compare(OldRun(), OldRun() with { Side = OldRun().Side with { Started = NewStart } }, ct: Ct));
-        Assert.Contains("Keine Änderungen.", same);
-        Assert.DoesNotContain("wurde Active Directory gelesen", same);
+        Assert.Contains("No changes.", same);
+        Assert.DoesNotContain("Active Directory was not read", same);
         var devicesOnly = Run("a", OldStart, [Win("192.0.2.10", "ZZZQA-DC01", "20348", "ZZZQA-SN-0001")], [T("192.0.2.10")]);
         var none = Text(RunComparer.Compare(devicesOnly, devicesOnly with { Side = devicesOnly.Side with { Started = NewStart } }, ct: Ct));
-        Assert.Contains("In keinem der beiden Läufe wurde Active Directory gelesen.", none);
-        Assert.Contains("In keinem der beiden Läufe wurden Firewall-Regeln gelesen.", none);
-        Assert.Contains("In keinem der beiden Läufe wurde eine Konfiguration von Switches oder Routern gelesen.", none);
+        Assert.Contains("Active Directory was not read in either of the two runs.", none);
+        Assert.Contains("No firewall rules were read in either of the two runs.", none);
+        Assert.Contains("No switch or router configuration was read in either of the two runs.", none);
     }
 
     [Fact]
@@ -929,18 +929,18 @@ public sealed partial class RunComparerTests : IDisposable
     {
         var oldDir = WriteRun("2026-03-02_090000", OldStart, OldRun());
         var newDir = WriteRun("2026-03-09_090000", NewStart, ChangedRun());
-        var main = ReportWriter.MainFiles(newDir, "ZZZQA Kunde", NewStart);
+        var main = ReportWriter.MainFiles(newDir, "ZZZQA Customer", NewStart);
         CompareFiles files;
         // Word keeps an open document locked against writing.
         using (new FileStream(main.Word, FileMode.Open, FileAccess.Read, FileShare.Read))
             files = CompareWriter.Write(oldDir, newDir, ct: Ct);
-        Assert.Contains("geöffnet", files.MainNote);
+        Assert.Contains("open or write-protected", files.MainNote);
         Assert.Empty(Directory.GetFiles(newDir, "*.tmp"));
         Assert.Contains("zzzqa-admin2 in Domain Admins", Html(files.Html));
         Assert.Single(CompareWriter.ReadIndex(newDir));
         // Counter-check: closed, then it is rewritten.
         Assert.Null(CompareWriter.Write(oldDir, newDir, ct: Ct).MainNote);
-        Assert.Contains("Änderungen gegenüber früheren Läufen", Html(main.Html));
+        Assert.Contains("Changes compared with earlier runs", Html(main.Html));
     }
 
     [Fact]
@@ -951,7 +951,7 @@ public sealed partial class RunComparerTests : IDisposable
         // Aborted run: only run.json, neither raw data nor document.
         var aborted = Path.Combine(Path.GetDirectoryName(newDir)!, "2026-03-05_090000");
         Directory.CreateDirectory(aborted);
-        File.WriteAllText(Path.Combine(aborted, "run.json"), System.Text.Json.JsonSerializer.Serialize(new RunInfo("ZZZQA Kunde", OldStart.AddDays(3)), RunStore.Json));
+        File.WriteAllText(Path.Combine(aborted, "run.json"), System.Text.Json.JsonSerializer.Serialize(new RunInfo("ZZZQA Customer", OldStart.AddDays(3)), RunStore.Json));
         Assert.Equal([oldDir], CompareWriter.EarlierRuns(newDir).Select(r => r.Directory));
         // Counter-check: with raw data it is offered (the newer one first).
         Directory.CreateDirectory(Path.Combine(aborted, "raw"));
@@ -980,14 +980,14 @@ public sealed partial class RunComparerTests : IDisposable
         // DC01 hidden (exists in both runs), APP01 hidden (exists only in the older one): both are missing from the report.
         var redaction = new CustomerRedaction
         {
-            Customer = "ZZZQA Kunde",
+            Customer = "ZZZQA Customer",
             HiddenDevices =
             [
                 new HiddenDevice { Label = "ZZZQA-DC01", Serials = ["ZZZQA-SN-0001"] },
                 new HiddenDevice { Label = "ZZZQA-APP01", Serials = ["ZZZQA-SN-0002"] },
             ],
         };
-        ReportWriter.WriteAll(newDir, "ZZZQA Kunde", NewStart, redaction: new RedactionInput(redaction));
+        ReportWriter.WriteAll(newDir, "ZZZQA Customer", NewStart, redaction: new RedactionInput(redaction));
         var files = CompareWriter.Write(oldDir, newDir, ct: Ct);
         Assert.DoesNotContain(files.Comparison.Changes, x => x.Item.Contains("DC01", StringComparison.OrdinalIgnoreCase)
                                                           || x.Item.Contains("APP01", StringComparison.OrdinalIgnoreCase));
@@ -998,22 +998,22 @@ public sealed partial class RunComparerTests : IDisposable
         Assert.Contains(files.Comparison.Changes, x => x.Area == CompareArea.Firewall);
 
         // An unreadable copy in the run folder: rather no report than one with hidden items.
-        File.WriteAllText(Path.Combine(newDir, CustomerRedaction.FileName), "{ kaputt");
+        File.WriteAllText(Path.Combine(newDir, CustomerRedaction.FileName), "{ broken");
         var ex = Assert.Throws<IOException>(() => CompareWriter.Write(oldDir, newDir, ct: Ct));
-        Assert.Contains("Redaktion", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("document edits", ex.Message, StringComparison.Ordinal);
         // The older run's edits do not count: without a copy in the newer one the report is unfiltered.
         File.Delete(Path.Combine(newDir, CustomerRedaction.FileName));
-        ReportWriter.WriteAll(oldDir, "ZZZQA Kunde", OldStart, redaction: new RedactionInput(redaction));
+        ReportWriter.WriteAll(oldDir, "ZZZQA Customer", OldStart, redaction: new RedactionInput(redaction));
         Assert.Contains(CompareWriter.Write(oldDir, newDir, ct: Ct).Comparison.Changes, x => x is { Kind: ChangeKind.Removed, Item: "ZZZQA-APP01" });
     }
 
     // ---------- Hidden chapters ----------
 
-    private const string OmittedHint = "Abweichend davon laut Redaktion ausgeblendet und deshalb nicht verglichen: ";
+    private const string OmittedHint = "In addition, hidden by document edits and therefore not compared: ";
 
-    private const string ComparedAll = "Verglichen werden die Geräte mit ihren Versionen (Betriebssystem, Build, BIOS, Firmware, Software), Active Directory "
-        + "(privilegierte Gruppen, Gruppenrichtlinien, Organisationseinheiten, Vertrauensstellungen, Kennwortrichtlinie, Konten), "
-        + "die Regeln der Firewalls und die Konfigurationen der Switches und Router.";
+    private const string ComparedAll = "The comparison covers the devices with their versions (operating system, build, BIOS, firmware, software), Active Directory "
+        + "(privileged groups, group policies, organizational units, trusts, password policy, accounts), "
+        + "the rules of the firewalls and the configurations of the switches and routers.";
 
     private static string WordText(string docx)
     {
@@ -1024,9 +1024,9 @@ public sealed partial class RunComparerTests : IDisposable
     /// <summary>Copy of the edits in the newer run folder (as after saving the edits), with these chapters.</summary>
     private static void HideChapters(string newDir, params ChapterRedaction[] chapters)
     {
-        var r = new CustomerRedaction { Customer = "ZZZQA Kunde" };
+        var r = new CustomerRedaction { Customer = "ZZZQA Customer" };
         r.Chapters.AddRange(chapters);
-        ReportWriter.WriteAll(newDir, "ZZZQA Kunde", NewStart, redaction: new RedactionInput(r));
+        ReportWriter.WriteAll(newDir, "ZZZQA Customer", NewStart, redaction: new RedactionInput(r));
     }
 
     private static int Real(IEnumerable<Change> changes) => changes.Count(c => c.Kind is not (ChangeKind.NotComparable or ChangeKind.FirstRead));
@@ -1035,12 +1035,12 @@ public sealed partial class RunComparerTests : IDisposable
     /// paragraph.</summary>
     public static TheoryData<string, CompareArea, string, string[], string> HiddenChapters => new()
     {
-        { DocumentBuilder.Chapters.ActiveDirectory, CompareArea.ActiveDirectory, "Active Directory", ["zzzqa-admin2", "Domain Admins", "ZZZQA Basis"],
-          "Verglichen werden die Geräte mit ihren Versionen (Betriebssystem, Build, BIOS, Firmware, Software), die Regeln der Firewalls und die Konfigurationen der Switches und Router." },
-        { DocumentBuilder.Chapters.Firewall, CompareArea.Firewall, "Firewall-Regeln", ["neu-rdp", "alt-vpn", "dmz-web"],
-          "Verglichen werden die Geräte mit ihren Versionen (Betriebssystem, Build, BIOS, Firmware, Software), Active Directory (privilegierte Gruppen, Gruppenrichtlinien, Organisationseinheiten, Vertrauensstellungen, Kennwortrichtlinie, Konten) und die Konfigurationen der Switches und Router." },
-        { DocumentBuilder.Chapters.NetCli, CompareArea.Config, "Gerätekonfigurationen", ["switchport access vlan 20", "switchport access vlan 10"],
-          "Verglichen werden die Geräte mit ihren Versionen (Betriebssystem, Build, BIOS, Firmware, Software), Active Directory (privilegierte Gruppen, Gruppenrichtlinien, Organisationseinheiten, Vertrauensstellungen, Kennwortrichtlinie, Konten) und die Regeln der Firewalls." },
+        { DocumentBuilder.Chapters.ActiveDirectory, CompareArea.ActiveDirectory, "Active Directory", ["zzzqa-admin2", "Domain Admins", "ZZZQA Baseline"],
+          "The comparison covers the devices with their versions (operating system, build, BIOS, firmware, software), the rules of the firewalls and the configurations of the switches and routers." },
+        { DocumentBuilder.Chapters.Firewall, CompareArea.Firewall, "Firewall rules", ["new-rdp", "old-vpn", "dmz-web"],
+          "The comparison covers the devices with their versions (operating system, build, BIOS, firmware, software), Active Directory (privileged groups, group policies, organizational units, trusts, password policy, accounts) and the configurations of the switches and routers." },
+        { DocumentBuilder.Chapters.NetCli, CompareArea.Config, "Device configurations", ["switchport access vlan 20", "switchport access vlan 10"],
+          "The comparison covers the devices with their versions (operating system, build, BIOS, firmware, software), Active Directory (privileged groups, group policies, organizational units, trusts, password policy, accounts) and the rules of the firewalls." },
     };
 
     [Theory]
@@ -1063,11 +1063,11 @@ public sealed partial class RunComparerTests : IDisposable
         Assert.Contains(title, ComparisonReport.Build(p).Sections.Select(s => s.Title));
         Assert.Contains(ComparedAll, plainHtml, StringComparison.Ordinal);
         Assert.Contains(ComparedAll, plainWord, StringComparison.Ordinal);
-        Assert.DoesNotContain("laut Redaktion ausgeblendet", plainHtml, StringComparison.Ordinal);
-        Assert.DoesNotContain("ausgeblendet", p.SummaryText, StringComparison.Ordinal);
+        Assert.DoesNotContain("hidden by document edits", plainHtml, StringComparison.Ordinal);
+        Assert.DoesNotContain("hidden", p.SummaryText, StringComparison.Ordinal);
         var areaChanges = p.Changes.Where(c => c.Area == area).ToList();
         var areaConfigs = area == CompareArea.Config ? p.Configs.Count : 0;
-        Assert.True(Real(areaChanges) + areaConfigs > 0, "Testdaten ohne Änderung im Bereich");
+        Assert.True(Real(areaChanges) + areaConfigs > 0, "Test data without a change in this area");
         Assert.Contains(area, p.AreasRead);
 
         HideChapters(newDir, new ChapterRedaction { Id = chapter, Hidden = true });
@@ -1083,7 +1083,7 @@ public sealed partial class RunComparerTests : IDisposable
         Assert.Equal(p.ChangeCount - Real(areaChanges) - areaConfigs, c.ChangeCount);
         Assert.Equal(p.FirstReadCount - areaChanges.Count(x => x.Kind == ChangeKind.FirstRead), c.FirstReadCount);
         Assert.Equal(p.NotComparableCount - areaChanges.Count(x => x.Kind == ChangeKind.NotComparable), c.NotComparableCount);
-        Assert.EndsWith(", 1 Bereich laut Redaktion ausgeblendet", c.SummaryText, StringComparison.Ordinal);
+        Assert.EndsWith(", 1 area hidden by document edits", c.SummaryText, StringComparison.Ordinal);
 
         // No section, no contents, in HTML and Word.
         Assert.DoesNotContain(title, ComparisonReport.Build(c).Sections.Select(s => s.Title));
@@ -1102,10 +1102,10 @@ public sealed partial class RunComparerTests : IDisposable
         Assert.DoesNotContain(ComparedAll, word, StringComparison.Ordinal);
         if (area == CompareArea.ActiveDirectory)
         {
-            Assert.DoesNotContain("Active Directory (privilegierte", html, StringComparison.Ordinal);
-            Assert.DoesNotContain("Active Directory (privilegierte", word, StringComparison.Ordinal);
+            Assert.DoesNotContain("Active Directory (privileged", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("Active Directory (privileged", word, StringComparison.Ordinal);
         }
-        else Assert.Contains("Active Directory (privilegierte", html, StringComparison.Ordinal); // Counter-check
+        else Assert.Contains("Active Directory (privileged", html, StringComparison.Ordinal); // Counter-check
 
         // The devices remain (DC01 has a new build), as do the other areas.
         Assert.Contains(c.Changes, x => x.Area == CompareArea.Devices && x.Item.Contains("DC01", StringComparison.OrdinalIgnoreCase));
@@ -1127,19 +1127,19 @@ public sealed partial class RunComparerTests : IDisposable
             new ChapterRedaction { Id = DocumentBuilder.Chapters.Firewall, Hidden = true },
             new ChapterRedaction { Id = DocumentBuilder.Chapters.ActiveDirectory, Hidden = true },
             new ChapterRedaction { Id = DocumentBuilder.Chapters.Windows, Hidden = true },
-            new ChapterRedaction { Id = DocumentBuilder.Chapters.Linux, Introduction = "ZZZ QA Einleitung" });
+            new ChapterRedaction { Id = DocumentBuilder.Chapters.Linux, Introduction = "ZZZ QA introduction" });
         var files = CompareWriter.Write(oldDir, newDir, ct: Ct);
         var c = files.Comparison;
 
         Assert.Equal([CompareArea.ActiveDirectory, CompareArea.Firewall, CompareArea.Config], c.OmittedAreas.Order());
-        Assert.Equal(["Vergleichsgrundlage", "Geräte und Versionen"], ComparisonReport.Build(c).Sections.Select(s => s.Title));
+        Assert.Equal(["Basis of comparison", "Devices and versions"], ComparisonReport.Build(c).Sections.Select(s => s.Title));
         Assert.All(c.Changes, x => Assert.Equal(CompareArea.Devices, x.Area));
         Assert.Empty(c.Configs);
-        Assert.EndsWith(", 3 Bereiche laut Redaktion ausgeblendet", c.SummaryText, StringComparison.Ordinal);
+        Assert.EndsWith(", 3 areas hidden by document edits", c.SummaryText, StringComparison.Ordinal);
         var html = Html(files.Html);
-        Assert.Contains(OmittedHint + "Active Directory, Firewall-Regeln, Gerätekonfigurationen.", html, StringComparison.Ordinal);
-        Assert.Contains("Verglichen werden die Geräte mit ihren Versionen (Betriebssystem, Build, BIOS, Firmware, Software).", html, StringComparison.Ordinal);
-        Assert.Contains(OmittedHint + "Active Directory, Firewall-Regeln, Gerätekonfigurationen.", WordText(files.Word), StringComparison.Ordinal);
+        Assert.Contains(OmittedHint + "Active Directory, Firewall rules, Device configurations.", html, StringComparison.Ordinal);
+        Assert.Contains("The comparison covers the devices with their versions (operating system, build, BIOS, firmware, software).", html, StringComparison.Ordinal);
+        Assert.Contains(OmittedHint + "Active Directory, Firewall rules, Device configurations.", WordText(files.Word), StringComparison.Ordinal);
         Assert.Contains(c.Changes, x => x.Item.Contains("DC01", StringComparison.OrdinalIgnoreCase));
     }
 
@@ -1152,13 +1152,13 @@ public sealed partial class RunComparerTests : IDisposable
         // Windows hidden, AD only with introduction and assessment (not hidden): report as without edits.
         HideChapters(newDir,
             new ChapterRedaction { Id = DocumentBuilder.Chapters.Windows, Hidden = true },
-            new ChapterRedaction { Id = DocumentBuilder.Chapters.ActiveDirectory, Introduction = "ZZZ QA Einleitung", Assessment = "ZZZ QA Bewertung" });
+            new ChapterRedaction { Id = DocumentBuilder.Chapters.ActiveDirectory, Introduction = "ZZZ QA introduction", Assessment = "ZZZ QA assessment" });
         var files = CompareWriter.Write(oldDir, newDir, ct: Ct);
         Assert.Empty(files.Comparison.OmittedAreas);
         Assert.Equal(Dump(plain), Dump(files.Comparison));
         Assert.Equal(plain.SummaryText, files.Comparison.SummaryText);
         var html = Html(files.Html);
-        Assert.DoesNotContain("laut Redaktion ausgeblendet", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("hidden by document edits", html, StringComparison.Ordinal);
         Assert.Contains(ComparedAll, html, StringComparison.Ordinal);
         Assert.Contains("zzzqa-admin2", html, StringComparison.Ordinal);
     }
@@ -1178,6 +1178,6 @@ public sealed partial class RunComparerTests : IDisposable
         Assert.Equal(once, Dump(c));
         Assert.Equal(firewall, c.Changes.Count(x => x.Area == CompareArea.Firewall));
         Assert.NotEmpty(c.Configs);
-        Assert.EndsWith(", 1 Bereich laut Redaktion ausgeblendet", c.SummaryText, StringComparison.Ordinal);
+        Assert.EndsWith(", 1 area hidden by document edits", c.SummaryText, StringComparison.Ordinal);
     }
 }

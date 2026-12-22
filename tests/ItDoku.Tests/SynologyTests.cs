@@ -158,7 +158,7 @@ public sealed class SynologyTests
     {
         var settings = Settings(new MemoryAuditSink());
         Assert.Throws<ArgumentException>(() => new SafeSynologyApi(settings, Profile(user: "zzzqa:ro"), "127.0.0.1", 5001));
-        Assert.Throws<ArgumentException>(() => new SafeSynologyApi(settings, Profile(password: "Kennwört"), "127.0.0.1", 5001));
+        Assert.Throws<ArgumentException>(() => new SafeSynologyApi(settings, Profile(password: "Kennwört"), "127.0.0.1", 5001)); // non-ASCII on purpose
         Assert.Throws<ReadOnlyViolationException>(() => new SafeSynologyApi(settings.ForDiscovery(TimeSpan.FromSeconds(3)), Profile(), "127.0.0.1", 5001));
         using var api = new SafeSynologyApi(settings, Profile(), "127.0.0.1", 5001);
         Assert.Throws<InvalidOperationException>(() => api.LoginAsync(Ct).GetAwaiter().GetResult());
@@ -182,32 +182,32 @@ public sealed class SynologyTests
         var d = output.Data["storageapi"]!;
         var s = d["system"];
         Assert.Equal(("synology-dsm", "Synology", "DSM"), (Str(d, "platform"), Str(d, "vendor"), Str(d, "family")));
-        Assert.Equal(("zzzqa-nas", "DS920+", SynologyFake.Serial, "DSM 7.2.2-72806 Update 3", "4096 MB", "10 Tage"),
+        Assert.Equal(("zzzqa-nas", "DS920+", SynologyFake.Serial, "DSM 7.2.2-72806 Update 3", "4096 MB", "10 days"),
             (Str(s, "name"), Str(s, "model"), Str(s, "serial"), Str(s, "firmware"), Str(s, "memory"), Str(s, "uptime")));
         Assert.Equal(("(GMT+01:00) Amsterdam, Berlin", "192.0.2.123", "192.0.2.53, 192.0.2.54", "192.0.2.1", "ZZZQA"),
             (Str(s, "timezone"), Str(s, "ntpServers"), Str(s, "dnsServers"), Str(s, "gateway"), Str(s, "workgroup")));
-        Assert.Equal(("SMB an, NFS aus, SSH an (Port 22), Telnet aus", "an, Profil zzzqa-profil password=<redacted>", "für Administratoren", "an, 10 Versuche in 5 Minuten", "Risiko"),
+        Assert.Equal(("SMB on, NFS off, SSH on (port 22), Telnet off", "on, Profile zzzqa-profile password=<redacted>", "for administrators", "on, 10 attempts in 5 minutes", "risk"),
             (Str(s, "services"), Str(s, "firewall"), Str(s, "twoFactor"), Str(s, "autoBlock"), Str(s, "securityAdvisor")));
         // Never "OK": ITDoku does not read fans, power supplies and temperatures here.
-        Assert.Equal("Probleme gemeldet", Str(s, "health"));
+        Assert.Equal("Problems reported", Str(s, "health"));
 
         var pool = Named(d, "pools", "name", "reuse_1");
-        Assert.Equal(("SHR", "7,3 TB", "6,4 TB", "88 %", "Laufwerk 1, Laufwerk 2", "beeinträchtigt"), (Str(pool, "raid"), Str(pool, "size"), Str(pool, "used"),
+        Assert.Equal(("SHR", "7.3 TB", "6.4 TB", "88%", "Drive 1, Drive 2", "degraded"), (Str(pool, "raid"), Str(pool, "size"), Str(pool, "used"),
             Str(pool, "usedPercent"), Str(pool, "disks"), Str(pool, "status")));
         var vol = Named(d, "volumes", "path", "/volume1");
-        Assert.Equal(("reuse_1", "btrfs", "7 TB", "1 TB", "14 %", "normal"), (Str(vol, "pool"), Str(vol, "type"), Str(vol, "size"), Str(vol, "used"),
+        Assert.Equal(("reuse_1", "btrfs", "7 TB", "1 TB", "14%", "normal"), (Str(vol, "pool"), Str(vol, "type"), Str(vol, "size"), Str(vol, "used"),
             Str(vol, "usedPercent"), Str(vol, "status")));
-        var disk = Named(d, "disks", "location", "Laufwerk 2");
-        Assert.Equal(("SATA", "7,3 TB", "ZZZQA HDD8000", "ZZZQADSK2", "ZZ01", "41 °C", "ausgefallen, S.M.A.R.T. Ausfall droht"), (Str(disk, "type"),
+        var disk = Named(d, "disks", "location", "Drive 2");
+        Assert.Equal(("SATA", "7.3 TB", "ZZZQA HDD8000", "ZZZQADSK2", "ZZ01", "41 °C", "down, S.M.A.R.T. failure imminent"), (Str(disk, "type"),
             Str(disk, "size"), Str(disk, "model"), Str(disk, "serial"), Str(disk, "firmware"), Str(disk, "temperature"), Str(disk, "status")));
 
-        var share = Named(d, "shares", "name", "zzzqa-daten");
-        Assert.Equal(("/volume1", "nein", "nein", "ja", "ja"), (Str(share, "path"), Str(share, "hidden"), Str(share, "encryption"), Str(share, "recycleBin"),
+        var share = Named(d, "shares", "name", "zzzqa-data");
+        Assert.Equal(("/volume1", "no", "no", "yes", "yes"), (Str(share, "path"), Str(share, "hidden"), Str(share, "encryption"), Str(share, "recycleBin"),
             Str(share, "snapshots")));
         Assert.Null(Str(share, "quota"));
-        var vault = Named(d, "shares", "name", "zzzqa-tresor");
-        Assert.Equal(("ja", "ja", "100 GB"), (Str(vault, "hidden"), Str(vault, "encryption"), Str(vault, "quota")));
-        Assert.Equal(("deaktiviert", "aktiv"), (Str(Named(d, "accounts", "name", "admin"), "state"), Str(Named(d, "accounts", "name", "zzzqa-itdoku"), "state")));
+        var vault = Named(d, "shares", "name", "zzzqa-vault");
+        Assert.Equal(("yes", "yes", "100 GB"), (Str(vault, "hidden"), Str(vault, "encryption"), Str(vault, "quota")));
+        Assert.Equal(("disabled", "active"), (Str(Named(d, "accounts", "name", "admin"), "state"), Str(Named(d, "accounts", "name", "zzzqa-itdoku"), "state")));
         Assert.Equal("Team", Str(Named(d, "groups", "name", "zzzqa-team"), "comment"));
         Assert.Equal("4.1.0-3718", Str(Named(d, "packages", "name", "Hyper Backup"), "version"));
         Assert.Equal(("lan", "192.0.2.70, 2001:db8::70", "00:11:32:00:00:01"), (Str(Named(d, "interfaces", "name", "eth0"), "type"),
@@ -217,8 +217,8 @@ public sealed class SynologyTests
 
         Assert.Equal(new[]
         {
-            "Laufwerk 2: ausgefallen", "Laufwerk 2: S.M.A.R.T. Ausfall droht",
-            "Laufwerk 2: Schwelle für defekte Sektoren überschritten", "Speicherpool reuse_1: beeinträchtigt", "Sicherheitsberater: Risiko",
+            "Drive 2: down", "Drive 2: S.M.A.R.T. failure imminent",
+            "Drive 2: bad sector threshold exceeded", "Storage pool reuse_1: degraded", "Security Advisor: risk",
         }, Problems(output));
 
         // No secrets, not even password, session or redaction leftovers; but the decoys did arrive.
@@ -226,7 +226,7 @@ public sealed class SynologyTests
         foreach (var secret in SynologyFake.Secrets.Append(SynologyFake.Password).Append(SynologyFake.Sid))
             Assert.DoesNotContain(secret, all, StringComparison.Ordinal);
         var responses = string.Join("\n", fake.Responses);
-        Assert.All(SynologyFake.Secrets.Where(x => x != "ZZZQA-echo-geheim"), x => Assert.Contains(x, responses, StringComparison.Ordinal));
+        Assert.All(SynologyFake.Secrets.Where(x => x != "ZZZQA-echo-secret"), x => Assert.Contains(x, responses, StringComparison.Ordinal));
 
         // Sequence: detection without session, logon via POST (password only in the content), every call exactly once, logoff
         // last.
@@ -263,12 +263,12 @@ public sealed class SynologyTests
         Assert.Null(error);
         Assert.Empty(Problems(output));
         Assert.Null(Str(output.Data["storageapi"]!["system"], "health"));
-        Assert.Equal("sicher", Str(output.Data["storageapi"]!["system"], "securityAdvisor"));
+        Assert.Equal("safe", Str(output.Data["storageapi"]!["system"], "securityAdvisor"));
     }
 
     [Theory]
-    [InlineData(404, "<html>nicht hier</html>")]
-    [InlineData(200, "<html>Anmeldung</html>")]
+    [InlineData(404, "<html>not here</html>")]
+    [InlineData(200, "<html>Logon</html>")]
     [InlineData(200, """{"success":false,"error":{"code":102}}""")]
     [InlineData(200, """{"success":true,"data":{"SYNO.DSM.Info":{"maxVersion":2,"minVersion":1,"path":"entry.cgi"}}}""")]
     [InlineData(200, """{"success":true,"data":{"SYNO.API.Auth":{"maxVersion":6,"minVersion":1,"path":"auth.cgi"}}}""")]
@@ -291,7 +291,7 @@ public sealed class SynologyTests
     public async Task A_rejected_password_locks_the_profile_after_one_attempt()
     {
         var fake = new SynologyFake();
-        var profile = Profile(password: "ZZZQA-falsch");
+        var profile = Profile(password: "ZZZQA-wrong");
         var logins = 0;
         var (output, error, audit) = await Collect(fake, profile, loginAccepted: () => logins++);
         Assert.False(Assert.IsType<AuthenticationFailedException>(error).TargetOnly);
@@ -301,22 +301,22 @@ public sealed class SynologyTests
         // session.
         Assert.Equal(2, fake.Requests.Count);
         Assert.Null(output.Data["storageapi"]);
-        Assert.DoesNotContain("ZZZQA-falsch", Everything(output, audit, error), StringComparison.Ordinal);
-        Assert.DoesNotContain("ZZZQA-echo-geheim", Everything(output, audit, error), StringComparison.Ordinal);
+        Assert.DoesNotContain("ZZZQA-wrong", Everything(output, audit, error), StringComparison.Ordinal);
+        Assert.DoesNotContain("ZZZQA-echo-secret", Everything(output, audit, error), StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData(401, true, "Zugriff per HTTP verweigert")]
-    [InlineData(402, true, "Zugriff per HTTP verweigert")]
-    [InlineData(408, true, "Zugriff per HTTP verweigert")]
-    [InlineData(409, true, "Zugriff per HTTP verweigert")]
-    [InlineData(410, true, "Zugriff per HTTP verweigert")]
-    [InlineData(403, false, "zweiten Faktor")]
-    [InlineData(404, false, "zweiten Faktor")]
-    [InlineData(405, false, "Code 405")]
-    [InlineData(406, false, "zweiten Faktor")]
+    [InlineData(401, true, "access via HTTP denied")]
+    [InlineData(402, true, "access via HTTP denied")]
+    [InlineData(408, true, "access via HTTP denied")]
+    [InlineData(409, true, "access via HTTP denied")]
+    [InlineData(410, true, "access via HTTP denied")]
+    [InlineData(403, false, "second factor")]
+    [InlineData(404, false, "second factor")]
+    [InlineData(405, false, "code 405")]
+    [InlineData(406, false, "second factor")]
     [InlineData(407, false, "Auto Block")]
-    [InlineData(999, false, "Code 999")]
+    [InlineData(999, false, "code 999")]
     public async Task Other_login_answers_do_not_lock_the_profile(int code, bool denied, string message)
     {
         var fake = new SynologyFake { Override = key => key == "login" ? SynologyFake.Error(code) : null };
@@ -328,7 +328,7 @@ public sealed class SynologyTests
         else Assert.IsType<IOException>(error);
         Assert.False(profile.IsDisabled);
         Assert.Equal(2, fake.Requests.Count);
-        Assert.DoesNotContain("ZZZQA-echo-geheim", error.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("ZZZQA-echo-secret", error.ToString(), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -344,11 +344,11 @@ public sealed class SynologyTests
     }
 
     [Theory]
-    [InlineData(105, "Benutzer: keine Rechte (Code 105; Konto in der Gruppe administrators?)")]
-    [InlineData(102, "Benutzer: in dieser DSM-Version nicht vorhanden (Code 102)")]
-    [InlineData(103, "Benutzer: in dieser DSM-Version nicht vorhanden (Code 103)")]
-    [InlineData(104, "Benutzer: in dieser DSM-Version nicht vorhanden (Code 104)")]
-    [InlineData(117, "Benutzer: vom System nicht beantwortet (Code 117)")]
+    [InlineData(105, "Users: no permissions (code 105; is the account in the administrators group?)")]
+    [InlineData(102, "Users: not available in this DSM version (code 102)")]
+    [InlineData(103, "Users: not available in this DSM version (code 103)")]
+    [InlineData(104, "Users: not available in this DSM version (code 104)")]
+    [InlineData(117, "Users: not answered by the system (code 117)")]
     public async Task A_missing_section_costs_only_that_section(int code, string warning)
     {
         var fake = new SynologyFake { Override = api => api == "SYNO.Core.User" ? SynologyFake.Error(code) : null };
@@ -359,7 +359,7 @@ public sealed class SynologyTests
         Assert.Empty(output.Data["storageapi"]!["accounts"]!.AsArray());
         // Counter-check: the other sections are there.
         Assert.NotEmpty(output.Data["storageapi"]!["shares"]!.AsArray());
-        Assert.DoesNotContain("ZZZQA-echo-geheim", Everything(output, audit), StringComparison.Ordinal);
+        Assert.DoesNotContain("ZZZQA-echo-secret", Everything(output, audit), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -373,7 +373,7 @@ public sealed class SynologyTests
         var (output, error, _) = await Collect(fake);
         Assert.Null(error);
         Assert.DoesNotContain(fake.Requests, r => r.Api == "SYNO.Backup.Task");
-        Assert.Contains("Hyper Backup: in dieser DSM-Version nicht vorhanden (nicht in SYNO.API.Info)", output.Warnings);
+        Assert.Contains("Hyper Backup: not available in this DSM version (not in SYNO.API.Info)", output.Warnings);
         Assert.Equal(CollectStatus.Partial, output.Status);
     }
 
@@ -388,7 +388,7 @@ public sealed class SynologyTests
         var (output, error, _) = await Collect(fake);
         Assert.Null(error);
         Assert.Equal(CollectStatus.Partial, output.Status);
-        Assert.Contains(output.Errors.Concat(output.Warnings), w => w.Contains($"Sitzung beendet (Code {code})", StringComparison.Ordinal));
+        Assert.Contains(output.Errors.Concat(output.Warnings), w => w.Contains($"session ended (code {code})", StringComparison.Ordinal));
         // After the call with an error no further read call, only the logoff.
         var requests = fake.Requests.ToList();
         var index = requests.FindIndex(r => r.Api == "SYNO.Core.Share");
@@ -405,7 +405,7 @@ public sealed class SynologyTests
     public async Task A_failure_while_reading_still_logs_out()
     {
         // An abort in the middle of reading (response not like DSM): the session is still ended, as the last request.
-        var fake = new SynologyFake { Override = api => api == "SYNO.Core.Share" ? SynologyFake.Json("<html>Fehler</html>", 500) : null };
+        var fake = new SynologyFake { Override = api => api == "SYNO.Core.Share" ? SynologyFake.Json("<html>Error</html>", 500) : null };
         var (output, error, _) = await Collect(fake);
         Assert.True(error is not null || output.Status == CollectStatus.Partial, $"{error} {output.Status}");
         var requests = fake.Requests.ToList();
@@ -424,7 +424,7 @@ public sealed class SynologyTests
         var fake = new SynologyFake { Override = api => api == "SYNO.Core.User" ? SynologyFake.Json(body) : null };
         var (output, error, _) = await Collect(fake);
         Assert.Null(error);
-        Assert.Equal(truncated, output.Warnings.Contains("Benutzer: weniger Einträge geliefert als gemeldet; nur die gelieferten übernommen"));
+        Assert.Equal(truncated, output.Warnings.Contains("Users: fewer entries returned than reported; only those returned were used"));
         Assert.Equal(truncated ? CollectStatus.Partial : CollectStatus.Ok, output.Status);
     }
 
@@ -494,7 +494,7 @@ public sealed class SynologyTests
         var (output, error, _) = await Collect(fake, loginAccepted: () => logins++);
         Assert.Null(error);
         Assert.Equal(CollectStatus.Partial, output.Status);
-        Assert.Contains(output.Errors.Concat(output.Warnings), w => w.Contains("HTTP 401 nach der Anmeldung", StringComparison.Ordinal));
+        Assert.Contains(output.Errors.Concat(output.Warnings), w => w.Contains("HTTP 401 after logon", StringComparison.Ordinal));
         var requests = fake.Requests.ToList();
         var index = requests.FindIndex(r => r.Api == "SYNO.Core.Share");
         var rest = Assert.Single(requests.Skip(index + 1));
@@ -509,21 +509,21 @@ public sealed class SynologyTests
         var (output, error, _) = await Collect(new SynologyFake());
         Assert.Null(error);
         var doc = DocumentBuilder.Build("ZZZ QA", [output], DateTimeOffset.Now);
-        var chapter = Assert.Single(doc.Sections, s => s.Title == "Speichersysteme (API)");
+        var chapter = Assert.Single(doc.Sections, s => s.Title == "Storage systems (API)");
         var text = string.Join("\n", UniFiTests.Texts([chapter]));
         var titles = chapter.Subsections.Single().Subsections.Select(s => s.Title).ToList();
-        foreach (var title in new[] { "Speicherpools", "Volumes", "Laufwerke", "Freigegebene Ordner", "Lokale Benutzer", "Lokale Gruppen",
-                     "Netzwerkschnittstellen", "Pakete", "Hyper-Backup-Aufträge" })
+        foreach (var title in new[] { "Storage pools", "Volumes", "Drives", "Shared folders", "Local users", "Local groups",
+                     "Network interfaces", "Packages", "Hyper Backup jobs" })
             Assert.Contains(title, titles);
         Assert.DoesNotContain("Aggregates", titles);
-        Assert.Contains("Vom System gemeldet: Laufwerk 2: ausgefallen", text, StringComparison.Ordinal);
-        Assert.Contains("Lüfter, Netzteile und Temperaturen liest ITDoku über SNMP", text, StringComparison.Ordinal);
-        Assert.Contains("SMB an, NFS aus, SSH an (Port 22), Telnet aus", text, StringComparison.Ordinal);
-        Assert.Contains("unbekannt_neu", SynologyReader.Translate("unbekannt_neu"));
+        Assert.Contains("Reported by the system: Drive 2: down", text, StringComparison.Ordinal);
+        Assert.Contains("ITDoku reads fans, power supplies and temperatures via SNMP", text, StringComparison.Ordinal);
+        Assert.Contains("SMB on, NFS off, SSH on (port 22), Telnet off", text, StringComparison.Ordinal);
+        Assert.Contains("unknown_new", SynologyReader.Translate("unknown_new"));
         // Counter-check: the SNMP note appears only for Synology.
         var (santricity, error2) = await OtherSystem();
         Assert.Null(error2);
-        Assert.DoesNotContain("liest ITDoku über SNMP", string.Join("\n", UniFiTests.Texts(DocumentBuilder.Build("ZZZ QA", [santricity], DateTimeOffset.Now).Sections)),
+        Assert.DoesNotContain("reads fans, power supplies and temperatures via SNMP", string.Join("\n", UniFiTests.Texts(DocumentBuilder.Build("ZZZ QA", [santricity], DateTimeOffset.Now).Sections)),
             StringComparison.Ordinal);
     }
 

@@ -40,10 +40,10 @@ public class AdValuesTests
     [Fact]
     public void Dn_hex_escapes_are_utf8()
     {
-        Assert.Equal("Bäckerei", AdValues.FirstValue(@"OU=B\C3\A4ckerei,DC=x"));
-        Assert.Equal(("DC1 (gelöscht)", null), AdValues.ServerOfDsa(@"CN=NTDS Settings\0ADEL:1,CN=DC1\0ADEL:2,CN=LostAndFoundConfig,CN=Configuration,DC=x"));
+        Assert.Equal("Bäckerei", AdValues.FirstValue(@"OU=B\C3\A4ckerei,DC=x")); // UTF-8 umlaut on purpose: tests escape decoding
+        Assert.Equal(("DC1 (deleted)", null), AdValues.ServerOfDsa(@"CN=NTDS Settings\0ADEL:1,CN=DC1\0ADEL:2,CN=LostAndFoundConfig,CN=Configuration,DC=x"));
         // Counter-check: a normal NTDS DN.
-        Assert.Equal(("DC1", "Zentrale"), AdValues.ServerOfDsa("CN=NTDS Settings,CN=DC1,CN=Servers,CN=Zentrale,CN=Sites,CN=Configuration,DC=x"));
+        Assert.Equal(("DC1", "Headquarters"), AdValues.ServerOfDsa("CN=NTDS Settings,CN=DC1,CN=Servers,CN=Headquarters,CN=Sites,CN=Configuration,DC=x"));
     }
 
     [Fact]
@@ -87,7 +87,7 @@ public class AdValuesTests
         Assert.Equal("DC9", (string?)n["sourceServer"]);
         Assert.Equal("Ost", (string?)n["sourceSite"]);
         Assert.Equal(1722, (long?)n["lastResult"]);
-        Assert.Null(AdValues.ReplicationNeighbor("<kein xml"));
+        Assert.Null(AdValues.ReplicationNeighbor("<no xml"));
     }
 
     [Fact]
@@ -114,7 +114,7 @@ public class RunSharedTests
         Assert.Equal(1, runs);
         Assert.Single(results, r => r);
         // Counter-check: a different key runs independently.
-        Assert.True(await shared.OnceAsync("andere", () => Task.FromResult(true), CancellationToken.None));
+        Assert.True(await shared.OnceAsync("other", () => Task.FromResult(true), CancellationToken.None));
     }
 
     [Fact]

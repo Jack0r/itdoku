@@ -300,7 +300,7 @@ public static partial class DocumentBuilder
     private static void AddQueried(Section s, List<Target> sorted)
     {
         var withMac = sorted.Count(t => TargetFacts.MacOf(t) is not null);
-        s.Paragraph(Tr($"{sorted.Count} {(sorted.Count == 1 ? Tr("Device") : Tr("Devices"))} in the run, of which {withMac} with a "
+        s.Paragraph(Tr($"{sorted.Count} {(sorted.Count == 1 ? Tr("device") : Tr("devices"))} in the run, of which {withMac} with a "
                        + $"known MAC address."));
         s.Table([Tr("Address"), "Name", "MAC", Tr("Vendor (network card)"), Tr("Kind"), Tr("Open ports")],
             sorted.Select(t => (IReadOnlyList<string>)
@@ -378,7 +378,7 @@ public static partial class DocumentBuilder
     // MSFT_NetFirewallProfile uses GpoBoolean: 0 = no, 1 = yes, 2 = not configured
     private static string GpoBool(decimal? v) => v switch { 1 => Tr("yes"), 0 => Tr("no"), 2 => Tr("not configured"), _ => "" };
 
-    private static string FwAction(decimal? v) => v switch { 2 => Tr("permit"), 4 => "blockieren", 0 => Tr("not configured"), _ => "" };
+    private static string FwAction(decimal? v) => v switch { 2 => Tr("permit"), 4 => Tr("block"), 0 => Tr("not configured"), _ => "" };
 
     private static bool IsCustomAccount(string? account)
     {

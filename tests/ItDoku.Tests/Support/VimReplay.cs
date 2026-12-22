@@ -47,7 +47,7 @@ public sealed class VimReplay
         OnCall?.Invoke(key);
         if (Overrides.TryGetValue(key, out var o)) return Http(o.Status, o.Body);
         var file = Path.Combine(_dir, FileName(key));
-        if (!File.Exists(file)) return Http(500, Fault("NotFound", $"keine Aufnahme für {key}"));
+        if (!File.Exists(file)) return Http(500, Fault("NotFound", $"no recording for {key}"));
         var lines = File.ReadAllText(file).Split('\n', 3);
         var status = int.Parse(lines[0], System.Globalization.CultureInfo.InvariantCulture);
         return Http(status, lines[2], lines[1].Length > 0 ? "Set-Cookie: " + lines[1] : null);
@@ -80,7 +80,7 @@ public sealed class VimReplay
     }
 
     /// <summary>SOAP fault as vSphere sends it (e.g. InvalidLogin, NoPermission, NotAuthenticated).</summary>
-    public static string Fault(string type, string text = "Fehler") =>
+    public static string Fault(string type, string text = "Error") =>
         $"""<?xml version="1.0" encoding="UTF-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><soapenv:Body><soapenv:Fault><faultcode>ServerFaultCode</faultcode><faultstring>{System.Security.SecurityElement.Escape(text)}</faultstring><detail><{type}Fault xmlns="urn:vim25" xsi:type="{type}"></{type}Fault></detail></soapenv:Fault></soapenv:Body></soapenv:Envelope>""";
 
     /// <summary>
@@ -90,7 +90,7 @@ public sealed class VimReplay
     public static Func<string, string> Recorder(Uri sdk, string mode)
     {
         // Only against the local simulator: a recording against a real vCenter would write customer data into the repository.
-        if (!sdk.IsLoopback) throw new InvalidOperationException("Aufnahme nur gegen vcsim auf diesem Rechner (127.0.0.1)");
+        if (!sdk.IsLoopback) throw new InvalidOperationException("Record only against vcsim on this computer (127.0.0.1)");
         var dir = Path.Combine(SourceFixtureRoot(), mode);
         Directory.CreateDirectory(dir);
         var handler = new HttpClientHandler { ServerCertificateCustomValidationCallback = (_, _, _, _) => true, UseCookies = false };
@@ -107,10 +107,10 @@ public sealed class VimReplay
             var setCookie = response.Headers.TryGetValues("Set-Cookie", out var v) ? v.First().Split(';')[0] : "";
             if (setCookie.Length > 0) cookie = setCookie;
             // Anonymize the session value: it is from the simulator, but should not look like a real secret.
-            var stored = setCookie.Length > 0 ? "vmware_soap_session=\"zzzqa-sitzung\"" : "";
+            var stored = setCookie.Length > 0 ? "vmware_soap_session=\"zzzqa-session\"" : "";
             // Likewise session key and times of the logon.
             var storedText = System.Text.RegularExpressions.Regex.Replace(text, "<(key|loginTime|lastActiveTime)>[^<]*</", m =>
-                $"<{m.Groups[1].Value}>{(m.Groups[1].Value == "key" ? "zzzqa-sitzung" : "2026-01-01T00:00:00Z")}</");
+                $"<{m.Groups[1].Value}>{(m.Groups[1].Value == "key" ? "zzzqa-session" : "2026-01-01T00:00:00Z")}</");
             if (Key(body) != "Login") storedText = text;
             File.WriteAllText(Path.Combine(dir, FileName(Key(body))), $"{(int)response.StatusCode}\n{stored}\n{storedText}", new UTF8Encoding(false));
             return Http((int)response.StatusCode, text, setCookie.Length > 0 ? "Set-Cookie: " + setCookie : null);
@@ -122,6 +122,6 @@ public sealed class VimReplay
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "ItDoku.Tests.csproj"))) dir = dir.Parent;
-        return Path.Combine(dir?.FullName ?? throw new DirectoryNotFoundException("ItDoku.Tests.csproj nicht gefunden"), "Fixtures", "Vsphere");
+        return Path.Combine(dir?.FullName ?? throw new DirectoryNotFoundException("ItDoku.Tests.csproj not found"), "Fixtures", "Vsphere");
     }
 }

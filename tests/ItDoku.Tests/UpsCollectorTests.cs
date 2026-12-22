@@ -31,7 +31,7 @@ public sealed class UpsCollectorTests
     private const string DecoyApcPassword = "1.3.6.1.4.1.318.1.1.1.5.2.15.0";
     private const string DecoyApcCommunity = "1.3.6.1.4.1.318.2.1.2.1.3.1";
     private const string DecoyEatonTest = "1.3.6.1.4.1.534.1.8.1.0";
-    private const string DecoyText = "zzzqa-geheim-koeder";
+    private const string DecoyText = "zzzqa-secret-decoy";
 
     private static string UsDate(DateOnly d, string format = "MM/dd/yyyy") => d.ToString(format, CultureInfo.InvariantCulture);
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
@@ -80,7 +80,7 @@ public sealed class UpsCollectorTests
             .SetInteger($"{Eaton}.2.2.0", 216)
             .SetInteger($"{Eaton}.2.4.0", 98)
             .SetInteger($"{Eaton}.2.5.0", 3) // floating
-            .SetText($"{Eaton}.2.6.0", "unbekannt") // free text without date
+            .SetText($"{Eaton}.2.6.0", "unknown") // free text without date
             .SetInteger($"{Eaton}.2.9.0", 1) // batteryAged
             .SetInteger($"{Eaton}.4.1.0", 40)
             .SetInteger($"{Eaton}.4.2.0", 500) // 0.1 Hz
@@ -104,8 +104,8 @@ public sealed class UpsCollectorTests
     private static SnmpTestAgent RfcUps() =>
         SnmpCollectorTests.MinimalAgent(bridgeMac: false)
             .SetOid(SysObjectId, "1.3.6.1.4.1.99999.1")
-            .SetText($"{Rfc}.1.1.0", "zzzqa Hersteller")
-            .SetText($"{Rfc}.1.2.0", "zzzqa USV 3000")
+            .SetText($"{Rfc}.1.1.0", "zzzqa Vendor")
+            .SetText($"{Rfc}.1.2.0", "zzzqa UPS 3000")
             .SetText($"{Rfc}.1.3.0", "2.1")
             .SetInteger($"{Rfc}.2.1.0", 3) // batteryLow
             .SetInteger($"{Rfc}.2.3.0", 7) // minutes
@@ -115,7 +115,7 @@ public sealed class UpsCollectorTests
             .SetInteger($"{Rfc}.4.2.0", 499)
             .SetGauge32($"{Rfc}.6.1.0", 2)
             .SetInteger($"{Rfc}.7.3.0", 3) // doneError
-            .SetText($"{Rfc}.7.4.0", "zzzqa Batterietest fehlgeschlagen")
+            .SetText($"{Rfc}.7.4.0", "zzzqa battery test failed")
             .SetInteger($"{Rfc}.9.5.0", 3000)
             .SetInteger($"{Rfc}.9.6.0", 2700)
             .SetInteger($"{Rfc}.3.3.1.2.1", 500).SetInteger($"{Rfc}.3.3.1.3.1", 0)
@@ -156,12 +156,12 @@ public sealed class UpsCollectorTests
         Assert.Equal((100L, 85L), ((long?)ups["capacityPercent"], (long?)ups["loadPercent"]));
         Assert.Equal("normal (online)", (string?)ups["outputSource"]);
         Assert.True((bool?)ups["replaceBattery"]);
-        Assert.Contains("Batterie tauschen", ups["deviceProblems"]!.AsArray().Select(n => (string?)n));
+        Assert.Contains("Replace battery", ups["deviceProblems"]!.AsArray().Select(n => (string?)n));
         // Battery age from the replacement date (not from the older manufacture date).
         var age = ups["batteryAge"]!;
-        Assert.Equal("Tausch der Batterie", (string?)age["basis"]);
+        Assert.Equal("Battery replacement", (string?)age["basis"]);
         Assert.Equal(Today.DayNumber - Today.AddYears(-5).AddDays(-10).DayNumber, (int?)age["days"]);
-        Assert.Equal(("bestanden", "10/01/26"), ((string?)ups["test"]!["result"], (string?)ups["test"]!["date"]));
+        Assert.Equal(("passed", "10/01/26"), ((string?)ups["test"]!["result"], (string?)ups["test"]!["date"]));
         Assert.Equal(231L, (long?)ups["input"]![0]!["voltage"]);
 
         // UPS: no network tables, nothing from blocked areas.
@@ -186,12 +186,12 @@ public sealed class UpsCollectorTests
         Assert.Equal(5400L, (long?)ups["ratedWatts"]);
         Assert.Equal(50.0, (double?)ups["outputFrequencyHz"]);
         Assert.Equal(24L, (long?)ups["ambientTemperatureC"]);
-        Assert.Equal("Erhaltungsladung", (string?)ups["batteryStatus"]);
+        Assert.Equal("Float charge", (string?)ups["batteryStatus"]);
         Assert.True((bool?)ups["replaceBattery"]); // xupsBatteryAged
         // Free text without a readable date: raw value stays, no age.
-        Assert.Equal("unbekannt", (string?)ups["batteryReplaced"]);
+        Assert.Equal("unknown", (string?)ups["batteryReplaced"]);
         Assert.Null(ups["batteryAge"]);
-        Assert.Equal("bestanden", (string?)ups["test"]!["result"]);
+        Assert.Equal("passed", (string?)ups["test"]!["result"]);
         Assert.Equal([7.0, 8.0, 4.0], ups["output"]!.AsArray().Select(l => (double?)l!["currentA"]));
         Assert.Equal(49.9, (double?)ups["input"]![0]!["frequencyHz"]);
         AssertNotRequested(agent, "1.3.6.1.4.1.534.1.8.1", "1.3.6.1.4.1.534.1.9", IfTable);
@@ -212,27 +212,27 @@ public sealed class UpsCollectorTests
         Assert.Equal(7L, (long?)ups["runtimeMinutes"]);
         Assert.Equal(54.5, (double?)ups["batteryVoltage"]);
         Assert.Equal((3000L, 2700L), ((long?)ups["ratedVa"], (long?)ups["ratedWatts"]));
-        Assert.Equal("niedrig", (string?)ups["batteryStatus"]);
-        Assert.Equal("Batterie", (string?)ups["outputSource"]);
+        Assert.Equal("low", (string?)ups["batteryStatus"]);
+        Assert.Equal("Battery", (string?)ups["outputSource"]);
         Assert.Equal(41L, (long?)ups["loadPercent"]);
         Assert.Equal(5.4, (double?)ups["output"]![0]!["currentA"]);
         Assert.Equal(50.0, (double?)ups["input"]![0]!["frequencyHz"]);
-        Assert.Equal(["Betrieb auf Batterie", "Überlast", "Test läuft"], ups["alarms"]!.AsArray().Select(n => (string?)n));
+        Assert.Equal(["Running on battery", "Overload", "Test running"], ups["alarms"]!.AsArray().Select(n => (string?)n));
         var problems = ups["deviceProblems"]!.AsArray().Select(n => (string?)n).ToList();
-        Assert.Contains("Batterie schwach", problems);
-        Assert.Contains("läuft auf Batterie", problems);
-        Assert.Contains("Alarm „Überlast“", problems);
+        Assert.Contains("Battery low", problems);
+        Assert.Contains("running on battery", problems);
+        Assert.Contains("Alarm \"Overload\"", problems);
         // Battery operation already appears as a state: not again as an alarm. "Test running" is only a state.
-        Assert.DoesNotContain("Alarm „Betrieb auf Batterie“", problems);
-        Assert.DoesNotContain("Alarm „Test läuft“", problems);
-        Assert.Contains("letzter Selbsttest fehlgeschlagen", problems);
-        Assert.Equal("zzzqa Batterietest fehlgeschlagen", (string?)ups["test"]!["detail"]);
+        Assert.DoesNotContain("Alarm \"Running on battery\"", problems);
+        Assert.DoesNotContain("Alarm \"Test running\"", problems);
+        Assert.Contains("last self-test failed", problems);
+        Assert.Equal("zzzqa battery test failed", (string?)ups["test"]!["detail"]);
         AssertNotRequested(agent, "1.3.6.1.2.1.33.1.8", "1.3.6.1.2.1.33.1.7.1");
         // The decoy in upsControl (33.1.8) lies right behind the alarm table: it came along as GETBULK overshoot (positive
         // control), but is neither in the raw data nor in the document.
         Assert.Contains($"{Rfc}.8.1.0", agent.Served);
         Assert.DoesNotContain(DecoyText, snmp.ToJsonString(), StringComparison.Ordinal);
-        var doc = DocumentBuilder.Build("ZZZ QA Kunde", [output], DateTimeOffset.Now);
+        var doc = DocumentBuilder.Build("ZZZ QA Customer", [output], DateTimeOffset.Now);
         Assert.DoesNotContain(doc.Sections.Select(Text), t => t.Contains(DecoyText, StringComparison.Ordinal));
     }
 
@@ -297,12 +297,12 @@ public sealed class UpsCollectorTests
     {
         var ups = Build(V($"{Apc}.1.2.2.0", "11/29/21", "OctetString"));
         var age = ups["batteryAge"]!;
-        Assert.Equal("Herstellung der USV, kein Tauschdatum bekannt", (string?)age["basis"]);
+        Assert.Equal("UPS manufacturing date, no replacement date known", (string?)age["basis"]);
         Assert.Equal(new DateOnly(2026, 11, 29).DayNumber - new DateOnly(2021, 11, 29).DayNumber, (int?)age["days"]);
 
         // Counter-check: a readable replacement date takes precedence.
         var replaced = Build(V($"{Apc}.1.2.2.0", "11/29/21", "OctetString"), V($"{Apc}.2.1.3.0", "06/01/2025", "OctetString"));
-        Assert.Equal("Tausch der Batterie", (string?)replaced["batteryAge"]!["basis"]);
+        Assert.Equal("Battery replacement", (string?)replaced["batteryAge"]!["basis"]);
     }
 
     [Fact]
@@ -310,22 +310,22 @@ public sealed class UpsCollectorTests
     {
         var ups = Build(V($"{Apc}.1.2.2.0", "11/29/21", "OctetString"), V($"{Apc}.2.1.3.0", "01/15/2027", "OctetString"));
 
-        Assert.Equal("Herstellung der USV, kein Tauschdatum bekannt", (string?)ups["batteryAge"]!["basis"]);
-        Assert.Contains("Tauschdatum der Batterie liegt in der Zukunft (Uhr der USV prüfen)", ups["deviceProblems"]!.AsArray().Select(n => (string?)n));
+        Assert.Equal("UPS manufacturing date, no replacement date known", (string?)ups["batteryAge"]!["basis"]);
+        Assert.Contains("Battery replacement date is in the future (check the UPS clock)", ups["deviceProblems"]!.AsArray().Select(n => (string?)n));
         // Counter-check: a replacement date on the reference day itself counts (age 0) and gives no note.
         var today = Build(V($"{Apc}.1.2.2.0", "11/29/21", "OctetString"), V($"{Apc}.2.1.3.0", "11/29/2026", "OctetString"));
-        Assert.Equal(("Tausch der Batterie", 0), ((string?)today["batteryAge"]!["basis"], (int?)today["batteryAge"]!["days"]));
+        Assert.Equal(("Battery replacement", 0), ((string?)today["batteryAge"]!["basis"], (int?)today["batteryAge"]!["days"]));
         Assert.Empty(today["deviceProblems"]!.AsArray());
     }
 
     [Theory]
     [InlineData(2, null)] // onLine
-    [InlineData(3, "läuft auf Batterie")]
-    [InlineData(5, "Ausgang aus")] // timedSleeping
-    [InlineData(7, "Ausgang aus")]
-    [InlineData(11, "Ausgang aus")] // sleepingUntilPowerReturn
-    [InlineData(9, "Bypass aktiv (Last ungeschützt)")]
-    [InlineData(16, "Bypass aktiv (Last ungeschützt)")]
+    [InlineData(3, "running on battery")]
+    [InlineData(5, "Output off")] // timedSleeping
+    [InlineData(7, "Output off")]
+    [InlineData(11, "Output off")] // sleepingUntilPowerReturn
+    [InlineData(9, "Bypass active (load unprotected)")]
+    [InlineData(16, "Bypass active (load unprotected)")]
     public void Apc_output_status_gives_the_matching_hint(int status, string? hint)
     {
         var problems = Build(V($"{Apc}.4.1.1.0", status))["deviceProblems"]!.AsArray().Select(n => (string?)n).ToList();
@@ -354,13 +354,13 @@ public sealed class UpsCollectorTests
     {
         // Free text instead of OID: no device text as an assessment in the document.
         var text = BuildWithAlarms(V($"{Rfc}.6.2.1.2.1", DecoyText, "OctetString"));
-        Assert.Equal(["unbekannter Alarm"], text["alarms"]!.AsArray().Select(n => (string?)n));
+        Assert.Equal(["unknown alarm"], text["alarms"]!.AsArray().Select(n => (string?)n));
         Assert.DoesNotContain(DecoyText, text.ToJsonString(), StringComparison.Ordinal);
 
         // Counter-check: the same place as an OID is evaluated (known or vendor-specific).
         var oids = BuildWithAlarms(V($"{Rfc}.6.2.1.2.1", "1.3.6.1.2.1.33.1.6.3.8", "ObjectIdentifier"),
             V($"{Rfc}.6.2.1.2.2", "1.3.6.1.4.1.99999.7.1", "ObjectIdentifier"));
-        Assert.Equal(["Überlast", "herstellereigener Alarm (1.3.6.1.4.1.99999.7.1)"], oids["alarms"]!.AsArray().Select(n => (string?)n));
+        Assert.Equal(["Overload", "vendor-specific alarm (1.3.6.1.4.1.99999.7.1)"], oids["alarms"]!.AsArray().Select(n => (string?)n));
     }
 
     [Fact]
@@ -368,7 +368,7 @@ public sealed class UpsCollectorTests
     {
         var ups = UpsReader.Build(["UPS-MIB"], new[] { V($"{Rfc}.6.1.0", 2, "Gauge32") }.ToDictionary(v => v.Oid), new UpsReader.Tables(),
             new DateOnly(2026, 11, 29), new UpsThresholds());
-        Assert.Contains("2 Alarm(e) aktiv (Einzelheiten in der Oberfläche der USV)", ups["deviceProblems"]!.AsArray().Select(n => (string?)n));
+        Assert.Contains("2 alarm(s) active (details in the UPS user interface)", ups["deviceProblems"]!.AsArray().Select(n => (string?)n));
         // Counter-check: 0 alarms give no note.
         var none = UpsReader.Build(["UPS-MIB"], new[] { V($"{Rfc}.6.1.0", 0, "Gauge32") }.ToDictionary(v => v.Oid), new UpsReader.Tables(),
             new DateOnly(2026, 11, 29), new UpsThresholds());
@@ -378,9 +378,9 @@ public sealed class UpsCollectorTests
     [Fact]
     public void Rfc_test_warning_is_its_own_hint()
     {
-        Assert.Equal(["letzter Selbsttest mit Warnung"],
+        Assert.Equal(["last self-test with warning"],
             Build(V($"{Rfc}.7.3.0", 2))["deviceProblems"]!.AsArray().Select(n => (string?)n));
-        Assert.Equal(["letzter Selbsttest fehlgeschlagen"],
+        Assert.Equal(["last self-test failed"],
             Build(V($"{Rfc}.7.3.0", 3))["deviceProblems"]!.AsArray().Select(n => (string?)n));
         Assert.Empty(Build(V($"{Rfc}.7.3.0", 1))["deviceProblems"]!.AsArray());
     }
@@ -443,7 +443,7 @@ public sealed class UpsCollectorTests
         Assert.Equal(1, failed.Min(r => r.Oids.Count));
         // Budget: halving instead of each object individually (that would be as many requests as objects in the first GET).
         var after = agent.Requests.Count(r => r.Sequence > first.Sequence && r.Oids.All(first.Oids.Contains));
-        Assert.True(after <= 2 * (int)Math.Ceiling(Math.Log2(first.Oids.Count)), $"{after} Anfragen für {first.Oids.Count} Objekte");
+        Assert.True(after <= 2 * (int)Math.Ceiling(Math.Log2(first.Oids.Count)), $"{after} requests for {first.Oids.Count} objects");
     }
 
     [Fact]
@@ -470,7 +470,7 @@ public sealed class UpsCollectorTests
     {
         ["runtimeMinutes"] = runtime,
         ["loadPercent"] = load,
-        ["batteryAge"] = new JsonObject { ["basis"] = "Tausch der Batterie", ["date"] = "2021-01-01", ["days"] = ageDays },
+        ["batteryAge"] = new JsonObject { ["basis"] = "Battery replacement", ["date"] = "2021-01-01", ["days"] = ageDays },
         ["deviceProblems"] = new JsonArray(),
         ["thresholds"] = thresholds,
     };
@@ -481,9 +481,9 @@ public sealed class UpsCollectorTests
         // Default (10 min, 80%, 4 years): just below or above the limits.
         var hints = DocumentBuilder.UpsHints(HintInput(9, 80, 1462));
         Assert.Equal(3, hints.Count);
-        Assert.Contains(hints, h => h.StartsWith("Restlaufzeit 9 Minuten", StringComparison.Ordinal) && h.Contains("unter 10 Minuten", StringComparison.Ordinal));
-        Assert.Contains(hints, h => h.StartsWith("Last 80 %", StringComparison.Ordinal) && h.Contains("ab 80 %", StringComparison.Ordinal));
-        Assert.Contains(hints, h => h.StartsWith("Batterie etwa 4,0 Jahre", StringComparison.Ordinal) && h.Contains("Tausch der Batterie", StringComparison.Ordinal));
+        Assert.Contains(hints, h => h.StartsWith("Remaining runtime 9 minutes", StringComparison.Ordinal) && h.Contains("below 10 minutes", StringComparison.Ordinal));
+        Assert.Contains(hints, h => h.StartsWith("Load 80%", StringComparison.Ordinal) && h.Contains("from 80%", StringComparison.Ordinal));
+        Assert.Contains(hints, h => h.StartsWith("Battery about 4.0 years", StringComparison.Ordinal) && h.Contains("Battery replacement", StringComparison.Ordinal));
 
         // Counter-check: exactly on the other side of the limit no note.
         Assert.Empty(DocumentBuilder.UpsHints(HintInput(10, 79, 1460)));
@@ -501,25 +501,25 @@ public sealed class UpsCollectorTests
         await using var agent = RfcUps();
         var (_, output) = await Read(agent);
 
-        var doc = DocumentBuilder.Build("ZZZ QA Kunde", [output], DateTimeOffset.Now);
+        var doc = DocumentBuilder.Build("ZZZ QA Customer", [output], DateTimeOffset.Now);
 
-        Assert.DoesNotContain(doc.Sections, s => s.Title == "Netzwerkgeräte (SNMP)");
-        var text = Text(doc.Sections.Single(s => s.Title == "USV"));
-        Assert.Contains("zzzqa USV 3000", text, StringComparison.Ordinal);
-        Assert.Contains("Gerät meldet: Batterie schwach", text, StringComparison.Ordinal);
-        Assert.Contains("Restlaufzeit 7 Minuten", text, StringComparison.Ordinal);
+        Assert.DoesNotContain(doc.Sections, s => s.Title == "Network devices (SNMP)");
+        var text = Text(doc.Sections.Single(s => s.Title == "UPS"));
+        Assert.Contains("zzzqa UPS 3000", text, StringComparison.Ordinal);
+        Assert.Contains("Device reports: Battery low", text, StringComparison.Ordinal);
+        Assert.Contains("Remaining runtime 7 minutes", text, StringComparison.Ordinal);
         Assert.Contains("3000 VA / 2700 W", text, StringComparison.Ordinal);
-        Assert.Contains("54,5 V", text, StringComparison.Ordinal);
+        Assert.Contains("54.5 V", text, StringComparison.Ordinal);
 
         // UPS cards often run with v2c: the security note belongs in the UPS chapter too.
-        Assert.Contains("Über SNMPv2c gelesen", text, StringComparison.Ordinal);
+        Assert.Contains("Read via SNMPv2c", text, StringComparison.Ordinal);
 
         // Counter-check: a switch stays in the network devices chapter, without a UPS chapter.
         await using var sw = SnmpCollectorTests.MinimalAgent();
         var (_, swOutput) = await Read(sw);
-        var swDoc = DocumentBuilder.Build("ZZZ QA Kunde", [swOutput], DateTimeOffset.Now);
-        Assert.Contains(swDoc.Sections, s => s.Title == "Netzwerkgeräte (SNMP)");
-        Assert.DoesNotContain(swDoc.Sections, s => s.Title == "USV");
+        var swDoc = DocumentBuilder.Build("ZZZ QA Customer", [swOutput], DateTimeOffset.Now);
+        Assert.Contains(swDoc.Sections, s => s.Title == "Network devices (SNMP)");
+        Assert.DoesNotContain(swDoc.Sections, s => s.Title == "UPS");
     }
 
     [Fact]
@@ -529,24 +529,24 @@ public sealed class UpsCollectorTests
         var (_, output) = await Read(agent, credential: SnmpCollectorTests.V3());
         Assert.Equal("v3", (string?)output.Data["snmp"]!["version"]);
 
-        var text = Text(DocumentBuilder.Build("ZZZ QA Kunde", [output], DateTimeOffset.Now).Sections.Single(s => s.Title == "USV"));
+        var text = Text(DocumentBuilder.Build("ZZZ QA Customer", [output], DateTimeOffset.Now).Sections.Single(s => s.Title == "UPS"));
         Assert.DoesNotContain("SNMPv2c", text, StringComparison.Ordinal);
-        Assert.Contains("zzzqa USV 3000", text, StringComparison.Ordinal);
+        Assert.Contains("zzzqa UPS 3000", text, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Ups_dates_appear_in_german_format()
+    public void Ups_dates_appear_in_iso_format()
     {
         var output = new CollectorOutput { Collector = "snmp", Target = "192.0.2.10" };
         output.Data["snmp"] = new JsonObject
         {
             ["class"] = "ups",
-            ["system"] = new JsonObject { ["name"] = "zzzqa-usv1" },
+            ["system"] = new JsonObject { ["name"] = "zzzqa-ups1" },
             ["ups"] = Build(V($"{Apc}.2.1.3.0", "06/01/2025", "OctetString"), V($"{Apc}.1.2.2.0", "garbage", "OctetString")),
         };
-        var text = Text(DocumentBuilder.Build("ZZZ QA Kunde", [output], DateTimeOffset.Now).Sections.Single(s => s.Title == "USV"));
+        var text = Text(DocumentBuilder.Build("ZZZ QA Customer", [output], DateTimeOffset.Now).Sections.Single(s => s.Title == "UPS"));
 
-        Assert.Contains("01.06.2025", text, StringComparison.Ordinal);
+        Assert.Contains("2025-06-01", text, StringComparison.Ordinal);
         Assert.DoesNotContain("06/01/2025", text, StringComparison.Ordinal);
         // Counter-check: an unreadable date remains as text.
         Assert.Contains("garbage", text, StringComparison.Ordinal);
@@ -557,10 +557,10 @@ public sealed class UpsCollectorTests
     {
         // Canceled run: class set, values missing.
         var output = new CollectorOutput { Collector = "snmp", Target = "192.0.2.11" };
-        output.Data["snmp"] = new JsonObject { ["class"] = "ups", ["system"] = new JsonObject { ["name"] = "zzzqa-usv2" } };
-        var doc = DocumentBuilder.Build("ZZZ QA Kunde", [output], DateTimeOffset.Now);
+        output.Data["snmp"] = new JsonObject { ["class"] = "ups", ["system"] = new JsonObject { ["name"] = "zzzqa-ups2" } };
+        var doc = DocumentBuilder.Build("ZZZ QA Customer", [output], DateTimeOffset.Now);
 
-        Assert.Contains(doc.Sections.Single(s => s.Title == "USV").Subsections, s => s.Title == "zzzqa-usv2");
-        Assert.DoesNotContain(doc.Sections, s => s.Title == "Netzwerkgeräte (SNMP)");
+        Assert.Contains(doc.Sections.Single(s => s.Title == "UPS").Subsections, s => s.Title == "zzzqa-ups2");
+        Assert.DoesNotContain(doc.Sections, s => s.Title == "Network devices (SNMP)");
     }
 }

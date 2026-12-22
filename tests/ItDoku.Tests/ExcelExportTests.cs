@@ -32,8 +32,8 @@ public sealed partial class ExcelExportTests : IDisposable
         },
     };
 
-    private static DocumentModel TwoServers() => DocumentBuilder.Build("ZZZ QA Kunde",
-        [Windows("192.0.2.10", "SRV-QA-01", "=cmd|' /C calc'!A0"), Windows("192.0.2.11", "SRV-QA-02", "ZZZ QA Werkzeug")],
+    private static DocumentModel TwoServers() => DocumentBuilder.Build("ZZZ QA Customer",
+        [Windows("192.0.2.10", "SRV-QA-01", "=cmd|' /C calc'!A0"), Windows("192.0.2.11", "SRV-QA-02", "ZZZ QA Tool")],
         new DateTimeOffset(2026, 3, 15, 10, 0, 0, TimeSpan.FromHours(1)));
 
     [Fact]
@@ -57,7 +57,7 @@ public sealed partial class ExcelExportTests : IDisposable
     public void Same_tables_of_all_devices_share_a_sheet()
     {
         var book = ExcelLayout.Build(TwoServers());
-        var software = book.Sheets.Where(s => s.Rows.Any(r => r.Contains("ZZZ QA Werkzeug"))).ToList();
+        var software = book.Sheets.Where(s => s.Rows.Any(r => r.Contains("ZZZ QA Tool"))).ToList();
         var sheet = Assert.Single(software);
         Assert.Equal(ExcelLayout.SectionColumn, sheet.Header[0]);
         Assert.Equal(2, sheet.Rows.Select(r => r[0]).Distinct().Count());

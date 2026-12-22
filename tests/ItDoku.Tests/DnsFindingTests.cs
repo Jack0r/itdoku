@@ -49,8 +49,8 @@ public sealed class DnsFindingTests
         Assert.Equal(FindingPriority.Low, f.Priority);
         Assert.Equal(DocumentBuilder.Chapters.Devices, f.Chapter);
         Assert.Equal("dns-ptr-missing|10.0.0.21|", f.Key);
-        Assert.StartsWith("Linux 10.0.0.21: kein PTR-Eintrag im DNS", f.Text);
-        Assert.EndsWith($"(gefragt bei {DnsServer}).", f.Text);
+        Assert.StartsWith("Linux 10.0.0.21: no PTR record in DNS", f.Text);
+        Assert.EndsWith($"(queried from {DnsServer}).", f.Text);
         // Counter-check: without a device list no DNS rules.
         Assert.Empty(DocumentBuilder.SuggestFindings([], new FindingThresholds()));
     }
@@ -58,12 +58,12 @@ public sealed class DnsFindingTests
     [Fact]
     public void Server_with_stale_ptr_gets_a_finding_naming_the_ptr()
     {
-        var f = Assert.Single(Dns([Device(TargetKind.Hypervisor, TargetFacts.DnsDiffers, name: "zzzqa-alt.example.invalid")]));
+        var f = Assert.Single(Dns([Device(TargetKind.Hypervisor, TargetFacts.DnsDiffers, name: "zzzqa-old.example.invalid")]));
         Assert.Equal("dns-ptr-mismatch", f.Rule);
         Assert.Equal(FindingPriority.Low, f.Priority);
-        Assert.Contains("zzzqa-alt.example.invalid", f.Text);
-        Assert.Contains("nicht auf 10.0.0.21", f.Text);
-        Assert.EndsWith($"(gefragt bei {DnsServer}).", f.Text);
+        Assert.Contains("zzzqa-old.example.invalid", f.Text);
+        Assert.Contains("does not point to 10.0.0.21", f.Text);
+        Assert.EndsWith($"(queried from {DnsServer}).", f.Text);
     }
 
     [Theory]
@@ -147,7 +147,7 @@ public sealed class DnsFindingTests
 
     private static CustomerRedaction Redaction(Action<CustomerRedaction>? change = null)
     {
-        var r = new CustomerRedaction { Customer = "ZZZ QA Kunde" };
+        var r = new CustomerRedaction { Customer = "ZZZ QA Customer" };
         change?.Invoke(r);
         return r;
     }
@@ -170,21 +170,21 @@ public sealed class DnsFindingTests
     {
         IReadOnlyList<Target> targets = [Device(TargetKind.Linux, TargetFacts.DnsMissing)];
         const string key = "dns-ptr-missing|10.0.0.21|";
-        const string text = "kein PTR-Eintrag im DNS (gefragt bei 10.0.0.2)";
+        const string text = "no PTR record in DNS (queried from 10.0.0.2)";
         void Accept(CustomerRedaction r) => r.Findings.Add(new FindingChoice { Key = key, Decision = FindingDecision.Accepted });
 
-        var shown = DocumentBuilder.Build("ZZZ QA Kunde", [], Date, targets, redaction: new RedactionInput(Redaction(Accept)));
+        var shown = DocumentBuilder.Build("ZZZ QA Customer", [], Date, targets, redaction: new RedactionInput(Redaction(Accept)));
         Assert.Contains(shown.Sections, s => s.Id == DocumentBuilder.Chapters.Findings);
         Assert.Contains(text, Html(shown));
 
-        var chapterHidden = DocumentBuilder.Build("ZZZ QA Kunde", [], Date, targets, redaction: new RedactionInput(Redaction(r =>
+        var chapterHidden = DocumentBuilder.Build("ZZZ QA Customer", [], Date, targets, redaction: new RedactionInput(Redaction(r =>
         {
             Accept(r);
             r.Chapters.Add(new ChapterRedaction { Id = DocumentBuilder.Chapters.Devices, Hidden = true });
         })));
         Assert.DoesNotContain(text, Html(chapterHidden));
 
-        var deviceHidden = DocumentBuilder.Build("ZZZ QA Kunde", [], Date, targets, redaction: new RedactionInput(Redaction(r =>
+        var deviceHidden = DocumentBuilder.Build("ZZZ QA Customer", [], Date, targets, redaction: new RedactionInput(Redaction(r =>
         {
             Accept(r);
             r.HiddenDevices.Add(new HiddenDevice { Label = "ZZZ QA", Addresses = ["10.0.0.21"] });
@@ -205,7 +205,7 @@ public sealed class DnsFindingTests
     }
 
     private static RunData Run(string folder, DateTimeOffset start, params Target[] targets) =>
-        new(new RunSide(folder, "ZZZ QA Kunde", start, ["192.0.2.0/24"], []), [], targets.ToList());
+        new(new RunSide(folder, "ZZZ QA Customer", start, ["192.0.2.0/24"], []), [], targets.ToList());
 
     [Fact]
     public void Run_comparison_recognizes_a_device_that_got_a_dns_name()
@@ -244,7 +244,7 @@ public sealed class DnsFindingTests
         Assert.NotEmpty(saved.Names);
         var r = Redaction(x => x.HiddenDevices.Add(saved));
 
-        var later = Named(name: "zzzqa-anders.example.invalid");
+        var later = Named(name: "zzzqa-other.example.invalid");
         later.Fingerprints[TargetFacts.NetBiosName] = "ZZZQA-LNX01";
         Assert.True(DocumentRedaction.DeviceChoices(r, [later], []).Single().Hidden);
     }

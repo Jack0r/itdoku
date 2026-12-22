@@ -13,7 +13,7 @@ public sealed partial class WizardViewModelTests
 {
     private sealed class FakeEngine : IRunEngine
     {
-        public List<PreflightResult> PreflightResults { get; } = [new("Betriebssystem", CheckStatus.Ok, "ok"), new("Domäne", CheckStatus.Warning, "keine Domäne")];
+        public List<PreflightResult> PreflightResults { get; } = [new("Operating system", CheckStatus.Ok, "ok"), new("Domain", CheckStatus.Warning, "no domain")];
         public FakeRun? LastRun { get; private set; }
         public int Starts { get; private set; }
         public Func<CancellationToken, Task<IReadOnlyList<Target>>> Discover { get; set; } = _ => Task.FromResult<IReadOnlyList<Target>>([]);
@@ -27,7 +27,7 @@ public sealed partial class WizardViewModelTests
         public string? ReportDirectory { get; set; }
         public Exception? PreflightFailure { get; set; }
         public Exception? StartFailure { get; set; }
-        public string RunDirectory { get; set; } = @"X:\Ausgabe\ZZZ QA\lauf";
+        public string RunDirectory { get; set; } = @"X:\Output\ZZZ QA\run";
 
         public IReadOnlyList<PreflightResult> Preflight(string outputDirectory) => PreflightFailure is { } f ? throw f : PreflightResults;
 
@@ -119,9 +119,9 @@ public sealed partial class WizardViewModelTests
         var shell = new FakeShell();
         var vm = new WizardViewModel(engine, shell, a => new SyncProgress<RunEvent>(a), t => new SyncProgress<Target>(t), new FakeProfiles(), new FakeVaults())
         {
-            Customer = "ZZZ QA Kunde",
+            Customer = "ZZZ QA Customer",
             RangesText = "10.0.0.0/24",
-            OutputDirectory = @"X:\Ausgabe",
+            OutputDirectory = @"X:\Output",
         };
         return (vm, engine, shell);
     }
@@ -139,12 +139,12 @@ public sealed partial class WizardViewModelTests
         vm.RangesText = "10.1.2.3/8";
         await vm.NextCommand.ExecuteAsync(null);
         Assert.Equal(WizardStep.Project, vm.Step);
-        Assert.Contains("Kundenname", vm.Error);
+        Assert.Contains("Customer name", vm.Error);
         Assert.Contains("10.0.0.0/8", vm.Error); // suggestion from IpRange
         Assert.Equal(0, engine.Starts);
 
         // Counter-check: valid input leads to the preflight check
-        vm.Customer = "ZZZ QA Kunde";
+        vm.Customer = "ZZZ QA Customer";
         vm.RangesText = "10.0.0.0/8";
         await vm.NextCommand.ExecuteAsync(null);
         Assert.Equal(WizardStep.Preflight, vm.Step);
@@ -154,7 +154,7 @@ public sealed partial class WizardViewModelTests
 
     [Theory]
     [InlineData("", "localhost", true)]
-    [InlineData("", "srv01.firma.local", false)]
+    [InlineData("", "srv01.company.local", false)]
     [InlineData("", "", false)]
     public async Task Without_ranges_only_localhost_is_allowed(string ranges, string manual, bool allowed)
     {
@@ -181,7 +181,7 @@ public sealed partial class WizardViewModelTests
     public async Task Preflight_error_blocks_and_warning_does_not()
     {
         var (vm, engine, _) = Create();
-        engine.PreflightResults.Add(new PreflightResult("Ausgabeordner", CheckStatus.Error, "nicht beschreibbar"));
+        engine.PreflightResults.Add(new PreflightResult("Output folder", CheckStatus.Error, "not writable"));
         await vm.NextCommand.ExecuteAsync(null);
         await vm.NextCommand.ExecuteAsync(null);
         Assert.Equal(WizardStep.Preflight, vm.Step);
@@ -203,13 +203,13 @@ public sealed partial class WizardViewModelTests
         Assert.False(vm.AddCredential(new SecureString()));
         Assert.Empty(vm.Credentials);
 
-        var input = Secret("geheim");
+        var input = Secret("secret-zzz");
         Assert.True(vm.AddCredential(input));
         var profile = vm.Credentials.Single().Profile;
         Assert.Equal(@"ZZZQA\admin", profile.Name); // name falls back to the user
         Assert.True(profile.Secret!.IsReadOnly());
         input.Dispose(); // the PasswordBox releases its copy; the profile keeps its own
-        Assert.Equal("geheim", profile.RevealSecret());
+        Assert.Equal("secret-zzz", profile.RevealSecret());
 
         vm.NewUserName = @"ZZZQA\admin";
         Assert.False(vm.AddCredential(Secret("x"))); // duplicate name
@@ -242,7 +242,7 @@ public sealed partial class WizardViewModelTests
         Assert.Equal(CredentialPurpose.Bmc, vm.NewPurpose!.Value); // stays for the next BMC account
 
         Assert.Equal([CredentialPurpose.Windows, CredentialPurpose.Bmc], vm.Credentials.Select(c => c.Profile.Purpose));
-        Assert.Equal("Nur Management-Boards (BMC)", vm.Credentials[1].Purpose);
+        Assert.Equal("Management boards only (BMC)", vm.Credentials[1].Purpose);
     }
 
     [Fact]
@@ -252,12 +252,12 @@ public sealed partial class WizardViewModelTests
         vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.ApiKey);
         Assert.False(vm.NewHasUser);
         Assert.True(vm.NewIsApiKey);
-        vm.NewUserName = "wird ignoriert";
+        vm.NewUserName = "is ignored";
         vm.NewPurpose = PurposeOption.Options.Single(o => o.Value == CredentialPurpose.All); // does not apply to keys
 
         Assert.False(vm.AddCredential(new SecureString()));
-        Assert.Equal("API-Schlüssel fehlt.", vm.Error);
-        Assert.False(vm.AddCredential(Secret("schlüssel-mit-umlaut")));
+        Assert.Equal("API key is missing.", vm.Error);
+        Assert.False(vm.AddCredential(Secret("schlüssel-mit-umlaut"))); // umlaut on purpose: keys must be ASCII
         Assert.Contains("ASCII", vm.Error, StringComparison.Ordinal);
         Assert.Empty(vm.Credentials);
 
@@ -266,23 +266,23 @@ public sealed partial class WizardViewModelTests
         Assert.True(vm.AddCredential(Secret("zzzqaKey0123")));
         var profile = vm.Credentials.Single().Profile;
         // The platform is in the user field; the entered user is not taken over.
-        Assert.Equal((CredentialKind.ApiKey, CredentialPurpose.Firewall, "fortigate", "FortiGate (API-Schlüssel)"), (profile.Kind, profile.Purpose, profile.UserName, profile.Name));
-        Assert.Equal("FortiGate (API-Schlüssel)", vm.Credentials.Single().Purpose);
+        Assert.Equal((CredentialKind.ApiKey, CredentialPurpose.Firewall, "fortigate", "FortiGate (API key)"), (profile.Kind, profile.Purpose, profile.UserName, profile.Name));
+        Assert.Equal("FortiGate (API key)", vm.Credentials.Single().Purpose);
         // A second FortiGate key without a name collides and asks for a name.
         Assert.False(vm.AddCredential(Secret("zzzqaKey4567")));
-        Assert.Contains("Profilnamen", vm.Error, StringComparison.Ordinal);
+        Assert.Contains("profile name", vm.Error, StringComparison.Ordinal);
         vm.NewKeyPlatform = vm.KeyPlatforms.Single(p => p.Id == "panos");
         Assert.True(vm.AddCredential(Secret("zzzqaKey4567")));
-        Assert.Equal(("panos", "PAN-OS (API-Schlüssel)"), (vm.Credentials[^1].Profile.UserName, vm.Credentials[^1].Purpose));
+        Assert.Equal(("panos", "PAN-OS (API key)"), (vm.Credentials[^1].Profile.UserName, vm.Credentials[^1].Purpose));
         // UniFi: the same profile type, the purpose follows from the platform (Wi-Fi controller, not firewall).
         vm.NewKeyPlatform = vm.KeyPlatforms.Single(p => p.Id == "unifi");
         Assert.True(vm.AddCredential(Secret("zzzqaKey8901")));
-        Assert.Equal((CredentialPurpose.Wlan, "unifi", "UniFi Network (API-Schlüssel)"),
+        Assert.Equal((CredentialPurpose.Wlan, "unifi", "UniFi Network (API key)"),
             (vm.Credentials[^1].Profile.Purpose, vm.Credentials[^1].Profile.UserName, vm.Credentials[^1].Purpose));
         // Omada: client ID:secret in the same profile type; a client ID with special characters is rejected (counter-check).
         vm.NewKeyPlatform = vm.KeyPlatforms.Single(p => p.Id == "omada");
         Assert.False(vm.AddCredential(Secret("zzzqa/client:secret")));
-        Assert.Contains("Client-ID", vm.Error, StringComparison.Ordinal);
+        Assert.Contains("client ID", vm.Error, StringComparison.Ordinal);
         Assert.True(vm.AddCredential(Secret("zzzqaclient:zzzqaSecret")));
         Assert.Equal((CredentialPurpose.Wlan, "omada"), (vm.Credentials[^1].Profile.Purpose, vm.Credentials[^1].Profile.UserName));
 
@@ -290,17 +290,17 @@ public sealed partial class WizardViewModelTests
         vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.UserPassword);
         vm.NewUserName = "zzzqa-api";
         vm.NewPurpose = PurposeOption.Options.Single(o => o.Value == CredentialPurpose.Firewall);
-        Assert.False(vm.AddCredential(Secret("kennwort€")));
-        Assert.True(vm.AddCredential(Secret("kennwort!")));
+        Assert.False(vm.AddCredential(Secret("password€")));
+        Assert.True(vm.AddCredential(Secret("password!")));
         Assert.Equal(CredentialPurpose.Firewall, vm.Credentials[^1].Profile.Purpose);
 
         // UniFi read account: the password goes masked in the JSON body, umlauts are allowed; control characters are not.
         vm.NewProfileName = "ZZZ QA UniFi";
-        vm.NewUserName = "zzzqa-leser";
+        vm.NewUserName = "zzzqa-reader";
         vm.NewPurpose = PurposeOption.Options.Single(o => o.Value == CredentialPurpose.Wlan);
-        Assert.False(vm.AddCredential(Secret("kenn\twort")));
-        Assert.Contains("Steuerzeichen", vm.Error, StringComparison.Ordinal);
-        Assert.True(vm.AddCredential(Secret("kennwört€")));
+        Assert.False(vm.AddCredential(Secret("pass\tword")));
+        Assert.Contains("control character", vm.Error, StringComparison.Ordinal);
+        Assert.True(vm.AddCredential(Secret("kennwört€"))); // umlaut on purpose: allowed here
         Assert.Equal(CredentialPurpose.Wlan, vm.Credentials[^1].Profile.Purpose);
     }
 
@@ -318,7 +318,7 @@ public sealed partial class WizardViewModelTests
         vm.NewProfileName = "ZZZ QA Token 2";
         vm.NewUserName = "itdoku@pve!zzzqa";
         Assert.False(vm.AddCredential(Secret(ZzzqaTokenSecret)));
-        Assert.Contains("schon eingetragen", vm.Error, StringComparison.Ordinal);
+        Assert.Contains("already entered", vm.Error, StringComparison.Ordinal);
         // Counter-check: Proxmox is case-sensitive, a different token name works.
         vm.NewUserName = "itdoku@pve!Zzzqa";
         Assert.True(vm.AddCredential(Secret(ZzzqaTokenSecret)));
@@ -332,13 +332,13 @@ public sealed partial class WizardViewModelTests
         var changed = new List<string?>();
         vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
         Assert.False(vm.NewIsToken);
-        Assert.Equal("Benutzer (DOMÄNE\\name)", vm.NewUserLabel);
+        Assert.Equal("User (DOMAIN\\name)", vm.NewUserLabel);
 
         vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.ApiToken);
 
         Assert.True(vm.NewIsToken);
         Assert.False(vm.NewIsPassword);
-        Assert.Contains("Token-ID", vm.NewUserLabel, StringComparison.Ordinal);
+        Assert.Contains("Token ID", vm.NewUserLabel, StringComparison.Ordinal);
         Assert.Equal("Secret (UUID)", vm.NewSecretLabel);
         Assert.Contains(nameof(WizardViewModel.NewUserLabel), changed);
         Assert.Contains(nameof(WizardViewModel.NewSecretLabel), changed);
@@ -352,26 +352,26 @@ public sealed partial class WizardViewModelTests
         Assert.Equal(CredentialKind.ApiToken, item.Profile.Kind);
         Assert.Equal(CredentialPurpose.Virtualization, item.Profile.Purpose);
         Assert.Equal("itdoku@pve!zzzqa", item.Profile.UserName);
-        Assert.Equal("Proxmox (API-Token)", item.Purpose);
+        Assert.Equal("Proxmox (API token)", item.Purpose);
         Assert.Equal(ZzzqaTokenSecret, item.Profile.RevealSecret());
         Assert.Null(vm.Error);
 
         // Counter-check: back to password, then the chosen purpose applies again and the label is the old one.
         vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.UserPassword);
-        Assert.Equal("Kennwort", vm.NewSecretLabel);
+        Assert.Equal("Password", vm.NewSecretLabel);
         vm.NewUserName = @"ZZZQA\admin";
-        Assert.True(vm.AddCredential(Secret("geheim")));
+        Assert.True(vm.AddCredential(Secret("secret-zzz")));
         Assert.Equal(CredentialPurpose.Windows, vm.Credentials[1].Profile.Purpose);
         Assert.Equal(CredentialKind.UserPassword, vm.Credentials[1].Profile.Kind);
         Assert.Equal(CredentialPurposes.Label(CredentialPurpose.Windows), vm.Credentials[1].Purpose);
     }
 
     [Theory]
-    [InlineData("itdoku@pve!zzzqa", "zzzqa-kein-uuid", "Das Token-Secret ist eine UUID (36 Zeichen, z. B. 01234567-89ab-cdef-0123-456789abcdef).")]
-    [InlineData("itdoku@pve!zzzqa", "{" + ZzzqaTokenSecret + "}", "Das Token-Secret ist eine UUID (36 Zeichen, z. B. 01234567-89ab-cdef-0123-456789abcdef).")]
-    [InlineData("itdoku@pve!zzzqa", "", "Secret fehlt.")]
-    [InlineData("", ZzzqaTokenSecret, "Token-ID fehlt (z. B. " + ProxmoxTokens.Example + ").")]
-    [InlineData("itdoku@pve", ZzzqaTokenSecret, "Token-ID bitte als benutzer@realm!tokenname angeben (z. B. " + ProxmoxTokens.Example + ").")]
+    [InlineData("itdoku@pve!zzzqa", "zzzqa-no-uuid", "The token secret is a UUID (36 characters, e.g. 01234567-89ab-cdef-0123-456789abcdef).")]
+    [InlineData("itdoku@pve!zzzqa", "{" + ZzzqaTokenSecret + "}", "The token secret is a UUID (36 characters, e.g. 01234567-89ab-cdef-0123-456789abcdef).")]
+    [InlineData("itdoku@pve!zzzqa", "", "Secret is missing.")]
+    [InlineData("", ZzzqaTokenSecret, "Token ID is missing (e.g. " + ProxmoxTokens.Example + ").")]
+    [InlineData("itdoku@pve", ZzzqaTokenSecret, "Enter the token ID as user@realm!tokenname (e.g. " + ProxmoxTokens.Example + ").")]
     public void Invalid_proxmox_token_is_refused(string id, string secret, string error)
     {
         var (vm, _, _) = Create();
@@ -394,7 +394,7 @@ public sealed partial class WizardViewModelTests
     {
         var (vm, _, _) = Create();
         vm.NewUserName = @"ZZZQA\admin";
-        vm.AddCredential(Secret("geheim"));
+        vm.AddCredential(Secret("secret-zzz"));
         var profile = vm.Credentials.Single().Profile;
         vm.RemoveCredentialCommand.Execute(vm.Credentials.Single());
         Assert.Empty(vm.Credentials);
@@ -414,8 +414,8 @@ public sealed partial class WizardViewModelTests
         Assert.True(vm.NewIsSnmpV3);
         Assert.True(vm.NewHasUser);
         Assert.False(vm.NewIsPassword);
-        Assert.Equal("SNMPv3-Benutzer", vm.NewUserLabel);
-        Assert.Equal("Auth-Passphrase", vm.NewSecretLabel);
+        Assert.Equal("SNMPv3 user", vm.NewUserLabel);
+        Assert.Equal("Auth passphrase", vm.NewSecretLabel);
         Assert.Equal(SnmpProfiles.DefaultAuth, vm.NewSnmpAuth.Value);
         Assert.Equal(SnmpProfiles.DefaultPriv, vm.NewSnmpPriv.Value);
 
@@ -423,7 +423,7 @@ public sealed partial class WizardViewModelTests
         vm.NewSnmpPriv = SnmpPrivOption.Options.Single(o => o.Value == SnmpPrivProtocol.Aes256);
         // A different purpose in the selection does not apply to SNMP.
         vm.NewPurpose = PurposeOption.Options.Single(o => o.Value == CredentialPurpose.Bmc);
-        vm.NewUserName = " zzzqa-doku ";
+        vm.NewUserName = " zzzqa-doc ";
         var auth = Secret(ZzzqaAuth);
         var priv = Secret(ZzzqaPriv);
         Assert.True(vm.AddCredential(auth, priv));
@@ -431,9 +431,9 @@ public sealed partial class WizardViewModelTests
 
         var item = Assert.Single(vm.Credentials);
         var p = item.Profile;
-        Assert.Equal(("zzzqa-doku", "zzzqa-doku", CredentialKind.SnmpV3, CredentialPurpose.All), (p.Name, p.UserName, p.Kind, p.Purpose));
+        Assert.Equal(("zzzqa-doc", "zzzqa-doc", CredentialKind.SnmpV3, CredentialPurpose.All), (p.Name, p.UserName, p.Kind, p.Purpose));
         Assert.Equal((SnmpAuthProtocol.Sha512, SnmpPrivProtocol.Aes256), (p.SnmpAuth, p.SnmpPriv));
-        Assert.Equal("Netzwerkgeräte (SNMPv3)", item.Purpose);
+        Assert.Equal("Network devices (SNMPv3)", item.Purpose);
         Assert.True(p.Secret!.IsReadOnly());
         Assert.True(p.PrivacySecret!.IsReadOnly());
         // The PasswordBoxes release their copies; the profile keeps its own.
@@ -445,13 +445,13 @@ public sealed partial class WizardViewModelTests
     }
 
     [Theory]
-    [InlineData("zzzqa-doku", ZzzqaAuth, null, "Privacy-Passphrase fehlt.")]
-    [InlineData("zzzqa-doku", ZzzqaAuth, "", "Privacy-Passphrase fehlt.")]
-    [InlineData("zzzqa-doku", ZzzqaAuth, "zzzqa-7", "SNMPv3-Passphrasen brauchen mindestens 8 Zeichen.")]
-    [InlineData("zzzqa-doku", "zzzqa-7", ZzzqaPriv, "SNMPv3-Passphrasen brauchen mindestens 8 Zeichen.")]
-    [InlineData("zzzqa-doku", "", ZzzqaPriv, "Auth-Passphrase fehlt.")]
-    [InlineData("", ZzzqaAuth, ZzzqaPriv, "SNMPv3-Benutzer fehlt.")]
-    [InlineData("zzzqa\tdoku", ZzzqaAuth, ZzzqaPriv, "SNMPv3-Benutzer: 1 bis 32 Zeichen (Buchstaben, Ziffern, Satzzeichen), ohne Leerzeichen am Anfang oder Ende.")]
+    [InlineData("zzzqa-doc", ZzzqaAuth, null, "Privacy passphrase is missing.")]
+    [InlineData("zzzqa-doc", ZzzqaAuth, "", "Privacy passphrase is missing.")]
+    [InlineData("zzzqa-doc", ZzzqaAuth, "zzzqa-7", "SNMPv3 passphrases need at least 8 characters.")]
+    [InlineData("zzzqa-doc", "zzzqa-7", ZzzqaPriv, "SNMPv3 passphrases need at least 8 characters.")]
+    [InlineData("zzzqa-doc", "", ZzzqaPriv, "Auth passphrase is missing.")]
+    [InlineData("", ZzzqaAuth, ZzzqaPriv, "SNMPv3 user is missing.")]
+    [InlineData("zzzqa\tdoc", ZzzqaAuth, ZzzqaPriv, "SNMPv3 user: 1 to 32 characters (letters, digits, punctuation), without leading or trailing spaces.")]
     public void Invalid_snmp_v3_profile_is_refused(string user, string auth, string? priv, string error)
     {
         var (vm, _, _) = Create();
@@ -463,7 +463,7 @@ public sealed partial class WizardViewModelTests
         Assert.Empty(vm.Credentials);
 
         // Counter-check: accepted as valid in the same state, the error disappears.
-        vm.NewUserName = "zzzqa-doku";
+        vm.NewUserName = "zzzqa-doc";
         Assert.True(vm.AddCredential(Secret(ZzzqaAuth), Secret(ZzzqaPriv)));
         Assert.Null(vm.Error);
         Assert.Single(vm.Credentials);
@@ -474,7 +474,7 @@ public sealed partial class WizardViewModelTests
     {
         var (vm, _, _) = Create();
         vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.SnmpV3);
-        vm.NewUserName = "zzzqa-doku";
+        vm.NewUserName = "zzzqa-doc";
         Assert.True(vm.AddCredential(Secret("zzzqa-88"), Secret("zzzqa-99")));
     }
 
@@ -488,28 +488,28 @@ public sealed partial class WizardViewModelTests
         Assert.Equal("Community", vm.NewSecretLabel);
 
         Assert.False(vm.AddCredential(new SecureString()));
-        Assert.Equal("Community fehlt.", vm.Error);
+        Assert.Equal("Community is missing.", vm.Error);
 
         // A leftover user name does not go into the profile.
         vm.NewUserName = "zzzqa-rest";
         var community = Secret("zzzqa-community");
         Assert.True(vm.AddCredential(community));
         var item = Assert.Single(vm.Credentials);
-        Assert.Equal(("SNMP-Community", null, CredentialKind.SnmpCommunity, CredentialPurpose.All), (item.Profile.Name, item.Profile.UserName, item.Profile.Kind, item.Profile.Purpose));
+        Assert.Equal(("SNMP community", null, CredentialKind.SnmpCommunity, CredentialPurpose.All), (item.Profile.Name, item.Profile.UserName, item.Profile.Kind, item.Profile.Purpose));
         Assert.Equal((SnmpAuthProtocol.None, SnmpPrivProtocol.None), (item.Profile.SnmpAuth, item.Profile.SnmpPriv));
         Assert.Null(item.Profile.PrivacySecret);
-        Assert.Equal("Netzwerkgeräte (SNMPv2c, unverschlüsselt)", item.Purpose);
+        Assert.Equal("Network devices (SNMPv2c, unencrypted)", item.Purpose);
         community.Dispose();
         Assert.Equal("zzzqa-community", item.Profile.RevealSecret());
 
         // Second community without a name: duplicate name with a hint at the profile name.
         Assert.False(vm.AddCredential(Secret("zzzqa-community-2")));
-        Assert.Equal("Ein Profil 'SNMP-Community' gibt es schon. Bitte einen Profilnamen angeben.", vm.Error);
+        Assert.Equal("A profile 'SNMP community' already exists. Enter a profile name.", vm.Error);
         Assert.Single(vm.Credentials);
         // The community itself as a profile name would appear in log, raw data and document: rejected.
         vm.NewProfileName = "zzzqa-community-2";
         Assert.False(vm.AddCredential(Secret("zzzqa-community-2")));
-        Assert.Equal("Profilname ist gleich der Community. Bitte einen anderen Namen wählen.", vm.Error);
+        Assert.Equal("The profile name is the same as the community. Choose a different name.", vm.Error);
         Assert.Single(vm.Credentials);
         // Counter-check: with its own name it works.
         vm.NewProfileName = "ZZZ QA Community 2";
@@ -522,7 +522,7 @@ public sealed partial class WizardViewModelTests
     {
         var (vm, _, _) = Create();
         vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.SnmpV3);
-        vm.NewUserName = "zzzqa-doku";
+        vm.NewUserName = "zzzqa-doc";
         Assert.True(vm.AddCredential(Secret(ZzzqaAuth), Secret(ZzzqaPriv)));
         var profile = vm.Credentials.Single().Profile;
         vm.RemoveCredentialCommand.Execute(vm.Credentials.Single());
@@ -546,13 +546,13 @@ public sealed partial class WizardViewModelTests
             new Target { Address = "10.0.0.10", OpenPorts = [135, 445, 5985] },
             new Target { Address = "10.0.0.20", OpenPorts = [22], Kind = TargetKind.Linux },
         ]);
-        vm.ManualTargetsText = "srv-manuell";
+        vm.ManualTargetsText = "srv-manual";
         await GoToTargets(vm);
 
         Assert.Equal(3, vm.Targets.Count);
         Assert.True(vm.Targets.Single(t => t.Address == "10.0.0.10").Selected);
         Assert.False(vm.Targets.Single(t => t.Address == "10.0.0.20").Selected); // is not (yet) read
-        Assert.True(vm.Targets.Single(t => t.Address == "srv-manuell").Selected);
+        Assert.True(vm.Targets.Single(t => t.Address == "srv-manual").Selected);
     }
 
     private static Target WindowsServer(string address, string? host = null) => new() { Address = address, HostName = host, OpenPorts = [135, 445, 5985], Kind = TargetKind.Windows };
@@ -640,7 +640,7 @@ public sealed partial class WizardViewModelTests
         vm.NewKeyPlatform = ApiKeyPlatforms.All.Single(p => p.Id == "omada");
         Assert.Contains(nameof(vm.NewHints), changed);
         // For the key, the whole guide (where it is generated), only for the chosen platform.
-        Assert.Contains(vm.NewHints, h => h.Contains("Client-ID:Client-Secret", StringComparison.Ordinal));
+        Assert.Contains(vm.NewHints, h => h.Contains("client ID:client secret", StringComparison.Ordinal));
         Assert.DoesNotContain(vm.NewHints, h => h.StartsWith(AccessCatalog.ByKey("fortigate")!.Title + ":", StringComparison.Ordinal));
     }
 
@@ -655,7 +655,7 @@ public sealed partial class WizardViewModelTests
         ]);
         await GoToTargets(vm);
         var (a, b) = (vm.Targets[0], vm.Targets[1]);
-        Assert.Equal(("fehlt", false), (a.Access, a.Selected));
+        Assert.Equal(("missing", false), (a.Access, a.Selected));
         Assert.Contains("SSH", a.Needs, StringComparison.Ordinal);
         Assert.Equal(2, vm.MissingAccessCount);
         b.Selected = true;
@@ -671,7 +671,7 @@ public sealed partial class WizardViewModelTests
 
         // Counter-check: profile removed again, the untouched row follows back.
         vm.RemoveCredentialCommand.Execute(vm.Credentials.Single());
-        Assert.Equal(("fehlt", false), (a.Access, a.Selected));
+        Assert.Equal(("missing", false), (a.Access, a.Selected));
         Assert.Equal(0, vm.SelectedCount);
     }
 
@@ -689,12 +689,12 @@ public sealed partial class WizardViewModelTests
         Assert.True(vm.AddCredential(Secret("x")));
         await GoToTargets(vm);
         var row = vm.Targets.Single(t => t.Address == "10.0.0.40");
-        Assert.Equal((false, "Nicht erkannt", 8), (row.Supported, row.Group, row.GroupOrder));
+        Assert.Equal((false, "Not recognized", 8), (row.Supported, row.Group, row.GroupOrder));
         Assert.True(row.PlatformEditable);
 
         row.Platform = PlatformOption.Options.Single(o => o.Id == "aruba-cx");
 
-        Assert.Equal((true, true, "Netzwerkgerät", "Netzwerkgeräte und Firewalls", 6), (row.Supported, row.Selected, row.Kind, row.Group, row.GroupOrder));
+        Assert.Equal((true, true, "Network device", "Network devices and firewalls", 6), (row.Supported, row.Selected, row.Kind, row.Group, row.GroupOrder));
         Assert.Equal("zzzqa-net", row.Access);
         await vm.NextCommand.ExecuteAsync(null);
         var run = engine.LastRun!;
@@ -710,7 +710,7 @@ public sealed partial class WizardViewModelTests
         vm.NetworkDevicesText = "10.0.0.50=aruba-cx"; // Discovery on but finds nothing: the row comes from the list
         await GoToTargets(vm);
         var row = Assert.Single(vm.Targets);
-        Assert.Equal(("aruba-cx", false, "Netzwerkgerät"), (row.ListedPlatform, row.PlatformEditable, row.Kind));
+        Assert.Equal(("aruba-cx", false, "Network device"), (row.ListedPlatform, row.PlatformEditable, row.Kind));
         Assert.True(row.Selected); // entered as if by hand
 
         await vm.NextCommand.ExecuteAsync(null);
@@ -724,41 +724,41 @@ public sealed partial class WizardViewModelTests
         engine.Discover = _ => Task.FromResult<IReadOnlyList<Target>>([WindowsServer("10.0.0.10"), WindowsServer("10.0.0.11")]);
         await GoToTargets(vm);
         vm.NewOnlyMarked = true;
-        vm.NewProfileName = "ZZZ QA nur 11";
-        vm.NewUserName = @"ZZZQAdmin11";
+        vm.NewProfileName = "ZZZ QA only 11";
+        vm.NewUserName = @"ZZZQA\admin11";
 
         Assert.False(vm.AddCredential(Secret("x")));
-        Assert.Contains("Keine Geräte markiert", vm.Error, StringComparison.Ordinal);
+        Assert.Contains("No devices marked", vm.Error, StringComparison.Ordinal);
 
         vm.Targets[1].IsMarked = true;
         Assert.Equal(1, vm.MarkedCount);
         vm.NewPurpose = PurposeOption.Options.Single(o => o.Value == CredentialPurpose.Bmc);
         vm.NewUserName = "root";
         Assert.False(vm.AddCredential(Secret("x"))); // BMC account on a Windows server: say what is needed there
-        Assert.Contains("passt zu keinem der markierten Geräte", vm.Error, StringComparison.Ordinal);
+        Assert.Contains("does not fit any of the marked devices", vm.Error, StringComparison.Ordinal);
         Assert.Contains("WMI", vm.Error, StringComparison.Ordinal);
         Assert.Empty(vm.Credentials);
 
         vm.NewPurpose = PurposeOption.Options.Single(o => o.Value == CredentialPurpose.Windows);
-        vm.NewUserName = @"ZZZQAdmin11";
+        vm.NewUserName = @"ZZZQA\admin11";
         Assert.True(vm.AddCredential(Secret("x")));
         Assert.Equal("10.0.0.11", vm.Credentials.Single().Scope);
-        Assert.Contains("ZZZ QA nur 11", vm.Targets[1].Access, StringComparison.Ordinal);
-        Assert.DoesNotContain("ZZZ QA nur 11", vm.Targets[0].Access, StringComparison.Ordinal);
+        Assert.Contains("ZZZ QA only 11", vm.Targets[1].Access, StringComparison.Ordinal);
+        Assert.DoesNotContain("ZZZ QA only 11", vm.Targets[0].Access, StringComparison.Ordinal);
 
         // Counter-check: without "marked only" the profile applies to all matching devices as before.
         vm.NewOnlyMarked = false;
-        vm.NewProfileName = "ZZZ QA alle";
-        vm.NewUserName = @"ZZZQAdmin";
+        vm.NewProfileName = "ZZZ QA all";
+        vm.NewUserName = @"ZZZQA\admin";
         Assert.True(vm.AddCredential(Secret("x")));
-        Assert.Equal("alle passenden Geräte", vm.Credentials[1].Scope);
-        Assert.Contains("ZZZ QA alle", vm.Targets[0].Access, StringComparison.Ordinal);
-        Assert.DoesNotContain("ZZZ QA alle", vm.Targets[1].Access, StringComparison.Ordinal); // the exclusion applies there
+        Assert.Equal("all matching devices", vm.Credentials[1].Scope);
+        Assert.Contains("ZZZ QA all", vm.Targets[0].Access, StringComparison.Ordinal);
+        Assert.DoesNotContain("ZZZ QA all", vm.Targets[1].Access, StringComparison.Ordinal); // the exclusion applies there
 
         await vm.NextCommand.ExecuteAsync(null);
         var profiles = engine.LastRun!.CollectedProfiles!;
-        Assert.Equal(["10.0.0.11"], profiles.Single(p => p.Name == "ZZZ QA nur 11").RestrictTo!);
-        Assert.Null(profiles.Single(p => p.Name == "ZZZ QA alle").RestrictTo);
+        Assert.Equal(["10.0.0.11"], profiles.Single(p => p.Name == "ZZZ QA only 11").RestrictTo!);
+        Assert.Null(profiles.Single(p => p.Name == "ZZZ QA all").RestrictTo);
     }
 
     [Fact]
@@ -767,13 +767,13 @@ public sealed partial class WizardViewModelTests
         var (vm, engine, _) = Create();
         engine.Discover = _ => Task.FromResult<IReadOnlyList<Target>>([WindowsServer("10.0.0.11")]);
         await GoToTargets(vm);
-        vm.NewProfileName = "ZZZ QA allgemein";
-        vm.NewUserName = @"ZZZQAdmin";
+        vm.NewProfileName = "ZZZ QA general";
+        vm.NewUserName = @"ZZZQA\admin";
         Assert.True(vm.AddCredential(Secret("x")));
         vm.Targets[0].IsMarked = true;
         vm.NewOnlyMarked = true;
-        vm.NewProfileName = "ZZZ QA nur 11";
-        vm.NewUserName = @"ZZZQAdmin11";
+        vm.NewProfileName = "ZZZ QA only 11";
+        vm.NewUserName = @"ZZZQA\admin11";
         Assert.True(vm.AddCredential(Secret("y")));
         var exception = vm.Credentials[1].Profile;
 
@@ -782,7 +782,7 @@ public sealed partial class WizardViewModelTests
         vm.BackCommand.Execute(null); // Project: ranges or customer can change
 
         // The exclusion was tied to an address of the old list: gone and released. Positive control: the general profile stays.
-        Assert.Equal(["ZZZ QA allgemein"], vm.Credentials.Select(c => c.Profile.Name));
+        Assert.Equal(["ZZZ QA general"], vm.Credentials.Select(c => c.Profile.Name));
         Assert.Throws<ObjectDisposedException>(() => exception.Secret!.Length);
     }
 
@@ -827,7 +827,7 @@ public sealed partial class WizardViewModelTests
         await running.WaitAsync(TimeSpan.FromSeconds(10), Ct);
 
         Assert.Contains(vm.Targets, t => t.Address == "10.0.0.12");
-        Assert.Contains("steht in der Liste", vm.Error, StringComparison.Ordinal);
+        Assert.Contains("is in the list", vm.Error, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -838,10 +838,10 @@ public sealed partial class WizardViewModelTests
         await GoToTargets(vm);
         vm.Targets[0].IsMarked = true;
         vm.NewOnlyMarked = true;
-        vm.NewUserName = @"ZZZQA";
+        vm.NewUserName = @"ZZZQA\a";
         Assert.True(vm.AddCredential(Secret("x")));
         Assert.False(vm.NewOnlyMarked); // the next profile applies to all matching devices again
-        vm.NewUserName = @"ZZZQA";
+        vm.NewUserName = @"ZZZQA\b";
         Assert.True(vm.AddCredential(Secret("x")));
         Assert.Null(vm.Credentials[1].Profile.RestrictTo);
 
@@ -861,7 +861,7 @@ public sealed partial class WizardViewModelTests
         foreach (var t in vm.Targets) t.IsMarked = true;
         vm.NewOnlyMarked = true;
         vm.NewProfileName = "ZZZ QA Windows";
-        vm.NewUserName = @"ZZZQAdmin";
+        vm.NewUserName = @"ZZZQA\admin";
         vm.NewPurpose = PurposeOption.Options.Single(o => o.Value == CredentialPurpose.Windows);
 
         Assert.True(vm.AddCredential(Secret("x")));
@@ -921,7 +921,7 @@ public sealed partial class WizardViewModelTests
         vm.UseDiscovery = false;
         vm.NewUserName = @"ZZZQA\admin";
         await GoToTargets(vm);
-        vm.AddCredential(Secret("geheim"));
+        vm.AddCredential(Secret("secret-zzz"));
         vm.Targets.Single(t => t.Address == "10.0.0.6").Selected = false;
 
         await vm.NextCommand.ExecuteAsync(null);
@@ -932,11 +932,11 @@ public sealed partial class WizardViewModelTests
         Assert.Single(run.CollectedProfiles!);
         Assert.True(run.ReportWritten);
         Assert.Equal(WizardStep.Result, vm.Step);
-        Assert.Contains("1 vollständig", vm.Summary);
+        Assert.Contains("1 complete", vm.Summary);
         Assert.False(vm.IsBusy);
 
         vm.OpenWordCommand.Execute(null);
-        Assert.Equal([@"X:\Ausgabe\ZZZ QA\lauf\a.docx"], shell.Opened);
+        Assert.Equal([@"X:\Output\ZZZ QA\run\a.docx"], shell.Opened);
     }
 
     [Fact]
@@ -1015,7 +1015,7 @@ public sealed partial class WizardViewModelTests
         await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         Assert.Equal(WizardStep.Result, vm.Step);
-        Assert.Contains("abgebrochen", vm.Summary);
+        Assert.Contains("canceled", vm.Summary);
         Assert.True(engine.LastRun!.ReportWritten);
     }
 
@@ -1049,9 +1049,9 @@ public sealed partial class WizardViewModelTests
         await GoToTargets(vm);
         var progress = engine.LastRun!.Progress;
         for (var i = 0; i < WizardViewModel.MaxEvents + 50; i++)
-            progress.Report(new RunEvent(DateTimeOffset.Now, RunEventLevel.Step, $"Schritt {i}", Completed: 3, Total: 7));
+            progress.Report(new RunEvent(DateTimeOffset.Now, RunEventLevel.Step, $"Step {i}", Completed: 3, Total: 7));
         Assert.Equal(WizardViewModel.MaxEvents, vm.Events.Count);
-        Assert.Equal("Schritt 50", vm.Events[0].Message);
+        Assert.Equal("Step 50", vm.Events[0].Message);
         Assert.Equal(3, vm.Completed);
         Assert.Equal(7, vm.Total);
     }
@@ -1063,7 +1063,7 @@ public sealed partial class WizardViewModelTests
         vm.UseDiscovery = false;
         vm.ManualTargetsText = "10.0.0.5";
         vm.NewUserName = @"ZZZQA\admin";
-        vm.AddCredential(Secret("geheim"));
+        vm.AddCredential(Secret("secret-zzz"));
         var profile = vm.Credentials.Single().Profile;
         await GoToTargets(vm);
         await vm.NextCommand.ExecuteAsync(null);
@@ -1105,7 +1105,7 @@ public sealed partial class WizardViewModelTests
         bad.UplinkMacs = 1;
         await bad.NextCommand.ExecuteAsync(null);
         Assert.Equal(WizardStep.Project, bad.Step);
-        Assert.Contains("Uplink", bad.Error);
+        Assert.Contains("uplink threshold", bad.Error);
     }
 
     [Fact]
@@ -1126,7 +1126,7 @@ public sealed partial class WizardViewModelTests
         bad.UpsLoadPercent = 0;
         await bad.NextCommand.ExecuteAsync(null);
         Assert.Equal(WizardStep.Project, bad.Step);
-        Assert.Contains("USV-Last", bad.Error);
+        Assert.Contains("UPS load", bad.Error);
         Assert.Equal(0, badEngine.Starts);
     }
 
@@ -1170,7 +1170,7 @@ public sealed partial class WizardViewModelTests
     public async Task Unexpected_collect_failure_still_ends_on_result_with_report(Type failure)
     {
         var (vm, engine, _) = CreateManual();
-        engine.Collect = (_, _, _) => throw (Exception)Activator.CreateInstance(failure, "Stick weg")!;
+        engine.Collect = (_, _, _) => throw (Exception)Activator.CreateInstance(failure, "stick removed")!;
         await GoToTargets(vm);
 
         await vm.NextCommand.ExecuteAsync(null);
@@ -1178,8 +1178,8 @@ public sealed partial class WizardViewModelTests
         Assert.False(vm.IsBusy);
         Assert.Equal(WizardStep.Result, vm.Step);
         Assert.True(engine.LastRun!.ReportWritten);
-        Assert.Contains("Stick weg", vm.Summary);
-        Assert.DoesNotContain("0 vollständig", vm.Summary);
+        Assert.Contains("stick removed", vm.Summary);
+        Assert.DoesNotContain("0 complete", vm.Summary);
         Assert.True(vm.NewRunCommand.CanExecute(null));
     }
 
@@ -1189,7 +1189,7 @@ public sealed partial class WizardViewModelTests
     public async Task Report_failure_still_ends_on_result(Type failure)
     {
         var (vm, engine, _) = CreateManual();
-        engine.ReportFailure = (Exception)Activator.CreateInstance(failure, "kein Platz")!;
+        engine.ReportFailure = (Exception)Activator.CreateInstance(failure, "no space left")!;
         await GoToTargets(vm);
 
         await vm.NextCommand.ExecuteAsync(null);
@@ -1197,8 +1197,8 @@ public sealed partial class WizardViewModelTests
         Assert.False(vm.IsBusy);
         Assert.Equal(WizardStep.Result, vm.Step);
         Assert.Null(vm.Report);
-        Assert.Contains("nicht geschrieben", vm.Summary);
-        Assert.Contains("kein Platz", vm.Summary);
+        Assert.Contains("could not be written", vm.Summary);
+        Assert.Contains("no space left", vm.Summary);
         Assert.NotNull(vm.RunDirectory); // raw data stays reachable
     }
 
@@ -1216,8 +1216,8 @@ public sealed partial class WizardViewModelTests
         vm.CancelCommand.Execute(null);
         await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
-        Assert.Contains("abgebrochen", vm.Summary);
-        Assert.DoesNotContain("0 vollständig", vm.Summary);
+        Assert.Contains("canceled", vm.Summary);
+        Assert.DoesNotContain("0 complete", vm.Summary);
     }
 
     [Fact]
@@ -1236,10 +1236,10 @@ public sealed partial class WizardViewModelTests
         var (vm, engine, _) = CreateManual();
         await GoToTargets(vm);
 
-        engine.Discover = _ => throw new IOException("Stick weg");
+        engine.Discover = _ => throw new IOException("stick removed");
         await vm.DiscoverCommand.ExecuteAsync(null);
         Assert.False(vm.IsBusy);
-        Assert.Contains("Stick weg", vm.Error);
+        Assert.Contains("stick removed", vm.Error);
 
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         engine.Discover = async ct =>
@@ -1253,7 +1253,7 @@ public sealed partial class WizardViewModelTests
         vm.CancelCommand.Execute(null);
         await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         Assert.False(vm.IsBusy);
-        Assert.Equal("Suche abgebrochen. Was bis dahin gefunden wurde, steht in der Liste.", vm.Error);
+        Assert.Equal("Discovery canceled. What had been found up to then is in the list.", vm.Error);
         Assert.True(vm.NextCommand.CanExecute(null));
     }
 
@@ -1263,7 +1263,7 @@ public sealed partial class WizardViewModelTests
         var (vm, engine, _) = Create();
         await GoToTargets(vm);
         var progress = engine.LastRun!.Progress;
-        progress.Report(new RunEvent(DateTimeOffset.Now, RunEventLevel.Step, "Suche", Completed: 254, Total: 256));
+        progress.Report(new RunEvent(DateTimeOffset.Now, RunEventLevel.Step, "Device discovery", Completed: 254, Total: 256));
         Assert.Equal(254, vm.Completed);
 
         engine.Collect = (t, _, _) => Task.FromResult<IReadOnlyList<CollectorOutput>>([]);
@@ -1274,7 +1274,7 @@ public sealed partial class WizardViewModelTests
 
         Assert.Equal(0, vm.Completed);
         Assert.Equal(0, vm.Total);
-        Assert.DoesNotContain(vm.Events, e => e.Message == "Suche");
+        Assert.DoesNotContain(vm.Events, e => e.Message == "Device discovery");
     }
 
     [Fact]
@@ -1336,7 +1336,7 @@ public sealed partial class WizardViewModelTests
         Assert.Equal(["localhost"], vm.Targets.Select(t => t.Address));
         Assert.False(vm.DiscoverCommand.CanExecute(null));
 
-        vm.AddTargetText = "srv01.firma.local";
+        vm.AddTargetText = "srv01.company.local";
         vm.AddTargetCommand.Execute(null);
         Assert.Single(vm.Targets);
         Assert.NotNull(vm.Error);
@@ -1345,7 +1345,7 @@ public sealed partial class WizardViewModelTests
         var (vm2, engine2, _) = Create();
         await GoToTargets(vm2);
         Assert.Equal(1, engine2.LastRun!.DiscoverCalls);
-        vm2.AddTargetText = "srv01.firma.local";
+        vm2.AddTargetText = "srv01.company.local";
         vm2.AddTargetCommand.Execute(null);
         Assert.Single(vm2.Targets);
         Assert.Null(vm2.Error);
@@ -1355,9 +1355,9 @@ public sealed partial class WizardViewModelTests
     public async Task Preflight_exception_blocks_like_an_error()
     {
         var (vm, engine, _) = Create();
-        engine.PreflightFailure = new InvalidOperationException("WMI kaputt");
+        engine.PreflightFailure = new InvalidOperationException("WMI broken");
         await vm.NextCommand.ExecuteAsync(null);
-        Assert.Contains(vm.PreflightResults, r => r.Status == CheckStatus.Error && r.Message.Contains("WMI kaputt"));
+        Assert.Contains(vm.PreflightResults, r => r.Status == CheckStatus.Error && r.Message.Contains("WMI broken"));
         await vm.NextCommand.ExecuteAsync(null);
         Assert.Equal(WizardStep.Preflight, vm.Step);
     }
@@ -1366,10 +1366,10 @@ public sealed partial class WizardViewModelTests
     public async Task Failure_to_create_run_is_shown()
     {
         var (vm, engine, _) = CreateManual();
-        engine.StartFailure = new IOException("Ordner gesperrt");
+        engine.StartFailure = new IOException("folder locked");
         await vm.NextCommand.ExecuteAsync(null);
         await vm.NextCommand.ExecuteAsync(null); // Devices: the run is created here
-        Assert.Contains("Ordner gesperrt", vm.Error);
+        Assert.Contains("folder locked", vm.Error);
         Assert.Empty(vm.Targets);
         Assert.False(vm.IsBusy);
         Assert.True(vm.BackCommand.CanExecute(null));
@@ -1379,7 +1379,7 @@ public sealed partial class WizardViewModelTests
     public async Task Only_documents_inside_the_run_folder_are_opened()
     {
         var (vm, engine, shell) = CreateManual();
-        engine.ReportDirectory = @"X:\Ausgabe\ZZZ QA\lauf-anders"; // same prefix, foreign folder
+        engine.ReportDirectory = @"X:\Output\ZZZ QA\run-other"; // same prefix, foreign folder
         await GoToTargets(vm);
         await vm.NextCommand.ExecuteAsync(null);
 
@@ -1388,7 +1388,7 @@ public sealed partial class WizardViewModelTests
         Assert.Empty(shell.Opened);
 
         vm.OpenFolderCommand.Execute(null); // Counter-check: the run folder itself
-        Assert.Equal([@"X:\Ausgabe\ZZZ QA\lauf"], shell.Opened);
+        Assert.Equal([@"X:\Output\ZZZ QA\run"], shell.Opened);
     }
 
     [Fact]
@@ -1400,11 +1400,11 @@ public sealed partial class WizardViewModelTests
         vm.BackCommand.Execute(null);
         vm.BackCommand.Execute(null); // Project: run closed
 
-        oldProgress.Report(new RunEvent(DateTimeOffset.Now, RunEventLevel.Step, "alt", Completed: 9, Total: 9));
+        oldProgress.Report(new RunEvent(DateTimeOffset.Now, RunEventLevel.Step, "old", Completed: 9, Total: 9));
         Assert.Empty(vm.Events);
 
         await GoToTargets(vm);
-        engine.LastRun!.Progress.Report(new RunEvent(DateTimeOffset.Now, RunEventLevel.Step, "neu"));
+        engine.LastRun!.Progress.Report(new RunEvent(DateTimeOffset.Now, RunEventLevel.Step, "new"));
         Assert.Single(vm.Events); // Counter-check: the new run reports
     }
 
@@ -1412,28 +1412,28 @@ public sealed partial class WizardViewModelTests
     public void Ssh_key_profile_is_linux_only_and_needs_user_and_file()
     {
         var key = Path.Combine(Path.GetTempPath(), "itdoku-test-" + Guid.NewGuid().ToString("N"));
-        File.WriteAllText(key, "zzzqa kein echter Schlüssel");
+        File.WriteAllText(key, "zzzqa not a real key");
         try
         {
             var (vm, _, _) = Create();
             vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.SshKey);
             Assert.True(vm.NewIsSshKey);
-            Assert.Equal(("SSH-Benutzer", "Passphrase (leer, wenn keine)"), (vm.NewUserLabel, vm.NewSecretLabel));
+            Assert.Equal(("SSH user", "Passphrase (empty if none)"), (vm.NewUserLabel, vm.NewSecretLabel));
 
             // Counter-checks: without user, without file.
             vm.NewKeyFile = key;
             Assert.False(vm.AddCredential(Secret("")));
-            Assert.Equal("SSH-Benutzer fehlt.", vm.Error);
-            vm.NewUserName = "zzzqa-doku";
-            vm.NewKeyFile = key + ".fehlt";
+            Assert.Equal("SSH user is missing.", vm.Error);
+            vm.NewUserName = "zzzqa-doc";
+            vm.NewKeyFile = key + ".missing";
             Assert.False(vm.AddCredential(Secret("")));
-            Assert.Contains("nicht gefunden", vm.Error, StringComparison.Ordinal);
+            Assert.Contains("not found", vm.Error, StringComparison.Ordinal);
 
             // Path with quotes (copied from Explorer), empty passphrase.
             vm.NewKeyFile = $"\"{key}\"";
             Assert.True(vm.AddCredential(Secret("")));
             var profile = Assert.Single(vm.Credentials).Profile;
-            Assert.Equal((CredentialKind.SshKey, CredentialPurpose.Linux, key, "zzzqa-doku"), (profile.Kind, profile.Purpose, profile.KeyFile, profile.UserName));
+            Assert.Equal((CredentialKind.SshKey, CredentialPurpose.Linux, key, "zzzqa-doc"), (profile.Kind, profile.Purpose, profile.KeyFile, profile.UserName));
             Assert.Equal("", vm.NewKeyFile);
         }
         finally
@@ -1446,7 +1446,7 @@ public sealed partial class WizardViewModelTests
     public void Network_profiles_with_password_or_key_and_an_optional_enable_secret()
     {
         var key = Path.Combine(Path.GetTempPath(), "itdoku-test-" + Guid.NewGuid().ToString("N"));
-        File.WriteAllText(key, "zzzqa kein echter Schlüssel");
+        File.WriteAllText(key, "zzzqa not a real key");
         try
         {
             var (vm, _, _) = Create();
@@ -1475,7 +1475,7 @@ public sealed partial class WizardViewModelTests
             vm.NewKeyFile = key;
             Assert.True(vm.AddCredential(Secret("")));
             Assert.Equal((CredentialKind.SshKey, CredentialPurpose.Network), (vm.Credentials.Last().Profile.Kind, vm.Credentials.Last().Profile.Purpose));
-            Assert.Equal("Netzwerkgeräte (SSH-Schlüssel)", vm.Credentials.Last().Purpose);
+            Assert.Equal("Network devices (SSH key)", vm.Credentials.Last().Purpose);
 
             // Storage systems: key yes, enable no (only Cisco IOS knows it).
             vm.NewKind = KindOption.Options.Single(o => o.Value == CredentialKind.SshKey);
@@ -1485,7 +1485,7 @@ public sealed partial class WizardViewModelTests
             vm.NewKeyFile = key;
             Assert.True(vm.AddCredential(Secret("")));
             Assert.Equal((CredentialKind.SshKey, CredentialPurpose.Storage), (vm.Credentials.Last().Profile.Kind, vm.Credentials.Last().Profile.Purpose));
-            Assert.Equal("Speichersysteme (SSH-Schlüssel)", vm.Credentials.Last().Purpose);
+            Assert.Equal("Storage systems (SSH key)", vm.Credentials.Last().Purpose);
         }
         finally
         {
@@ -1510,7 +1510,7 @@ public sealed partial class WizardViewModelTests
         vm2.NetworkDevicesText = "10.0.0.2=juniper";
         await vm2.NextCommand.ExecuteAsync(null);
         Assert.Equal(WizardStep.Project, vm2.Step);
-        Assert.Contains("Unbekannte Plattform", vm2.Error, StringComparison.Ordinal);
+        Assert.Contains("Unknown platform", vm2.Error, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1560,12 +1560,12 @@ public sealed partial class WizardViewModelTests
             vm.ForgetKnownPeersCommand.Execute(null);
             Assert.Equal("192.0.2.2:443", Assert.Single(ItDoku.Transports.TofuStore.ReadEntries(file)).Key);
             Assert.Equal("192.0.2.2:443", Assert.Single(vm.KnownPeerItems).Peer.Key);
-            Assert.StartsWith("1 vergessen", vm.KnownPeersStatus, StringComparison.Ordinal);
-            Assert.Contains("ZZZ QA Kunde", shell.Confirmations[^1], StringComparison.Ordinal);
+            Assert.StartsWith("1 forgotten", vm.KnownPeersStatus, StringComparison.Ordinal);
+            Assert.Contains("ZZZ QA Customer", shell.Confirmations[^1], StringComparison.Ordinal);
 
             // Different customer: the old selection must not forget anything there.
             vm.KnownPeerItems.Single().IsSelected = true;
-            vm.Customer = "ZZZ QA Anderer";
+            vm.Customer = "ZZZ QA Other";
             Assert.Empty(vm.KnownPeerItems);
             vm.ForgetKnownPeersCommand.Execute(null);
             Assert.Equal(2, shell.Confirmations.Count);
@@ -1583,7 +1583,7 @@ public sealed partial class WizardViewModelTests
         var (vm, _, shell) = Create();
         vm.ForgetKnownPeersCommand.Execute(null);
         Assert.Empty(shell.Confirmations);
-        Assert.Equal("Nichts ausgewählt.", vm.KnownPeersStatus);
+        Assert.Equal("Nothing selected.", vm.KnownPeersStatus);
     }
 
     /// <summary>Small run folder for the comparison: run.json and one Windows query.</summary>
@@ -1592,8 +1592,8 @@ public sealed partial class WizardViewModelTests
         var dir = Path.Combine(root, folder);
         Directory.CreateDirectory(dir);
         using var store = RunStore.Open(dir);
-        store.WriteJson("run.json", new RunInfo("ZZZ QA Kunde", start));
-        store.WriteJson("project.json", new ProjectDefinition { Customer = "ZZZ QA Kunde", Ranges = ["192.0.2.0/24"] });
+        store.WriteJson("run.json", new RunInfo("ZZZ QA Customer", start));
+        store.WriteJson("project.json", new ProjectDefinition { Customer = "ZZZ QA Customer", Ranges = ["192.0.2.0/24"] });
         store.WriteRaw(new CollectorOutput
         {
             Collector = "windows", Target = "192.0.2.10",
@@ -1619,8 +1619,8 @@ public sealed partial class WizardViewModelTests
             vm.SelectedEarlierRun = new ItDoku.Report.Compare.EarlierRun(old, new DateTimeOffset(2026, 4, 1, 9, 0, 0, TimeSpan.FromHours(2)));
             await vm.CompareCommand.ExecuteAsync(null);
             Assert.NotNull(vm.Changes);
-            Assert.StartsWith("Verglichen mit dem Lauf vom 01.04.2026 09:00", vm.CompareSummary);
-            Assert.Contains(": 1 Änderung, 0 nicht vergleichbar.", vm.CompareSummary);
+            Assert.StartsWith("Compared with the run of 2026-04-01 09:00", vm.CompareSummary);
+            Assert.Contains(": 1 change, 0 not comparable.", vm.CompareSummary);
 
             vm.OpenChangesWordCommand.Execute(null);
             vm.OpenChangesHtmlCommand.Execute(null);
@@ -1632,7 +1632,7 @@ public sealed partial class WizardViewModelTests
             vm.SelectedEarlierRun = new ItDoku.Report.Compare.EarlierRun(current, DateTimeOffset.Now);
             await vm.CompareCommand.ExecuteAsync(null);
             Assert.Null(vm.Changes);
-            Assert.StartsWith("Vergleich nicht möglich:", vm.CompareSummary);
+            Assert.StartsWith("Comparison not possible:", vm.CompareSummary);
 
             vm.NewRunCommand.Execute(null);
             Assert.Empty(vm.EarlierRuns);

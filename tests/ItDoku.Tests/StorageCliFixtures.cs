@@ -12,7 +12,7 @@ internal static class StorageCliFixtures
         ------------------
         System Name: ZZZ-QA-MSA01
         System Contact: zzzqa
-        System Location: Lager ZZZ
+        System Location: Warehouse ZZZ
         System Information: Testsystem
         Midplane Serial Number: ZZZQA00MSA0001
         Vendor Name: HPE
@@ -205,7 +205,7 @@ internal static class StorageCliFixtures
 
     public const string EternusName = """
         Name                 [ZZZ-QA-DX01]
-        Installation Site    [Lager ZZZ]
+        Installation Site    [Warehouse ZZZ]
         Contact              [zzzqa]
         Description          []
         """;

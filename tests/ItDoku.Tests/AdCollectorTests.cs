@@ -24,7 +24,7 @@ public class AdCollectorTests
     private const string DomainSid = "S-1-5-21-1000-2000-3000";
     private static readonly DateTimeOffset Now = new(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
 
-    private static string Dsa(string server, string site = "Zentrale") => $"CN=NTDS Settings,CN={server},CN=Servers,CN={site},CN=Sites,{Config}";
+    private static string Dsa(string server, string site = "HQ") => $"CN=NTDS Settings,CN={server},CN=Servers,CN={site},CN=Sites,{Config}";
     private static string FileTime(DateTimeOffset t) => t.ToFileTime().ToString(CultureInfo.InvariantCulture);
     private static string Generalized(DateTimeOffset t) => t.UtcDateTime.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture) + ".0Z";
 
@@ -110,19 +110,19 @@ public class AdCollectorTests
             .On($"CN=Partitions,{Config}", "nCName=", E($"CN=CORP,CN=Partitions,{Config}", ("nETBIOSName", "CORP")))
             .On($"CN=Partitions,{Config}", "(objectClass=*)", E($"CN=Partitions,{Config}", ("fSMORoleOwner", Dsa("DC1"))))
             .On($"CN=Sites,{Config}", "(objectClass=site)",
-                E($"CN=Zentrale,CN=Sites,{Config}", ("cn", "Zentrale"), ("description", "Hauptsitz")),
-                E($"CN=Filiale,CN=Sites,{Config}", ("cn", "Filiale"), ("gPLink", "[LDAP://cn={AAAAAAAA-0000-0000-0000-000000000001},cn=policies,cn=system,DC=corp,DC=local;0]")))
-            .On($"CN=Subnets,CN=Sites,{Config}", "subnet", E($"CN=10.0.0.0/24,CN=Subnets,CN=Sites,{Config}", ("cn", "10.0.0.0/24"), ("siteObject", $"CN=Zentrale,CN=Sites,{Config}")))
+                E($"CN=HQ,CN=Sites,{Config}", ("cn", "HQ"), ("description", "Headquarters")),
+                E($"CN=Branch,CN=Sites,{Config}", ("cn", "Branch"), ("gPLink", "[LDAP://cn={AAAAAAAA-0000-0000-0000-000000000001},cn=policies,cn=system,DC=corp,DC=local;0]")))
+            .On($"CN=Subnets,CN=Sites,{Config}", "subnet", E($"CN=10.0.0.0/24,CN=Subnets,CN=Sites,{Config}", ("cn", "10.0.0.0/24"), ("siteObject", $"CN=HQ,CN=Sites,{Config}")))
             .On($"CN=Inter-Site Transports,CN=Sites,{Config}", "siteLink",
                 E($"CN=DEFAULTIPSITELINK,CN=IP,CN=Inter-Site Transports,CN=Sites,{Config}", ("cn", "DEFAULTIPSITELINK"), ("cost", 100), ("replInterval", 180),
-                    ("siteList", new[] { $"CN=Zentrale,CN=Sites,{Config}", $"CN=Filiale,CN=Sites,{Config}" })))
+                    ("siteList", new[] { $"CN=HQ,CN=Sites,{Config}", $"CN=Branch,CN=Sites,{Config}" })))
             .On($"CN=Sites,{Config}", "(objectClass=server)",
-                E($"CN=DC1,CN=Servers,CN=Zentrale,CN=Sites,{Config}", ("cn", "DC1"), ("dNSHostName", "dc1.corp.local"), ("serverReference", $"CN=DC1,OU=Domain Controllers,{Domain}")),
-                E($"CN=DC2,CN=Servers,CN=Filiale,CN=Sites,{Config}", ("cn", "DC2"), ("dNSHostName", "dc2.corp.local"), ("serverReference", $"CN=DC2,OU=Domain Controllers,{Domain}")),
-                E($"CN=ALT,CN=Servers,CN=Zentrale,CN=Sites,{Config}", ("cn", "ALT"))) // Leftover after demotion, without NTDS settings
+                E($"CN=DC1,CN=Servers,CN=HQ,CN=Sites,{Config}", ("cn", "DC1"), ("dNSHostName", "dc1.corp.local"), ("serverReference", $"CN=DC1,OU=Domain Controllers,{Domain}")),
+                E($"CN=DC2,CN=Servers,CN=Branch,CN=Sites,{Config}", ("cn", "DC2"), ("dNSHostName", "dc2.corp.local"), ("serverReference", $"CN=DC2,OU=Domain Controllers,{Domain}")),
+                E($"CN=OLD,CN=Servers,CN=HQ,CN=Sites,{Config}", ("cn", "OLD"))) // Leftover after demotion, without NTDS settings
             .On($"CN=Sites,{Config}", "(objectClass=nTDSDSA)",
                 E(Dsa("DC1"), ("options", 1), ("objectCategory", $"CN=NTDS-DSA,{Schema}")),
-                E(Dsa("DC2", "Filiale"), ("options", 0), ("objectCategory", $"CN=NTDS-DSA-RO,{Schema}")))
+                E(Dsa("DC2", "Branch"), ("options", 0), ("objectCategory", $"CN=NTDS-DSA-RO,{Schema}")))
             .On($"CN=Optional Features,CN=Directory Service,CN=Windows NT,CN=Services,{Config}", "msDS-OptionalFeature",
                 E("CN=Recycle Bin Feature", ("cn", "Recycle Bin Feature"), ("msDS-EnabledFeatureBL", $"CN=NTDS Settings,{Domain}")),
                 E("CN=Privileged Access Management Feature", ("cn", "Privileged Access Management Feature")))
@@ -133,7 +133,7 @@ public class AdCollectorTests
                 ("pwdProperties", 1), ("lockoutThreshold", 5), ("lockoutDuration", -18000000000L), ("lockOutObservationWindow", -18000000000L),
                 ("gPLink", "[LDAP://cn={31B2F340-016D-11D2-945F-00C04FB984F9},cn=policies,cn=system,DC=corp,DC=local;2]")))
             .On($"CN=RID Manager$,CN=System,{Domain}", "(objectClass=*)", E("rid", ("fSMORoleOwner", Dsa("DC1"))))
-            .On($"CN=Infrastructure,{Domain}", "(objectClass=*)", E("infra", ("fSMORoleOwner", Dsa("DC2", "Filiale"))))
+            .On($"CN=Infrastructure,{Domain}", "(objectClass=*)", E("infra", ("fSMORoleOwner", Dsa("DC2", "Branch"))))
             .On(Domain, "krbtgt", E($"CN=krbtgt,CN=Users,{Domain}", ("pwdLastSet", FileTime(new DateTimeOffset(2019, 6, 1, 0, 0, 0, TimeSpan.Zero)))))
             .On($"CN=Password Settings Container,CN=System,{Domain}", "msDS-PasswordSettings",
                 E("CN=Admins-PSO", ("cn", "Admins-PSO"), ("msDS-PasswordSettingsPrecedence", 10), ("msDS-MinimumPasswordLength", 16),
@@ -141,41 +141,41 @@ public class AdCollectorTests
             .On($"CN=System,{Domain}", "trustedDomain", E("CN=partner.local", ("trustPartner", "partner.local"), ("flatName", "PARTNER"), ("trustDirection", 3), ("trustType", 2), ("trustAttributes", 8)))
             .On(Domain, "organizationalUnit",
                 E($"OU=Server,{Domain}", ("name", "Server"), ("gPLink", "[LDAP://cn={AAAAAAAA-0000-0000-0000-000000000001},cn=policies,cn=system,DC=corp,DC=local;1]"), ("gPOptions", 1)),
-                E($"OU=Vertrieb\\, Nord,{Domain}", ("name", "Vertrieb, Nord"), ("description", "Team Nord")))
+                E($"OU=Sales\\, North,{Domain}", ("name", "Sales, North"), ("description", "Team North")))
             .On($"CN=Policies,CN=System,{Domain}", "groupPolicyContainer",
                 E("gpo1", ("cn", "{31b2f340-016d-11d2-945f-00c04fb984f9}"), ("displayName", "Default Domain Policy"), ("flags", 0), ("versionNumber", (3 << 16) | 7)),
-                E("gpo2", ("cn", "{AAAAAAAA-0000-0000-0000-000000000001}"), ("displayName", "Server-Härtung"), ("flags", 1), ("gPCWQLFilter", "[corp.local;{X};0]")))
+                E("gpo2", ("cn", "{AAAAAAAA-0000-0000-0000-000000000001}"), ("displayName", "Server Hardening"), ("flags", 1), ("gPCWQLFilter", "[corp.local;{X};0]")))
             .On(Domain, "(&(objectClass=group)(|",
-                E(adminsDn, ("sAMAccountName", "Domänen-Admins"), ("objectSid", SidBytes(DomainSid + "-512"))),
-                E($"CN=Administrators,CN=Builtin,{Domain}", ("sAMAccountName", "Administratoren"), ("objectSid", SidBytes("S-1-5-32-544"))))
+                E(adminsDn, ("sAMAccountName", "Domänen-Admins"), ("objectSid", SidBytes(DomainSid + "-512"))), // German Windows output: localized group name
+                E($"CN=Administrators,CN=Builtin,{Domain}", ("sAMAccountName", "Administrators"), ("objectSid", SidBytes("S-1-5-32-544"))))
             .On(Domain, "memberOf:1.2.840.113556.1.4.1941:=CN=Domain Admins",
                 E("u1", ("sAMAccountName", "admin.mueller"), ("displayName", "Anna Müller"), ("objectClass", new[] { "top", "person", "user" }), ("userAccountControl", 512),
                     ("lastLogonTimestamp", FileTime(Now.AddDays(-2)))),
-                E("u2", ("sAMAccountName", "alt.admin"), ("objectClass", new[] { "top", "person", "user" }), ("userAccountControl", 514)))
+                E("u2", ("sAMAccountName", "old.admin"), ("objectClass", new[] { "top", "person", "user" }), ("userAccountControl", 514)))
             .On(Domain, "memberOf:1.2.840.113556.1.4.1941:=CN=Administrators",
                 E("g1", ("sAMAccountName", "Domänen-Admins"), ("objectClass", new[] { "top", "group" })),
                 E("u1", ("sAMAccountName", "admin.mueller"), ("objectClass", new[] { "top", "person", "user" }), ("userAccountControl", 512)))
             .On(Domain, "(&(objectCategory=person)(objectClass=user))",
-                E("u1", ("sAMAccountName", "aktiv"), ("userAccountControl", 512), ("lastLogonTimestamp", FileTime(Now.AddDays(-5))), ("whenCreated", Generalized(Now.AddYears(-2)))),
-                E("u2", ("sAMAccountName", "inaktiv"), ("displayName", "Ina Aktiv"), ("userAccountControl", 512), ("lastLogonTimestamp", FileTime(Now.AddDays(-120))), ("whenCreated", Generalized(Now.AddYears(-3)))),
-                E("u3", ("sAMAccountName", "nie.alt"), ("userAccountControl", 512), ("whenCreated", Generalized(Now.AddDays(-200)))),
-                E("u4", ("sAMAccountName", "nie.neu"), ("userAccountControl", 512), ("whenCreated", Generalized(Now.AddDays(-3)))),
-                E("u5", ("sAMAccountName", "deaktiviert"), ("userAccountControl", 514 | 0x10000), ("lastLogonTimestamp", FileTime(Now.AddDays(-400)))),
+                E("u1", ("sAMAccountName", "active"), ("userAccountControl", 512), ("lastLogonTimestamp", FileTime(Now.AddDays(-5))), ("whenCreated", Generalized(Now.AddYears(-2)))),
+                E("u2", ("sAMAccountName", "inactive"), ("displayName", "Ina Active"), ("userAccountControl", 512), ("lastLogonTimestamp", FileTime(Now.AddDays(-120))), ("whenCreated", Generalized(Now.AddYears(-3)))),
+                E("u3", ("sAMAccountName", "never.old"), ("userAccountControl", 512), ("whenCreated", Generalized(Now.AddDays(-200)))),
+                E("u4", ("sAMAccountName", "never.new"), ("userAccountControl", 512), ("whenCreated", Generalized(Now.AddDays(-3)))),
+                E("u5", ("sAMAccountName", "disabled"), ("userAccountControl", 514 | 0x10000), ("lastLogonTimestamp", FileTime(Now.AddDays(-400)))),
                 E("u6", ("sAMAccountName", "svc.backup"), ("userAccountControl", 512 | 0x10000 | 0x20), ("lastLogonTimestamp", FileTime(Now.AddDays(-1))),
                     ("pwdLastSet", FileTime(new DateTimeOffset(2018, 1, 1, 0, 0, 0, TimeSpan.Zero)))))
             .On(Domain, "(objectCategory=computer)",
                 E("c1", ("name", "DC1"), ("operatingSystem", "Windows Server 2025 Standard"), ("userAccountControl", 532480), ("primaryGroupID", 516), ("lastLogonTimestamp", FileTime(Now.AddDays(-1)))),
                 E("c2", ("name", "SRV1"), ("operatingSystem", "Windows Server 2025 Standard"), ("userAccountControl", 4096), ("primaryGroupID", 515),
                     ("lastLogonTimestamp", FileTime(Now.AddDays(-1))), ("msLAPS-PasswordExpirationTime", FileTime(Now.AddDays(20)))),
-                E("c3", ("name", "PC-ALT"), ("operatingSystem", "Windows 10 Pro"), ("userAccountControl", 4096), ("primaryGroupID", 515),
+                E("c3", ("name", "PC-OLD"), ("operatingSystem", "Windows 10 Pro"), ("userAccountControl", 4096), ("primaryGroupID", 515),
                     ("lastLogonTimestamp", FileTime(Now.AddDays(-200))), ("ms-Mcs-AdmPwdExpirationTime", FileTime(Now.AddDays(5)))),
-                E("c4", ("name", "PC-WEG"), ("userAccountControl", 4098), ("primaryGroupID", 515)),
+                E("c4", ("name", "PC-GONE"), ("userAccountControl", 4098), ("primaryGroupID", 515)),
                 // In the middle of the migration: both expiration times set, but counts only once.
-                E("c5", ("name", "PC-NEU"), ("operatingSystem", "Windows 11 Pro"), ("userAccountControl", 4096), ("primaryGroupID", 515),
+                E("c5", ("name", "PC-NEW"), ("operatingSystem", "Windows 11 Pro"), ("userAccountControl", 4096), ("primaryGroupID", 515),
                     ("lastLogonTimestamp", FileTime(Now.AddDays(-1))), ("ms-Mcs-AdmPwdExpirationTime", FileTime(Now.AddDays(5))),
                     ("msLAPS-PasswordExpirationTime", FileTime(Now.AddDays(5)))),
                 // Not managed: counter-check for the coverage.
-                E("c6", ("name", "PC-OHNE"), ("operatingSystem", "Windows 11 Pro"), ("userAccountControl", 4096), ("primaryGroupID", 515),
+                E("c6", ("name", "PC-NONE"), ("operatingSystem", "Windows 11 Pro"), ("userAccountControl", 4096), ("primaryGroupID", 515),
                     ("lastLogonTimestamp", FileTime(Now.AddDays(-1)))))
             .On(Domain, "MSOL_", E("sync", ("sAMAccountName", "MSOL_1a2b3c"), ("description", "Account created by Microsoft Azure Active Directory Connect")));
     }
@@ -204,7 +204,7 @@ public class AdCollectorTests
         var d = o.Data;
 
         Assert.Equal("corp.local", (string?)d["dc"]!["domainDns"]);
-        Assert.Equal("Zentrale", (string?)d["dc"]!["site"]);
+        Assert.Equal("HQ", (string?)d["dc"]!["site"]);
         Assert.Equal(7, (long?)d["dc"]!["forestFunctionality"]);
 
         var forest = d["forest"]!;
@@ -212,16 +212,16 @@ public class AdCollectorTests
         Assert.Equal(88, (long?)forest["schemaVersion"]);
         Assert.Equal("DC1", (string?)forest["schemaMaster"]);
         Assert.Equal("CORP", (string?)forest["domains"]![0]!["netbios"]);
-        Assert.Equal(["Filiale", "Zentrale"], forest["sites"]!.AsArray().Select(s => (string?)s!["name"]));
+        Assert.Equal(["Branch", "HQ"], forest["sites"]!.AsArray().Select(s => (string?)s!["name"]));
         Assert.Equal("{AAAAAAAA-0000-0000-0000-000000000001}", (string?)forest["sites"]![0]!["gpoLinks"]![0]!["gpo"]);
-        Assert.Equal("Zentrale", (string?)forest["subnets"]![0]!["site"]);
-        Assert.Equal(["Filiale", "Zentrale"], forest["siteLinks"]![0]!["sites"]!.AsArray().Select(s => (string?)s));
-        // ALT has no NTDS settings: not a DC (counter-check to DC1/DC2).
+        Assert.Equal("HQ", (string?)forest["subnets"]![0]!["site"]);
+        Assert.Equal(["Branch", "HQ"], forest["siteLinks"]![0]!["sites"]!.AsArray().Select(s => (string?)s));
+        // OLD has no NTDS settings: not a DC (counter-check to DC1/DC2).
         Assert.Equal(["DC1", "DC2"], forest["domainControllers"]!.AsArray().Select(s => (string?)s!["name"]));
         Assert.True((bool?)forest["domainControllers"]![0]!["globalCatalog"]);
         Assert.False((bool?)forest["domainControllers"]![0]!["readOnly"]);
         Assert.True((bool?)forest["domainControllers"]![1]!["readOnly"]);
-        Assert.Equal("Filiale", (string?)forest["domainControllers"]![1]!["site"]);
+        Assert.Equal("Branch", (string?)forest["domainControllers"]![1]!["site"]);
         Assert.True((bool?)forest["optionalFeatures"]!.AsArray().Single(f => (string?)f!["name"] == "Recycle Bin Feature")!["enabled"]);
         Assert.False((bool?)forest["optionalFeatures"]!.AsArray().Single(f => (string?)f!["name"] == "Privileged Access Management Feature")!["enabled"]);
         Assert.False((bool?)forest["lapsSchema"]!["legacy"]);
@@ -250,7 +250,7 @@ public class AdCollectorTests
         Assert.Equal(8, (long?)domain["trusts"]![0]!["attributes"]);
 
         var ous = domain["organizationalUnits"]!.AsArray();
-        Assert.Contains(ous, ou => (string?)ou!["name"] == "Vertrieb, Nord");
+        Assert.Contains(ous, ou => (string?)ou!["name"] == "Sales, North");
         var server = ous.Single(ou => (string?)ou!["name"] == "Server")!;
         Assert.True((bool?)server["blockInheritance"]);
         Assert.True((bool?)server["gpoLinks"]![0]!["disabled"]);
@@ -260,25 +260,25 @@ public class AdCollectorTests
         Assert.Equal("{31B2F340-016D-11D2-945F-00C04FB984F9}", (string?)ddp["guid"]);
         Assert.Equal(3, (long?)ddp["userVersion"]);
         Assert.Equal(7, (long?)ddp["computerVersion"]);
-        Assert.True((bool?)gpos.Single(g => (string?)g!["name"] == "Server-Härtung")!["hasWmiFilter"]);
+        Assert.True((bool?)gpos.Single(g => (string?)g!["name"] == "Server Hardening")!["hasWmiFilter"]);
 
         var groups = domain["privilegedGroups"]!.AsArray();
         // Order by SID list: Administrators (S-1-5-32-544) before Domain Admins (-512).
-        Assert.Equal(["Administratoren", "Domänen-Admins"], groups.Select(g => (string?)g!["name"]));
+        Assert.Equal(["Administrators", "Domänen-Admins"], groups.Select(g => (string?)g!["name"]));
         var admins = groups[1]!["members"]!.AsArray();
-        Assert.Equal(["admin.mueller", "alt.admin"], admins.Select(m => (string?)m!["name"]));
+        Assert.Equal(["admin.mueller", "old.admin"], admins.Select(m => (string?)m!["name"]));
         Assert.True((bool?)admins[0]!["enabled"]);
         Assert.False((bool?)admins[1]!["enabled"]);
         var builtin = groups[0]!["members"]!.AsArray();
-        Assert.Equal("Gruppe", (string?)builtin.Single(m => (string?)m!["name"] == "Domänen-Admins")!["type"]);
-        Assert.Equal("Benutzer", (string?)builtin.Single(m => (string?)m!["name"] == "admin.mueller")!["type"]);
+        Assert.Equal("Group", (string?)builtin.Single(m => (string?)m!["name"] == "Domänen-Admins")!["type"]);
+        Assert.Equal("User", (string?)builtin.Single(m => (string?)m!["name"] == "admin.mueller")!["type"]);
 
         var users = domain["users"]!;
         Assert.Equal(6, (int?)users["total"]);
         Assert.Equal(5, (int?)users["enabled"]);
         Assert.Equal(1, (int?)users["passwordNotRequired"]);
         // Inactive: not logged on for a long time, or never logged on and old. Not: newly created, disabled, active.
-        Assert.Equal(["inaktiv", "nie.alt"], users["inactive"]!.AsArray().Select(u => (string?)u!["name"]));
+        Assert.Equal(["inactive", "never.old"], users["inactive"]!.AsArray().Select(u => (string?)u!["name"]));
         // Password never expires: only enabled accounts (a disabled one has the bit too, counter-check).
         Assert.Equal(["svc.backup"], users["passwordNeverExpires"]!.AsArray().Select(u => (string?)u!["name"]));
 
@@ -288,10 +288,10 @@ public class AdCollectorTests
         Assert.Equal(4, (int?)computers["lapsEligible"]); // without DC and without disabled ones
         Assert.Equal(2, (int?)computers["lapsLegacy"]);
         Assert.Equal(2, (int?)computers["lapsWindows"]);
-        Assert.Equal(3, (int?)computers["lapsAny"]); // PC-NEU only once, PC-OHNE not at all
+        Assert.Equal(3, (int?)computers["lapsAny"]); // PC-NEW only once, PC-NONE not at all
         Assert.Equal(["Windows 11 Pro", "Windows Server 2025 Standard", "Windows 10 Pro"], computers["operatingSystems"]!.AsArray().Select(o => (string?)o!["name"]));
         Assert.Equal(2, (int?)computers["operatingSystems"]![0]!["count"]);
-        Assert.Equal(["PC-ALT"], computers["inactive"]!.AsArray().Select(c => (string?)c!["name"]));
+        Assert.Equal(["PC-OLD"], computers["inactive"]!.AsArray().Select(c => (string?)c!["name"]));
 
         Assert.Equal("MSOL_1a2b3c", (string?)domain["entraConnect"]![0]!["account"]);
     }
@@ -322,11 +322,11 @@ public class AdCollectorTests
     {
         var shared = new RunShared();
         // The domain object (recognizable by objectSid) is not readable on DC1; replication is.
-        var first = await Run(Corp().Fail(Domain, "objectSid", "Verbindung abgerissen"), shared);
+        var first = await Run(Corp().Fail(Domain, "objectSid", "Connection lost"), shared);
         var second = await Run(Corp("dc2.corp.local"), shared);
 
         Assert.Null(first.Data["domain"]);
-        Assert.Contains(first.Warnings, w => w.StartsWith("Domäne lesen:", StringComparison.Ordinal));
+        Assert.Contains(first.Warnings, w => w.StartsWith("Read domain:", StringComparison.Ordinal));
         Assert.Equal(CollectStatus.Partial, first.Status);
         Assert.NotNull(second.Data["domain"]);
         // DC1 managed the forest: DC2 does not read it again.
@@ -343,7 +343,7 @@ public class AdCollectorTests
         }).Append(s.Title).Concat(s.Subsections.SelectMany(Texts));
 
     private static List<string> DocumentTexts(params CollectorOutput[] outputs) =>
-        ItDoku.Report.DocumentBuilder.Build("Kunde", outputs, Now).Sections.Single(s => s.Title == "Active Directory") is var ad ? Texts(ad).ToList() : [];
+        ItDoku.Report.DocumentBuilder.Build("Customer", outputs, Now).Sections.Single(s => s.Title == "Active Directory") is var ad ? Texts(ad).ToList() : [];
 
     [Fact]
     public async Task Document_shows_forest_domain_replication_and_accounts()
@@ -354,53 +354,53 @@ public class AdCollectorTests
         var texts = DocumentTexts(dc1, dc2);
         var all = string.Join("\n", texts);
 
-        Assert.Contains("Gesamtstruktur corp.local", texts);
-        Assert.Contains("Domäne corp.local", texts);
+        Assert.Contains("Forest corp.local", texts);
+        Assert.Contains("Domain corp.local", texts);
         Assert.Contains("Windows Server 2016", texts);
         Assert.Contains("88 (Windows Server 2019/2022)", texts);
-        Assert.Contains("aktiviert", texts); // Recycle bin
+        Assert.Contains("enabled", texts); // Recycle bin
         Assert.Contains("Windows LAPS", texts);
         // Replication of both DCs (two connections each, one of them faulty); errors come first.
-        Assert.Contains("4 eingehende Replikationsverbindungen, davon 2 mit Fehler.", texts);
-        Assert.True(texts.IndexOf("Fehler 8453") < texts.IndexOf("erfolgreich"));
+        Assert.Contains("4 inbound replication connections, 2 of them with errors.", texts);
+        Assert.True(texts.IndexOf("Error 8453") < texts.IndexOf("successful"));
         Assert.Contains("Server", texts);
-        Assert.Contains("Vertrieb, Nord", texts);
-        Assert.Contains("Server-Härtung (deaktiviert)", texts);
-        Assert.Contains("Default Domain Policy (erzwungen)", texts);
-        Assert.Contains("2 Gruppenrichtlinienobjekte, davon 0 nirgends verknüpft.", texts);
-        Assert.Contains("42 Tage", texts);
-        Assert.Contains("30 Minuten", texts);
+        Assert.Contains("Sales, North", texts);
+        Assert.Contains("Server Hardening (disabled)", texts);
+        Assert.Contains("Default Domain Policy (enforced)", texts);
+        Assert.Contains("2 group policy objects, 0 of them not linked anywhere.", texts);
+        Assert.Contains("42 days", texts);
+        Assert.Contains("30 minutes", texts);
         Assert.Contains("admin.mueller", texts);
-        Assert.Contains("Ina Aktiv", texts);
+        Assert.Contains("Ina Active", texts);
         Assert.Contains("svc.backup", texts);
-        Assert.Contains("PC-ALT", texts);
-        Assert.Contains("3 von 4 (75 %; Windows LAPS 2, LAPS alt 2)", texts.Select(t => t.Replace(' ', ' ')));
+        Assert.Contains("PC-OLD", texts);
+        Assert.Contains("3 of 4 (75%; Windows LAPS 2, legacy LAPS 2)", texts.Select(t => t.Replace(' ', ' ')));
         Assert.Contains("MSOL_1a2b3c", texts);
         Assert.Contains("2019", all);
         // Counter-check: no note about missing data if one DC has delivered it.
-        Assert.DoesNotContain("von keinem Domänencontroller", all);
+        Assert.DoesNotContain("from any domain controller", all);
     }
 
     [Fact]
     public async Task Document_says_so_when_no_dc_could_read_the_domain()
     {
-        var o = await Run(Corp().Fail(Domain, "objectSid", "Zugriff verweigert"));
+        var o = await Run(Corp().Fail(Domain, "objectSid", "Access denied"));
         var texts = DocumentTexts(o);
-        Assert.Contains(texts, t => t.StartsWith("Die domänenweiten Daten konnten von keinem", StringComparison.Ordinal));
-        Assert.Contains(texts, t => t.Contains("Zugriff verweigert", StringComparison.Ordinal));
+        Assert.Contains(texts, t => t.StartsWith("The domain-wide data could not be read from any", StringComparison.Ordinal));
+        Assert.Contains(texts, t => t.Contains("Access denied", StringComparison.Ordinal));
     }
 
     [Fact]
     public async Task Members_through_the_primary_group_are_listed_for_domain_groups_only()
     {
         var ldap = Corp().On(Domain, "(primaryGroupID=512)",
-            E("u9", ("sAMAccountName", "versteckt"), ("objectClass", new[] { "top", "person", "user" }), ("userAccountControl", 512)),
+            E("u9", ("sAMAccountName", "unlisted"), ("objectClass", new[] { "top", "person", "user" }), ("userAccountControl", 512)),
             // Already found via memberOf: must not appear twice.
             E("u1", ("sAMAccountName", "admin.mueller"), ("objectClass", new[] { "top", "person", "user" }), ("userAccountControl", 512)));
         var o = await Run(ldap);
         var groups = o.Data["domain"]!["privilegedGroups"]!.AsArray();
         var admins = groups.Single(g => (string?)g!["sid"] == DomainSid + "-512")!["members"]!.AsArray().Select(m => (string?)m!["name"]).ToList();
-        Assert.Equal(["admin.mueller", "alt.admin", "versteckt"], admins);
+        Assert.Equal(["admin.mueller", "old.admin", "unlisted"], admins);
         // Counter-check: for the built-in group (no domain RID) there is no search by primaryGroupID.
         Assert.Single(ldap.Queries, q => q.Contains("primaryGroupID=", StringComparison.Ordinal) && !q.Contains("primaryGroupID]", StringComparison.Ordinal));
     }
@@ -448,9 +448,9 @@ public class AdCollectorTests
         Assert.Null(policy["maxAgeMinutes"]);
         Assert.Null(policy["lockoutWindowMinutesUnlimited"]); // not read: no flag
         var texts = DocumentTexts(o);
-        Assert.Contains("läuft nie ab", texts);
-        Assert.Contains("sofort änderbar", texts);
-        Assert.Contains("bis zur Entsperrung durch einen Admin", texts);
+        Assert.Contains("never expires", texts);
+        Assert.Contains("can be changed immediately", texts);
+        Assert.Contains("until unlocked by an admin", texts);
     }
 
     [Fact]
@@ -461,41 +461,41 @@ public class AdCollectorTests
             .Override($"CN=Password Settings Container,CN=System,{Domain}", "msDS-PasswordSettings")
             .Override(Domain, "objectSid", E(Domain, ("objectSid", SidBytes(DomainSid)), ("lockoutThreshold", threshold), ("lockoutDuration", -18000000000L)));
         var texts = DocumentTexts(await Run(Policy(0)));
-        Assert.Contains("keine Sperre", texts);
-        Assert.DoesNotContain("Sperrdauer", texts);
+        Assert.Contains("no lockout", texts);
+        Assert.DoesNotContain("Lockout duration", texts);
         // Counter-check: with a threshold the lockout duration is shown.
-        Assert.Contains("Sperrdauer", DocumentTexts(await Run(Policy(5))));
+        Assert.Contains("Lockout duration", DocumentTexts(await Run(Policy(5))));
     }
 
     [Fact]
     public async Task Failed_sections_say_not_read_instead_of_none()
     {
-        var o = await Run(Corp().Fail(Domain, "MSOL_", "Zeitüberschreitung").Fail($"CN=Policies,CN=System,{Domain}", "groupPolicyContainer", "Zeitüberschreitung")
-            .Fail($"CN=System,{Domain}", "trustedDomain", "Zeitüberschreitung"));
+        var o = await Run(Corp().Fail(Domain, "MSOL_", "Timeout").Fail($"CN=Policies,CN=System,{Domain}", "groupPolicyContainer", "Timeout")
+            .Fail($"CN=System,{Domain}", "trustedDomain", "Timeout"));
         var texts = DocumentTexts(o);
-        Assert.DoesNotContain("Keine Dienstkonten von Entra Connect oder Cloud Sync gefunden.", texts);
-        Assert.DoesNotContain(texts, t => t.StartsWith("0 Gruppenrichtlinienobjekte", StringComparison.Ordinal));
-        Assert.DoesNotContain("Keine Vertrauensstellungen.", texts);
-        Assert.True(texts.Count(t => t == "nicht gelesen (siehe Hinweise zur Abfrage)") >= 3);
-        Assert.Contains(texts, t => t.StartsWith("Gruppenrichtlinien wurden nicht gelesen", StringComparison.Ordinal));
+        Assert.DoesNotContain("No Entra Connect or Cloud Sync service accounts found.", texts);
+        Assert.DoesNotContain(texts, t => t.StartsWith("0 group policy objects", StringComparison.Ordinal));
+        Assert.DoesNotContain("No trusts.", texts);
+        Assert.True(texts.Count(t => t == "not read (see query notes)") >= 3);
+        Assert.Contains(texts, t => t.StartsWith("Group policies were not read", StringComparison.Ordinal));
 
         // Counter-check: read but empty means "none".
         var empty = await Run(Corp().Override(Domain, "MSOL_").Override($"CN=System,{Domain}", "trustedDomain"));
         var emptyTexts = DocumentTexts(empty);
-        Assert.Contains("Keine Dienstkonten von Entra Connect oder Cloud Sync gefunden.", emptyTexts);
-        Assert.Contains("Keine Vertrauensstellungen.", emptyTexts);
+        Assert.Contains("No Entra Connect or Cloud Sync service accounts found.", emptyTexts);
+        Assert.Contains("No trusts.", emptyTexts);
     }
 
     [Fact]
     public void Chapter_explains_when_no_dc_could_be_read()
     {
-        var failed = new CollectorOutput { Collector = "activedirectory", Target = "10.0.0.5", Status = CollectStatus.Failed, Errors = ["Anmeldung per LDAP abgelehnt"] };
+        var failed = new CollectorOutput { Collector = "activedirectory", Target = "10.0.0.5", Status = CollectStatus.Failed, Errors = ["LDAP logon rejected"] };
         var texts = DocumentTexts(failed);
-        Assert.Contains("Active Directory konnte auf keinem Domänencontroller gelesen werden.", texts);
-        Assert.Contains("Anmeldung per LDAP abgelehnt", texts);
+        Assert.Contains("Active Directory could not be read on any domain controller.", texts);
+        Assert.Contains("LDAP logon rejected", texts);
 
-        var skipped = new CollectorOutput { Collector = "activedirectory", Target = "10.0.0.6", Status = CollectStatus.Skipped, Warnings = ["kein Active-Directory-Domänencontroller"] };
-        Assert.Contains("Kein Active-Directory-Domänencontroller gefunden.", DocumentTexts(skipped));
+        var skipped = new CollectorOutput { Collector = "activedirectory", Target = "10.0.0.6", Status = CollectStatus.Skipped, Warnings = ["not an Active Directory domain controller"] };
+        Assert.Contains("No Active Directory domain controller found.", DocumentTexts(skipped));
     }
 
     [Fact]
@@ -503,20 +503,20 @@ public class AdCollectorTests
     {
         var deleted = @"CN=NTDS Settings\0ADEL:1234,CN=DC0\0ADEL:5678,CN=LostAndFoundConfig,CN=Configuration,DC=corp,DC=local";
         var o = await Run(Corp().Override($"CN=RID Manager$,CN=System,{Domain}", "(objectClass=*)", E("rid", ("fSMORoleOwner", deleted))));
-        Assert.Equal("DC0 (gelöscht)", (string?)o.Data["domain"]!["ridMaster"]);
-        Assert.Contains(DocumentTexts(o), t => t.StartsWith("Eine FSMO-Rolle liegt bei einem entfernten", StringComparison.Ordinal));
+        Assert.Equal("DC0 (deleted)", (string?)o.Data["domain"]!["ridMaster"]);
+        Assert.Contains(DocumentTexts(o), t => t.StartsWith("An FSMO role is held by a removed", StringComparison.Ordinal));
     }
 
     [Fact]
     public async Task Replication_problems_are_reported_not_dropped()
     {
         var o = await Run(Corp()
-            .Fail(Schema, "msDS-NCRepl", "Zugriff verweigert")
-            .Override(Config, "msDS-NCRepl", E(Config, ("msDS-NCReplInboundNeighbors", new[] { "<kaputt", Neighbor("DC2", Config, Now) + "\0" }))));
+            .Fail(Schema, "msDS-NCRepl", "Access denied")
+            .Override(Config, "msDS-NCRepl", E(Config, ("msDS-NCReplInboundNeighbors", new[] { "<broken", Neighbor("DC2", Config, Now) + "\0" }))));
         var repl = o.Data["replication"]!.AsArray();
         Assert.Equal(2, repl.Count); // Domain + the valid configuration entry (with \0 at the end)
-        Assert.Contains(o.Warnings, w => w.Contains("Replikation für " + Schema, StringComparison.Ordinal));
-        Assert.Contains(o.Warnings, w => w.Contains("1 Partnereinträge nicht auswertbar", StringComparison.Ordinal));
+        Assert.Contains(o.Warnings, w => w.Contains("Replication for " + Schema, StringComparison.Ordinal));
+        Assert.Contains(o.Warnings, w => w.Contains("1 partner entries could not be evaluated", StringComparison.Ordinal));
         Assert.Equal(CollectStatus.Partial, o.Status);
     }
 
@@ -529,7 +529,7 @@ public class AdCollectorTests
     {
         var (ctx, output) = Context(null, address);
         await AdCollector.CollectAsync(ctx, Corp("dc1.corp.local"), Now);
-        Assert.Equal(warns, output.Warnings.Any(w => w.StartsWith("Verbunden mit dc1.corp.local", StringComparison.Ordinal)));
+        Assert.Equal(warns, output.Warnings.Any(w => w.StartsWith("Connected to dc1.corp.local", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -537,14 +537,14 @@ public class AdCollectorTests
     {
         var o = await Run(Corp()
             .Override(Domain, "(objectCategory=computer)",
-                E("c1", ("name", "NEU"), ("userAccountControl", 4096), ("whenCreated", Generalized(Now.AddDays(-3)))),
-                E("c2", ("name", "ALT"), ("userAccountControl", 4096), ("whenCreated", Generalized(Now.AddDays(-300)))))
+                E("c1", ("name", "NEW"), ("userAccountControl", 4096), ("whenCreated", Generalized(Now.AddDays(-3)))),
+                E("c2", ("name", "OLD"), ("userAccountControl", 4096), ("whenCreated", Generalized(Now.AddDays(-300)))))
             .Override(Schema, "lDAPDisplayName", E("x", ("lDAPDisplayName", "ms-Mcs-AdmPwdExpirationTime"))));
-        Assert.Equal(["ALT"], o.Data["domain"]!["computers"]!["inactive"]!.AsArray().Select(c => (string?)c!["name"]));
+        Assert.Equal(["OLD"], o.Data["domain"]!["computers"]!["inactive"]!.AsArray().Select(c => (string?)c!["name"]));
         Assert.True((bool?)o.Data["forest"]!["lapsSchema"]!["legacy"]);
         Assert.False((bool?)o.Data["forest"]!["lapsSchema"]!["windows"]);
         // LAPS schema present, but no expiration time visible: note about possibly missing read permissions.
-        Assert.Contains(DocumentTexts(o), t => t.StartsWith("Das LAPS-Schema ist vorhanden, aber", StringComparison.Ordinal));
+        Assert.Contains(DocumentTexts(o), t => t.StartsWith("The LAPS schema is present, but", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -553,7 +553,7 @@ public class AdCollectorTests
         var o = await Run(Corp().Override(Domain, "(&(objectClass=group)(|",
             E($"CN=Protected Users,CN=Users,{Domain}", ("sAMAccountName", "Protected Users"), ("objectSid", SidBytes(DomainSid + "-525")))));
         Assert.True((bool?)o.Data["domain"]!["privilegedGroups"]![0]!["protective"]);
-        Assert.Contains(DocumentTexts(o), t => t.StartsWith("Geschützte Benutzer (Protected Users)", StringComparison.Ordinal));
+        Assert.Contains(DocumentTexts(o), t => t.StartsWith("Protected Users: grants no permissions", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -53,7 +53,7 @@ public sealed class NetCliTests
         Assert.Contains(Canary, config, StringComparison.Ordinal); // Counter-check: the decoys are in it.
         var (text, count) = ConfigRedactor.Redact(config);
         Assert.DoesNotContain(Canary, text, StringComparison.Ordinal);
-        Assert.True(count >= 4, $"{platform}: nur {count} Stellen geschwärzt");
+        Assert.True(count >= 4, $"{platform}: only {count} places redacted");
         Assert.Contains(ConfigRedactor.Mark, text, StringComparison.Ordinal);
         // None of it may get into the summary or the evaluation.
         Assert.DoesNotContain(Canary, NetCliParser.Summary(text).ToJsonString(), StringComparison.Ordinal);
@@ -269,7 +269,7 @@ public sealed class NetCliTests
         Assert.Equal(["192.0.2.53", "2001:db8::53"], Values(s, "dns"));
 
         // Server without a recognizable address: do not claim "no server". Counter-check: with no line at all it stays empty.
-        Assert.Equal(["(nicht erkannt)"], Values(NetCliParser.Summary("ntp server ntp1\n"), "ntp"));
+        Assert.Equal(["(not detected)"], Values(NetCliParser.Summary("ntp server ntp1\n"), "ntp"));
         Assert.Empty(Values(NetCliParser.Summary("hostname zzzqa\nlogging buffered 4096\n"), "ntp"));
         Assert.Empty(Values(NetCliParser.Summary("hostname zzzqa\nlogging buffered 4096\n"), "syslog"));
     }
@@ -377,8 +377,8 @@ public sealed class NetCliTests
         Assert.Equal((NetPlatforms.ArubaCx, "SNMP"), Pick(cx));
         // The list beats SNMP.
         cx.Fingerprints[NetPlatforms.ListedFingerprint] = NetPlatforms.DellOs10;
-        Assert.Equal((NetPlatforms.DellOs10, "eingetragen"), Pick(cx));
-        Assert.Equal((NetPlatforms.CiscoIos, "SSH-Banner"), Pick(SshTarget("192.0.2.10", "SSH-2.0-Cisco-1.25")));
+        Assert.Equal((NetPlatforms.DellOs10, "listed"), Pick(cx));
+        Assert.Equal((NetPlatforms.CiscoIos, "SSH banner"), Pick(SshTarget("192.0.2.10", "SSH-2.0-Cisco-1.25")));
         // Counter-checks: another address (even with only the same beginning) and a Linux server without anything.
         Assert.Null(NetPlatforms.Detect(SshTarget("192.0.2.2"), shared.Published(NetPlatforms.SnmpPublishedKey)));
         Assert.Null(NetPlatforms.Detect(SshTarget("192.0.2.210"), shared.Published(NetPlatforms.SnmpPublishedKey)));
@@ -399,7 +399,7 @@ public sealed class NetCliTests
 
         // Both wait for SNMP, otherwise the identification would not be there yet.
         Assert.Equal(("snmp", "snmp"), (((ICollector)linux).RunsAfter, ((ICollector)cli).RunsAfter));
-        Assert.Contains("Netzwerkgerät", ((ICollector)linux).SkipReason(switchTarget, shared), StringComparison.Ordinal);
+        Assert.Contains("Network device", ((ICollector)linux).SkipReason(switchTarget, shared), StringComparison.Ordinal);
         Assert.Null(((ICollector)cli).SkipReason(switchTarget, shared));
         // Counter-check: the Linux server.
         Assert.Null(((ICollector)linux).SkipReason(server, shared));
@@ -442,9 +442,9 @@ public sealed class NetCliTests
     {
         Assert.Null(CollectorCatalog.ProfileProblem(Profile(CredentialPurpose.Network, enable: "zzzqa-en")));
         Assert.Contains("enable", CollectorCatalog.ProfileProblem(Profile(CredentialPurpose.Windows, enable: "zzzqa-en")), StringComparison.Ordinal);
-        Assert.Contains("ASCII", CollectorCatalog.ProfileProblem(Profile(CredentialPurpose.Network, enable: "zzzqa-Kennwört")), StringComparison.Ordinal);
+        Assert.Contains("ASCII", CollectorCatalog.ProfileProblem(Profile(CredentialPurpose.Network, enable: "zzzqa-Kennwört")), StringComparison.Ordinal); // umlaut on purpose: non-ASCII is rejected
         var key = Path.Combine(Path.GetTempPath(), "itdoku-test-" + Guid.NewGuid().ToString("N"));
-        File.WriteAllText(key, "zzzqa kein echter Schlüssel");
+        File.WriteAllText(key, "zzzqa not a real key");
         try
         {
             CredentialProfile Key(CredentialPurpose p) => new() { Name = "ZZZ QA Key " + p, Kind = CredentialKind.SshKey, UserName = "zzzqa", Purpose = p, KeyFile = key };
@@ -468,7 +468,7 @@ public sealed class NetCliTests
     [Theory]
     [InlineData("network", CredentialPurpose.Network)]
     [InlineData(" Network ", CredentialPurpose.Network)]
-    [InlineData("netz", null)]
+    [InlineData("net", null)]
     public void Purpose_network_on_the_command_line(string text, CredentialPurpose? expected) =>
         Assert.Equal(expected, CredentialPurposes.Parse(text));
 
@@ -482,9 +482,9 @@ public sealed class NetCliTests
 
         ProjectDefinition Project(List<NetworkDeviceEntry> list) => new() { Customer = "ZZZ QA", OutputDirectory = "x", Ranges = ["192.0.2.0/24"], NetworkDevices = list };
         Assert.Empty(RunPlanning.Validate(Project(entries), []));
-        Assert.Contains(RunPlanning.Validate(Project(RunPlanning.ParseNetworkDevices("192.0.2.21=juniper")), []), e => e.Contains("Unbekannte Plattform", StringComparison.Ordinal));
-        Assert.Contains(RunPlanning.Validate(Project(RunPlanning.ParseNetworkDevices("192.0.2.21")), []), e => e.Contains("Format Adresse=Plattform", StringComparison.Ordinal));
-        Assert.Contains(RunPlanning.Validate(Project(RunPlanning.ParseNetworkDevices("192.0.2.21=aruba-cx 192.0.2.21=dell-os10")), []), e => e.Contains("doppelt", StringComparison.Ordinal));
+        Assert.Contains(RunPlanning.Validate(Project(RunPlanning.ParseNetworkDevices("192.0.2.21=juniper")), []), e => e.Contains("Unknown platform", StringComparison.Ordinal));
+        Assert.Contains(RunPlanning.Validate(Project(RunPlanning.ParseNetworkDevices("192.0.2.21")), []), e => e.Contains("format is address=platform", StringComparison.Ordinal));
+        Assert.Contains(RunPlanning.Validate(Project(RunPlanning.ParseNetworkDevices("192.0.2.21=aruba-cx 192.0.2.21=dell-os10")), []), e => e.Contains("listed twice", StringComparison.Ordinal));
 
         var excluded = SshTarget("192.0.2.30");
         excluded.Excluded = true;
@@ -528,7 +528,7 @@ public sealed class NetCliTests
         }, redacted.Text, "zzzqa-sw01#");
         d["vendor"] = "Cisco";
         d["family"] = "IOS / IOS-XE";
-        d["detectedBy"] = "SSH-Banner";
+        d["detectedBy"] = "SSH banner";
         d["privileged"] = true;
         d["config"] = new JsonObject { ["text"] = redacted.Text, ["lines"] = 40, ["redactions"] = redacted.Count };
         return d;
@@ -538,18 +538,18 @@ public sealed class NetCliTests
     public void Document_has_a_chapter_with_hints_and_the_config_file_name()
     {
         var o = Output("192.0.2.10", CiscoData());
-        var doc = DocumentBuilder.Build("ZZZ QA Kunde", [o], Now);
-        var chapter = Assert.Single(doc.Sections, s => s.Title == "Netzwerkgeräte (SSH-CLI)");
+        var doc = DocumentBuilder.Build("ZZZ QA Customer", [o], Now);
+        var chapter = Assert.Single(doc.Sections, s => s.Title == "Network devices (SSH CLI)");
         var device = Assert.Single(chapter.Subsections, s => s.Title == "zzzqa-sw01");
         var text = string.Join("\n", Texts(chapter));
-        Assert.Contains("Telnet ist erlaubt", text, StringComparison.Ordinal);
-        Assert.Contains("SNMPv2c-Community", text, StringComparison.Ordinal);
+        Assert.Contains("Telnet is allowed", text, StringComparison.Ordinal);
+        Assert.Contains("SNMPv2c community", text, StringComparison.Ordinal);
         Assert.Contains("Configurations/zzzqa-sw01_192.0.2.10.txt", text, StringComparison.Ordinal);
         Assert.DoesNotContain(Canary, text, StringComparison.Ordinal);
         Assert.Equal("zzzqa-sw01_192.0.2.10.txt", DocumentBuilder.ConfigFileName(o));
         Assert.NotNull(device);
         // Counter-check: without CLI output no chapter.
-        Assert.DoesNotContain(DocumentBuilder.Build("ZZZ QA Kunde", [], Now).Sections, s => s.Title == "Netzwerkgeräte (SSH-CLI)");
+        Assert.DoesNotContain(DocumentBuilder.Build("ZZZ QA Customer", [], Now).Sections, s => s.Title == "Network devices (SSH CLI)");
     }
 
     [Fact]
@@ -572,11 +572,11 @@ public sealed class NetCliTests
         var dir = Path.Combine(Path.GetTempPath(), "itdoku-test-" + Guid.NewGuid().ToString("N"));
         try
         {
-            using (var store = RunStore.Create(dir, "ZZZ QA Kunde", Now))
+            using (var store = RunStore.Create(dir, "ZZZ QA Customer", Now))
             {
                 store.WriteRaw(Output("192.0.2.10", CiscoData()));
                 var run = store.Directory;
-                ReportWriter.WriteAll(run, "ZZZ QA Kunde", Now);
+                ReportWriter.WriteAll(run, "ZZZ QA Customer", Now);
                 var file = Path.Combine(run, DocumentBuilder.ConfigFolder, "zzzqa-sw01_192.0.2.10.txt");
                 Assert.True(File.Exists(file));
                 var content = File.ReadAllText(file);
@@ -594,28 +594,28 @@ public sealed class NetCliTests
     public void Report_does_not_write_configs_into_a_folder_that_is_a_junction()
     {
         var dir = Path.Combine(Path.GetTempPath(), "itdoku-test-" + Guid.NewGuid().ToString("N"));
-        var outside = Path.Combine(dir, "fremd");
+        var outside = Path.Combine(dir, "foreign");
         try
         {
             Directory.CreateDirectory(outside);
-            using var store = RunStore.Create(dir, "ZZZ QA Kunde", Now);
+            using var store = RunStore.Create(dir, "ZZZ QA Customer", Now);
             store.WriteRaw(Output("192.0.2.10", CiscoData()));
             // A "Configurations" folder created in advance that points elsewhere: rather nothing than writing outside.
             TestJunction.Create(Path.Combine(store.Directory, DocumentBuilder.ConfigFolder), outside);
-            Assert.Throws<IOException>(() => ReportWriter.WriteAll(store.Directory, "ZZZ QA Kunde", Now));
+            Assert.Throws<IOException>(() => ReportWriter.WriteAll(store.Directory, "ZZZ QA Customer", Now));
             Assert.Empty(Directory.GetFileSystemEntries(outside));
             // Positive control: without the junction the configurations end up in the run folder.
             Directory.Delete(Path.Combine(store.Directory, DocumentBuilder.ConfigFolder));
-            ReportWriter.WriteAll(store.Directory, "ZZZ QA Kunde", Now);
+            ReportWriter.WriteAll(store.Directory, "ZZZ QA Customer", Now);
             var config = Path.Combine(store.Directory, DocumentBuilder.ConfigFolder, "zzzqa-sw01_192.0.2.10.txt");
             Assert.True(File.Exists(config));
             // A single configuration file as a hard link to outside: replaced, not written through.
-            var outsideFile = Path.Combine(outside, "fremd.txt");
-            File.WriteAllText(outsideFile, "ZZZ QA außerhalb");
+            var outsideFile = Path.Combine(outside, "foreign.txt");
+            File.WriteAllText(outsideFile, "ZZZ QA outside");
             File.Delete(config);
             TestJunction.HardLink(config, outsideFile);
-            ReportWriter.WriteAll(store.Directory, "ZZZ QA Kunde", Now);
-            Assert.Equal("ZZZ QA außerhalb", File.ReadAllText(outsideFile));
+            ReportWriter.WriteAll(store.Directory, "ZZZ QA Customer", Now);
+            Assert.Equal("ZZZ QA outside", File.ReadAllText(outsideFile));
             Assert.Contains("hostname zzzqa-sw01", File.ReadAllText(config), StringComparison.Ordinal);
         }
         finally

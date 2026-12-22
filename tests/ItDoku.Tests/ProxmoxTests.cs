@@ -86,7 +86,7 @@ public sealed class ProxmoxTests
     [InlineData("itdoku@pve!1zzzqa")] // Token name starts with a letter
     public void Token_ids_with_wrong_form_or_header_characters_are_rejected(string? id)
     {
-        Assert.Equal($"Token-ID bitte als benutzer@realm!tokenname angeben (z. B. {ProxmoxTokens.Example}).", ProxmoxTokens.IdProblem(id));
+        Assert.Equal($"Enter the token ID as user@realm!tokenname (e.g. {ProxmoxTokens.Example}).", ProxmoxTokens.IdProblem(id));
         // Counter-check: the example ID from the error text itself is valid.
         Assert.Null(ProxmoxTokens.IdProblem(ProxmoxTokens.Example));
     }
@@ -94,8 +94,8 @@ public sealed class ProxmoxTests
     [Theory]
     [InlineData(ProxmoxFake.Secret, true)]
     [InlineData("5F0C1A2B-3C4D-4E5F-8A9B-0C1D2E3F4A5B", true)]
-    [InlineData("zzzqa-kein-uuid", false)]
-    [InlineData("zzzqa-kein-uuid-zzzqa-kein-uuid-zzzq", false)] // 36 characters, but not a UUID
+    [InlineData("zzzqa-no-uuid", false)]
+    [InlineData("zzzqa-not-uuid-zzzqa-not-uuid-zzzqax", false)] // 36 characters, but not a UUID
     [InlineData(ProxmoxFake.Secret + "\r\n", false)]
     [InlineData(ProxmoxFake.Secret + "\n", false)]
     [InlineData(ProxmoxFake.Secret + " ", false)]
@@ -151,8 +151,8 @@ public sealed class ProxmoxTests
         // WaitAsync: a regression should show up as a failure, not stall the test run.
         var ex = await Assert.ThrowsAsync<TimeoutException>(() => anonymous.ProbeAsync(new Uri($"http://127.0.0.1:{port}/api2/json/access/domains"), Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct));
         // Our own text, not the TimeoutException of WaitAsync.
-        Assert.StartsWith("Keine vollständige Antwort", ex.Message, StringComparison.Ordinal);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(8), $"Dauer {watch.Elapsed}");
+        Assert.StartsWith("No complete response", ex.Message, StringComparison.Ordinal);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(8), $"duration {watch.Elapsed}");
         await stop.CancelAsync();
         await serve;
     }
@@ -173,7 +173,7 @@ public sealed class ProxmoxTests
         // A session token (Redfish, vSphere) authorizes like the password: never unencrypted.
         await using var server = new TestHttpServer(_ => TestHttpServer.Response(200, """{"data":{}}"""));
         using var http = new SafeHttp(Transport());
-        http.SetSessionHeader(header, "zzzqa-sitzung");
+        http.SetSessionHeader(header, "zzzqa-session");
 
         await Assert.ThrowsAsync<ReadOnlyViolationException>(() => http.GetJsonAsync(new Uri(server.BaseUri, "x"), Ct));
         Assert.Equal(0, server.Connections);
@@ -181,7 +181,7 @@ public sealed class ProxmoxTests
         // Positive control: over HTTPS the same header is sent.
         await using var tls = new TestHttpServer(_ => TestHttpServer.Response(200, """{"data":{}}"""), tls: true);
         using var doc = await http.GetJsonAsync(new Uri(tls.BaseUri, "x"), Ct);
-        Assert.Contains(header + ": zzzqa-sitzung", tls.Requests.Single(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(header + ": zzzqa-session", tls.Requests.Single(), StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -213,7 +213,7 @@ public sealed class ProxmoxTests
     }
 
     [Theory]
-    [InlineData(ProxmoxFake.TokenId, "zzzqa-kein-uuid")]
+    [InlineData(ProxmoxFake.TokenId, "zzzqa-no-uuid")]
     [InlineData(ProxmoxFake.TokenId, ProxmoxFake.Secret + "\r\nX-Zzzqa: 1")]
     [InlineData("itdoku@pve", ProxmoxFake.Secret)]
     [InlineData("itdoku@pve!zzzqa\n", ProxmoxFake.Secret)]
@@ -295,7 +295,7 @@ public sealed class ProxmoxTests
     [InlineData("""{"data":[]}""")]
     [InlineData("""{"data":{"type":"pve"}}""")]
     [InlineData("""[{"realm":"pve","type":"pve"}]""")]
-    [InlineData("kein JSON")]
+    [InlineData("not JSON")]
     [InlineData("")]
     public async Task Discovery_needs_the_pve_realm_besides_the_header(string body)
     {
@@ -423,7 +423,7 @@ public sealed class ProxmoxTests
         Assert.Equal("started", (string?)vm["haState"]);
         Assert.False((bool?)vm["template"]);
         Assert.True((bool?)vm["agent"]);
-        Assert.Equal("ZZZ QA Notiz App-Server", (string?)vm["description"]);
+        Assert.Equal("ZZZ QA note app server", (string?)vm["description"]);
         Assert.Equal(8192L, (long?)vm["memoryMb"]);
         var scsi = Find(vm["disks"], "key", "scsi0");
         Assert.Equal("local-lvm", (string?)scsi["storage"]);
@@ -444,7 +444,7 @@ public sealed class ProxmoxTests
         var mp = Find(ct["disks"], "key", "mp0");
         Assert.Equal("zzzqa-nfs", (string?)mp["storage"]);
         Assert.Equal("100G", (string?)mp["size"]);
-        Assert.Equal("/srv/daten", (string?)mp["mountPoint"]);
+        Assert.Equal("/srv/data", (string?)mp["mountPoint"]);
         Assert.Equal("local-lvm", (string?)Find(ct["disks"], "key", "rootfs")["storage"]);
         var ctNic = Assert.Single(ct["nics"]!.AsArray())!;
         Assert.Equal("eth0", (string?)ctNic["name"]);
@@ -456,7 +456,7 @@ public sealed class ProxmoxTests
 
         // "current" is not a snapshot: only the real one remains, with creation time from the Unix seconds.
         var snap = Assert.Single(vm["snapshots"]!.AsArray())!;
-        Assert.Equal("zzzqa-vor-update", (string?)snap["name"]);
+        Assert.Equal("zzzqa-before-update", (string?)snap["name"]);
         Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(ProxmoxFake.SnapTime), DateTimeOffset.Parse((string)snap["created"]!, CultureInfo.InvariantCulture));
         Assert.True((bool?)snap["withMemory"]);
         Assert.All(guests.Skip(1), g => Assert.Empty(g["snapshots"]!.AsArray()));
@@ -467,7 +467,7 @@ public sealed class ProxmoxTests
         Assert.True((bool?)job["all"]);
         Assert.Equal("9000", (string?)job["exclude"]);
         Assert.Equal("zzzqa-nfs", (string?)job["storage"]);
-        Assert.Equal("täglich 7, wöchentlich 4", (string?)job["retention"]);
+        Assert.Equal("daily 7, weekly 4", (string?)job["retention"]);
         Assert.False(job.ContainsKey("mailto"));
 
         var rep = Assert.Single(data["replication"]!.AsArray())!;
@@ -542,9 +542,9 @@ public sealed class ProxmoxTests
         Assert.NotNull(Find(data["nodes"], "name", "zzzqa-pve1")["pveVersion"]);
 
         var section = ProxmoxDoc(DateTimeOffset.Now, output);
-        Assert.Contains(Notes(section), n => n.StartsWith("Auffällig:", StringComparison.Ordinal) && n.Contains("Knoten zzzqa-pve2 offline", StringComparison.Ordinal));
-        Assert.DoesNotContain(Notes(section), n => n.Contains("Knoten zzzqa-pve1 offline", StringComparison.Ordinal));
-        var nodes = Table(section, "Knoten");
+        Assert.Contains(Notes(section), n => n.StartsWith("Notable:", StringComparison.Ordinal) && n.Contains("Node zzzqa-pve2 offline", StringComparison.Ordinal));
+        Assert.DoesNotContain(Notes(section), n => n.Contains("Node zzzqa-pve1 offline", StringComparison.Ordinal));
+        var nodes = Table(section, "Node");
         Assert.Equal("offline", nodes.Rows.Single(r => r[0] == "zzzqa-pve2")[^1]);
         Assert.Equal("online", nodes.Rows.Single(r => r[0] == "zzzqa-pve1")[^1]);
     }
@@ -600,7 +600,7 @@ public sealed class ProxmoxTests
         var (data, output, server) = await Read(fake);
         await using var _s = server;
         Assert.Equal("HEALTH_WARN", (string?)data["ceph"]!["health"]);
-        Assert.Contains(Notes(ProxmoxDoc(DateTimeOffset.Now, output)), n => n.Contains("Ceph meldet HEALTH_WARN", StringComparison.Ordinal));
+        Assert.Contains(Notes(ProxmoxDoc(DateTimeOffset.Now, output)), n => n.Contains("Ceph reports HEALTH_WARN", StringComparison.Ordinal));
 
         // External Ceph cluster: Proxmox knows no Ceph status and answers with an error. That is not a query note.
         var external = new ProxmoxFake();
@@ -626,7 +626,7 @@ public sealed class ProxmoxTests
         await using var _s = server;
         // All disks are stored (including EFI/TPM), only the column in the document leaves them out.
         Assert.Equal(5, Find(data["guests"], "vmid", 100)["disks"]!.AsArray().Count);
-        var row = Table(ProxmoxDoc(DateTimeOffset.Now, output), "VMs und Container").Rows.Single(r => r[0] == "100");
+        var row = Table(ProxmoxDoc(DateTimeOffset.Now, output), "VMs and containers").Rows.Single(r => r[0] == "100");
         Assert.Equal("scsi2 20G (local-lvm), scsi10 10G (local-lvm)", row[8]);
     }
 
@@ -638,11 +638,11 @@ public sealed class ProxmoxTests
         // The NFS mount hangs only on zzzqa-pve2 (the node itself is reachable).
         foreach (var d in data["storages"]!.AsArray().OfType<JsonObject>().Where(d => (string?)d["name"] == "zzzqa-nfs" && (string?)d["node"] == "zzzqa-pve2"))
             d["status"] = "unknown";
-        var note = Assert.Single(Notes(ProxmoxDoc(DateTimeOffset.Now, output)), n => n.StartsWith("Auffällig:", StringComparison.Ordinal));
-        Assert.Contains("Storage zzzqa-nfs auf zzzqa-pve2 nicht verfügbar", note, StringComparison.Ordinal);
-        Assert.DoesNotContain("zzzqa-nfs auf zzzqa-pve1", note, StringComparison.Ordinal);
+        var note = Assert.Single(Notes(ProxmoxDoc(DateTimeOffset.Now, output)), n => n.StartsWith("Notable:", StringComparison.Ordinal));
+        Assert.Contains("Storage zzzqa-nfs on zzzqa-pve2 not available", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("zzzqa-nfs on zzzqa-pve1", note, StringComparison.Ordinal);
         // In the table it appears once, represented by the available entry.
-        Assert.Equal("verfügbar", Table(ProxmoxDoc(DateTimeOffset.Now, output), "Storage").Rows.Single(r => r[0] == "zzzqa-nfs")[^1]);
+        Assert.Equal("available", Table(ProxmoxDoc(DateTimeOffset.Now, output), "Storage").Rows.Single(r => r[0] == "zzzqa-nfs")[^1]);
     }
 
     [Fact]
@@ -652,9 +652,9 @@ public sealed class ProxmoxTests
         fake.Nodes[1] = ("zzzqa-pve2", "10.0.0.12", false);
         var (_, output, server) = await Read(fake);
         await using var _s = server;
-        var note = Assert.Single(Notes(ProxmoxDoc(DateTimeOffset.Now, output)), n => n.StartsWith("Auffällig:", StringComparison.Ordinal));
+        var note = Assert.Single(Notes(ProxmoxDoc(DateTimeOffset.Now, output)), n => n.StartsWith("Notable:", StringComparison.Ordinal));
         // The node is named, its storages ("unknown") not again.
-        Assert.Contains("Knoten zzzqa-pve2 offline", note, StringComparison.Ordinal);
+        Assert.Contains("Node zzzqa-pve2 offline", note, StringComparison.Ordinal);
         Assert.DoesNotContain("Storage", note, StringComparison.Ordinal);
     }
 
@@ -675,7 +675,7 @@ public sealed class ProxmoxTests
         Assert.Single(section.Subsections, x => x.Title.StartsWith("Cluster ", StringComparison.Ordinal));
         Assert.True(Bool(Source(section)));
 
-        static bool Bool(Section source) => source.Blocks.OfType<TableBlock>().First(t => t.IsKeyValue).Rows.Single(r => r[0] == "Quorum")[1] == "ja";
+        static bool Bool(Section source) => source.Blocks.OfType<TableBlock>().First(t => t.IsKeyValue).Rows.Single(r => r[0] == "Quorum")[1] == "yes";
     }
 
     [Fact]
@@ -690,7 +690,7 @@ public sealed class ProxmoxTests
 
         Assert.Equal(ProxmoxReader.MaxSnapshotsPerGuest, Find(data["guests"], "vmid", 100)["snapshots"]!.AsArray().Count);
         Assert.Equal(CollectStatus.Partial, output.Status);
-        Assert.Contains(output.Warnings, w => w.StartsWith($"Mehr als {ProxmoxReader.MaxSnapshotsPerGuest} Snapshots von 100", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.StartsWith($"More than {ProxmoxReader.MaxSnapshotsPerGuest} snapshots of 100", StringComparison.Ordinal));
         // Counter-check: exactly at the limit no note.
         var exact = new ProxmoxFake();
         exact.Overrides["nodes/zzzqa-pve1/qemu/100/snapshot"] = (200, $$"""{"data":[{{string.Join(",", Enumerable.Range(1, ProxmoxReader.MaxSnapshotsPerGuest).Select(i => $$"""{"name":"zzzqa-s{{i}}"}"""))}}]}""");
@@ -725,10 +725,10 @@ public sealed class ProxmoxTests
 
         Assert.Equal(CollectStatus.Partial, output.Status);
         var warning = Assert.Single(output.Warnings);
-        Assert.StartsWith("Sicherungsjobs lesen", warning, StringComparison.Ordinal);
+        Assert.StartsWith("Read backup jobs", warning, StringComparison.Ordinal);
         Assert.Contains("403", warning, StringComparison.Ordinal);
         // In German with the way to a solution, not the English message from .NET.
-        Assert.Contains("keine Berechtigung (Rolle PVEAuditor", warning, StringComparison.Ordinal);
+        Assert.Contains("no permission (role PVEAuditor", warning, StringComparison.Ordinal);
         Assert.DoesNotContain("Response status code", warning, StringComparison.Ordinal);
         Assert.Null(data["backupJobs"]);
         // Counter-check: the rest, including what comes after the denied part, is read.
@@ -784,8 +784,8 @@ public sealed class ProxmoxTests
         Assert.NotNull(first.Data["proxmox"]!["guests"]);
         Assert.Equal(CollectStatus.Covered, second.Status);
         Assert.Empty(second.Data);
-        Assert.StartsWith("Wird über Cluster zzzqa-cluster", Assert.Single(second.Warnings), StringComparison.Ordinal);
-        Assert.EndsWith("dokumentiert (gleicher Proxmox-Cluster)", second.Warnings[0], StringComparison.Ordinal);
+        Assert.StartsWith("Documented via cluster zzzqa-cluster", Assert.Single(second.Warnings), StringComparison.Ordinal);
+        Assert.EndsWith("(same Proxmox cluster)", second.Warnings[0], StringComparison.Ordinal);
         Assert.Equal(["/api2/json/version", "/api2/json/cluster/status"], Paths(server2));
         // Counter-check: the first job read everything.
         Assert.True(Paths(server1).Length > 10);
@@ -884,7 +884,7 @@ public sealed class ProxmoxTests
         var (_, c, server3) = await Read(Single(), shared, "pve", address: "10.0.0.21");
         await using var _s3 = server3;
         Assert.Equal(CollectStatus.Covered, c.Status);
-        Assert.Equal("Wird über pve dokumentiert (gleicher Proxmox-Server)", Assert.Single(c.Warnings));
+        Assert.Equal("Documented via pve (same Proxmox server)", Assert.Single(c.Warnings));
     }
 
     [Fact]
@@ -905,8 +905,8 @@ public sealed class ProxmoxTests
         // Only once in the document, namely the complete state.
         var section = ProxmoxDoc(DateTimeOffset.Now, first, second);
         Assert.Single(section.Subsections, x => x.Title.StartsWith("Cluster ", StringComparison.Ordinal));
-        Assert.Contains("1 Cluster gelesen.", WindowsDetailsTests.Texts(section));
-        Assert.Equal(4, Table(section, "VMs und Container").Rows.Count);
+        Assert.Contains("Read: 1 cluster.", WindowsDetailsTests.Texts(section));
+        Assert.Equal(4, Table(section, "VMs and containers").Rows.Count);
     }
 
     [Fact]
@@ -921,7 +921,7 @@ public sealed class ProxmoxTests
         Assert.Equal(CollectStatus.Ok, output.Status);
         Assert.Null(data["cluster"]);
         Assert.Single(data["nodes"]!.AsArray());
-        Assert.Contains("1 einzelner Server gelesen.", WindowsDetailsTests.Texts(ProxmoxDoc(DateTimeOffset.Now, output)));
+        Assert.Contains("Read: 1 standalone server.", WindowsDetailsTests.Texts(ProxmoxDoc(DateTimeOffset.Now, output)));
         // The key is the address where it was found, not a name from the server.
         Assert.Equal("proxmox:node:127.0.0.1", (string?)data["identity"]);
         Assert.Contains("proxmox:node:127.0.0.1", shared.Published(ProxmoxReader.ReadByKey).Keys);
@@ -1030,7 +1030,7 @@ public sealed class ProxmoxTests
     // ---------- Document ----------
 
     private static Section ProxmoxDoc(DateTimeOffset date, params CollectorOutput[] outputs) =>
-        DocumentBuilder.Build("ZZZ QA Kunde", outputs, date).Sections.Single(s => s.Title == "Virtualisierung (Proxmox VE)");
+        DocumentBuilder.Build("ZZZ QA Customer", outputs, date).Sections.Single(s => s.Title == "Virtualization (Proxmox VE)");
 
     private static List<string> Notes(Section s) =>
         s.Blocks.Concat(s.Subsections.SelectMany(x => x.Blocks)).OfType<ParagraphBlock>().Where(p => p.IsNote).Select(p => p.Text).ToList();
@@ -1066,63 +1066,63 @@ public sealed class ProxmoxTests
         var output = Stored(read, created.AddDays(10).AddHours(1));
 
         // Document date far from the read time: the snapshot age must refer to the read time.
-        var section = ProxmoxDoc(created.AddDays(200), output, Windows("10.0.0.20", "zzzqa-app01"), Windows("10.0.0.53", "zzzqa-anders"));
+        var section = ProxmoxDoc(created.AddDays(200), output, Windows("10.0.0.20", "zzzqa-app01"), Windows("10.0.0.53", "zzzqa-other"));
         var texts = WindowsDetailsTests.Texts(section).ToList();
         var source = Source(section);
 
-        Assert.Contains("1 Cluster gelesen.", texts);
+        Assert.Contains("Read: 1 cluster.", texts);
         Assert.Equal("Cluster zzzqa-cluster", source.Title);
-        Assert.Equal(["Knoten", "Storage", "Netzwerk", "VMs und Container", "Snapshots", "Notizen zu VMs und Containern", "Sicherungsjobs", "Replikation"],
+        Assert.Equal(["Node", "Storage", "Network", "VMs and containers", "Snapshots", "Notes on VMs and containers", "Backup jobs", "Replication"],
             source.Subsections.Select(s => s.Title));
-        Assert.Contains("127.0.0.1 (Knoten zzzqa-pve1)", texts);
+        Assert.Contains("127.0.0.1 (node zzzqa-pve1)", texts);
 
-        var nodes = Table(section, "Knoten");
+        var nodes = Table(section, "Node");
         var pve1 = nodes.Rows.Single(r => r[0] == "zzzqa-pve1");
         Assert.Equal("8.2.4", pve1[4]);
-        Assert.Equal("aktiv, Community, bis 31.01.2027, …12345", pve1[6]);
+        Assert.Equal("active, Community, until 2027-01-31, …12345", pve1[6]);
         Assert.DoesNotContain(texts, t => t.Contains(ProxmoxFake.SubscriptionKey, StringComparison.Ordinal));
 
         // Shared storage once, local storage per node.
         var storage = Table(section, "Storage");
-        Assert.Equal("geteilt (2 Knoten)", Assert.Single(storage.Rows, r => r[0] == "zzzqa-nfs")[2]);
+        Assert.Equal("shared (2 nodes)", Assert.Single(storage.Rows, r => r[0] == "zzzqa-nfs")[2]);
         Assert.Equal(["zzzqa-pve1", "zzzqa-pve2"], storage.Rows.Where(r => r[0] == "local-lvm").Select(r => r[2]));
 
-        var network = Table(section, "Netzwerk");
+        var network = Table(section, "Network");
         var bridge = network.Rows.Single(r => r[0] == "zzzqa-pve1" && r[1] == "vmbr0");
         Assert.Equal("eno1", bridge[3]);
-        Assert.Equal("VLAN-fähig", bridge[4]);
+        Assert.Equal("VLAN-aware", bridge[4]);
         Assert.Equal("eno2 eno3 (802.3ad)", network.Rows.Single(r => r[0] == "zzzqa-pve1" && r[1] == "bond0")[3]);
         Assert.Equal("20", network.Rows.Single(r => r[0] == "zzzqa-pve1" && r[1] == "vmbr0.20")[4]);
 
-        var guests = Table(section, "VMs und Container");
+        var guests = Table(section, "VMs and containers");
         var vm = guests.Rows.Single(r => r[0] == "100");
-        Assert.Equal(["zzzqa-app01", "VM", "läuft", "zzzqa-pve1"], vm.Skip(1).Take(4));
+        Assert.Equal(["zzzqa-app01", "VM", "running", "zzzqa-pve1"], vm.Skip(1).Take(4));
         Assert.Equal("scsi0 32G (local-lvm)", vm[8]); // not the CD drive
         Assert.Equal("vmbr0 VLAN 10", vm[9]);
         Assert.Equal("zzzqa-app01", vm[^1]); // via the name
-        Assert.Equal("zzzqa-anders", guests.Rows.Single(r => r[0] == "102")[^1]); // via the static IP
+        Assert.Equal("zzzqa-other", guests.Rows.Single(r => r[0] == "102")[^1]); // via the static IP
         var ct = guests.Rows.Single(r => r[0] == "101");
         Assert.Equal("Container", ct[2]);
         Assert.Equal("mp0 100G (zzzqa-nfs), rootfs 8G (local-lvm)", ct[8]);
         Assert.Equal("", ct[^1]); // Counter-check: not a Windows server
-        Assert.Equal("VM (Vorlage)", guests.Rows.Single(r => r[0] == "9000")[2]);
+        Assert.Equal("VM (template)", guests.Rows.Single(r => r[0] == "9000")[2]);
 
         var snap = Assert.Single(Table(section, "Snapshots").Rows);
-        Assert.Equal(["100 zzzqa-app01", "zzzqa-vor-update"], snap.Take(2));
-        Assert.Equal("10 Tage", snap[3]);
-        Assert.Equal("ja", snap[4]);
-        Assert.DoesNotContain("200 Tage", texts);
-        Assert.Contains("ZZZ QA Notiz App-Server", texts);
+        Assert.Equal(["100 zzzqa-app01", "zzzqa-before-update"], snap.Take(2));
+        Assert.Equal("10 days", snap[3]);
+        Assert.Equal("yes", snap[4]);
+        Assert.DoesNotContain("200 days", texts);
+        Assert.Contains("ZZZ QA note app server", texts);
 
-        var job = Assert.Single(Table(section, "Sicherungsjobs").Rows);
-        Assert.Equal("alle außer 9000", job[4]);
-        Assert.Equal("täglich 7, wöchentlich 4", job[6]);
+        var job = Assert.Single(Table(section, "Backup jobs").Rows);
+        Assert.Equal("all except 9000", job[4]);
+        Assert.Equal("daily 7, weekly 4", job[6]);
         Assert.DoesNotContain(texts, t => t.Contains(ProxmoxFake.MailMarker, StringComparison.OrdinalIgnoreCase));
-        Assert.Equal(["100-0", "100", "zzzqa-pve2", "*/15", "ja"], Assert.Single(Table(section, "Replikation").Rows));
+        Assert.Equal(["100-0", "100", "zzzqa-pve2", "*/15", "yes"], Assert.Single(Table(section, "Replication").Rows));
 
         // Healthy cluster: no finding, no query notes.
-        Assert.DoesNotContain(Notes(section), n => n.StartsWith("Auffällig", StringComparison.Ordinal));
-        Assert.DoesNotContain(section.Subsections, s => s.Title == "Hinweise zur Abfrage");
+        Assert.DoesNotContain(Notes(section), n => n.StartsWith("Notable", StringComparison.Ordinal));
+        Assert.DoesNotContain(section.Subsections, s => s.Title == "Query notes");
     }
 
     [Fact]
@@ -1132,11 +1132,11 @@ public sealed class ProxmoxTests
         var (_, output, server) = await Read(fake);
         await using var _s = server;
 
-        var note = Assert.Single(Notes(ProxmoxDoc(DateTimeOffset.Now, output)), n => n.StartsWith("Auffällig:", StringComparison.Ordinal));
-        Assert.Contains("Subscription von zzzqa-pve1: abgelaufen", note, StringComparison.Ordinal);
-        Assert.Contains("Storage local-lvm auf zzzqa-pve1: weniger als 10 % frei", note, StringComparison.Ordinal);
+        var note = Assert.Single(Notes(ProxmoxDoc(DateTimeOffset.Now, output)), n => n.StartsWith("Notable:", StringComparison.Ordinal));
+        Assert.Contains("Subscription of zzzqa-pve1: expired", note, StringComparison.Ordinal);
+        Assert.Contains("Storage local-lvm on zzzqa-pve1: less than 10% free", note, StringComparison.Ordinal);
         // Counter-check: the other node's storage and the shared one have enough space.
-        Assert.DoesNotContain("local-lvm auf zzzqa-pve2", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("local-lvm on zzzqa-pve2", note, StringComparison.Ordinal);
         Assert.DoesNotContain("zzzqa-nfs", note, StringComparison.Ordinal);
         Assert.DoesNotContain("offline", note, StringComparison.Ordinal);
     }
@@ -1152,10 +1152,10 @@ public sealed class ProxmoxTests
         Assert.Equal(CollectStatus.Covered, covered.Status);
 
         var section = ProxmoxDoc(DateTimeOffset.Now, first, covered);
-        Assert.Contains("1 Cluster gelesen.", WindowsDetailsTests.Texts(section));
+        Assert.Contains("Read: 1 cluster.", WindowsDetailsTests.Texts(section));
         // States openly which nodes were not read themselves (based on statements by the servers).
-        Assert.Contains(WindowsDetailsTests.Texts(section), t => t.StartsWith("Über einen anderen Proxmox-Knoten dokumentiert", StringComparison.Ordinal) && t.EndsWith(": zzzqa-pve2.", StringComparison.Ordinal));
-        Assert.DoesNotContain(section.Subsections, s => s.Title == "Hinweise zur Abfrage");
+        Assert.Contains(WindowsDetailsTests.Texts(section), t => t.StartsWith("Documented via another Proxmox node", StringComparison.Ordinal) && t.EndsWith(": zzzqa-pve2.", StringComparison.Ordinal));
+        Assert.DoesNotContain(section.Subsections, s => s.Title == "Query notes");
 
         // Counter-check: a run with a denied part appears in the notes.
         var partialFake = new ProxmoxFake { ClusterName = "zzzqa-cluster2" };
@@ -1163,12 +1163,12 @@ public sealed class ProxmoxTests
         var (_, partial, server3) = await Read(partialFake, shared, "zzzqa-pve9");
         await using var _s3 = server3;
         var withHint = ProxmoxDoc(DateTimeOffset.Now, first, covered, partial);
-        var hints = Assert.Single(withHint.Subsections, s => s.Title == "Hinweise zur Abfrage");
+        var hints = Assert.Single(withHint.Subsections, s => s.Title == "Query notes");
         var row = Assert.Single(((TableBlock)hints.Blocks.Single()).Rows);
         Assert.Equal("zzzqa-pve9", row[0]);
-        Assert.StartsWith("Sicherungsjobs lesen", row[1], StringComparison.Ordinal);
+        Assert.StartsWith("Read backup jobs", row[1], StringComparison.Ordinal);
 
         // Only documented elsewhere, nothing read: its own sentence instead of "0 clusters".
-        Assert.Contains("Proxmox VE konnte an keinem Server gelesen werden.", WindowsDetailsTests.Texts(ProxmoxDoc(DateTimeOffset.Now, covered)));
+        Assert.Contains("Proxmox VE could not be read on any server.", WindowsDetailsTests.Texts(ProxmoxDoc(DateTimeOffset.Now, covered)));
     }
 }

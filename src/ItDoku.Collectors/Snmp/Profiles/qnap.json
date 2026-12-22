@@ -43,7 +43,7 @@
       ]
     },
     {
-      "title": "Virtual disks",
+      "title": "Drives",
       "entry": "1.3.6.1.4.1.24681.1.4.1.1.1.1.5.2.1",
       "object": "diskTableEntry",
       "read": "sequence",

@@ -10,14 +10,14 @@ public sealed partial class ExcelExportTests
 {
     private const string Customer = "ZZZ QA Excel";
     private static readonly DateTimeOffset RunDate = new(2026, 11, 9, 9, 0, 0, TimeSpan.FromHours(1));
-    private const string OnlyInWindowsChapter = "ZZZ QA Werkzeug";
+    private const string OnlyInWindowsChapter = "ZZZ QA Tool";
 
     private string NewRun()
     {
         using var store = RunStore.Create(_dir, Customer, RunDate);
         store.WriteJson("run.json", new RunInfo(Customer, RunDate));
         store.WriteJson("targets.json", new[] { new Target { Address = "192.0.2.10" }, new Target { Address = "192.0.2.11" } });
-        store.WriteRaw(Windows("192.0.2.10", "SRV-QA-01", "ZZZ QA Erstes"));
+        store.WriteRaw(Windows("192.0.2.10", "SRV-QA-01", "ZZZ QA First"));
         store.WriteRaw(Windows("192.0.2.11", "SRV-QA-02", OnlyInWindowsChapter));
         return store.Directory;
     }
@@ -104,8 +104,8 @@ public sealed partial class ExcelExportTests
         // The old file is still there (for opening), the note says that it is not new.
         Assert.Equal(excel, files.Excel);
         Assert.NotNull(files.RedactionNote);
-        Assert.Contains("kann Ausgeblendetes weiter zeigen", files.RedactionNote, StringComparison.Ordinal);
-        Assert.True(File.GetLastWriteTimeUtc(word).Year > 2020, "Word nicht neu geschrieben");
+        Assert.Contains("it may still show hidden content", files.RedactionNote, StringComparison.Ordinal);
+        Assert.True(File.GetLastWriteTimeUtc(word).Year > 2020, "Word was not rewritten");
         Assert.Equal(before, Hash(excel));
         Assert.Empty(Directory.GetFiles(run, "*.tmp"));
 
@@ -153,7 +153,7 @@ public sealed partial class ExcelExportTests
         ReportWriter.WriteWithCustomerRedaction(run, Customer, RunDate);
         var copy = CustomerRedactions.PathIn(run);
         Assert.True(File.Exists(copy));
-        File.WriteAllText(copy, "{ kaputt");
+        File.WriteAllText(copy, "{ broken");
 
         Assert.Throws<IOException>(() => ReportWriter.WriteExcel(run, Customer, RunDate));
         Assert.False(File.Exists(ExcelOf(run)));
@@ -173,7 +173,7 @@ public sealed partial class ExcelExportTests
         {
             store.WriteJson("run.json", new RunInfo(Customer, RunDate));
             store.WriteJson("targets.json", new[] { new Target { Address = "192.0.2.12" } });
-            store.WriteRaw(Windows("192.0.2.12", name, "ZZZ QA Werkzeug"));
+            store.WriteRaw(Windows("192.0.2.12", name, "ZZZ QA Tool"));
             run = store.Directory;
         }
         // Without Excel: Word and HTML are created (precondition, otherwise Excel would not be the cause).

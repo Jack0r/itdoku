@@ -83,7 +83,7 @@ public static partial class DocumentBuilder
         {
             var hasApps = rules.Any(r => r["application"] is JsonArray);
             var hits = d["hitCounts"] is JsonValue h && h.TryGetValue<bool>(out var withHits) && withHits;
-            IReadOnlyList<string> header = ["Nr.", "Name", Tr("Action"), Tr("From"), Tr("To"), Tr("Source"), Tr("Target"), hasApps ? Tr("Service / application") : Tr("Service"), "Log", .. (hits ? [Tr("Hits")] : Array.Empty<string>()), Tr("Comment")];
+            IReadOnlyList<string> header = [Tr("No."), "Name", Tr("Action"), Tr("From"), Tr("To"), Tr("Source"), Tr("Target"), hasApps ? Tr("Service / application") : Tr("Service"), "Log", .. (hits ? [Tr("Hits")] : Array.Empty<string>()), Tr("Comment")];
             s.Sub(Tr("Rules")).Table(header, rules.Select(r => (IReadOnlyList<string>)
             [
                 Str(r, "position") ?? "", Str(r, "name") ?? Str(r, "id") ?? "",

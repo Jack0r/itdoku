@@ -8,11 +8,11 @@ public sealed partial class RedactionTests
 {
     public static TheoryData<string> Limits => new()
     {
-        "introduction", "kapitel-anzahl", "kapitel-id", "kapitel-einleitung", "kapitel-bewertung",
-        "geraete-anzahl", "geraet-serien", "geraet-macs", "geraet-namen", "geraet-adressen",
-        "kontakte-anzahl", "kontakt-name", "kontakt-rolle", "kontakt-telefon", "kontakt-mail", "logo",
-        "entscheidungen-anzahl", "entscheidung-empfehlung",
-        "eigene-anzahl", "eigener-text", "eigener-betreff", "eigene-empfehlung",
+        "introduction", "chapter-count", "chapter-id", "chapter-introduction", "chapter-assessment",
+        "device-count", "device-serials", "device-macs", "device-names", "device-addresses",
+        "contact-count", "contact-name", "contact-role", "contact-phone", "contact-mail", "logo",
+        "decision-count", "decision-recommendation",
+        "own-count", "own-text", "own-subject", "own-recommendation",
     };
 
     private static string Chars(int n) => new('z', n);
@@ -27,7 +27,7 @@ public sealed partial class RedactionTests
         HiddenDevice Device() => r.HiddenDevices.Count > 0 ? r.HiddenDevices[0] : AddDevice();
         HiddenDevice AddDevice()
         {
-            var d = new HiddenDevice { Label = "ZZZ QA Gerät" };
+            var d = new HiddenDevice { Label = "ZZZ QA Device" };
             r.HiddenDevices.Add(d);
             return d;
         }
@@ -39,48 +39,48 @@ public sealed partial class RedactionTests
         }
         ManualFinding Manual()
         {
-            var m = new ManualFinding { Text = "ZZZ QA Befund" };
+            var m = new ManualFinding { Text = "ZZZ QA Finding" };
             r.ManualFindings.Add(m);
             return m;
         }
         const int L = RedactionLimits.MaxLongText, S = RedactionLimits.MaxShortText, F = RedactionLimits.MaxFindingText;
         switch (which)
         {
-            case "introduction": r.Introduction = Chars(L + over); return (r, "Einleitung:");
-            case "kapitel-anzahl":
+            case "introduction": r.Introduction = Chars(L + over); return (r, "Introduction:");
+            case "chapter-count":
                 r.Chapters = Enumerable.Range(0, RedactionLimits.MaxChapters + over).Select(i => new ChapterRedaction { Id = "k" + i, Hidden = true }).ToList();
-                return (r, "Kapitel:");
-            case "kapitel-id": r.Chapters.Add(new ChapterRedaction { Id = Chars(S + over), Hidden = true }); return (r, "Kennung eines Kapitels:");
-            case "kapitel-einleitung": r.Chapters.Add(new ChapterRedaction { Id = "windows", Introduction = Chars(L + over) }); return (r, "Einleitung eines Kapitels:");
-            case "kapitel-bewertung": r.Chapters.Add(new ChapterRedaction { Id = "windows", Assessment = Chars(L + over) }); return (r, "Bewertung eines Kapitels:");
-            case "geraete-anzahl":
+                return (r, "Chapter:");
+            case "chapter-id": r.Chapters.Add(new ChapterRedaction { Id = Chars(S + over), Hidden = true }); return (r, "Identifier of a chapter:");
+            case "chapter-introduction": r.Chapters.Add(new ChapterRedaction { Id = "windows", Introduction = Chars(L + over) }); return (r, "Introduction of a chapter:");
+            case "chapter-assessment": r.Chapters.Add(new ChapterRedaction { Id = "windows", Assessment = Chars(L + over) }); return (r, "Assessment of a chapter:");
+            case "device-count":
                 r.HiddenDevices = Enumerable.Range(0, RedactionLimits.MaxHiddenDevices + over).Select(i => new HiddenDevice { Label = "g" + i }).ToList();
-                return (r, "Ausgeblendete Geräte:");
-            case "geraet-bezeichnung": AddDevice().Label = Chars(S + over); return (r, "");
-            case "geraet-serien": Device().Serials = Facts(RedactionLimits.MaxDeviceFacts + over); return (r, "Ein ausgeblendetes Gerät hat mehr als 100 Merkmale");
-            case "geraet-macs": Device().Macs = Facts(RedactionLimits.MaxDeviceFacts + over); return (r, "Ein ausgeblendetes Gerät hat mehr als 100 Merkmale");
-            case "geraet-namen": Device().Names = Facts(RedactionLimits.MaxDeviceFacts + over); return (r, "Ein ausgeblendetes Gerät hat mehr als 100 Merkmale");
-            case "geraet-adressen": Device().Addresses = Facts(RedactionLimits.MaxDeviceFacts + over); return (r, "Ein ausgeblendetes Gerät hat mehr als 100 Merkmale");
-            case "geraet-merkmal": Device().Serials = [Chars(S + over)]; return (r, "");
-            case "kontakte-anzahl":
+                return (r, "Hidden devices:");
+            case "device-label": AddDevice().Label = Chars(S + over); return (r, "");
+            case "device-serials": Device().Serials = Facts(RedactionLimits.MaxDeviceFacts + over); return (r, "A hidden device has more than 100 attributes of one kind");
+            case "device-macs": Device().Macs = Facts(RedactionLimits.MaxDeviceFacts + over); return (r, "A hidden device has more than 100 attributes of one kind");
+            case "device-names": Device().Names = Facts(RedactionLimits.MaxDeviceFacts + over); return (r, "A hidden device has more than 100 attributes of one kind");
+            case "device-addresses": Device().Addresses = Facts(RedactionLimits.MaxDeviceFacts + over); return (r, "A hidden device has more than 100 attributes of one kind");
+            case "device-attribute": Device().Serials = [Chars(S + over)]; return (r, "");
+            case "contact-count":
                 r.Contacts = Enumerable.Range(0, RedactionLimits.MaxContacts + over).Select(i => new RedactionContact { Name = "k" + i }).ToList();
-                return (r, "Ansprechpartner:");
-            case "kontakt-name": Contact().Name = Chars(S + over); return (r, "Angabe eines Ansprechpartners:");
-            case "kontakt-rolle": Contact().Role = Chars(S + over); return (r, "Angabe eines Ansprechpartners:");
-            case "kontakt-telefon": Contact().Phone = Chars(S + over); return (r, "Angabe eines Ansprechpartners:");
-            case "kontakt-mail": Contact().Email = Chars(S + over); return (r, "Angabe eines Ansprechpartners:");
+                return (r, "Contacts:");
+            case "contact-name": Contact().Name = Chars(S + over); return (r, "Detail of a contact:");
+            case "contact-role": Contact().Role = Chars(S + over); return (r, "Detail of a contact:");
+            case "contact-phone": Contact().Phone = Chars(S + over); return (r, "Detail of a contact:");
+            case "contact-mail": Contact().Email = Chars(S + over); return (r, "Detail of a contact:");
             case "logo": r.Logo = Chars(S + over); return (r, "Logo:");
-            case "entscheidungen-anzahl":
+            case "decision-count":
                 r.Findings = Enumerable.Range(0, RedactionLimits.MaxFindingChoices + over).Select(i => new FindingChoice { Key = "f" + i }).ToList();
-                return (r, "Entscheidungen zu Befundvorschlägen:");
-            case "entscheidung-schluessel": r.Findings.Add(new FindingChoice { Key = Chars(F + over) }); return (r, "");
-            case "entscheidung-empfehlung": r.Findings.Add(new FindingChoice { Key = "frei|x|c:", Recommendation = Chars(F + over) }); return (r, "Empfehlung zu einem Befundvorschlag:");
-            case "eigene-anzahl":
+                return (r, "Decisions on suggested findings:");
+            case "decision-key": r.Findings.Add(new FindingChoice { Key = Chars(F + over) }); return (r, "");
+            case "decision-recommendation": r.Findings.Add(new FindingChoice { Key = "free|x|c:", Recommendation = Chars(F + over) }); return (r, "Recommendation for a suggested finding:");
+            case "own-count":
                 r.ManualFindings = Enumerable.Range(0, RedactionLimits.MaxManualFindings + over).Select(i => new ManualFinding { Text = "m" + i }).ToList();
-                return (r, "Eigene Befunde:");
-            case "eigener-text": Manual().Text = Chars(F + over); return (r, "Text eines eigenen Befunds:");
-            case "eigener-betreff": Manual().Subject = Chars(S + over); return (r, "Betreff eines eigenen Befunds:");
-            case "eigene-empfehlung": Manual().Recommendation = Chars(F + over); return (r, "Empfehlung eines eigenen Befunds:");
+                return (r, "Own findings:");
+            case "own-text": Manual().Text = Chars(F + over); return (r, "Text of an own finding:");
+            case "own-subject": Manual().Subject = Chars(S + over); return (r, "Subject of an own finding:");
+            case "own-recommendation": Manual().Recommendation = Chars(F + over); return (r, "Recommendation of an own finding:");
             default: throw new ArgumentOutOfRangeException(nameof(which));
         }
     }
@@ -98,9 +98,9 @@ public sealed partial class RedactionTests
     }
 
     [Theory]
-    [InlineData("geraet-bezeichnung")]
-    [InlineData("geraet-merkmal")]
-    [InlineData("entscheidung-schluessel")]
+    [InlineData("device-label")]
+    [InlineData("device-attribute")]
+    [InlineData("decision-key")]
     public void Lengths_that_come_from_devices_are_not_limited(string which)
     {
         // Label and traits of hidden devices and keys of suggestions come from the device: an overlong value must not prevent
@@ -117,7 +117,7 @@ public sealed partial class RedactionTests
             Contacts = Enumerable.Range(0, 5).Select(_ => new RedactionContact { Name = Chars(RedactionLimits.MaxShortText + 1) }).ToList(),
         };
         var problem = Assert.Single(r.LimitProblems());
-        Assert.Contains("5-mal", problem, StringComparison.Ordinal);
+        Assert.Contains("5 entries longer", problem, StringComparison.Ordinal);
         Assert.Contains(RedactionLimits.MaxShortText.ToString(System.Globalization.CultureInfo.InvariantCulture), problem, StringComparison.Ordinal);
         // Counter-check: a different field type is its own message.
         r.Logo = Chars(RedactionLimits.MaxShortText + 1);
@@ -134,17 +134,17 @@ public sealed partial class RedactionTests
         // Without an existing file: none created.
         var ex = Assert.Throws<InvalidDataException>(() =>
             CustomerRedactions.Update(_root, Customer, r => r.Introduction = Chars(RedactionLimits.MaxLongText + 1)));
-        Assert.Contains("Einleitung", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("Introduction", ex.Message, StringComparison.Ordinal);
         Assert.False(File.Exists(RedactionFile));
 
         // With an existing file: stays byte for byte, no temporary file.
-        CustomerRedactions.Update(_root, Customer, r => r.Introduction = "ZZZ QA vorher");
+        CustomerRedactions.Update(_root, Customer, r => r.Introduction = "ZZZ QA before");
         var before = File.ReadAllBytes(RedactionFile);
         Assert.Throws<InvalidDataException>(() =>
             CustomerRedactions.Update(_root, Customer, r => r.ManualFindings.Add(new ManualFinding { Text = Chars(RedactionLimits.MaxFindingText + 1) })));
         Assert.Equal(before, File.ReadAllBytes(RedactionFile));
         Assert.Empty(TempsIn(Path.GetDirectoryName(RedactionFile)!));
-        Assert.Equal("ZZZ QA vorher", CustomerRedactions.Load(_root, Customer)!.Introduction);
+        Assert.Equal("ZZZ QA before", CustomerRedactions.Load(_root, Customer)!.Introduction);
     }
 
     [Fact]
@@ -163,7 +163,7 @@ public sealed partial class RedactionTests
     /// <summary>Valid edits, padded with whitespace to exactly <paramref name="size"/> bytes.</summary>
     private void WriteRedactionOfSize(int size)
     {
-        var json = Encoding.UTF8.GetBytes(new CustomerRedaction { Customer = Customer, Introduction = "ZZZ QA groß" }.ToJson());
+        var json = Encoding.UTF8.GetBytes(new CustomerRedaction { Customer = Customer, Introduction = "ZZZ QA large" }.ToJson());
         var bytes = new byte[size];
         json.CopyTo(bytes, 0);
         bytes.AsSpan(json.Length).Fill((byte)' ');
@@ -175,7 +175,7 @@ public sealed partial class RedactionTests
     public void A_file_of_exactly_the_maximum_size_is_read()
     {
         WriteRedactionOfSize(RedactionLimits.MaxFileBytes);
-        Assert.Equal("ZZZ QA groß", CustomerRedactions.Load(_root, Customer)!.Introduction);
+        Assert.Equal("ZZZ QA large", CustomerRedactions.Load(_root, Customer)!.Introduction);
     }
 
     [Fact]
@@ -184,8 +184,8 @@ public sealed partial class RedactionTests
         WriteRedactionOfSize(RedactionLimits.MaxFileBytes + 1);
         var before = File.ReadAllBytes(RedactionFile);
         var ex = Assert.Throws<IOException>(() => CustomerRedactions.Load(_root, Customer));
-        Assert.Contains("größer als 8 MB", ex.Message, StringComparison.Ordinal);
-        Assert.Throws<IOException>(() => CustomerRedactions.Update(_root, Customer, r => r.Introduction = "ZZZ QA neu"));
+        Assert.Contains("larger than 8 MB", ex.Message, StringComparison.Ordinal);
+        Assert.Throws<IOException>(() => CustomerRedactions.Update(_root, Customer, r => r.Introduction = "ZZZ QA new"));
         Assert.Equal(before, File.ReadAllBytes(RedactionFile));
         Assert.Empty(TempsIn(Path.GetDirectoryName(RedactionFile)!));
     }
@@ -198,9 +198,9 @@ public sealed partial class RedactionTests
         File.WriteAllText(RedactionFile, new CustomerRedaction { Customer = Customer, Introduction = Chars(RedactionLimits.MaxLongText + 1) }.ToJson());
         var before = File.ReadAllBytes(RedactionFile);
         var ex = Assert.Throws<IOException>(() => CustomerRedactions.Load(_root, Customer));
-        Assert.Contains("überschreitet Grenzen", ex.Message, StringComparison.Ordinal);
-        Assert.Contains("Einleitung", ex.Message, StringComparison.Ordinal);
-        Assert.Throws<IOException>(() => CustomerRedactions.Update(_root, Customer, r => r.Introduction = "ZZZ QA neu"));
+        Assert.Contains("exceeds limits", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("Introduction", ex.Message, StringComparison.Ordinal);
+        Assert.Throws<IOException>(() => CustomerRedactions.Update(_root, Customer, r => r.Introduction = "ZZZ QA new"));
         Assert.Equal(before, File.ReadAllBytes(RedactionFile));
 
         // Counter-check: exactly at the limit is read.
@@ -212,7 +212,7 @@ public sealed partial class RedactionTests
     public void A_file_with_utf8_bom_is_read()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(RedactionFile)!);
-        var json = new CustomerRedaction { Customer = Customer, Introduction = "ZZZ QA Prüfung äöü ß" }.ToJson();
+        var json = new CustomerRedaction { Customer = Customer, Introduction = "ZZZ QA Prüfung äöü ß" }.ToJson(); // umlauts on purpose (encoding)
         File.WriteAllBytes(RedactionFile, [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(json)]);
         Assert.Equal(0xEF, File.ReadAllBytes(RedactionFile)[0]);
         Assert.Equal("ZZZ QA Prüfung äöü ß", CustomerRedactions.Load(_root, Customer)!.Introduction);
@@ -224,12 +224,12 @@ public sealed partial class RedactionTests
     [Fact]
     public void Update_that_would_exceed_the_file_size_throws_and_keeps_the_file()
     {
-        CustomerRedactions.Update(_root, Customer, r => r.Introduction = "ZZZ QA vorher");
+        CustomerRedactions.Update(_root, Customer, r => r.Introduction = "ZZZ QA before");
         var before = File.ReadAllBytes(RedactionFile);
         // Each entry on its own within the limits, but together far above 8 MB.
         var ex = Assert.Throws<InvalidDataException>(() => CustomerRedactions.Update(_root, Customer, r =>
             r.Findings = Enumerable.Range(0, RedactionLimits.MaxFindingChoices)
-                .Select(i => new FindingChoice { Key = "frei|zzzqa-" + i + "|c:", Recommendation = Chars(RedactionLimits.MaxFindingText) }).ToList()));
+                .Select(i => new FindingChoice { Key = "free|zzzqa-" + i + "|c:", Recommendation = Chars(RedactionLimits.MaxFindingText) }).ToList()));
         Assert.Contains("8 MB", ex.Message, StringComparison.Ordinal);
         Assert.Equal(before, File.ReadAllBytes(RedactionFile));
         Assert.Empty(TempsIn(Path.GetDirectoryName(RedactionFile)!));
@@ -237,7 +237,7 @@ public sealed partial class RedactionTests
         // Counter-check: the same number of decisions with a short recommendation fits.
         CustomerRedactions.Update(_root, Customer, r =>
             r.Findings = Enumerable.Range(0, RedactionLimits.MaxFindingChoices)
-                .Select(i => new FindingChoice { Key = "frei|zzzqa-" + i + "|c:", Recommendation = "ZZZ QA" }).ToList());
+                .Select(i => new FindingChoice { Key = "free|zzzqa-" + i + "|c:", Recommendation = "ZZZ QA" }).ToList());
         Assert.Equal(RedactionLimits.MaxFindingChoices, CustomerRedactions.Load(_root, Customer)!.Findings.Count);
     }
 
@@ -254,7 +254,7 @@ public sealed partial class RedactionTests
             _ => new UTF32Encoding(bigEndian: false, byteOrderMark: true),
         };
         Directory.CreateDirectory(Path.GetDirectoryName(RedactionFile)!);
-        var json = new CustomerRedaction { Customer = Customer, Introduction = "ZZZ QA Prüfung äöü ß" }.ToJson();
+        var json = new CustomerRedaction { Customer = Customer, Introduction = "ZZZ QA Prüfung äöü ß" }.ToJson(); // umlauts on purpose (encoding)
         File.WriteAllBytes(RedactionFile, [.. encoding.GetPreamble(), .. encoding.GetBytes(json)]);
         Assert.Equal("ZZZ QA Prüfung äöü ß", CustomerRedactions.Load(_root, Customer)!.Introduction);
     }

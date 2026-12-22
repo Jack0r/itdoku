@@ -17,7 +17,7 @@ public sealed partial class WizardViewModelTests
             foreach (var step in AllSteps)
             {
                 var expected = step == current ? "current" : step < current ? "done" : "todo";
-                Assert.True(expected == new StepView(current, false).StateOf(step), $"normal, aktuell {current}, Schritt {step}");
+                Assert.True(expected == new StepView(current, false).StateOf(step), $"normal, current {current}, step {step}");
             }
     }
 
@@ -70,7 +70,7 @@ public sealed partial class WizardViewModelTests
         {
             var run = RedactionRun(root, RedactionWin("192.0.2.10", "zzzqa-srv01", "ZZZQA-SN-1"));
             var (vm, _, _) = CreateWith(new FileCustomerProfiles(), root);
-            CustomerProfiles.Update(root, "ZZZ QA Kunde", _ => { });
+            CustomerProfiles.Update(root, "ZZZ QA Customer", _ => { });
             await vm.LoadProfileCommand.ExecuteAsync(null);
             var item = Assert.Single(vm.ProfileRuns);
 
@@ -112,7 +112,7 @@ public sealed partial class WizardViewModelTests
             var run = RedactionRun(root, RedactionWin("192.0.2.10", "zzzqa-srv01", "ZZZQA-SN-1"));
             // Mark Word as edited: otherwise the confirmation would not appear anyway, and "no confirmation" would prove
             // nothing.
-            var word = ReportWriter.MainFiles(run, "ZZZ QA Kunde", RedactionDate).Word;
+            var word = ReportWriter.MainFiles(run, "ZZZ QA Customer", RedactionDate).Word;
             File.SetLastWriteTimeUtc(word, File.GetLastWriteTimeUtc(word).AddMinutes(10));
             var edited = File.ReadAllBytes(word);
             vm.RunDirectory = run;
@@ -120,28 +120,28 @@ public sealed partial class WizardViewModelTests
 
             vm.RedactionIntroduction = new string('z', RedactionLimits.MaxLongText + 1);
             await vm.SaveRedactionCommand.ExecuteAsync(null);
-            Assert.StartsWith("Nicht gespeichert: ", vm.RedactionStatus, StringComparison.Ordinal);
-            Assert.Contains("Einleitung", vm.RedactionStatus, StringComparison.Ordinal);
+            Assert.StartsWith("Not saved: ", vm.RedactionStatus, StringComparison.Ordinal);
+            Assert.Contains("Introduction", vm.RedactionStatus, StringComparison.Ordinal);
             Assert.Empty(shell.Confirmations);
-            Assert.Null(CustomerRedactions.Load(root, "ZZZ QA Kunde"));
+            Assert.Null(CustomerRedactions.Load(root, "ZZZ QA Customer"));
             Assert.Equal(edited, File.ReadAllBytes(word));
 
             // Likewise a too long chapter assessment.
-            vm.RedactionIntroduction = "ZZZ QA Einleitung";
+            vm.RedactionIntroduction = "ZZZ QA introduction";
             vm.RedactionChapters.Single(c => c.Id == DocumentBuilder.Chapters.Windows).Assessment = new string('z', RedactionLimits.MaxLongText + 1);
             await vm.SaveRedactionCommand.ExecuteAsync(null);
-            Assert.StartsWith("Nicht gespeichert: ", vm.RedactionStatus, StringComparison.Ordinal);
-            Assert.Contains("Bewertung", vm.RedactionStatus, StringComparison.Ordinal);
+            Assert.StartsWith("Not saved: ", vm.RedactionStatus, StringComparison.Ordinal);
+            Assert.Contains("Assessment", vm.RedactionStatus, StringComparison.Ordinal);
             Assert.Empty(shell.Confirmations);
-            Assert.Null(CustomerRedactions.Load(root, "ZZZ QA Kunde"));
+            Assert.Null(CustomerRedactions.Load(root, "ZZZ QA Customer"));
 
             // Positive control: exactly at the limit, saved after the confirmation.
-            vm.RedactionChapters.Single(c => c.Id == DocumentBuilder.Chapters.Windows).Assessment = "ZZZ QA Bewertung";
+            vm.RedactionChapters.Single(c => c.Id == DocumentBuilder.Chapters.Windows).Assessment = "ZZZ QA assessment";
             vm.RedactionIntroduction = new string('z', RedactionLimits.MaxLongText);
             await vm.SaveRedactionCommand.ExecuteAsync(null);
             Assert.Single(shell.Confirmations);
-            Assert.StartsWith("Gespeichert", vm.RedactionStatus, StringComparison.Ordinal);
-            Assert.Equal(RedactionLimits.MaxLongText, CustomerRedactions.Load(root, "ZZZ QA Kunde")!.Introduction!.Length);
+            Assert.StartsWith("Saved", vm.RedactionStatus, StringComparison.Ordinal);
+            Assert.Equal(RedactionLimits.MaxLongText, CustomerRedactions.Load(root, "ZZZ QA Customer")!.Introduction!.Length);
             Assert.NotEqual(edited, File.ReadAllBytes(word));
         }
         finally
@@ -157,7 +157,7 @@ public sealed partial class WizardViewModelTests
         try
         {
             var run = RedactionRun(root, RedactionSmb1("192.0.2.10", "zzzqa-srv01", "ZZZQA-SN-1"));
-            var word = ReportWriter.MainFiles(run, "ZZZ QA Kunde", RedactionDate).Word;
+            var word = ReportWriter.MainFiles(run, "ZZZ QA Customer", RedactionDate).Word;
             File.SetLastWriteTimeUtc(word, File.GetLastWriteTimeUtc(word).AddMinutes(10));
             vm.RunDirectory = run;
             await vm.OpenRedactionCommand.ExecuteAsync(null);
@@ -167,17 +167,17 @@ public sealed partial class WizardViewModelTests
             finding.State = FindingState.Accept;
             finding.Recommendation = new string('z', RedactionLimits.MaxFindingText + 1);
             await vm.SaveRedactionCommand.ExecuteAsync(null);
-            Assert.StartsWith("Nicht gespeichert: ", vm.RedactionStatus, StringComparison.Ordinal);
-            Assert.Contains("Empfehlung", vm.RedactionStatus, StringComparison.Ordinal);
+            Assert.StartsWith("Not saved: ", vm.RedactionStatus, StringComparison.Ordinal);
+            Assert.Contains("Recommendation", vm.RedactionStatus, StringComparison.Ordinal);
             Assert.Empty(shell.Confirmations);
-            Assert.Null(CustomerRedactions.Load(root, "ZZZ QA Kunde"));
+            Assert.Null(CustomerRedactions.Load(root, "ZZZ QA Customer"));
 
             // Positive control: exactly at the limit, saved after the confirmation.
             finding.Recommendation = new string('z', RedactionLimits.MaxFindingText);
             await vm.SaveRedactionCommand.ExecuteAsync(null);
             Assert.Single(shell.Confirmations);
-            Assert.StartsWith("Gespeichert", vm.RedactionStatus, StringComparison.Ordinal);
-            Assert.Equal(RedactionLimits.MaxFindingText, Assert.Single(CustomerRedactions.Load(root, "ZZZ QA Kunde")!.Findings).Recommendation!.Length);
+            Assert.StartsWith("Saved", vm.RedactionStatus, StringComparison.Ordinal);
+            Assert.Equal(RedactionLimits.MaxFindingText, Assert.Single(CustomerRedactions.Load(root, "ZZZ QA Customer")!.Findings).Recommendation!.Length);
         }
         finally
         {

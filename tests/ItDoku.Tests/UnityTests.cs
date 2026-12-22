@@ -136,7 +136,7 @@ public sealed class UnityTests
     {
         var settings = Settings(new MemoryAuditSink());
         Assert.Throws<ArgumentException>(() => new SafeUnityApi(settings, Profile(user: "zzzqa:ro"), "127.0.0.1", 443));
-        Assert.Throws<ArgumentException>(() => new SafeUnityApi(settings, Profile(password: "Kennwört"), "127.0.0.1", 443));
+        Assert.Throws<ArgumentException>(() => new SafeUnityApi(settings, Profile(password: "Kennwört"), "127.0.0.1", 443)); // non-ASCII password on purpose
         Assert.Throws<ReadOnlyViolationException>(() => new SafeUnityApi(settings.ForDiscovery(TimeSpan.FromSeconds(3)), Profile(), "127.0.0.1", 443));
         using var api = new SafeUnityApi(settings, Profile(), "127.0.0.1", 443);
         // Detection is not a read request of the session, and without logon nothing is read.
@@ -161,54 +161,54 @@ public sealed class UnityTests
         var d = output.Data["storageapi"]!;
         var s = d["system"];
         Assert.Equal(("dell-unity", "Dell", "Unity"), (Str(d, "platform"), Str(d, "vendor"), Str(d, "family")));
-        Assert.Equal(("zzzqa-unity01", "Unity 480F", UnityFake.Serial, "Unity OE 5.4.0.0.5.094", "192.0.2.100/24", "ja"),
+        Assert.Equal(("zzzqa-unity01", "Unity 480F", UnityFake.Serial, "Unity OE 5.4.0.0.5.094", "192.0.2.100/24", "yes"),
             (Str(s, "name"), Str(s, "model"), Str(s, "serial"), Str(s, "firmware"), Str(s, "managementIp"), Str(s, "allFlash")));
-        Assert.Equal(("192.0.2.123", "192.0.2.53", "zzzqa.example.invalid", "Probleme gemeldet"),
+        Assert.Equal(("192.0.2.123", "192.0.2.53", "zzzqa.example.invalid", "Problems reported"),
             (Str(s, "ntpServers"), Str(s, "dnsServers"), Str(s, "dnsDomains"), Str(s, "health")));
 
         Assert.Equal(("ZZZQASPA", "128 GB", "OK"), (Str(Named(d, "controllers", "name", "SP A"), "serial"), Str(Named(d, "controllers", "name", "SP A"), "memory"),
             Str(Named(d, "controllers", "name", "SP A"), "status")));
-        Assert.Equal("schwerer Fehler, Austausch nötig", Str(Named(d, "controllers", "name", "SP B"), "status"));
+        Assert.Equal("major failure, replacement required", Str(Named(d, "controllers", "name", "SP B"), "status"));
         Assert.Equal(2, d["shelves"]!.AsArray().Count);
         Assert.Equal(4, d["hardware"]!.AsArray().Count);
         var disk = Assert.Single(d["disks"]!.AsArray())!;
-        Assert.Equal(("Extreme Performance (SSD)", "3,5 TB", "ZZ01", "zzzqa-pool", null), (Str(disk, "type"), Str(disk, "size"), Str(disk, "firmware"), Str(disk, "pool"), Str(disk, "rpm")));
+        Assert.Equal(("Extreme Performance (SSD)", "3.5 TB", "ZZ01", "zzzqa-pool", null), (Str(disk, "type"), Str(disk, "size"), Str(disk, "firmware"), Str(disk, "pool"), Str(disk, "rpm")));
         var pool = Assert.Single(d["pools"]!.AsArray())!;
-        Assert.Equal(("RAID 6", "10 TB", "2,5 TB", "25 %", "12 TB"), (Str(pool, "raid"), Str(pool, "size"), Str(pool, "used"), Str(pool, "usedPercent"), Str(pool, "subscribed")));
+        Assert.Equal(("RAID 6", "10 TB", "2.5 TB", "25%", "12 TB"), (Str(pool, "raid"), Str(pool, "size"), Str(pool, "used"), Str(pool, "usedPercent"), Str(pool, "subscribed")));
         var lun = Assert.Single(d["volumes"]!.AsArray())!;
-        Assert.Equal(("zzzqa-pool", "2 TB", "512 GB", "25 %", "ja", "zzzqa-taeglich"),
+        Assert.Equal(("zzzqa-pool", "2 TB", "512 GB", "25%", "yes", "zzzqa-taeglich"),
             (Str(lun, "pool"), Str(lun, "size"), Str(lun, "used"), Str(lun, "usedPercent"), Str(lun, "thin"), Str(lun, "snapshotPolicy")));
         // Matched via the host ID (the fake deliberately names the host differently on the initiator).
         Assert.Equal("iqn.1998-01.com.vmware:zzzqa-esx01", Str(Named(d, "hosts", "name", "zzzqa-esx01"), "ids"));
-        Assert.Equal("SP A Management Port", Str(Named(d, "interfaces", "services", "Verwaltung"), "owner"));
+        Assert.Equal("SP A Management Port", Str(Named(d, "interfaces", "services", "Management"), "owner"));
         var map = Assert.Single(d["mappings"]!.AsArray())!;
         Assert.Equal(("zzzqa-vmfs01", "zzzqa-esx01", "1"), (Str(map, "volume"), Str(map, "host"), Str(map, "lun")));
         Assert.Equal(("SP A", "zzzqa-pool"), (Str(Named(d, "svms", "name", "zzzqa-nas01"), "sp"), Str(Named(d, "svms", "name", "zzzqa-nas01"), "pool")));
-        Assert.Equal(("zzzqa-nas01", "1 TB", "25 %"), (Str(Named(d, "filesystems", "name", "zzzqa-daten"), "svm"),
-            Str(Named(d, "filesystems", "name", "zzzqa-daten"), "size"), Str(Named(d, "filesystems", "name", "zzzqa-daten"), "usedPercent")));
-        Assert.Equal(("ja", "nein"), (Str(Named(d, "shares", "name", "zzzqa-daten"), "abe"), Str(Named(d, "shares", "name", "zzzqa-daten"), "encryption")));
-        Assert.Equal(("kein Zugriff", "Sys"), (Str(Named(d, "exports", "name", "zzzqa-nfs"), "defaultAccess"), Str(Named(d, "exports", "name", "zzzqa-nfs"), "security")));
-        Assert.Equal(("192.0.2.101/24", "30", "zzzqa-nas01"), (Str(Named(d, "interfaces", "services", "Datei (NAS)"), "ip"),
-            Str(Named(d, "interfaces", "services", "Datei (NAS)"), "vlan"), Str(Named(d, "interfaces", "services", "Datei (NAS)"), "owner")));
+        Assert.Equal(("zzzqa-nas01", "1 TB", "25%"), (Str(Named(d, "filesystems", "name", "zzzqa-data"), "svm"),
+            Str(Named(d, "filesystems", "name", "zzzqa-data"), "size"), Str(Named(d, "filesystems", "name", "zzzqa-data"), "usedPercent")));
+        Assert.Equal(("yes", "no"), (Str(Named(d, "shares", "name", "zzzqa-data"), "abe"), Str(Named(d, "shares", "name", "zzzqa-data"), "encryption")));
+        Assert.Equal(("no access", "Sys"), (Str(Named(d, "exports", "name", "zzzqa-nfs"), "defaultAccess"), Str(Named(d, "exports", "name", "zzzqa-nfs"), "security")));
+        Assert.Equal(("192.0.2.101/24", "30", "zzzqa-nas01"), (Str(Named(d, "interfaces", "services", "File (NAS)"), "ip"),
+            Str(Named(d, "interfaces", "services", "File (NAS)"), "vlan"), Str(Named(d, "interfaces", "services", "File (NAS)"), "owner")));
         Assert.Equal("2001:db8::51/64", Str(Named(d, "interfaces", "services", "iSCSI"), "ip"));
-        Assert.Equal(("25 Gbit/s", "verbunden"), (Str(Named(d, "ports", "type", "Ethernet"), "speed"), Str(Named(d, "ports", "type", "Ethernet"), "link")));
+        Assert.Equal(("25 Gbit/s", "connected"), (Str(Named(d, "ports", "type", "Ethernet"), "speed"), Str(Named(d, "ports", "type", "Ethernet"), "link")));
         Assert.Equal("16 Gbit/s", Str(Named(d, "ports", "type", "Fibre Channel"), "speed"));
-        Assert.Equal(("zzzqa-unity-dr", "Quelle"), (Str(Named(d, "replication", "name", "zzzqa-rep-vmfs01"), "partner"), Str(Named(d, "replication", "name", "zzzqa-rep-vmfs01"), "role")));
+        Assert.Equal(("zzzqa-unity-dr", "Source"), (Str(Named(d, "replication", "name", "zzzqa-rep-vmfs01"), "partner"), Str(Named(d, "replication", "name", "zzzqa-rep-vmfs01"), "role")));
         Assert.Equal("operator", Str(Named(d, "accounts", "name", "zzzqa-operator"), "role"));
         Assert.All(d["accounts"]!.AsArray(), a => Assert.Subset(new HashSet<string> { "name", "role" }, a!.AsObject().Select(p => p.Key).ToHashSet()));
-        Assert.Equal(("unbefristet", "nein"), (Str(Named(d, "licenses", "name", "ANTIVIRUS"), "expiry"), Str(Named(d, "licenses", "name", "Remote Replication"), "valid")));
+        Assert.Equal(("perpetual", "no"), (Str(Named(d, "licenses", "name", "ANTIVIRUS"), "expiry"), Str(Named(d, "licenses", "name", "Remote Replication"), "valid")));
         // Only active alerts of severity error and worse (the fake ignores the request's filter).
         var ev = Assert.Single(d["events"]!.AsArray())!;
-        Assert.Equal(("Fehler", "Storage processor SP B is faulted."), (Str(ev, "severity"), Str(ev, "text")));
+        Assert.Equal(("Error", "Storage processor SP B is faulted."), (Str(ev, "severity"), Str(ev, "text")));
 
         var problems = string.Join("\n", d["problems"]!.AsArray().Select(p => p!.ToString()));
-        Assert.Contains("1 Storage-Prozessor(en) nicht in Ordnung: SP B (schwerer Fehler, Austausch nötig)", problems, StringComparison.Ordinal);
-        Assert.Contains("1 Replikation(en) nicht in Ordnung: zzzqa-rep-vmfs01 (schwerer Fehler)", problems, StringComparison.Ordinal);
-        Assert.Contains("1 aktive Alarme", problems, StringComparison.Ordinal);
+        Assert.Contains("1 storage processor(s) not OK: SP B (major failure, replacement required)", problems, StringComparison.Ordinal);
+        Assert.Contains("1 replication(s) not OK: zzzqa-rep-vmfs01 (major failure)", problems, StringComparison.Ordinal);
+        Assert.Contains("1 active alarms", problems, StringComparison.Ordinal);
         // Counter-check: healthy parts are not a problem.
-        Assert.DoesNotContain("Laufwerk", problems, StringComparison.Ordinal);
+        Assert.DoesNotContain("Drive", problems, StringComparison.Ordinal);
         Assert.DoesNotContain("Pool", problems, StringComparison.Ordinal);
-        Assert.DoesNotContain("Gesamtzustand", problems, StringComparison.Ordinal);
+        Assert.DoesNotContain("Overall system status", problems, StringComparison.Ordinal);
 
         var all = Everything(output, audit);
         var basic = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{UnityFake.User}:{UnityFake.Password}"));
@@ -216,7 +216,7 @@ public sealed class UnityTests
             Assert.DoesNotContain(secret, all, StringComparison.Ordinal);
         // Counter-check: the decoys actually arrived.
         var responses = string.Join("\n", fake.Responses);
-        Assert.All(UnityFake.Secrets.Where(x => x != "ZZZQA-echo-geheim"), x => Assert.Contains(x, responses, StringComparison.Ordinal));
+        Assert.All(UnityFake.Secrets.Where(x => x != "ZZZQA-echo-secret"), x => Assert.Contains(x, responses, StringComparison.Ordinal));
 
         // Sequence: detection without password, logon with password, then each read request once with cookie, finally logout.
         var requests = fake.Requests.ToList();
@@ -242,8 +242,8 @@ public sealed class UnityTests
     }
 
     [Theory]
-    [InlineData(404, "<html>nicht hier</html>")]
-    [InlineData(200, "<html>Anmeldung</html>")]
+    [InlineData(404, "<html>not here</html>")]
+    [InlineData(200, "<html>Logon</html>")]
     [InlineData(200, """{"entries":[{"content":{"id":"0","name":"x"}}]}""")] // without model and API version
     [InlineData(200, """[{"model":"Unity 480F","apiVersion":"14.0"}]""")] // not a Unity list
     [InlineData(302, "")]
@@ -264,7 +264,7 @@ public sealed class UnityTests
     public async Task A_rejected_login_locks_the_profile_and_sends_nothing_else()
     {
         var fake = new UnityFake();
-        var profile = Profile(password: "ZZZQA-falsch");
+        var profile = Profile(password: "ZZZQA-wrong");
         var logins = 0;
         var (output, error, audit) = await Collect(fake, profile, loginAccepted: () => logins++);
         var auth = Assert.IsType<AuthenticationFailedException>(error);
@@ -275,7 +275,7 @@ public sealed class UnityTests
         // Detection and logon, no logout without a session.
         Assert.Equal(2, fake.Requests.Count);
         Assert.Null(output.Data["storageapi"]);
-        Assert.DoesNotContain("ZZZQA-falsch", Everything(output, audit, error), StringComparison.Ordinal);
+        Assert.DoesNotContain("ZZZQA-wrong", Everything(output, audit, error), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -289,7 +289,7 @@ public sealed class UnityTests
         Assert.False(profile.IsDisabled);
         Assert.Equal(2, fake.Requests.Count);
         // Counter-check: 403 without a Unity error response (a different service) is no verdict on the account.
-        var foreign = new UnityFake { Override = key => key == "loginSessionInfo" ? TestHttpServer.Response(403, "<html>verboten</html>") : null };
+        var foreign = new UnityFake { Override = key => key == "loginSessionInfo" ? TestHttpServer.Response(403, "<html>forbidden</html>") : null };
         var other = Profile();
         var (_, error2, _) = await Collect(foreign, other);
         Assert.IsType<IOException>(error2);
@@ -298,9 +298,9 @@ public sealed class UnityTests
     }
 
     [Theory]
-    [InlineData("mod_sec_emc=ZZZQA sitzung")]
-    [InlineData("mod_sec_emc=ZZZQA\"sitzung")]
-    [InlineData("mod_sec_emc=ZZZQA\\sitzung")]
+    [InlineData("mod_sec_emc=ZZZQA session")]
+    [InlineData("mod_sec_emc=ZZZQA\"session")]
+    [InlineData("mod_sec_emc=ZZZQA\\session")]
     [InlineData("mod sec=ZZZQA")]
     [InlineData("")]
     [InlineData("long")]
@@ -326,7 +326,7 @@ public sealed class UnityTests
     [Fact]
     public async Task Too_many_cookies_are_not_used()
     {
-        var many = Enumerable.Range(0, SafeUnityApi.MaxCookies + 1).Select(i => $"Set-Cookie: zzzqa{i}=wert{i}; path=/").ToArray();
+        var many = Enumerable.Range(0, SafeUnityApi.MaxCookies + 1).Select(i => $"Set-Cookie: zzzqa{i}=value{i}; path=/").ToArray();
         var fake = new UnityFake
         {
             Override = key => key == "loginSessionInfo"
@@ -364,7 +364,7 @@ public sealed class UnityTests
         Assert.Equal(CollectStatus.Ok, output.Status);
         Assert.DoesNotContain(fake.Requests, r => r.Method == "POST");
         Assert.DoesNotContain(fake.Requests, r => r.Raw.Contains("EMC-CSRF-TOKEN", StringComparison.OrdinalIgnoreCase));
-        Assert.Contains(output.Warnings, w => w.StartsWith("Abmelden nicht möglich", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.StartsWith("Log off not possible", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -378,7 +378,7 @@ public sealed class UnityTests
         Assert.Null(error);
         Assert.DoesNotContain(fake.Requests, r => r.Method == "POST");
         Assert.DoesNotContain(fake.Requests, r => r.Raw.Contains("EMC-CSRF-TOKEN", StringComparison.OrdinalIgnoreCase));
-        Assert.Contains(output.Warnings, w => w.StartsWith("Abmelden nicht möglich", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.StartsWith("Log off not possible", StringComparison.Ordinal));
         // Counter-check: the URL-safe Base64 form is valid.
         var urlSafe = new UnityFake { Override = key => key == "loginSessionInfo" ? Session("mod_sec_emc=" + UnityFake.Cookie, "ZZZQA-csrf_0=") : null };
         await Collect(urlSafe);
@@ -392,7 +392,7 @@ public sealed class UnityTests
         {
             Override = key => key == "loginSessionInfo"
                 ? TestHttpServer.Response(200, """{"entries":[{"content":{"id":"zzzqa-session-1"}}]}""", "Content-Type: application/json",
-                    $"EMC-CSRF-TOKEN: {UnityFake.Csrf}", "Set-Cookie: lb=ZZZQA wert; path=/", "Set-Cookie: ohnewert",
+                    $"EMC-CSRF-TOKEN: {UnityFake.Csrf}", "Set-Cookie: lb=ZZZQA value; path=/", "Set-Cookie: novalue",
                     $"Set-Cookie: mod_sec_emc={UnityFake.Cookie}; path=/; secure; HttpOnly")
                 : null,
         };
@@ -428,8 +428,8 @@ public sealed class UnityTests
         }
         Assert.Equal(Without(lax), Without(strict));
         // Counter-check: the strict fake really leaves something out (the decoys), the other does not.
-        Assert.Contains("ZZZQA-chap-geheim", string.Join("\n", laxFake.Responses), StringComparison.Ordinal);
-        Assert.DoesNotContain("ZZZQA-chap-geheim", string.Join("\n", strictFake.Responses), StringComparison.Ordinal);
+        Assert.Contains("ZZZQA-chap-secret", string.Join("\n", laxFake.Responses), StringComparison.Ordinal);
+        Assert.DoesNotContain("ZZZQA-chap-secret", string.Join("\n", strictFake.Responses), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -470,7 +470,7 @@ public sealed class UnityTests
     [Fact]
     public async Task A_renewed_cookie_is_used_for_the_next_requests()
     {
-        const string renewed = "ZZZQAneu%2Bsitzung&1";
+        const string renewed = "ZZZQAnew%2Bsession&1";
         var fake = new UnityFake();
         fake.Override = key =>
         {
@@ -488,7 +488,7 @@ public sealed class UnityTests
         // Counter-check: an invalid new value is not adopted (the old session stays valid).
         var odd = new UnityFake();
         odd.Override = key => key == "storageProcessor"
-            ? TestHttpServer.Response(200, """{"links":[],"entries":[]}""", "Content-Type: application/json", "Set-Cookie: mod_sec_emc=ZZZQA neu; path=/")
+            ? TestHttpServer.Response(200, """{"links":[],"entries":[]}""", "Content-Type: application/json", "Set-Cookie: mod_sec_emc=ZZZQA new; path=/")
             : null;
         var (output2, error2, _) = await Collect(odd);
         Assert.Null(error2);
@@ -505,7 +505,7 @@ public sealed class UnityTests
         var (output, error, _) = await Collect(fake, profile);
         Assert.Null(error);
         Assert.Equal(CollectStatus.Partial, output.Status);
-        Assert.Contains(output.Warnings, w => w.Contains("HTTP 401 nach der Anmeldung", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.Contains("HTTP 401 after logon", StringComparison.Ordinal));
         Assert.False(profile.IsDisabled);
         var requests = fake.Requests.ToList();
         Assert.Equal(7, requests.Count);
@@ -515,10 +515,10 @@ public sealed class UnityTests
     }
 
     [Theory]
-    [InlineData(403, "LUNs: keine Leserechte (HTTP 403, Code 131149830")]
-    [InlineData(422, "LUNs: Anfrage von dieser Unity-Version nicht angenommen (HTTP 422, Code 131149830")]
-    [InlineData(400, "LUNs: Anfrage von dieser Unity-Version nicht angenommen (HTTP 400, Code 131149830")]
-    [InlineData(404, "LUNs: in dieser Unity-Version nicht vorhanden (HTTP 404, Code 131149830)")]
+    [InlineData(403, "LUNs: no read permissions (HTTP 403, code 131149830")]
+    [InlineData(422, "LUNs: request not accepted by this Unity version (HTTP 422, code 131149830")]
+    [InlineData(400, "LUNs: request not accepted by this Unity version (HTTP 400, code 131149830")]
+    [InlineData(404, "LUNs: not available in this Unity version (HTTP 404, code 131149830)")]
     public async Task A_section_without_rights_or_fields_costs_only_that_section(int status, string warning)
     {
         var fake = new UnityFake { Override = key => key == "lun" ? UnityFake.Error(status, 131149830) : null };
@@ -528,12 +528,12 @@ public sealed class UnityTests
         Assert.Contains(output.Warnings, w => w.StartsWith(warning, StringComparison.Ordinal));
         Assert.Empty(output.Data["storageapi"]!["volumes"]!.AsArray());
         Assert.NotEmpty(output.Data["storageapi"]!["hosts"]!.AsArray());
-        Assert.DoesNotContain("ZZZQA-echo-geheim", Everything(output, audit), StringComparison.Ordinal);
+        Assert.DoesNotContain("ZZZQA-echo-secret", Everything(output, audit), StringComparison.Ordinal);
         // Counter-check: without a Unity error response it is not a missing section but a system error.
         var foreign = new UnityFake { Override = key => key == "lun" ? TestHttpServer.Response(status, "<html>x</html>") : null };
         var (output2, error2, _) = await Collect(foreign);
         Assert.Null(error2);
-        Assert.Contains(output2.Errors.Concat(output2.Warnings), w => w.Contains("ohne Unity-Fehlerantwort", StringComparison.Ordinal));
+        Assert.Contains(output2.Errors.Concat(output2.Warnings), w => w.Contains("without a Unity error response", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -545,16 +545,16 @@ public sealed class UnityTests
         };
         var (output, error, _) = await Collect(alerts);
         Assert.Null(error);
-        Assert.DoesNotContain(output.Warnings, w => w.Contains("mehr als", StringComparison.Ordinal));
+        Assert.DoesNotContain(output.Warnings, w => w.Contains("more than", StringComparison.Ordinal));
         Assert.Equal(CollectStatus.Ok, output.Status);
-        Assert.Equal("Kritisch", Str(Assert.Single(output.Data["storageapi"]!["events"]!.AsArray()), "severity"));
+        Assert.Equal("Critical", Str(Assert.Single(output.Data["storageapi"]!["events"]!.AsArray()), "severity"));
         var luns = new UnityFake
         {
             Override = key => key == "lun" ? UnityFake.List("""{"id":"sv_9","name":"zzzqa-l9"}""", next: true) : null,
         };
         var (cut, error2, _) = await Collect(luns);
         Assert.Null(error2);
-        Assert.Contains(cut.Warnings, w => w.StartsWith("LUNs: mehr als 2000 Einträge", StringComparison.Ordinal));
+        Assert.Contains(cut.Warnings, w => w.StartsWith("LUNs: more than 2000 entries", StringComparison.Ordinal));
         Assert.Equal(CollectStatus.Partial, cut.Status);
         Assert.Single(luns.Requests, r => r.Path == "/api/types/lun/instances");
         Assert.DoesNotContain(luns.Requests, r => r.Query.Contains("page=", StringComparison.Ordinal) && !r.Query.Contains("per_page=", StringComparison.Ordinal));
@@ -590,7 +590,7 @@ public sealed class UnityTests
         Assert.IsAssignableFrom<OperationCanceledException>(error);
         var requests = fake.Requests.ToList();
         Assert.Equal(("POST", StorageApiPolicy.UnityLogout), (requests[^1].Method, requests[^1].Path));
-        Assert.True(requests.Count < StorageApiPolicy.UnityRequests.Count, $"{requests.Count} Anfragen");
+        Assert.True(requests.Count < StorageApiPolicy.UnityRequests.Count, $"{requests.Count} requests");
     }
 
     [Fact]
@@ -681,18 +681,18 @@ public sealed class UnityTests
         var (output, error, _) = await Collect(new UnityFake());
         Assert.Null(error);
         var doc = DocumentBuilder.Build("ZZZ QA", [output], DateTimeOffset.Now);
-        var chapter = Assert.Single(doc.Sections, s => s.Title == "Speichersysteme (API)");
+        var chapter = Assert.Single(doc.Sections, s => s.Title == "Storage systems (API)");
         var text = string.Join("\n", UniFiTests.Texts([chapter]));
-        Assert.Contains("zzzqa-unity01 | Dell Unity | Unity 480F | " + UnityFake.Serial + " | Unity OE 5.4.0.0.5.094 | Probleme gemeldet", text, StringComparison.Ordinal);
+        Assert.Contains("zzzqa-unity01 | Dell Unity | Unity 480F | " + UnityFake.Serial + " | Unity OE 5.4.0.0.5.094 | Problems reported", text, StringComparison.Ordinal);
         var titles = chapter.Subsections.Single().Subsections.Select(s => s.Title).ToList();
-        foreach (var title in new[] { "Storage-Prozessoren", "Gehäuse", "Hardware", "Laufwerke", "Pools", "LUNs", "Hosts", "Zuordnungen (LUN-Zugriff)",
-                     "NAS-Server", "Dateisysteme", "SMB-Freigaben", "NFS-Exporte", "Replikation", "Netzwerkadressen", "Ports", "Konten", "Lizenzen",
-                     "Alarme (aktiv, Fehler und schlimmer)" })
+        foreach (var title in new[] { "Storage processors", "Enclosure", "Hardware", "Drives", "Pools", "LUNs", "Hosts", "Mappings (LUN access)",
+                     "NAS server", "File systems", "SMB shares", "NFS exports", "Replication", "Network addresses", "Ports", "Accounts", "Licenses",
+                     "Alarms (active, error and worse)" })
             Assert.Contains(title, titles);
         // Counter-check: no ONTAP or PowerStore terms.
         Assert.DoesNotContain("Aggregates", titles);
         Assert.DoesNotContain("Appliances", titles);
-        Assert.DoesNotContain("Schutzrichtlinien", titles);
-        Assert.Contains("Vom System gemeldet: 1 Storage-Prozessor(en) nicht in Ordnung", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Protection policies", titles);
+        Assert.Contains("Reported by the system: 1 storage processor(s) not OK", text, StringComparison.Ordinal);
     }
 }

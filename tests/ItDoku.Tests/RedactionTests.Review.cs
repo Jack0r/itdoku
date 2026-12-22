@@ -11,7 +11,7 @@ public sealed partial class RedactionTests
 {
     private static CollectorOutput Failed(string target) => new()
     {
-        Collector = "windows", Target = target, Status = CollectStatus.Failed, Errors = ["Zugriff verweigert"],
+        Collector = "windows", Target = target, Status = CollectStatus.Failed, Errors = ["Access denied"],
     };
 
     private static CollectorOutput NetCli(string target, string name) => new()
@@ -35,17 +35,17 @@ public sealed partial class RedactionTests
         var files = ReportWriter.WriteWithCustomerRedaction(run, Customer, Date);
         var copy = File.ReadAllText(CustomerRedactions.PathIn(run));
 
-        File.WriteAllText(CustomerRedactions.PathIn(RunStore.CustomerDirectory(_root, Customer)), "{ kaputt");
+        File.WriteAllText(CustomerRedactions.PathIn(RunStore.CustomerDirectory(_root, Customer)), "{ broken");
         files = ReportWriter.WriteWithCustomerRedaction(run, Customer, Date);
-        Assert.Contains("zuletzt angewandten Redaktion", files.RedactionNote, StringComparison.Ordinal);
+        Assert.Contains("last applied document edits", files.RedactionNote, StringComparison.Ordinal);
         Assert.Equal(copy, File.ReadAllText(CustomerRedactions.PathIn(run)));
-        Assert.DoesNotContain("Abfrageprotokoll", File.ReadAllText(files.Html), StringComparison.Ordinal);
+        Assert.DoesNotContain("Query log", File.ReadAllText(files.Html), StringComparison.Ordinal);
 
         // Counter-check: a run without a copy is created without edits, with a note.
         File.Delete(CustomerRedactions.PathIn(run));
         files = ReportWriter.WriteWithCustomerRedaction(run, Customer, Date);
-        Assert.Contains("ohne Redaktion", files.RedactionNote, StringComparison.Ordinal);
-        Assert.Contains("Abfrageprotokoll", File.ReadAllText(files.Html), StringComparison.Ordinal);
+        Assert.Contains("without document edits", files.RedactionNote, StringComparison.Ordinal);
+        Assert.Contains("Query log", File.ReadAllText(files.Html), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -71,7 +71,7 @@ public sealed partial class RedactionTests
         var other = new CollectorOutput
         {
             Collector = "windows", Target = "192.0.2.10",
-            Data = new JsonObject { ["os"] = new JsonObject { ["Caption"] = "Windows" }, ["computerSystem"] = new JsonObject { ["DNSHostName"] = "zzzqa-drucker" } },
+            Data = new JsonObject { ["os"] = new JsonObject { ["Caption"] = "Windows" }, ["computerSystem"] = new JsonObject { ["DNSHostName"] = "zzzqa-printer" } },
         };
         Assert.False(Assert.Single(DocumentRedaction.DeviceChoices(r, [T("192.0.2.10")], [other])).Hidden);
         // Counter-check: the same name at the same address is recognized.
@@ -175,7 +175,7 @@ public sealed partial class RedactionTests
     [Fact]
     public void A_linked_customer_folder_is_neither_read_nor_written()
     {
-        var target = Path.Combine(_root, "woanders");
+        var target = Path.Combine(_root, "elsewhere");
         Directory.CreateDirectory(target);
         var dir = RunStore.CustomerDirectory(_root, Customer);
         TestJunction.Create(dir, target);
@@ -209,12 +209,12 @@ public sealed partial class RedactionTests
         ReportFiles files;
         using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None))
             files = ReportWriter.WriteAll(run, Customer, Date, writeDrawIo: false, redaction: new RedactionInput(r));
-        Assert.Contains("ließen sich nicht entfernen", files.RedactionNote, StringComparison.Ordinal);
+        Assert.Contains("could not be removed", files.RedactionNote, StringComparison.Ordinal);
         Assert.DoesNotContain("zzzqa-sw01", File.ReadAllText(files.Html), StringComparison.OrdinalIgnoreCase);
         Assert.True(File.Exists(file));
 
         // Folder as a link: the file behind it is never deleted.
-        var elsewhere = Path.Combine(_root, "woanders");
+        var elsewhere = Path.Combine(_root, "elsewhere");
         Directory.Move(folder, elsewhere);
         TestJunction.Create(folder, elsewhere);
         try
@@ -280,13 +280,13 @@ public sealed partial class RedactionTests
     [Fact]
     public void Device_note_names_environment_only_queries()
     {
-        const string env = "nur Abfragen für die ganze Umgebung, sie bleiben im Dokument";
+        const string env = "only queries for the whole environment, they remain in the document";
         var facts = new HiddenDevice { Label = "zzzqa-vc", Names = ["zzzqa-vc"] };
         Assert.Equal(env, new ItDoku.ViewModels.RedactionDeviceItem("zzzqa-vc", "192.0.2.30", facts, inRun: true, environmentOnly: true).Note);
-        Assert.Equal("nicht in diesem Lauf; nur an der Adresse erkennbar; " + env,
+        Assert.Equal("not in this run; identifiable only by its address; " + env,
             new ItDoku.ViewModels.RedactionDeviceItem("zzzqa-vc", "192.0.2.30", new HiddenDevice { Addresses = ["192.0.2.30"] }, inRun: false, environmentOnly: true).Note);
         // Counter-checks: without the marking no note (the default is false).
         Assert.Equal("", new ItDoku.ViewModels.RedactionDeviceItem("zzzqa-srv01", "192.0.2.10", facts, inRun: true).Note);
-        Assert.Equal("nicht in diesem Lauf", new ItDoku.ViewModels.RedactionDeviceItem("zzzqa-srv01", "192.0.2.10", facts, inRun: false).Note);
+        Assert.Equal("not in this run", new ItDoku.ViewModels.RedactionDeviceItem("zzzqa-srv01", "192.0.2.10", facts, inRun: false).Note);
     }
 }

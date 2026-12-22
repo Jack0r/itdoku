@@ -222,7 +222,7 @@ internal static class OmadaReader
     {
         0 => Tr("Omada software controller (Windows)"),
         1 => Tr("Omada software controller (Linux)"),
-        10 or 11 or 13 => $"Omada Hardware-Controller {Clean(model) ?? (type == 10 ? "OC200" : type == 11 ? "OC300" : "OC400")}",
+        10 or 11 or 13 => $"{Tr("Omada hardware controller")} {Clean(model) ?? (type == 10 ? "OC200" : type == 11 ? "OC300" : "OC400")}",
         12 => Tr("Omada controller in the ER7212PC router"),
         20 => "Omada Cloud-Based Controller",
         _ => "Omada Controller" + (Clean(model) is { } m ? $" {m}" : ""),

@@ -23,7 +23,7 @@ public sealed partial class RunComparerTests
     private static int Col(ExcelSheet sheet, string header)
     {
         var i = sheet.Header.ToList().IndexOf(header);
-        Assert.True(i >= 0, $"Spalte {header} fehlt auf {sheet.Name}");
+        Assert.True(i >= 0, $"Column {header} is missing on {sheet.Name}");
         return i;
     }
 
@@ -77,7 +77,7 @@ public sealed partial class RunComparerTests
 
     private static CustomerRedaction HideApp01() => new()
     {
-        Customer = "ZZZQA Kunde",
+        Customer = "ZZZQA Customer",
         HiddenDevices = [new HiddenDevice { Label = "ZZZQA-APP01", Serials = ["ZZZQA-SN-0002"] }],
     };
 
@@ -88,46 +88,46 @@ public sealed partial class RunComparerTests
     {
         var c = RunComparer.Compare(OldRun(), ChangedRun(), Ct);
         var book = ComparisonExcel.Build(c);
-        Assert.Equal(["Grundlage", "Änderungen", "Konfigurationen"], book.Sheets.Select(s => s.Name));
+        Assert.Equal(["Basis", "Changes", "Configurations"], book.Sheets.Select(s => s.Name));
 
-        var changes = SheetNamed(book, "Änderungen");
-        Assert.Equal(["Bereich", "Gruppe", "Thema", "Eintrag", "Art", "Angabe", "Vorher", "Nachher", "Hinweis"], changes.Header);
+        var changes = SheetNamed(book, "Changes");
+        Assert.Equal(["Area", "Group", "Topic", "Entry", "Kind", "Detail", "Before", "After", "Note"], changes.Header);
         // One row per change, in the same order as in the comparison.
-        Assert.Equal(c.Changes.Select(x => x.Item), Column(changes, "Eintrag"));
-        Assert.Contains(changes.Rows, r => r[Col(changes, "Eintrag")] == "dmz-web" && r[Col(changes, "Angabe")] == "Aktion"
-                                           && r[Col(changes, "Vorher")] == "allow" && r[Col(changes, "Nachher")] == "deny");
-        Assert.Contains(changes.Rows, r => r[Col(changes, "Eintrag")] == "zzzqa-admin2 in Domain Admins" && r[Col(changes, "Bereich")] == "Active Directory");
-        Assert.Contains(changes.Rows, r => r[Col(changes, "Eintrag")] == "ZZZQA-APP01" && r[Col(changes, "Art")] == "nicht mehr gefunden");
+        Assert.Equal(c.Changes.Select(x => x.Item), Column(changes, "Entry"));
+        Assert.Contains(changes.Rows, r => r[Col(changes, "Entry")] == "dmz-web" && r[Col(changes, "Detail")] == "Action"
+                                           && r[Col(changes, "Before")] == "allow" && r[Col(changes, "After")] == "deny");
+        Assert.Contains(changes.Rows, r => r[Col(changes, "Entry")] == "zzzqa-admin2 in Domain Admins" && r[Col(changes, "Area")] == "Active Directory");
+        Assert.Contains(changes.Rows, r => r[Col(changes, "Entry")] == "ZZZQA-APP01" && r[Col(changes, "Kind")] == "no longer found");
         // Other areas still say "removed" (counter-check).
-        Assert.Contains(changes.Rows, r => r[Col(changes, "Eintrag")] == "alt-vpn" && r[Col(changes, "Art")] == "entfernt");
-        Assert.Contains(changes.Rows, r => r[Col(changes, "Hinweis")] == "wiedererkannt über Seriennummer");
+        Assert.Contains(changes.Rows, r => r[Col(changes, "Entry")] == "old-vpn" && r[Col(changes, "Kind")] == "removed");
+        Assert.Contains(changes.Rows, r => r[Col(changes, "Note")] == "recognized by serial number");
 
-        var configs = SheetNamed(book, "Konfigurationen");
-        Assert.Equal(["Gerät", "Stand", "Zeile", "Inhalt", "Hinweis"], configs.Header);
+        var configs = SheetNamed(book, "Configurations");
+        Assert.Equal(["Device", "Status in the run", "Line", "Content", "Note"], configs.Header);
         Assert.Equal(2, configs.Rows.Count);
-        Assert.Equal(["früher", "neu"], Column(configs, "Stand"));
-        Assert.Equal([" switchport access vlan 10", " switchport access vlan 20"], Column(configs, "Inhalt"));
-        Assert.Equal(["5", "5"], Column(configs, "Zeile"));
+        Assert.Equal(["earlier", "new"], Column(configs, "Status in the run"));
+        Assert.Equal([" switchport access vlan 10", " switchport access vlan 20"], Column(configs, "Content"));
+        Assert.Equal(["5", "5"], Column(configs, "Line"));
         // Short difference: no note about truncation or missing order.
-        Assert.All(Column(configs, "Hinweis"), h => Assert.Equal("", h));
+        Assert.All(Column(configs, "Note"), h => Assert.Equal("", h));
 
-        var basis = SheetNamed(book, "Grundlage");
-        Assert.Equal(["Angabe", "Wert"], basis.Header);
-        Assert.Contains(basis.Rows, r => r[0] == "Änderungen" && r[1] == c.ChangeCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        Assert.Contains(basis.Rows, r => r[0] == "Früherer Lauf" && r[1].Contains("2026-03-02_090000", StringComparison.Ordinal));
-        Assert.Contains(basis.Rows, r => r[0] == "Neuer Lauf" && r[1].Contains("2026-03-09_090000", StringComparison.Ordinal));
-        Assert.Contains(basis.Rows, r => r[0] == "Suchbereiche früher" && r[1] == "192.0.2.0/24");
-        Assert.Contains(basis.Rows, r => r[0] == "Suchbereiche neu" && r[1] == "192.0.2.0/24");
-        Assert.Contains(basis.Rows, r => r[0] == "Hinweis" && r[1].Length > 0);
+        var basis = SheetNamed(book, "Basis");
+        Assert.Equal(["Detail", "Value"], basis.Header);
+        Assert.Contains(basis.Rows, r => r[0] == "Changes" && r[1] == c.ChangeCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Contains(basis.Rows, r => r[0] == "Earlier run" && r[1].Contains("2026-03-02_090000", StringComparison.Ordinal));
+        Assert.Contains(basis.Rows, r => r[0] == "New run" && r[1].Contains("2026-03-09_090000", StringComparison.Ordinal));
+        Assert.Contains(basis.Rows, r => r[0] == "Discovery ranges, earlier" && r[1] == "192.0.2.0/24");
+        Assert.Contains(basis.Rows, r => r[0] == "Discovery ranges, new" && r[1] == "192.0.2.0/24");
+        Assert.Contains(basis.Rows, r => r[0] == "Note" && r[1].Length > 0);
         // Without edits no row about it.
-        Assert.DoesNotContain(basis.Rows, r => r[0] == "Laut Redaktion ausgeblendet");
+        Assert.DoesNotContain(basis.Rows, r => r[0] == "Hidden by document edits");
 
         var path = RenderBook(book);
         var errors = ValidateXlsx(path);
         Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
         using var xlsx = SpreadsheetDocument.Open(path, false);
         // Line number as a number, the content as text (counter-check).
-        var cells = SheetCells(xlsx, "Konfigurationen");
+        var cells = SheetCells(xlsx, "Configurations");
         var line = Assert.Single(cells, x => x.CellReference == "C2");
         Assert.Equal(X.CellValues.Number, line.DataType!.Value);
         Assert.Equal("5", line.CellValue!.Text);
@@ -136,8 +136,8 @@ public sealed partial class RunComparerTests
         Assert.Equal(" switchport access vlan 10", content.InnerText);
         // Its own sentence in the contents sheet instead of the documentation's sentence.
         var contents = string.Join("\n", SheetCells(xlsx, ExcelLayout.ContentsSheet).Select(x => x.InnerText));
-        Assert.Contains("Änderungen zwischen den Läufen vom ", contents, StringComparison.Ordinal);
-        Assert.DoesNotContain("Alle Tabellen der Dokumentation", contents, StringComparison.Ordinal);
+        Assert.Contains("Changes between the runs of ", contents, StringComparison.Ordinal);
+        Assert.DoesNotContain("All tables of the documentation", contents, StringComparison.Ordinal);
         Assert.DoesNotContain(xlsx.WorkbookPart!.WorksheetParts.SelectMany(p => p.Worksheet!.Descendants<X.Cell>()), x => x.CellFormula is not null);
     }
 
@@ -146,30 +146,30 @@ public sealed partial class RunComparerTests
     {
         // Counter-check without omitting: firewall rows and configurations are there.
         var plain = ComparisonExcel.Build(RunComparer.Compare(OldRun(), ChangedRun(), Ct));
-        Assert.Contains("Firewall-Regeln", Column(SheetNamed(plain, "Änderungen"), "Bereich"));
-        Assert.Contains(plain.Sheets, s => s.Name == "Konfigurationen");
-        Assert.Contains(Column(SheetNamed(plain, "Änderungen"), "Eintrag"), x => x == "neu-rdp");
+        Assert.Contains("Firewall rules", Column(SheetNamed(plain, "Changes"), "Area"));
+        Assert.Contains(plain.Sheets, s => s.Name == "Configurations");
+        Assert.Contains(Column(SheetNamed(plain, "Changes"), "Entry"), x => x == "new-rdp");
 
         var c = RunComparer.Compare(OldRun(), ChangedRun(), Ct);
         c.Omit(CompareArea.Config);
         c.Omit(CompareArea.Firewall);
         var book = ComparisonExcel.Build(c);
 
-        Assert.Equal(["Grundlage", "Änderungen"], book.Sheets.Select(s => s.Name));
-        var changes = SheetNamed(book, "Änderungen");
-        Assert.DoesNotContain("Firewall-Regeln", Column(changes, "Bereich"));
-        Assert.DoesNotContain("Gerätekonfigurationen", Column(changes, "Bereich"));
-        foreach (var rule in new[] { "neu-rdp", "alt-vpn", "dmz-web" })
+        Assert.Equal(["Basis", "Changes"], book.Sheets.Select(s => s.Name));
+        var changes = SheetNamed(book, "Changes");
+        Assert.DoesNotContain("Firewall rules", Column(changes, "Area"));
+        Assert.DoesNotContain("Device configurations", Column(changes, "Area"));
+        foreach (var rule in new[] { "new-rdp", "old-vpn", "dmz-web" })
             Assert.DoesNotContain(changes.Rows, r => r.Any(v => v.Contains(rule, StringComparison.Ordinal)));
         Assert.DoesNotContain(book.Sheets.SelectMany(s => s.Rows), r => r.Any(v => v.Contains("switchport", StringComparison.Ordinal)));
         // The other areas remain.
-        Assert.Contains("Active Directory", Column(changes, "Bereich"));
-        Assert.Contains("Geräte und Versionen", Column(changes, "Bereich"));
+        Assert.Contains("Active Directory", Column(changes, "Area"));
+        Assert.Contains("Devices and versions", Column(changes, "Area"));
 
-        var basis = SheetNamed(book, "Grundlage");
-        var omitted = Assert.Single(basis.Rows, r => r[0] == "Laut Redaktion ausgeblendet");
-        Assert.Equal("Firewall-Regeln, Gerätekonfigurationen", omitted[1]);
-        Assert.Contains(basis.Rows, r => r[0] == "Änderungen" && r[1] == c.ChangeCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var basis = SheetNamed(book, "Basis");
+        var omitted = Assert.Single(basis.Rows, r => r[0] == "Hidden by document edits");
+        Assert.Equal("Firewall rules, Device configurations", omitted[1]);
+        Assert.Contains(basis.Rows, r => r[0] == "Changes" && r[1] == c.ChangeCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
         var errors = ValidateXlsx(RenderBook(book));
         Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
@@ -181,16 +181,16 @@ public sealed partial class RunComparerTests
         var same = RunComparer.Compare(OldRun(), OldRun() with { Side = OldRun().Side with { Started = NewStart } }, Ct);
         Assert.Equal(0, same.ChangeCount);
         var book = ComparisonExcel.Build(same);
-        Assert.Equal(["Grundlage"], book.Sheets.Select(s => s.Name));
-        Assert.Contains(SheetNamed(book, "Grundlage").Rows, r => r[0] == "Änderungen" && r[1] == "0");
+        Assert.Equal(["Basis"], book.Sheets.Select(s => s.Name));
+        Assert.Contains(SheetNamed(book, "Basis").Rows, r => r[0] == "Changes" && r[1] == "0");
 
         var path = RenderBook(book);
         var errors = ValidateXlsx(path);
         Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
-        Assert.Equal([ExcelLayout.ContentsSheet, "Grundlage"], SheetNames(path));
+        Assert.Equal([ExcelLayout.ContentsSheet, "Basis"], SheetNames(path));
 
         // Counter-check: with changes both further sheets are also in the file.
-        Assert.Equal([ExcelLayout.ContentsSheet, "Grundlage", "Änderungen", "Konfigurationen"],
+        Assert.Equal([ExcelLayout.ContentsSheet, "Basis", "Changes", "Configurations"],
             SheetNames(RenderBook(ComparisonExcel.Build(RunComparer.Compare(OldRun(), ChangedRun(), Ct)))));
     }
 
@@ -205,11 +205,11 @@ public sealed partial class RunComparerTests
         // Without a request no file.
         var files = CompareWriter.Write(oldDir, newDir, Ct);
         Assert.Null(files.Excel);
-        Assert.Empty(Directory.GetFiles(newDir, "Aenderungen_*.xlsx"));
+        Assert.Empty(Directory.GetFiles(newDir, "Changes_*.xlsx"));
 
         // With a request next to Word and HTML, same name.
         files = CompareWriter.Write(oldDir, newDir, Ct, excel: true);
-        var excel = Assert.Single(Directory.GetFiles(newDir, "Aenderungen_*.xlsx"));
+        var excel = Assert.Single(Directory.GetFiles(newDir, "Changes_*.xlsx"));
         Assert.Equal(excel, files.Excel);
         Assert.Equal(Path.ChangeExtension(files.Word, ".xlsx"), files.Excel);
         Assert.Null(files.MainNote);
@@ -218,7 +218,7 @@ public sealed partial class RunComparerTests
         Assert.Contains("ZZZQA-APP01", XlsxText(excel), StringComparison.Ordinal);
 
         // Second comparison without a request: the existing one is rewritten, with the edits saved in the meantime.
-        ReportWriter.WriteAll(newDir, "ZZZQA Kunde", NewStart, redaction: new RedactionInput(HideApp01()));
+        ReportWriter.WriteAll(newDir, "ZZZQA Customer", NewStart, redaction: new RedactionInput(HideApp01()));
         File.SetLastWriteTimeUtc(excel, new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
         files = CompareWriter.Write(oldDir, newDir, Ct);
         Assert.Equal(excel, files.Excel);
@@ -227,9 +227,9 @@ public sealed partial class RunComparerTests
         Assert.DoesNotContain("APP01", text, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("ZZZQA-SN-0002", text, StringComparison.Ordinal);
         // Positive control: other devices and areas remain.
-        Assert.Contains("zzzqa-neu", text, StringComparison.Ordinal);
+        Assert.Contains("zzzqa-new", text, StringComparison.Ordinal);
         Assert.Contains("zzzqa-admin2 in Domain Admins", text, StringComparison.Ordinal);
-        Assert.Single(Directory.GetFiles(newDir, "Aenderungen_*.xlsx"));
+        Assert.Single(Directory.GetFiles(newDir, "Changes_*.xlsx"));
     }
 
     [Fact]
@@ -240,14 +240,14 @@ public sealed partial class RunComparerTests
         // DC01 exists in both runs, APP01 only in the older one.
         var redaction = new CustomerRedaction
         {
-            Customer = "ZZZQA Kunde",
+            Customer = "ZZZQA Customer",
             HiddenDevices =
             [
                 new HiddenDevice { Label = "ZZZQA-DC01", Serials = ["ZZZQA-SN-0001"] },
                 new HiddenDevice { Label = "ZZZQA-APP01", Serials = ["ZZZQA-SN-0002"] },
             ],
         };
-        ReportWriter.WriteAll(newDir, "ZZZQA Kunde", NewStart, redaction: new RedactionInput(redaction));
+        ReportWriter.WriteAll(newDir, "ZZZQA Customer", NewStart, redaction: new RedactionInput(redaction));
         var files = CompareWriter.Write(oldDir, newDir, Ct, excel: true);
 
         var text = XlsxText(files.Excel!);
@@ -255,18 +255,18 @@ public sealed partial class RunComparerTests
         Assert.DoesNotContain("ZZZQA-SN-0002", text, StringComparison.Ordinal);
         Assert.DoesNotContain("ZZZQA-SN-0001", text, StringComparison.Ordinal);
         // DC01 may still be named via Active Directory, but not under the devices.
-        var changes = SheetNamed(ComparisonExcel.Build(files.Comparison), "Änderungen");
-        Assert.DoesNotContain(changes.Rows, r => r[Col(changes, "Bereich")] == "Geräte und Versionen"
+        var changes = SheetNamed(ComparisonExcel.Build(files.Comparison), "Changes");
+        Assert.DoesNotContain(changes.Rows, r => r[Col(changes, "Area")] == "Devices and versions"
                                                  && r.Any(v => v.Contains("DC01", StringComparison.OrdinalIgnoreCase)));
         using (var xlsx = SpreadsheetDocument.Open(files.Excel!, false))
         {
-            var rows = SheetCells(xlsx, "Änderungen").GroupBy(x => new string(x.CellReference!.Value!.SkipWhile(char.IsLetter).ToArray()))
+            var rows = SheetCells(xlsx, "Changes").GroupBy(x => new string(x.CellReference!.Value!.SkipWhile(char.IsLetter).ToArray()))
                 .Select(g => g.Select(x => x.InnerText).ToList()).ToList();
-            Assert.DoesNotContain(rows, r => r.Contains("Geräte und Versionen") && r.Any(v => v.Contains("DC01", StringComparison.OrdinalIgnoreCase)));
+            Assert.DoesNotContain(rows, r => r.Contains("Devices and versions") && r.Any(v => v.Contains("DC01", StringComparison.OrdinalIgnoreCase)));
             // Positive control in the file: the new device is under the devices, AD and firewall remain.
-            Assert.Contains(rows, r => r.Contains("Geräte und Versionen") && r.Contains("zzzqa-neu"));
+            Assert.Contains(rows, r => r.Contains("Devices and versions") && r.Contains("zzzqa-new"));
             Assert.Contains(rows, r => r.Contains("Active Directory"));
-            Assert.Contains(rows, r => r.Contains("Firewall-Regeln"));
+            Assert.Contains(rows, r => r.Contains("Firewall rules"));
         }
     }
 
@@ -279,7 +279,7 @@ public sealed partial class RunComparerTests
         var excel = first.Excel!;
         var before = FileHash(excel);
         // Content changes (APP01 hidden): a rewrite would therefore be visible from the hash.
-        ReportWriter.WriteAll(newDir, "ZZZQA Kunde", NewStart, redaction: new RedactionInput(HideApp01()));
+        ReportWriter.WriteAll(newDir, "ZZZQA Customer", NewStart, redaction: new RedactionInput(HideApp01()));
         File.SetLastWriteTimeUtc(first.Word, new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
         File.SetLastWriteTimeUtc(first.Html, new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
 
@@ -288,7 +288,7 @@ public sealed partial class RunComparerTests
         {
             files = CompareWriter.Write(oldDir, newDir, Ct, excel: true);
         }
-        Assert.Contains("Excel-Datei des Änderungsberichts ist nicht neu geschrieben", files.MainNote, StringComparison.Ordinal);
+        Assert.Contains("Excel file of the change report has not been rewritten", files.MainNote, StringComparison.Ordinal);
         Assert.Equal(excel, files.Excel);
         Assert.Equal(before, FileHash(excel));
         Assert.Contains("ZZZQA-APP01", XlsxText(excel), StringComparison.Ordinal);
@@ -319,7 +319,7 @@ public sealed partial class RunComparerTests
 
         var files = CompareWriter.Write(oldDir, newDir, Ct, excel: true);
         Assert.Null(files.Excel);
-        Assert.Contains("Excel-Datei des Änderungsberichts ließ sich nicht schreiben", files.MainNote, StringComparison.Ordinal);
+        Assert.Contains("Excel file of the change report could not be written", files.MainNote, StringComparison.Ordinal);
         Assert.True(File.GetLastWriteTimeUtc(files.Word).Year > 2020);
         Assert.Contains("zzzqa-admin2 in Domain Admins", Html(files.Html));
 
@@ -338,7 +338,7 @@ public sealed partial class RunComparerTests
         var newDir = WriteRun("2026-03-09_090000", NewStart, ChangedRun());
         var first = CompareWriter.Write(oldDir, newDir, Ct, excel: true);
         Assert.Contains("ZZZQA-APP01", XlsxText(first.Excel!), StringComparison.Ordinal);
-        ReportWriter.WriteAll(newDir, "ZZZQA Kunde", NewStart, redaction: new RedactionInput(HideApp01()));
+        ReportWriter.WriteAll(newDir, "ZZZQA Customer", NewStart, redaction: new RedactionInput(HideApp01()));
 
         // Word holds the change report open: writing fails, but the Excel file is already without the device.
         using (new FileStream(first.Word, FileMode.Open, FileAccess.Read, FileShare.None))
@@ -348,7 +348,7 @@ public sealed partial class RunComparerTests
         var text = XlsxText(first.Excel!);
         Assert.DoesNotContain("APP01", text, StringComparison.OrdinalIgnoreCase);
         // Positive control: readable, with the other device.
-        Assert.Contains("zzzqa-neu", text, StringComparison.Ordinal);
+        Assert.Contains("zzzqa-new", text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -358,11 +358,11 @@ public sealed partial class RunComparerTests
         var changed = Run("2026-03-09_090000", NewStart,
             [
                 Win("192.0.2.10", "ZZZQA-DC01", "20348.2340", "ZZZQA-SN-0001"),
-                Firewall(Rule(2, "dmz-web", "deny"), Rule(1, "lan-out"), Rule(5, "deny-all", "deny", hits: 999), Rule(4, "neu-rdp"), Rule(6, Formula)),
+                Firewall(Rule(2, "dmz-web", "deny"), Rule(1, "lan-out"), Rule(5, "deny-all", "deny", hits: 999), Rule(4, "new-rdp"), Rule(6, Formula)),
                 Ad(Domain(["Administrator", "zzzqa-admin2"], gpoVersion: 2)),
                 Switch(Config.Replace("vlan 10", "vlan 20")),
             ],
-            [T("192.0.2.1", "zzzqa-fw"), T("192.0.2.2", "zzzqa-sw1"), T("192.0.2.10", "zzzqa-dc01.zzzqa.example.invalid"), T("192.0.2.60", "zzzqa-neu")]);
+            [T("192.0.2.1", "zzzqa-fw"), T("192.0.2.2", "zzzqa-sw1"), T("192.0.2.10", "zzzqa-dc01.zzzqa.example.invalid"), T("192.0.2.60", "zzzqa-new")]);
         var newDir = WriteRun("2026-03-09_090000", NewStart, changed);
         var files = CompareWriter.Write(oldDir, newDir, Ct, excel: true);
         Assert.Contains(files.Comparison.Changes, x => x.Item == Formula);
@@ -377,7 +377,7 @@ public sealed partial class RunComparerTests
         Assert.Equal(X.CellValues.InlineString, cell.DataType!.Value);
         Assert.True(Quoted(cell));
         // Counter-check: ordinary text without prefix.
-        Assert.False(Quoted(Assert.Single(cells, x => x.InnerText == "neu-rdp")));
+        Assert.False(Quoted(Assert.Single(cells, x => x.InnerText == "new-rdp")));
     }
 
     [Fact]
@@ -390,15 +390,15 @@ public sealed partial class RunComparerTests
         Assert.Contains(c.Changes, x => x is { Before: "2,10", After: "2,11" });
         var path = RenderBook(ComparisonExcel.Build(c));
         using var xlsx = SpreadsheetDocument.Open(path, false);
-        var cells = SheetCells(xlsx, "Änderungen");
-        var changes = SheetNamed(ComparisonExcel.Build(c), "Änderungen");
-        var before = ExcelRendererColumn(Col(changes, "Vorher"));
-        var after = ExcelRendererColumn(Col(changes, "Nachher"));
+        var cells = SheetCells(xlsx, "Changes");
+        var changes = SheetNamed(ComparisonExcel.Build(c), "Changes");
+        var before = ExcelRendererColumn(Col(changes, "Before"));
+        var after = ExcelRendererColumn(Col(changes, "After"));
         var data = cells.Where(x => x.CellReference!.Value!.StartsWith(before, StringComparison.Ordinal) || x.CellReference!.Value!.StartsWith(after, StringComparison.Ordinal))
             .Where(x => x.CellReference!.Value! is not ("G1" or "H1")).ToList();
         Assert.NotEmpty(data);
         Assert.All(data, x => Assert.True(x.DataType?.Value == X.CellValues.InlineString,
-            $"{x.CellReference}: als Zahl geschrieben ({x.CellValue?.Text})"));
+            $"{x.CellReference}: written as a number ({x.CellValue?.Text})"));
     }
 
     [Fact]
@@ -411,21 +411,21 @@ public sealed partial class RunComparerTests
         var c = RunComparer.Compare(old, @new, Ct);
         Assert.Single(c.Changes, x => x is { Field: "Build", Before: "17763", After: "20348" });
         var book = ComparisonExcel.Build(c);
-        var changes = SheetNamed(book, "Änderungen");
+        var changes = SheetNamed(book, "Changes");
         Assert.All(changes.Kinds, k => Assert.Equal(ExcelColumnKind.Text, k));
         using (var xlsx = SpreadsheetDocument.Open(RenderBook(book), false))
         {
-            var cells = SheetCells(xlsx, "Änderungen");
+            var cells = SheetCells(xlsx, "Changes");
             var before = Assert.Single(cells, x => x.InnerText == "17763" || x.CellValue?.Text == "17763");
             Assert.Equal(X.CellValues.InlineString, before.DataType!.Value);
             Assert.Equal(X.CellValues.InlineString, Assert.Single(cells, x => x.InnerText == "20348" || x.CellValue?.Text == "20348").DataType!.Value);
         }
 
         // Counter-check: "Line" of the configurations is a number, the other columns there are text.
-        var configs = SheetNamed(ComparisonExcel.Build(RunComparer.Compare(OldRun(), ChangedRun(), Ct)), "Konfigurationen");
+        var configs = SheetNamed(ComparisonExcel.Build(RunComparer.Compare(OldRun(), ChangedRun(), Ct)), "Configurations");
         for (var i = 0; i < configs.Header.Count; i++)
-            Assert.Equal(configs.Header[i] == "Zeile" ? ExcelColumnKind.Number : ExcelColumnKind.Text, configs.Kinds[i]);
-        Assert.All(book.Sheets.Concat([configs]).Where(s => s.Name != "Konfigurationen").SelectMany(s => s.Kinds), k => Assert.Equal(ExcelColumnKind.Text, k));
+            Assert.Equal(configs.Header[i] == "Line" ? ExcelColumnKind.Number : ExcelColumnKind.Text, configs.Kinds[i]);
+        Assert.All(book.Sheets.Concat([configs]).Where(s => s.Name != "Configurations").SelectMany(s => s.Kinds), k => Assert.Equal(ExcelColumnKind.Text, k));
     }
 
     private static string ExcelRendererColumn(int index) => ExcelRenderer.Column(index);

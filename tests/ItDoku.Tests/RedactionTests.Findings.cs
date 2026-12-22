@@ -25,7 +25,7 @@ public sealed partial class RedactionTests
         {
             r.Findings.Add(new FindingChoice { Key = "smb1|zzzqa-srv01|server", Decision = FindingDecision.Rejected });
             r.Findings.Add(new FindingChoice { Key = " ", Decision = FindingDecision.Accepted }); // without key: dropped
-            r.ManualFindings.Add(new ManualFinding { Priority = FindingPriority.Low, Text = "ZZZ QA eigener Befund", Subject = "ZZZ QA Bereich" });
+            r.ManualFindings.Add(new ManualFinding { Priority = FindingPriority.Low, Text = "ZZZ QA own finding", Subject = "ZZZ QA Area" });
             r.ManualFindings.Add(new ManualFinding { Text = "  " }); // without text: dropped
             r.Thresholds.SnapshotDays = 14;
             r.Thresholds.FreePercent = 100; // outside 1–99: default applies
@@ -36,7 +36,7 @@ public sealed partial class RedactionTests
         // Case does not matter when finding it again.
         Assert.Same(choice, saved.Finding("SMB1|ZZZQA-SRV01|SERVER"));
         Assert.Null(saved.Finding("smb1|zzzqa-srv02|server"));
-        Assert.Equal("ZZZ QA eigener Befund", Assert.Single(saved.ManualFindings).Text);
+        Assert.Equal("ZZZ QA own finding", Assert.Single(saved.ManualFindings).Text);
         Assert.Equal(14, saved.Thresholds.SnapshotDays);
         Assert.Null(saved.Thresholds.FreePercent);
         Assert.Empty(saved.Thresholds.Validate());
@@ -61,25 +61,25 @@ public sealed partial class RedactionTests
 
         var doc = DocumentBuilder.Build(Customer, outputs, Date, redaction: Input(r =>
         {
-            r.Introduction = "ZZZ QA Einleitung";
+            r.Introduction = "ZZZ QA Introduction";
             r.Findings.Add(new FindingChoice
             {
                 Key = srv01.Key.ToUpperInvariant(), Decision = FindingDecision.Accepted, Priority = FindingPriority.Low,
-                Recommendation = "ZZZ QA eigene Empfehlung",
+                Recommendation = "ZZZ QA own recommendation",
             });
             r.Findings.Add(new FindingChoice { Key = srv02.Key, Decision = FindingDecision.Rejected });
-            r.ManualFindings.Add(new ManualFinding { Priority = FindingPriority.High, Subject = "ZZZ QA Bereich", Text = "ZZZ QA eigener Befund", Recommendation = "ZZZ QA Rat" });
+            r.ManualFindings.Add(new ManualFinding { Priority = FindingPriority.High, Subject = "ZZZ QA Area", Text = "ZZZ QA own finding", Recommendation = "ZZZ QA Advice" });
         }));
         Assert.Equal(DocumentBuilder.Chapters.Introduction, doc.Sections[0].Id);
         Assert.Equal(DocumentBuilder.Chapters.Findings, doc.Sections[1].Id);
         var html = Html(doc);
-        var chapter = html[html.IndexOf("Befunde und Empfehlungen", StringComparison.Ordinal)..];
-        Assert.Contains("ZZZ QA eigene Empfehlung", chapter, StringComparison.Ordinal);
+        var chapter = html[html.IndexOf("Findings and recommendations", StringComparison.Ordinal)..];
+        Assert.Contains("ZZZ QA own recommendation", chapter, StringComparison.Ordinal);
         Assert.DoesNotContain(srv01.Recommendation, chapter, StringComparison.Ordinal); // own recommendation replaces the rule's
-        Assert.Contains("ZZZ QA Bereich: ZZZ QA eigener Befund", chapter, StringComparison.Ordinal);
+        Assert.Contains("ZZZ QA Area: ZZZ QA own finding", chapter, StringComparison.Ordinal);
         // Own "High" finding before the accepted one with own priority "Low".
-        Assert.True(chapter.IndexOf("ZZZ QA eigener Befund", StringComparison.Ordinal) < chapter.IndexOf(srv01.Text, StringComparison.Ordinal));
-        Assert.Contains("Niedrig", chapter, StringComparison.Ordinal);
+        Assert.True(chapter.IndexOf("ZZZ QA own finding", StringComparison.Ordinal) < chapter.IndexOf(srv01.Text, StringComparison.Ordinal));
+        Assert.Contains("Low", chapter, StringComparison.Ordinal);
         Assert.DoesNotContain(srv02.Text, chapter, StringComparison.Ordinal); // dismissed
         Assert.DoesNotContain(Smb1Of(suggestions, "zzzqa-srv03").Text, chapter, StringComparison.Ordinal); // open
     }
@@ -125,10 +125,10 @@ public sealed partial class RedactionTests
     public void Multiline_entries_become_one_line_in_the_table()
     {
         var doc = DocumentBuilder.Build(Customer, [Win("192.0.2.10", "zzzqa-srv01", "ZZZQA-SN-1")], Date, redaction: Input(r =>
-            r.ManualFindings.Add(new ManualFinding { Subject = "ZZZ QA\nBereich", Text = "ZZZ QA erste\r\nzweite Zeile", Recommendation = "ZZZ QA\n Rat" })));
+            r.ManualFindings.Add(new ManualFinding { Subject = "ZZZ QA\nArea", Text = "ZZZ QA first\r\nsecond line", Recommendation = "ZZZ QA\n Advice" })));
         var html = Html(doc);
-        Assert.Contains("ZZZ QA Bereich: ZZZ QA erste zweite Zeile", html, StringComparison.Ordinal);
-        Assert.Contains("ZZZ QA Rat", html, StringComparison.Ordinal);
+        Assert.Contains("ZZZ QA Area: ZZZ QA first second line", html, StringComparison.Ordinal);
+        Assert.Contains("ZZZ QA Advice", html, StringComparison.Ordinal);
     }
 
     [Fact]

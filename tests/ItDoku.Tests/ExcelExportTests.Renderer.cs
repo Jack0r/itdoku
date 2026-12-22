@@ -15,16 +15,16 @@ public sealed partial class ExcelExportTests
     private static readonly string[] FormulaValues = [FormulaLike, "+1", "-1+2", "@SUM(1)", "=1+1"];
 
     private static ExcelSheet Sheet(string name, string[] header, ExcelColumnKind[] kinds, params string[][] rows) =>
-        new(name, "ZZZ QA Kapitel", "ZZZ QA " + name, header, rows.Select(r => (IReadOnlyList<string>)r).ToList(), kinds);
+        new(name, "ZZZ QA Chapter", "ZZZ QA " + name, header, rows.Select(r => (IReadOnlyList<string>)r).ToList(), kinds);
 
     private static ExcelWorkbook Book(params ExcelSheet[] sheets) =>
-        new("ZZZ QA Dokumentation", "ZZZ QA Kunde", new DateTimeOffset(2026, 3, 15, 10, 0, 0, TimeSpan.FromHours(1)), sheets);
+        new("ZZZ QA Documentation", "ZZZ QA Customer", new DateTimeOffset(2026, 3, 15, 10, 0, 0, TimeSpan.FromHours(1)), sheets);
 
-    private static ExcelWorkbook Values() => Book(Sheet("Werte", ["Wert", "Anzahl", "Datum", "Zeit"],
+    private static ExcelWorkbook Values() => Book(Sheet("Values", ["Value", "Count", "Date", "Time"],
         [ExcelColumnKind.Text, ExcelColumnKind.Number, ExcelColumnKind.Date, ExcelColumnKind.DateTime],
         [.. FormulaValues.Select(v => new[] { v, "", "", "" }),
-            ["ZZZ QA Zahl", "3,5", "15.03.2026", "15.03.2026 10:00"],
-            ["ZZZ QA Rückfall", "abc", "kein Datum", "auch nicht"]]));
+            ["ZZZ QA Number", "3.5", "2026-03-15", "2026-03-15 10:00"],
+            ["ZZZ QA Fallback", "abc", "not a date", "nor this"]]));
 
     private string Render(ExcelWorkbook book)
     {
@@ -85,13 +85,13 @@ public sealed partial class ExcelExportTests
         Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
 
         var sheets = xlsx.WorkbookPart!.Workbook!.Sheets!.Elements<Sheet>().Select(s => s.Name!.Value).ToList();
-        Assert.Equal([ExcelLayout.ContentsSheet, "Werte"], sheets);
+        Assert.Equal([ExcelLayout.ContentsSheet, "Values"], sheets);
         var contents = Cells(xlsx, ExcelLayout.ContentsSheet);
-        Assert.Equal("ZZZ QA Dokumentation", At(contents, "A1").InnerText);
-        Assert.StartsWith("Kunde: ZZZ QA Kunde, Stand ", At(contents, "A2").InnerText, StringComparison.Ordinal);
-        Assert.Equal(["Blatt", "Kapitel", "Tabelle", "Zeilen"], new[] { "A5", "B5", "C5", "D5" }.Select(r => At(contents, r).InnerText));
-        Assert.Equal("Werte", At(contents, "A6").InnerText);
-        Assert.Equal("ZZZ QA Werte", At(contents, "C6").InnerText);
+        Assert.Equal("ZZZ QA Documentation", At(contents, "A1").InnerText);
+        Assert.StartsWith("Customer: ZZZ QA Customer, as of ", At(contents, "A2").InnerText, StringComparison.Ordinal);
+        Assert.Equal(["Sheet", "Chapter", "Table", "Rows"], new[] { "A5", "B5", "C5", "D5" }.Select(r => At(contents, r).InnerText));
+        Assert.Equal("Values", At(contents, "A6").InnerText);
+        Assert.Equal("ZZZ QA Values", At(contents, "C6").InnerText);
         // Row count without truncation as a number.
         Assert.Equal(CellValues.Number, At(contents, "D6").DataType!.Value);
         Assert.Equal((FormulaValues.Length + 2).ToString(System.Globalization.CultureInfo.InvariantCulture), At(contents, "D6").InnerText);
@@ -111,7 +111,7 @@ public sealed partial class ExcelExportTests
         Assert.Matches(formula, "<x:c r=\"A1\"><x:f>1+1</x:f></x:c>"); // Counter-check of the pattern
         Assert.DoesNotMatch(formula, AllParts(path));
 
-        var cells = Cells(xlsx, "Werte");
+        var cells = Cells(xlsx, "Values");
         for (var i = 0; i < FormulaValues.Length; i++)
         {
             var cell = At(cells, $"A{i + 2}");
@@ -128,7 +128,7 @@ public sealed partial class ExcelExportTests
         // If a value does not fit the column kind, it is written as text.
         Assert.Equal(CellValues.InlineString, At(cells, $"B{row + 1}").DataType!.Value);
         Assert.Equal("abc", At(cells, $"B{row + 1}").InnerText);
-        Assert.Equal("kein Datum", At(cells, $"C{row + 1}").InnerText);
+        Assert.Equal("not a date", At(cells, $"C{row + 1}").InnerText);
         // Empty values: no cell.
         Assert.DoesNotContain(cells, c => c.CellReference == "B2");
     }
@@ -139,7 +139,7 @@ public sealed partial class ExcelExportTests
         var path = Render(Values());
         using var xlsx = SpreadsheetDocument.Open(path, false);
         var wb = xlsx.WorkbookPart!;
-        var id = wb.Workbook!.Sheets!.Elements<Sheet>().Single(s => s.Name == "Werte").Id!.Value!;
+        var id = wb.Workbook!.Sheets!.Elements<Sheet>().Single(s => s.Name == "Values").Id!.Value!;
         var ws = ((WorksheetPart)wb.GetPartById(id)).Worksheet!;
         var last = FormulaValues.Length + 3;
         Assert.Equal($"A1:D{last}", ws.GetFirstChild<AutoFilter>()!.Reference!.Value);
@@ -150,15 +150,15 @@ public sealed partial class ExcelExportTests
         Assert.Equal("_xlnm._FilterDatabase", filter.Name!.Value);
         Assert.True(filter.Hidden!.Value);
         Assert.Equal(1u, filter.LocalSheetId!.Value);
-        Assert.Equal($"'Werte'!$A$1:$D${last}", filter.Text);
-        Assert.Equal(["Wert", "Anzahl", "Datum", "Zeit"], new[] { "A1", "B1", "C1", "D1" }.Select(r => At(Cells(xlsx, "Werte"), r).InnerText));
+        Assert.Equal($"'Values'!$A$1:$D${last}", filter.Text);
+        Assert.Equal(["Value", "Count", "Date", "Time"], new[] { "A1", "B1", "C1", "D1" }.Select(r => At(Cells(xlsx, "Values"), r).InnerText));
     }
 
     [Fact]
     public void Links_only_jump_inside_the_file()
     {
         var book = Book(
-            Sheet("Werte", ["A"], [ExcelColumnKind.Text], ["https://example.invalid/x"]),
+            Sheet("Values", ["A"], [ExcelColumnKind.Text], ["https://example.invalid/x"]),
             Sheet("O'Neil", ["A"], [ExcelColumnKind.Text], ["file://example.invalid/share"]));
         var path = Render(book);
         using var xlsx = SpreadsheetDocument.Open(path, false);
@@ -175,16 +175,16 @@ public sealed partial class ExcelExportTests
         // Positive control: one jump per worksheet, without a relationship (Id), only with a target inside the file.
         Assert.Equal(2, links.Count);
         Assert.All(links, l => Assert.Null(l.Id));
-        Assert.Equal(["'Werte'!A1", "'O''Neil'!A1"], links.Select(l => l.Location!.Value));
+        Assert.Equal(["'Values'!A1", "'O''Neil'!A1"], links.Select(l => l.Location!.Value));
         // URLs from device data stay text.
-        Assert.Equal("https://example.invalid/x", At(Cells(xlsx, "Werte"), "A2").InnerText);
+        Assert.Equal("https://example.invalid/x", At(Cells(xlsx, "Values"), "A2").InnerText);
     }
 
     [Fact]
     public void The_package_carries_no_author_user_or_machine_name()
     {
         var marker = "ZZZQA-MARKER-" + Guid.NewGuid().ToString("N");
-        var path = Render(Book(Sheet("Werte", ["A"], [ExcelColumnKind.Text], [marker])));
+        var path = Render(Book(Sheet("Values", ["A"], [ExcelColumnKind.Text], [marker])));
         using (var xlsx = SpreadsheetDocument.Open(path, false))
         {
             Assert.Null(xlsx.PackageProperties.Creator);
@@ -195,9 +195,9 @@ public sealed partial class ExcelExportTests
         var text = AllParts(path);
         // Counter-check of the search: content from the table and the customer are found.
         Assert.Contains(marker, text, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("ZZZ QA Kunde", text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("ZZZ QA Customer", text, StringComparison.OrdinalIgnoreCase);
         foreach (var secret in new[] { Environment.UserName, Environment.MachineName, Environment.UserDomainName }.Where(s => s.Length >= 3))
-            Assert.False(text.Contains(secret, StringComparison.OrdinalIgnoreCase), "Paket enthält Benutzer-, Rechner- oder Domänennamen");
+            Assert.False(text.Contains(secret, StringComparison.OrdinalIgnoreCase), "Package contains user, computer or domain names");
         Assert.DoesNotContain(Path.GetTempPath().TrimEnd('\\'), text, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -208,14 +208,14 @@ public sealed partial class ExcelExportTests
         var raw = string.Concat("a", (char)0x01, "b", (char)0xD800, "c", (char)0xFFFE, "d", (char)0x1F, "e", (char)0xDC00, "f");
         var replaced = string.Join((char)0xFFFD, "abcdef".ToCharArray());
         const string kept = "x\ty\nz \U0001F600 äöü";
-        var path = Render(Book(Sheet("Werte", ["Wert"], [ExcelColumnKind.Text], [raw], [kept])));
+        var path = Render(Book(Sheet("Values", ["Value"], [ExcelColumnKind.Text], [raw], [kept])));
         using (var xlsx = SpreadsheetDocument.Open(path, false))
         {
             var errors = Validate(xlsx);
             Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
         }
         using var reader = XlsxSheets.Open(path);
-        var table = reader.Read("Werte", ["Wert"], TestContext.Current.CancellationToken)!;
+        var table = reader.Read("Values", ["Value"], TestContext.Current.CancellationToken)!;
         Assert.Equal(replaced, table.Rows[0][0]);
         // Counter-check: valid characters (tab, line break, emoji, umlauts) remain unchanged.
         Assert.Equal(kept, table.Rows[1][0]);
@@ -225,11 +225,11 @@ public sealed partial class ExcelExportTests
     public void Literal_escape_codes_survive_excel_decoding()
     {
         Assert.Equal("A", ExcelDecode("_x0041_")); // Counter-check of the decoder: without escaping Excel would read "A"
-        var path = Render(Book(Sheet("Werte", ["Wert"], [ExcelColumnKind.Text], ["_x0041_"], ["ZZZ_x00e4_QA"])));
+        var path = Render(Book(Sheet("Values", ["Value"], [ExcelColumnKind.Text], ["_x0041_"], ["ZZZ_x00e4_QA"])));
         var xml = AllParts(path);
         Assert.Contains("_x005F_x0041_", xml, StringComparison.Ordinal);
         using var reader = XlsxSheets.Open(path);
-        var table = reader.Read("Werte", ["Wert"], TestContext.Current.CancellationToken)!;
+        var table = reader.Read("Values", ["Value"], TestContext.Current.CancellationToken)!;
         Assert.Equal("_x0041_", ExcelDecode(table.Rows[0][0]!));
         Assert.Equal("ZZZ_x00e4_QA", ExcelDecode(table.Rows[1][0]!));
     }
@@ -238,20 +238,20 @@ public sealed partial class ExcelExportTests
     public void Overlapping_literal_escape_codes_survive_excel_decoding()
     {
         // Two codes that share the underscore.
-        var path = Render(Book(Sheet("Werte", ["Wert"], [ExcelColumnKind.Text], ["_x0041_x0042_"])));
+        var path = Render(Book(Sheet("Values", ["Value"], [ExcelColumnKind.Text], ["_x0041_x0042_"])));
         using var reader = XlsxSheets.Open(path);
-        var read = reader.Read("Werte", ["Wert"], TestContext.Current.CancellationToken)!.Rows[0][0]!;
+        var read = reader.Read("Values", ["Value"], TestContext.Current.CancellationToken)!.Rows[0][0]!;
         Assert.Equal("_x0041_x0042_", ExcelDecode(read));
     }
 
     [Fact]
     public void Long_cells_are_written_at_the_excel_limit()
     {
-        var doc = Doc(Chapter("ZZZ QA Kapitel", "zzzqa"));
-        doc.Sections[0].Table(["Lang", "Genau"], [[new string('x', ExcelLayout.MaxCellLength + 10), new string('y', ExcelLayout.MaxCellLength)]]);
+        var doc = Doc(Chapter("ZZZ QA Chapter", "zzzqa"));
+        doc.Sections[0].Table(["Long", "Exact"], [[new string('x', ExcelLayout.MaxCellLength + 10), new string('y', ExcelLayout.MaxCellLength)]]);
         var path = Render(ExcelLayout.Build(doc));
         using var xlsx = SpreadsheetDocument.Open(path, false);
-        var cells = Cells(xlsx, "ZZZ QA Kapitel");
+        var cells = Cells(xlsx, "ZZZ QA Chapter");
         Assert.Equal(ExcelLayout.MaxCellLength, At(cells, "A2").InnerText.Length);
         Assert.EndsWith(ExcelLayout.TruncatedMark, At(cells, "A2").InnerText, StringComparison.Ordinal);
         // Counter-check: exactly at the limit, complete and without a marker.
@@ -261,12 +261,12 @@ public sealed partial class ExcelExportTests
     [Fact]
     public void Truncated_sheets_are_noted_in_the_contents()
     {
-        var sheet = Sheet("Werte", ["A"], [ExcelColumnKind.Text], ["x"], ["y"]) with { Truncated = 7 };
+        var sheet = Sheet("Values", ["A"], [ExcelColumnKind.Text], ["x"], ["y"]) with { Truncated = 7 };
         var path = Render(Book(sheet));
         using var xlsx = SpreadsheetDocument.Open(path, false);
         var d6 = At(Cells(xlsx, ExcelLayout.ContentsSheet), "D6");
         Assert.Equal(CellValues.InlineString, d6.DataType!.Value);
-        Assert.Equal("2 (weitere 7 passten nicht auf das Blatt)", d6.InnerText);
+        Assert.Equal("2 (another 7 did not fit on the sheet)", d6.InnerText);
     }
 
     [Fact]
@@ -274,15 +274,15 @@ public sealed partial class ExcelExportTests
     {
         var path = Render(Values());
         using var reader = XlsxSheets.Open(path);
-        var table = reader.Read("Werte", ["Wert", "Anzahl", "Datum"], TestContext.Current.CancellationToken)!;
+        var table = reader.Read("Values", ["Value", "Count", "Date"], TestContext.Current.CancellationToken)!;
         Assert.Equal(FormulaValues.Length + 2, table.Rows.Count);
-        Assert.Equal(FormulaValues, table.Rows.Take(FormulaValues.Length).Select(r => table.Get(r, "Wert")));
+        Assert.Equal(FormulaValues, table.Rows.Take(FormulaValues.Length).Select(r => table.Get(r, "Value")));
         var numbers = table.Rows[FormulaValues.Length];
-        Assert.Equal("ZZZ QA Zahl", table.Get(numbers, "Wert"));
-        Assert.Equal("3.5", table.Get(numbers, "Anzahl"));
-        Assert.Equal("abc", table.Get(table.Rows[^1], "Anzahl"));
+        Assert.Equal("ZZZ QA Number", table.Get(numbers, "Value"));
+        Assert.Equal("3.5", table.Get(numbers, "Count"));
+        Assert.Equal("abc", table.Get(table.Rows[^1], "Count"));
         // Counter-check: a missing sheet returns nothing.
-        Assert.Null(reader.Read("Gibt es nicht", ["Wert"], TestContext.Current.CancellationToken));
+        Assert.Null(reader.Read("Does not exist", ["Value"], TestContext.Current.CancellationToken));
     }
 
     [Theory]
@@ -293,9 +293,9 @@ public sealed partial class ExcelExportTests
     [InlineData("emoji-cut")]
     public void Section_titles_with_odd_characters_still_render_a_valid_file(string key)
     {
-        var chapter = Chapter("ZZZ QA Kapitel", "zzzqa");
+        var chapter = Chapter("ZZZ QA Chapter", "zzzqa");
         // A location (device name from the raw data) becomes the sheet name.
-        chapter.Sub(OddTitle(key)).Table(["A"], [["eins"]]);
+        chapter.Sub(OddTitle(key)).Table(["A"], [["one"]]);
         var book = ExcelLayout.Build(Doc(chapter));
         var stream = new MemoryStream();
         var ex = Record.Exception(() => ExcelRenderer.Render(book, ItDoku.Report.DocumentStyle.Default.Colors, stream));
@@ -310,8 +310,8 @@ public sealed partial class ExcelExportTests
     public void Section_title_control_renders()
     {
         // Counter-check for Section_titles_with_odd_characters…: the same setup with an ordinary title renders.
-        var chapter = Chapter("ZZZ QA Kapitel", "zzzqa");
-        chapter.Sub("ZZZ QA Gerät").Table(["A"], [["eins"]]);
+        var chapter = Chapter("ZZZ QA Chapter", "zzzqa");
+        chapter.Sub("ZZZ QA Device").Table(["A"], [["one"]]);
         var stream = new MemoryStream();
         ExcelRenderer.Render(ExcelLayout.Build(Doc(chapter)), ItDoku.Report.DocumentStyle.Default.Colors, stream);
         stream.Position = 0;

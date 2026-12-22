@@ -7,7 +7,7 @@ itdoku-cli run --customer <Name> --range <CIDR> [--range …] [--exclude <IP>] [
                [--storage-device <Adresse=Plattform[:Port]> …] [--firewall-device <Adresse=Plattform[:Port]> …]
                [--firewall-key fortigate|panos …] [--wlan-device <Adresse=Plattform[:Port][@ID]> …]
                [--wlan-key unifi|omada …] [--output <Ordner>]
-               [--token <benutzer@realm!name> …] [--rvtools <Datei.xlsx> …]
+               [--token <benutzer@realm!name> …] [--rvtools <file.xlsx> …]
                [--snmp-user <Benutzer> … [--snmp-auth sha256|sha384|sha512|sha1|md5]
                 [--snmp-priv aes128|aes192|aes256|des]] [--snmp-community <Bezeichnung> …]
                [--ups-runtime <Minuten>] [--ups-load <Prozent>] [--ups-battery-age <Jahre>]

@@ -77,7 +77,7 @@ public sealed partial class XamlBindingTests
                 foreach (Match m in Regex.Matches(attribute.Value, @"Converter=\{StaticResource Step(Visible|State)\}, ConverterParameter=(?<step>\w+)"))
                 {
                     if (_report) Checked++;
-                    if (!Enum.TryParse<WizardStep>(m.Groups["step"].Value, out _)) Report(element, $"Schritt {m.Groups["step"].Value} gibt es nicht");
+                    if (!Enum.TryParse<WizardStep>(m.Groups["step"].Value, out _)) Report(element, $"step {m.Groups["step"].Value} does not exist");
                 }
             // Sorting and grouping of the list view: fields of the row.
             if (element.Name.LocalName is "SortDescription" or "PropertyGroupDescription" && element.Attribute("PropertyName")?.Value is { } sortPath
@@ -107,7 +107,7 @@ public sealed partial class XamlBindingTests
                 var member = source["{x:Static ".Length..^1].Trim();
                 var (type, name) = StaticMember(member, element);
                 var property = type?.GetProperty(name, BindingFlags.Public | BindingFlags.Static);
-                if (type is not null && property is null) Report(element, $"x:Static {member} nicht gefunden");
+                if (type is not null && property is null) Report(element, $"x:Static {member} not found");
                 return property is null ? null : ElementType(property.PropertyType);
             }
             if (ParseBinding(source) is not { } binding) return null;
@@ -158,7 +158,7 @@ public sealed partial class XamlBindingTests
                 var property = AllProperties(type).FirstOrDefault(p => p.Name == part && p.GetIndexParameters().Length == 0);
                 if (property is null)
                 {
-                    Report(element, $"„{path}“: {type.Name} hat keine Eigenschaft {part}");
+                    Report(element, $"\"{path}\": {type.Name} has no property {part}");
                     return null;
                 }
                 type = property.PropertyType;
@@ -248,7 +248,7 @@ public sealed partial class XamlBindingTests
     {
         var app = AppDirectory();
         var files = Directory.GetFiles(Path.Combine(app, "Views"), "*.xaml").Append(Path.Combine(app, "MainWindow.xaml")).ToArray();
-        Assert.True(files.Length >= 7, "Views nicht gefunden");
+        Assert.True(files.Length >= 7, "views not found");
         var problems = new List<string>();
         var total = 0;
         foreach (var file in files)
@@ -259,7 +259,7 @@ public sealed partial class XamlBindingTests
         }
         Assert.Empty(problems);
         // The test really checks something (otherwise it would pass even if the context were never recognized).
-        Assert.True(total > 150, $"nur {total} Bindungen geprüft");
+        Assert.True(total > 150, $"only {total} bindings checked");
     }
 
     [Fact]
@@ -268,7 +268,7 @@ public sealed partial class XamlBindingTests
         var file = Path.Combine(AppDirectory(), "CompanyTemplateWindow.xaml");
         var checker = CheckXaml(File.ReadAllText(file), Path.GetFileName(file), typeof(CompanyTemplateViewModel));
         Assert.Empty(checker.Problems);
-        Assert.True(checker.Checked > 15, $"nur {checker.Checked} Bindungen geprüft");
+        Assert.True(checker.Checked > 15, $"only {checker.Checked} bindings checked");
         // Counter-check: checked against the wizard's ViewModel, the window's fields are missing.
         Assert.NotEmpty(CheckXaml(File.ReadAllText(file), Path.GetFileName(file)).Problems);
     }
@@ -287,7 +287,7 @@ public sealed partial class XamlBindingTests
     [Theory]
     // Counter-check: wrong path in the ViewModel, in a row (via the grouped view), in a list's selection and in a group.
     [InlineData("""<TextBlock Text="{Binding ReadableCnt}" />""", "ReadableCnt")]
-    [InlineData("""<DataGrid ItemsSource="{Binding Source={StaticResource View}}"><DataGrid.Columns><DataGridTextColumn Binding="{Binding Adress, Mode=OneWay}" /></DataGrid.Columns></DataGrid>""", "Adress")]
+    [InlineData("""<DataGrid ItemsSource="{Binding Source={StaticResource View}}"><DataGrid.Columns><DataGridTextColumn Binding="{Binding Addres, Mode=OneWay}" /></DataGrid.Columns></DataGrid>""", "Addres")]
     [InlineData("""<ComboBox ItemsSource="{x:Static vm:PlatformOption.Options}" DisplayMemberPath="Lable" />""", "Lable")]
     [InlineData("""<TextBlock DataContext="{Binding SelectedItem, ElementName=G}" Text="{Binding Need}" /><DataGrid x:Name="G" ItemsSource="{Binding Targets}" />""", "Need")]
     [InlineData("""<DataGrid ItemsSource="{Binding Targets}"><DataGrid.GroupStyle><GroupStyle><GroupStyle.HeaderTemplate><DataTemplate><TextBlock Text="{Binding Address}" /></DataTemplate></GroupStyle.HeaderTemplate></GroupStyle></DataGrid.GroupStyle></DataGrid>""", "Address")]

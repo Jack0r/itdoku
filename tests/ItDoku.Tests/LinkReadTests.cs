@@ -19,7 +19,7 @@ public sealed class LinkReadTests : IDisposable
     public LinkReadTests()
     {
         Directory.CreateDirectory(_dir);
-        _outside = Path.Combine(_dir, "fremd");
+        _outside = Path.Combine(_dir, "foreign");
         Directory.CreateDirectory(_outside);
     }
 
@@ -51,7 +51,7 @@ public sealed class LinkReadTests : IDisposable
     [Fact]
     public void ReadRaw_does_not_follow_a_raw_folder_that_is_a_junction()
     {
-        var real = Run("echt");
+        var real = Run("real");
         Assert.Single(RunStore.ReadRaw(real)); // Counter-check: a normal folder is read
 
         var linked = Path.Combine(_dir, "verknuepft");
@@ -64,15 +64,15 @@ public sealed class LinkReadTests : IDisposable
     // ---------- Files: counter-checks with normal files ----------
 
     private static readonly string TargetsJson = JsonSerializer.Serialize(new[] { new Target { Address = "192.0.2.10" } }, RunStore.Json);
-    private static readonly string RunJson = JsonSerializer.Serialize(new RunInfo("ZZZ QA Kunde", Start), RunStore.Json);
+    private static readonly string RunJson = JsonSerializer.Serialize(new RunInfo("ZZZ QA Customer", Start), RunStore.Json);
     private static readonly string SearchJson = JsonSerializer.Serialize(new SearchRecord(["192.0.2.0/24"], [], Start), RunStore.Json);
     private static readonly string DeselectedJson = JsonSerializer.Serialize(new[] { "192.0.2.99" }, RunStore.Json);
 
     private string IndexJson(string run)
     {
-        File.WriteAllText(Path.Combine(run, "bericht.docx"), "x");
-        File.WriteAllText(Path.Combine(run, "bericht.html"), "x");
-        return JsonSerializer.Serialize(new[] { new ComparisonEntry("2026-07-01_090000", Start.AddDays(-30), "bericht.docx", "bericht.html") }, RunStore.Json);
+        File.WriteAllText(Path.Combine(run, "report.docx"), "x");
+        File.WriteAllText(Path.Combine(run, "report.html"), "x");
+        return JsonSerializer.Serialize(new[] { new ComparisonEntry("2026-07-01_090000", Start.AddDays(-30), "report.docx", "report.html") }, RunStore.Json);
     }
 
     [Fact]
@@ -85,7 +85,7 @@ public sealed class LinkReadTests : IDisposable
         File.WriteAllText(Path.Combine(run, DeselectedTargets.FileName), DeselectedJson);
         File.WriteAllText(Path.Combine(run, CompareWriter.IndexFile), IndexJson(run));
 
-        Assert.Equal("ZZZ QA Kunde", RunInfo.Read(run)!.Customer);
+        Assert.Equal("ZZZ QA Customer", RunInfo.Read(run)!.Customer);
         Assert.Equal("192.0.2.10", Assert.Single(RunStore.ReadTargets(run)).Address);
         Assert.Equal(["192.0.2.0/24"], SearchRecord.Read(run)!.Ranges);
         Assert.Equal(["192.0.2.99"], DeselectedTargets.Read(run));
@@ -130,7 +130,7 @@ public sealed class LinkReadTests : IDisposable
     [Fact]
     public void Search_record_is_not_read_through_a_link()
     {
-        var run = Run("suche");
+        var run = Run("search");
         Linked(run, SearchRecord.FileName, SearchJson);
         Assert.Null(SearchRecord.Read(run));
     }
@@ -138,7 +138,7 @@ public sealed class LinkReadTests : IDisposable
     [Fact]
     public void Deselected_targets_are_not_read_through_a_link()
     {
-        var run = Run("abgewaehlt");
+        var run = Run("deselected");
         Linked(run, DeselectedTargets.FileName, DeselectedJson);
         Assert.Empty(DeselectedTargets.Read(run));
     }

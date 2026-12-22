@@ -20,7 +20,7 @@ public sealed class SnmpCaptureTests : IDisposable
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private static readonly byte[] Key = [.. Enumerable.Range(1, 32).Select(i => (byte)i)];
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "zzzqa-mitschnitt-" + Guid.NewGuid().ToString("N"));
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "zzzqa-capture-" + Guid.NewGuid().ToString("N"));
 
     public void Dispose()
     {
@@ -105,7 +105,7 @@ public sealed class SnmpCaptureTests : IDisposable
     {
         var m = new SnmpMasker(Key);
         var short_ = m.MapName("zzzqa-SW1");
-        var full = m.MapName("zzzqa-sw1.zzzqa-firma.local");
+        var full = m.MapName("zzzqa-sw1.zzzqa-company.local");
         Assert.Equal(short_, full.Split('.')[0]);
         Assert.Equal(3, full.Split('.').Length);
         Assert.DoesNotContain("sw1", full, StringComparison.OrdinalIgnoreCase);
@@ -117,10 +117,10 @@ public sealed class SnmpCaptureTests : IDisposable
     {
         var m = new SnmpMasker(Key);
         m.Learn([new SnmpValue("1.3.6.1.2.1.1.5.0", "zzzqa-core1", "OctetString", Encoding.UTF8.GetBytes("zzzqa-core1")),
-                 new SnmpValue("1.3.6.1.2.1.4.20.1.2.203.0.113.9", "1", "Integer32")], "192.0.2.1", "zzzqa-core1.zzzqa-firma.local");
-        var text = m.Scrub("Uplink zu ZZZQA-CORE1 (192.0.2.1, 203.0.113.9, 10.9.8.7) Admin zzzqa@firma.example, MAC 00:11:22:33:44:55, "
-                           + "0011.2233.4455, Version 16.10.0.9 vom 203.0.113.250, Seriennummer 001122AABBCC");
-        foreach (var leak in new[] { "core1", "192.0.2.1", "203.0.113.9", "10.9.8.7", "zzzqa@firma", "33:44:55", "2233.4455" })
+                 new SnmpValue("1.3.6.1.2.1.4.20.1.2.203.0.113.9", "1", "Integer32")], "192.0.2.1", "zzzqa-core1.zzzqa-company.local");
+        var text = m.Scrub("Uplink to ZZZQA-CORE1 (192.0.2.1, 203.0.113.9, 10.9.8.7) Admin zzzqa@company.example, MAC 00:11:22:33:44:55, "
+                           + "0011.2233.4455, Version 16.10.0.9 from 203.0.113.250, Serial number 001122AABBCC");
+        foreach (var leak in new[] { "core1", "192.0.2.1", "203.0.113.9", "10.9.8.7", "zzzqa@company", "33:44:55", "2233.4455" })
             Assert.DoesNotContain(leak, text, StringComparison.OrdinalIgnoreCase);
         // Vendor part and notation remain.
         Assert.Contains("MAC 00:11:22:", text, StringComparison.Ordinal);
@@ -150,7 +150,7 @@ public sealed class SnmpCaptureTests : IDisposable
         for (var i = 0; i < masked.Length; i++)
         {
             var (o, n) = ("FOC2231X0AB-12"[i], masked[i]);
-            Assert.True(char.IsAsciiDigit(o) ? char.IsAsciiDigit(n) : char.IsAsciiLetterUpper(o) ? char.IsAsciiLetterUpper(n) : o == n, $"Stelle {i}");
+            Assert.True(char.IsAsciiDigit(o) ? char.IsAsciiDigit(n) : char.IsAsciiLetterUpper(o) ? char.IsAsciiLetterUpper(n) : o == n, $"position {i}");
         }
     }
 
@@ -195,13 +195,13 @@ public sealed class SnmpCaptureTests : IDisposable
         Assert.DoesNotContain(address, oid, StringComparison.Ordinal);
         Assert.EndsWith("." + address.Split('.')[3], oid, StringComparison.Ordinal);
         // The same address in texts and other tables is replaced identically.
-        Assert.DoesNotContain(address, m.Scrub($"Nachbar {address}"), StringComparison.Ordinal);
+        Assert.DoesNotContain(address, m.Scrub($"Neighbor {address}"), StringComparison.Ordinal);
         // Counter-check: the same address at a position that fits no subtype is not learned.
         var wrong = new SnmpMasker(Key);
         var arcs = (prefix + address).Split('.');
         arcs[prefix.StartsWith("1.0.8802.1.1.2.1.4.", StringComparison.Ordinal) ? 14 : 11] = "9"; // subtype
         wrong.Learn([new SnmpValue(string.Join(".", arcs), "2", "Integer32")], "127.0.0.1", null);
-        Assert.Contains(address, wrong.Scrub($"Nachbar {address}"), StringComparison.Ordinal);
+        Assert.Contains(address, wrong.Scrub($"Neighbor {address}"), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -239,14 +239,14 @@ public sealed class SnmpCaptureTests : IDisposable
     public void Latin1_texts_lose_mails_and_customer_names()
     {
         var m = new SnmpMasker(Key);
-        m.LearnCustomer("ZZZ QA Kundenfirma GmbH");
-        var bytes = Encoding.Latin1.GetBytes("Gebäude Kundenfirma, zzzqa@kunde.example");
+        m.LearnCustomer("ZZZ QA Acmeworks GmbH");
+        var bytes = Encoding.Latin1.GetBytes("Gebäude Acmeworks, zzzqa@acme.example"); // German word with umlaut on purpose: Latin-1 encoding
         var masked = m.Mask(new SnmpValue("1.3.6.1.4.1.99999.3.0", "x", "OctetString", bytes));
         var text = Encoding.Latin1.GetString(masked.Raw!);
         Assert.StartsWith("Gebäude ", text, StringComparison.Ordinal); // remains Latin-1
-        Assert.DoesNotContain("Kundenfirma", text, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("kunde.example", text, StringComparison.Ordinal);
-        Assert.Contains("GmbH", m.Scrub("Muster GmbH"), StringComparison.Ordinal); // Counter-check: legal form remains
+        Assert.DoesNotContain("Acmeworks", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("acme.example", text, StringComparison.Ordinal);
+        Assert.Contains("GmbH", m.Scrub("Sample GmbH"), StringComparison.Ordinal); // Counter-check: legal form remains
     }
 
     [Fact]
@@ -294,7 +294,7 @@ public sealed class SnmpCaptureTests : IDisposable
         var text = Snmprec.Write(
         [
             new("1.3.6.1.2.1.10.1.0", "-5", "Integer32"),
-            new("1.3.6.1.2.1.2.1.0", "alt", "OctetString", Encoding.ASCII.GetBytes("alt")),
+            new("1.3.6.1.2.1.2.1.0", "old", "OctetString", Encoding.ASCII.GetBytes("old")),
             new("1.3.6.1.2.1.2.1.0", "zzzqa Port", "OctetString", Encoding.ASCII.GetBytes("zzzqa Port")),
             new("1.3.6.1.2.1.2.2.0", "x", "OctetString", [0x00, 0x15, 0x5D, 0x01]),
             new("1.3.6.1.2.1.2.3.0", "a|b", "OctetString", Encoding.ASCII.GetBytes("a|b")),
@@ -341,10 +341,10 @@ public sealed class SnmpCaptureTests : IDisposable
     private static SnmpTestAgent VendorAgent()
     {
         var a = SnmpCollectorTests.MinimalAgent();
-        a.SetText("1.3.6.1.4.1.9.2.1.1.0", "zzzqa-wert-a").SetText("1.3.6.1.4.1.9.9.42.1.0", "zzzqa-wert-b")
-            .SetText($"{CiscoConfig}.1.1.0", "zzzqa-geheim-1").SetText($"{CiscoConfig}.1.2.0", "zzzqa-geheim-2").SetText($"{CiscoConfig}.2.1.0", "zzzqa-geheim-3")
-            .SetText("1.3.6.1.4.1.9.9.44.1.0", "zzzqa-wert-c")
-            .SetText("1.3.6.1.4.1.10.1.0", "zzzqa-anderer-hersteller")
+        a.SetText("1.3.6.1.4.1.9.2.1.1.0", "zzzqa-value-a").SetText("1.3.6.1.4.1.9.9.42.1.0", "zzzqa-value-b")
+            .SetText($"{CiscoConfig}.1.1.0", "zzzqa-secret-1").SetText($"{CiscoConfig}.1.2.0", "zzzqa-secret-2").SetText($"{CiscoConfig}.2.1.0", "zzzqa-secret-3")
+            .SetText("1.3.6.1.4.1.9.9.44.1.0", "zzzqa-value-c")
+            .SetText("1.3.6.1.4.1.10.1.0", "zzzqa-other-vendor")
             .SetText("1.3.6.1.6.3.15.1.2.2.1.2.1", "zzzqa-usm");
         return a;
     }
@@ -358,7 +358,7 @@ public sealed class SnmpCaptureTests : IDisposable
 
         var walk = await snmp.WalkVendorTreeAsync("1.3.6.1.4.1.9", Ct);
 
-        Assert.Equal(["zzzqa-wert-a", "zzzqa-wert-b", "zzzqa-wert-c"], walk.Values.Select(v => v.Value));
+        Assert.Equal(["zzzqa-value-a", "zzzqa-value-b", "zzzqa-value-c"], walk.Values.Select(v => v.Value));
         Assert.Equal(1, walk.SkippedDenied);
         Assert.False(walk.Truncated);
         // The device read exactly the first object of the blocked tree, no more; none of it was returned or captured.
@@ -366,7 +366,7 @@ public sealed class SnmpCaptureTests : IDisposable
         Assert.Equal([$"{CiscoConfig}.1.1.0"], servedDenied);
         Assert.Equal(walk.Values.Select(v => v.Oid), recorded.Select(v => v.Oid));
         // The value beyond the vendor tree (overhang) is not taken over.
-        Assert.DoesNotContain(recorded, v => v.Value == "zzzqa-anderer-hersteller");
+        Assert.DoesNotContain(recorded, v => v.Value == "zzzqa-other-vendor");
     }
 
     [Fact]
@@ -468,7 +468,7 @@ public sealed class SnmpCaptureTests : IDisposable
         Assert.Equal(CollectStatus.Ok, output.Status);
         Assert.Empty(output.Warnings); // The capture is not in the document.
         var device = Assert.Single(store.Devices);
-        Assert.StartsWith("gelesen (1.3.6.1.4.1.9)", device.VendorTree, StringComparison.Ordinal);
+        Assert.StartsWith("read (1.3.6.1.4.1.9)", device.VendorTree, StringComparison.Ordinal);
         Assert.Contains(device.Values, v => v.Oid == "1.3.6.1.4.1.9.2.1.1.0");
         // Only after everything else (the collector last reads ipForwarding and the device profile).
         var requests = agent.Requests.Select(r => string.Join(",", r.Oids)).ToList();
@@ -487,13 +487,13 @@ public sealed class SnmpCaptureTests : IDisposable
         // No walk of the Cisco tree: the remaining CISCO-LWAPP-MIBs (AAA, clients) have not been researched and are not
         // blocked.
         var device = Assert.Single(store.Devices);
-        Assert.Contains("Cisco WLAN-Controller", device.VendorTree, StringComparison.Ordinal);
+        Assert.Contains("Cisco WLAN controller", device.VendorTree, StringComparison.Ordinal);
         Assert.DoesNotContain(agent.Requests, r => r.Oids.Contains("1.3.6.1.4.1.9"));
         Assert.Equal(1, store.WriteAll());
         var file = await File.ReadAllTextAsync(Assert.Single(Directory.GetFiles(_dir, "*.snmprec")), Ct);
         // Serial numbers, AP names, SSIDs, AP groups, profiles, interface and account names (also in the index), AP MACs in
         // the index.
-        foreach (var text in new[] { "ZZZQA5520SN", "ZZZQAAP1", "zzzqa-ap-a", "ZZZQA Buero", "ZZZQA-Gruppe-1", "ZZZQA-Corp", "zzzqa-buero", "ZZZCANARY" })
+        foreach (var text in new[] { "ZZZQA5520SN", "ZZZQAAP1", "zzzqa-ap-a", "ZZZQA Office", "ZZZQA-Group-1", "ZZZQA-Corp", "zzzqa-office", "ZZZCANARY" })
             Assert.DoesNotContain(text, file, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(".11.122.122.122.113.97.45.97.100.109.105.110|", file, StringComparison.Ordinal); // "zzzqa-admin" in the index
         Assert.DoesNotContain(".2.0.0.0.16.1|", file, StringComparison.Ordinal);
@@ -545,7 +545,7 @@ public sealed class SnmpCaptureTests : IDisposable
         await using var agent = SnmpCollectorTests.MinimalAgent(bridgeMac: false).SetOid("1.3.6.1.2.1.1.2.0", "1.3.6.1.4.1.9.1.2530");
         var store = Store(SnmpCaptureMode.VendorTree);
         await Collect(agent, store, "a", allowVendorWalk: true);
-        Assert.Contains("Cisco WLAN-Controller", Assert.Single(store.Devices).VendorTree, StringComparison.Ordinal);
+        Assert.Contains("Cisco WLAN controller", Assert.Single(store.Devices).VendorTree, StringComparison.Ordinal);
         Assert.DoesNotContain(agent.Requests, r => r.Oids.Contains("1.3.6.1.4.1.9"));
         Assert.NotNull(SafeSnmp.VendorWalkRefusal("1.3.6.1.4.1.14179"));
         Assert.Null(SafeSnmp.VendorWalkRefusal("1.3.6.1.4.1.9")); // Counter-check: other Cisco devices (see Vendor_tree_capture_reads_the_vendor_tree_last)
@@ -557,13 +557,13 @@ public sealed class SnmpCaptureTests : IDisposable
         await using var agent = SnmpCollectorTests.MinimalAgent().SetOid("1.3.6.1.2.1.1.2.0", "1.3.6.1.4.1.8072.3.2.10")
             // Harmless object before it: the CDP walk of an empty table fetches exactly one object beyond 9.9.23 (see PoE
             // test).
-            .SetText("1.3.6.1.4.1.1000.1.0", "zzzqa-fuell")
-            .SetText("1.3.6.1.4.1.8072.1.3.2.3.1.1.4.116.101.115.116", "zzzqa-befehl");
+            .SetText("1.3.6.1.4.1.1000.1.0", "zzzqa-filler")
+            .SetText("1.3.6.1.4.1.8072.1.3.2.3.1.1.4.116.101.115.116", "zzzqa-command");
         var store = Store(SnmpCaptureMode.VendorTree);
         await Collect(agent, store, "a", allowVendorWalk: true);
 
         var device = Assert.Single(store.Devices);
-        Assert.Contains("beim Lesen Befehle", device.VendorTree, StringComparison.Ordinal);
+        Assert.Contains("execute commands or scripts when read", device.VendorTree, StringComparison.Ordinal);
         Assert.DoesNotContain(agent.Served, o => o.StartsWith("1.3.6.1.4.1.8072.", StringComparison.Ordinal));
     }
 
@@ -582,8 +582,8 @@ public sealed class SnmpCaptureTests : IDisposable
             await new SnmpCollector { Port = agent.Port }.CollectAsync(ctx, Ct);
         }
         Assert.Single(store.Devices);
-        Assert.Equal(0, Store(dir: Path.Combine(_dir, "leer")).WriteAll()); // nothing read: no folder
-        Assert.False(Directory.Exists(Path.Combine(_dir, "leer")));
+        Assert.Equal(0, Store(dir: Path.Combine(_dir, "empty")).WriteAll()); // nothing read: no folder
+        Assert.False(Directory.Exists(Path.Combine(_dir, "empty")));
     }
 
     [Fact]
@@ -607,47 +607,47 @@ public sealed class SnmpCaptureTests : IDisposable
 
         Assert.Equal(CollectStatus.Ok, output.Status);
         var device = Assert.Single(store.Devices);
-        Assert.StartsWith("abgebrochen (1.3.6.1.4.1.9)", device.VendorTree, StringComparison.Ordinal);
+        Assert.StartsWith("canceled (1.3.6.1.4.1.9)", device.VendorTree, StringComparison.Ordinal);
         Assert.Contains(device.Values, v => v.Oid == SnmpCollectorTests.SysName); // What was read remains
-        Assert.Contains(audit.Entries, e => e.Operation.Contains("Herstellerbaum", StringComparison.Ordinal)
-                                            && e.Outcome.StartsWith("abgebrochen", StringComparison.Ordinal));
+        Assert.Contains(audit.Entries, e => e.Operation.Contains("vendor tree", StringComparison.Ordinal)
+                                            && e.Outcome.StartsWith("canceled", StringComparison.Ordinal));
     }
 
     [Fact]
     public async Task Values_with_credentials_are_dropped_and_user_and_customer_replaced()
     {
-        const string community = "zzzqa-geheim-community";
-        var v3 = SnmpCollectorTests.V3("zzzqa-v3benutzer");
+        const string community = "zzzqa-secret-community";
+        var v3 = SnmpCollectorTests.V3("zzzqa-v3user");
         CapturedDevice Device() => new("k", "192.0.2.1", null,
         [
             new("1.3.6.1.2.1.1.5.0", "zzzqa-sw9", "OctetString", Encoding.UTF8.GetBytes("zzzqa-sw9")),
             new("1.3.6.1.4.1.99999.1.1.0", "x", "OctetString", Encoding.UTF8.GetBytes($"snmp-server community {community} RO")),
             new("1.3.6.1.4.1.99999.1.2." + string.Join(".", Encoding.ASCII.GetBytes(community)), "2", "Integer32"), // community in the index
-            new("1.3.6.1.4.1.99999.1.3.0", "x", "OctetString", Encoding.UTF8.GetBytes("snmp-server user zzzqa-v3benutzer")),
-            new("1.3.6.1.4.1.99999.1.4.0", "x", "OctetString", Encoding.UTF8.GetBytes("Standort Kundenfirma Halle 2")),
-            new("1.3.6.1.4.1.99999.1.5.0", "x", "OctetString", Encoding.UTF8.GetBytes("zzzqa harmlos")),
+            new("1.3.6.1.4.1.99999.1.3.0", "x", "OctetString", Encoding.UTF8.GetBytes("snmp-server user zzzqa-v3user")),
+            new("1.3.6.1.4.1.99999.1.4.0", "x", "OctetString", Encoding.UTF8.GetBytes("Site Acmeworks Hall 2")),
+            new("1.3.6.1.4.1.99999.1.5.0", "x", "OctetString", Encoding.UTF8.GetBytes("zzzqa harmless")),
             new("1.3.6.1.4.1.99999.1.6.0", "x", "OctetString", Encoding.UTF8.GetBytes($"auth {SnmpCollectorTests.AuthPass}")),
             new("1.3.6.1.4.1.99999.1.7.0", "x", "OctetString", Encoding.UTF8.GetBytes($"priv {SnmpCollectorTests.PrivPass}")),
         ], null);
 
-        var store = new SnmpCaptureStore(SnmpCaptureMode.Read, _dir, [SnmpCollectorTests.V2(community), v3], "ZZZ QA Kundenfirma GmbH", Key);
+        var store = new SnmpCaptureStore(SnmpCaptureMode.Read, _dir, [SnmpCollectorTests.V2(community), v3], "ZZZ QA Acmeworks GmbH", Key);
         store.Commit(Device());
         store.WriteAll();
-        var file = await File.ReadAllTextAsync(Path.Combine(_dir, "01-unbekannt.snmprec"), Ct);
-        foreach (var leak in new[] { community, "zzzqa-v3benutzer", "Kundenfirma", SnmpCollectorTests.AuthPass, SnmpCollectorTests.PrivPass })
+        var file = await File.ReadAllTextAsync(Path.Combine(_dir, "01-unknown.snmprec"), Ct);
+        foreach (var leak in new[] { community, "zzzqa-v3user", "Acmeworks", SnmpCollectorTests.AuthPass, SnmpCollectorTests.PrivPass })
             Assert.False(Contains(file, leak) || file.Contains(string.Join(".", Encoding.ASCII.GetBytes(leak)), StringComparison.Ordinal), leak);
-        Assert.Contains("zzzqa harmlos", file, StringComparison.Ordinal);
+        Assert.Contains("zzzqa harmless", file, StringComparison.Ordinal);
         Assert.Contains("1.3.6.1.4.1.99999.1.3.0|", file, StringComparison.Ordinal); // user replaced, value remains
         Assert.Contains("\"droppedWithCredentials\": 4", await File.ReadAllTextAsync(Path.Combine(_dir, "capture.json"), Ct), StringComparison.Ordinal);
 
         // Counter-check: without credentials and customer they are in the capture.
-        var plain = new SnmpCaptureStore(SnmpCaptureMode.Read, Path.Combine(_dir, "ohne"), [], null, Key);
+        var plain = new SnmpCaptureStore(SnmpCaptureMode.Read, Path.Combine(_dir, "without"), [], null, Key);
         plain.Commit(Device());
         plain.WriteAll();
-        var plainFile = await File.ReadAllTextAsync(Path.Combine(_dir, "ohne", "01-unbekannt.snmprec"), Ct);
+        var plainFile = await File.ReadAllTextAsync(Path.Combine(_dir, "without", "01-unknown.snmprec"), Ct);
         Assert.True(Contains(plainFile, community));
-        Assert.True(Contains(plainFile, "zzzqa-v3benutzer"));
-        Assert.True(Contains(plainFile, "Kundenfirma"));
+        Assert.True(Contains(plainFile, "zzzqa-v3user"));
+        Assert.True(Contains(plainFile, "Acmeworks"));
         Assert.True(Contains(plainFile, SnmpCollectorTests.AuthPass));
         Assert.True(Contains(plainFile, SnmpCollectorTests.PrivPass));
     }
@@ -662,7 +662,7 @@ public sealed class SnmpCaptureTests : IDisposable
         var a = new SnmpTestAgent(SnmpCollectorTests.Community)
             .SetText("1.3.6.1.2.1.1.5.0", "zzzqa-core1")
             .SetOid("1.3.6.1.2.1.1.2.0", "1.3.6.1.4.1.2636.1.1.1.2.1")
-            .SetText("1.3.6.1.2.1.1.6.0", "zzzqa Keller")
+            .SetText("1.3.6.1.2.1.1.6.0", "zzzqa Basement")
             .SetBytes(SnmpCollectorTests.BridgeAddress, [0x02, 0x00, 0x5E, 0xBB, 0x00, 0x01]);
         a.SetText($"{If}.2.1", "zzzqa ge-0/0/1").SetInteger($"{If}.3.1", 6).SetText($"{If}.2.2", "zzzqa ge-0/0/2").SetInteger($"{If}.3.2", 6);
         a.SetText("1.3.6.1.2.1.31.1.1.1.1.1", "zzzqa-ge-0/0/1").SetText("1.3.6.1.2.1.31.1.1.1.1.2", "zzzqa-ge-0/0/2");
@@ -681,7 +681,7 @@ public sealed class SnmpCaptureTests : IDisposable
     {
         var graph = NetworkMap.Build(outputs);
         var logical = LogicalMap.Build(outputs);
-        string Kind(string id) => graph.Node(id).Kind == MapNodeKind.Unread ? "ungelesen" : "gelesen";
+        string Kind(string id) => graph.Node(id).Kind == MapNodeKind.Unread ? "unread" : "read";
         var links = string.Join(";", graph.Links.Select(l => $"{Kind(l.A)}-{Kind(l.B)}:{l.Source}:{l.BothSides}").Order(StringComparer.Ordinal));
         return (graph.Nodes.Count, links, logical.Subnets.Count, logical.Graph.Nodes.Count(n => n.Kind == MapNodeKind.Network));
     }
@@ -709,7 +709,7 @@ public sealed class SnmpCaptureTests : IDisposable
 
         var replayed = await Replay(_dir);
         var before = Shape(original);
-        Assert.Contains("gelesen-gelesen:Lldp:True", before.Links, StringComparison.Ordinal); // Point of the comparison: a two-sided connection
+        Assert.Contains("read-read:Lldp:True", before.Links, StringComparison.Ordinal); // Point of the comparison: a two-sided connection
         Assert.Equal(before, Shape(replayed));
         // Names match across devices: the switch's LLDP neighbor is named like the masked router.
         var routerName = (string?)replayed.Single(o => o.Target.Contains("juniper", StringComparison.Ordinal)).Data["snmp"]!["system"]!["name"];
@@ -722,8 +722,8 @@ public sealed class SnmpCaptureTests : IDisposable
         var unmasked = string.Join("\n", store.Devices.Select(d => Snmprec.Write(d.Values)));
         foreach (var needle in Needles)
         {
-            Assert.True(Contains(unmasked, needle), $"Gegenprobe: {needle} nicht im unmaskierten Mitschnitt");
-            Assert.False(Contains(masked, needle), $"{needle} im maskierten Mitschnitt");
+            Assert.True(Contains(unmasked, needle), $"counter-check: {needle} missing from the unmasked capture");
+            Assert.False(Contains(masked, needle), $"{needle} found in the masked capture");
         }
     }
 
@@ -732,7 +732,7 @@ public sealed class SnmpCaptureTests : IDisposable
     [
         "192.0.2.1|", "192.0.2.10", "192.0.2.20", "198.51.100.1", "c0000232", // addresses (CDP address 192.0.2.50 as hex)
         "02005eaa0001", "02005ebb0001", "02005edd0020", "17.7.1.2.2.1.2.10.2.0.0.0.0.1|", // MACs (bridge, ARP; MAC table in the index)
-        "zzzqa-sw1", "zzzqa-core1", "zzzqa-phone1", "zzzqa Serverraum", "zzzqa Keller", "zzzqa-netz@example.test", "zzzqa Uplink", "ZZZQA0001",
+        "zzzqa-sw1", "zzzqa-core1", "zzzqa-phone1", "zzzqa server room", "zzzqa Basement", "zzzqa-net@example.test", "zzzqa Uplink", "ZZZQA0001",
     ];
 
     private static bool Contains(string text, string needle) =>
@@ -765,10 +765,10 @@ public sealed class SnmpCaptureTests : IDisposable
         store.WriteAll();
         Assert.True(File.Exists(Path.Combine(_dir, "01-cisco.snmprec")));
         var index = await File.ReadAllTextAsync(Path.Combine(_dir, "capture.json"), Ct);
-        Assert.Contains("\"vendorTree\": \"gelesen (1.3.6.1.4.1.9)", index, StringComparison.Ordinal);
+        Assert.Contains("\"vendorTree\": \"read (1.3.6.1.4.1.9)", index, StringComparison.Ordinal);
         Assert.Contains("\"address\": \"127.0.0.1\"", index, StringComparison.Ordinal); // loopback remains
         Assert.DoesNotContain("zzzqa-sw1", index, StringComparison.Ordinal);
-        Assert.Contains("vor der Weitergabe prüfen", index, StringComparison.Ordinal);
+        Assert.Contains("check before passing it on", index, StringComparison.Ordinal);
     }
 
     // ---------- Run ----------
@@ -779,7 +779,7 @@ public sealed class SnmpCaptureTests : IDisposable
     [InlineData(SnmpCaptureMode.VendorTree, true)]
     public void Run_session_opens_the_vendor_walk_only_when_chosen(SnmpCaptureMode mode, bool allowed)
     {
-        var project = new ProjectDefinition { Customer = "ZZZ QA Mitschnitt", Ranges = ["127.0.0.1/32"], OutputDirectory = _dir, SnmpCapture = mode };
+        var project = new ProjectDefinition { Customer = "ZZZ QA Capture", Ranges = ["127.0.0.1/32"], OutputDirectory = _dir, SnmpCapture = mode };
         using var session = new RunSession(project, new Progress<RunEvent>());
         Assert.Equal(allowed, session.Transport.AllowSnmpVendorWalk);
         Assert.Contains($"\"SnmpCapture\": \"{mode}\"", File.ReadAllText(Path.Combine(session.Store.Directory, "project.json")), StringComparison.Ordinal);

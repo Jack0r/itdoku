@@ -75,7 +75,7 @@ public sealed class NetCliCollectorTests
         }
     }
 
-    private static CredentialProfile Profile(string name = "ZZZ QA Netz") => new()
+    private static CredentialProfile Profile(string name = "ZZZ QA Network") => new()
     {
         Name = name, Kind = CredentialKind.UserPassword, Purpose = CredentialPurpose.Network, UserName = "zzzqa",
         Secret = CredentialProfile.ToSecure("zzzqa"), EnableSecret = CredentialProfile.ToSecure(Secret),
@@ -88,7 +88,7 @@ public sealed class NetCliCollectorTests
     }
 
     private static Task Read(CollectContext ctx, Device device, bool trusted, string hostKey = "ssh-ed25519 SHA256:zzzqa1") =>
-        NetCliCollector.ReadAsync(ctx, Cisco, "SSH-Banner", ctx.Credential!, trusted, hostKey, device.OpenAsync, Ct);
+        NetCliCollector.ReadAsync(ctx, Cisco, "SSH banner", ctx.Credential!, trusted, hostKey, device.OpenAsync, Ct);
 
     [Fact]
     public async Task Enable_goes_only_to_listed_devices_or_known_host_keys()
@@ -99,9 +99,9 @@ public sealed class NetCliCollectorTests
         await Read(ctx, untrusted, trusted: false);
         Assert.DoesNotContain("enable", untrusted.Received);
         Assert.DoesNotContain(Secret, untrusted.Received);
-        Assert.Equal("nicht gesendet", output.Data["netcli"]!["enable"]!.GetValue<string>());
+        Assert.Equal("not sent", output.Data["netcli"]!["enable"]!.GetValue<string>());
         Assert.Null(output.Data["netcli"]!["config"]);
-        Assert.Contains(output.Warnings, w => w.Contains("eintragen", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.Contains("Add the device to the list", StringComparison.Ordinal));
 
         // Counter-check: entered or known → enable exactly once, configuration present and redacted.
         var trusted = new Device();
@@ -123,7 +123,7 @@ public sealed class NetCliCollectorTests
         {
             var (ctx, output) = Context($"192.0.2.{10 + i}", shared);
             await Read(ctx, devices[i], trusted: true, hostKey: $"ssh-ed25519 SHA256:zzzqa{i}");
-            Assert.Equal(i < NetCliCollector.MaxEnableRejections ? "abgelehnt" : "nicht versucht", output.Data["netcli"]!["enable"]!.GetValue<string>());
+            Assert.Equal(i < NetCliCollector.MaxEnableRejections ? "rejected" : "not attempted", output.Data["netcli"]!["enable"]!.GetValue<string>());
         }
 
         // At most one password per device; the third gets none at all.
@@ -164,7 +164,7 @@ public sealed class NetCliCollectorTests
         var (ctx, output) = Context("192.0.2.10", new RunShared());
         await Read(ctx, device, trusted: true);
         Assert.Null(output.Data["netcli"]!["config"]);
-        Assert.Contains(output.Warnings, w => w.Contains("Konfiguration nicht lesbar", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.Contains("Configuration not readable", StringComparison.Ordinal));
         // Counter-check: the other details are still in it.
         Assert.Equal("FOC2233ZZZQ", output.Data["netcli"]!["system"]!["serial"]!.GetValue<string>());
     }

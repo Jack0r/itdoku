@@ -191,7 +191,7 @@ internal static class HpeWsapiReader
         if (Long(s, "failedCapacityMiB") is > 0 and var failed) SetText(system, "failedCapacity", Mib(failed));
         foreach (var l in Items(s, "licenseInfo.licenses"))
             Add(data, "licenses", Row(("name", Text(l, "name")),
-                ("expiry", Text(l, "expiryTime8601") ?? (Long(l, "expiryTimeSec") is { } sec ? Expiry(sec) : "unbefristet"))));
+                ("expiry", Text(l, "expiryTime8601") ?? (Long(l, "expiryTimeSec") is { } sec ? Expiry(sec) : Tr("perpetual")))));
     }
 
     /// <summary>Expiry from seconds since 1970 (UTC) if the system does not deliver the ISO value.</summary>
@@ -409,7 +409,7 @@ internal static class HpeWsapiReader
     // them.
     private static Dictionary<long, string> RcGroupMode => RcGroupModeByLanguage.Value;
 
-    private static readonly PerLanguage<Dictionary<long, string>> RcGroupModeByLanguage = new(() => new() { [1] = Tr("synchronous"), [2] = Tr("periodic"), [3] = Tr("periodic"), [4] = "asynchron" });
+    private static readonly PerLanguage<Dictionary<long, string>> RcGroupModeByLanguage = new(() => new() { [1] = Tr("synchronous"), [2] = Tr("periodic"), [3] = Tr("periodic"), [4] = Tr("asynchronous") });
 
     internal static Dictionary<long, string> RcGroupState => RcGroupStateByLanguage.Value;
 

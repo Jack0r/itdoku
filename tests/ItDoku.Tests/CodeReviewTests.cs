@@ -70,7 +70,7 @@ public sealed class CodeReviewTests : IDisposable
         var results = await runner.RunAsync(Jobs(collector, 2, Profile()), Ct);
 
         Assert.Equal(CollectStatus.Failed, results[0].Status);
-        Assert.Contains(results[0].Errors, e => e.Contains("nicht gespeichert", StringComparison.Ordinal));
+        Assert.Contains(results[0].Errors, e => e.Contains("could not be saved", StringComparison.Ordinal));
         Assert.Equal(CollectStatus.Ok, results[1].Status); // Counter-check
     }
 
@@ -79,7 +79,7 @@ public sealed class CodeReviewTests : IDisposable
     {
         var raw = Path.Combine(_dir, "run", "raw", "srv");
         Directory.CreateDirectory(raw);
-        File.WriteAllText(Path.Combine(raw, "windows.json"), "{ kaputt");
+        File.WriteAllText(Path.Combine(raw, "windows.json"), "{ broken");
         File.WriteAllText(Path.Combine(raw, "linux.json"), """{"Collector":"linux","Target":"srv"}""");
         var all = RunStore.ReadRaw(Path.Combine(_dir, "run"));
         Assert.Equal(2, all.Count);
@@ -120,7 +120,7 @@ public sealed class CodeReviewTests : IDisposable
         var collector = new LambdaCollector(ctx => Task.Delay(Timeout.Infinite, ctx.Cancellation));
         var results = await runner.RunAsync(Jobs(collector, 1, Profile()), Ct);
         Assert.Equal(CollectStatus.Failed, results[0].Status);
-        Assert.Contains("Zeitlimit", results[0].Errors.Single(), StringComparison.Ordinal);
+        Assert.Contains("Time limit", results[0].Errors.Single(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -142,10 +142,10 @@ public sealed class CodeReviewTests : IDisposable
     {
         var (runner, store) = Runner();
         using var _ = store;
-        var collector = new LambdaCollector(_ => throw new TaskCanceledException("Verbindung hing"));
+        var collector = new LambdaCollector(_ => throw new TaskCanceledException("Connection hung"));
         var results = await runner.RunAsync(Jobs(collector, 1, Profile()), Ct);
         Assert.Equal(CollectStatus.Failed, results[0].Status);
-        Assert.DoesNotContain("Zeitlimit von", results[0].Errors.Single(), StringComparison.Ordinal);
+        Assert.DoesNotContain("Time limit of", results[0].Errors.Single(), StringComparison.Ordinal);
     }
 
     // 2: violations of read-only and target range in a section are errors, not warnings
@@ -156,8 +156,8 @@ public sealed class CodeReviewTests : IDisposable
     {
         var (runner, store) = Runner();
         using var _ = store;
-        var collector = new LambdaCollector(ctx => ctx.SectionAsync("Teil", () =>
-            throw (readOnly ? new ReadOnlyViolationException("Schreibversuch") : new ScopeViolationException("außerhalb"))));
+        var collector = new LambdaCollector(ctx => ctx.SectionAsync("Part", () =>
+            throw (readOnly ? new ReadOnlyViolationException("write attempt") : new ScopeViolationException("outside"))));
         var results = await runner.RunAsync(Jobs(collector, 1, Profile()), Ct);
         Assert.Equal(CollectStatus.Failed, results[0].Status);
     }
@@ -168,7 +168,7 @@ public sealed class CodeReviewTests : IDisposable
         // Counter-check to the above
         var (runner, store) = Runner();
         using var _ = store;
-        var collector = new LambdaCollector(ctx => ctx.SectionAsync("Teil", () => throw new InvalidOperationException("fehlt")));
+        var collector = new LambdaCollector(ctx => ctx.SectionAsync("Part", () => throw new InvalidOperationException("missing")));
         var results = await runner.RunAsync(Jobs(collector, 1, Profile()), Ct);
         Assert.Equal(CollectStatus.Partial, results[0].Status);
     }
@@ -195,7 +195,7 @@ public sealed class CodeReviewTests : IDisposable
         var sw = Stopwatch.StartNew();
         var results = await runner.RunAsync(Jobs(collector, 4, Profile()), Ct);
         Assert.All(results, r => Assert.Equal(CollectStatus.Ok, r.Status));
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(8), "Der erste Auftrag hat die übrigen blockiert");
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(8), "The first job blocked the others");
     }
 
     [Fact]
@@ -236,15 +236,15 @@ public sealed class CodeReviewTests : IDisposable
         var good = Profile();
         var collector = new LambdaCollector(ctx =>
         {
-            ctx.Output.Warnings.Add("Rückfall auf DCOM");
-            if (ctx.Credential == bad) throw new AuthenticationFailedException("abgelehnt");
+            ctx.Output.Warnings.Add("falling back to DCOM");
+            if (ctx.Credential == bad) throw new AuthenticationFailedException("rejected");
             return Task.CompletedTask;
         });
         var results = await runner.RunAsync(Jobs(collector, 1, bad, good), Ct);
         var r = results[0];
         Assert.Equal(CollectStatus.Ok, r.Status);
         Assert.Single(r.Warnings, w => w.Contains("DCOM", StringComparison.Ordinal));
-        Assert.Contains(r.Warnings, w => w.Contains("abgelehnt", StringComparison.Ordinal)); // Counter-check: the warning remains
+        Assert.Contains(r.Warnings, w => w.Contains("rejected", StringComparison.Ordinal)); // Counter-check: the warning remains
     }
 
     // Owner's decision: "Access denied" disables only an unconfirmed profile
@@ -265,7 +265,7 @@ public sealed class CodeReviewTests : IDisposable
     }
 
     private static CredentialProfile DomainProfile(string user = @"ZZZQA\qa") =>
-        new() { Name = "QA-Domäne", Kind = CredentialKind.UserPassword, UserName = user, Secret = CredentialProfile.ToSecure("x") };
+        new() { Name = "QA domain", Kind = CredentialKind.UserPassword, UserName = user, Secret = CredentialProfile.ToSecure("x") };
 
     [Theory]
     [InlineData(@"ZZZQA\qa", true)]
@@ -351,7 +351,7 @@ public sealed class CodeReviewTests : IDisposable
     [Fact]
     public void Sspi_logon_denied_is_logon_failure()
     {
-        Assert.True(AuthErrors.IsAuthFailure(new Exception("Fehler 0x8009030C bei der Anmeldung")));
+        Assert.True(AuthErrors.IsAuthFailure(new Exception("Fehler 0x8009030C bei der Anmeldung"))); // German Windows output
         Assert.False(AuthErrors.IsAccessDeniedOnly(new Exception("x", new Exception("Code 0x8009030C")) { HResult = unchecked((int)0x80070005) }));
         Assert.True(AuthErrors.IsAuthFailure(new System.ComponentModel.Win32Exception(1793)));
         Assert.False(AuthErrors.IsAuthFailure(new Exception("Fehler 0x80090301"))); // Counter-check: different SSPI code
@@ -384,7 +384,7 @@ public sealed class CodeReviewTests : IDisposable
         var sw = Stopwatch.StartNew();
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             service.DiscoverAsync([IpRange.Parse("10.0.0.0/8")], new DiscoveryOptions { MaxHosts = 100 }, Ct));
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"dauerte {sw.Elapsed}");
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"took {sw.Elapsed}");
     }
 
     // 15: HRESULT codes from CIM error data

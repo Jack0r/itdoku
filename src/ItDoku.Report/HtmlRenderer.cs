@@ -122,7 +122,7 @@ public static class HtmlRenderer
               });
               svg.querySelectorAll('g.node').forEach(function (n) { if (others[n.getAttribute('data-id')] === true) n.classList.add('on'); });
               var href = g.getAttribute('data-href');
-              if (href) { info.href = href; info.textContent = 'Zum Abschnitt: ' + g.querySelector('text').textContent; info.hidden = false; }
+              if (href) { info.href = href; info.textContent = info.getAttribute('data-label') + ' ' + g.querySelector('text').textContent; info.hidden = false; }
             });
           });
         })();
@@ -249,7 +249,7 @@ public static class HtmlRenderer
                     if (f.Drawing.Boxes.Any(b => b.Kind == MapNodeKind.Unread))
                         sb.Append(Tr("<label><input type=\"checkbox\" data-hide=\"unread\" checked> neighbors not read</label>"));
                     sb.Append(Tr("<span class=\"hint\">Ctrl + mouse wheel: zoom, drag: move</span>"));
-                    sb.Append("<a class=\"map-info\" hidden></a></div>");
+                    sb.Append($"<a class=\"map-info\" data-label=\"{E(Tr("Go to section:"))}\" hidden></a></div>");
                     sb.Append(MapSvg.Render(f.Drawing, key => anchors.TryGetValue(key, out var a) ? "#" + a : null));
                     sb.Append("</div>");
                     break;

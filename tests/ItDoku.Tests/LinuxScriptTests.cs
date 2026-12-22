@@ -34,7 +34,7 @@ public sealed class LinuxScriptTests
             printf 'x=%s\n' "$(systemctl is-active "ufw" 2>/dev/null)"
             if have ip; then ip -o addr show 2>/dev/null | head -n 10; fi
             for d in /etc/cron.daily /etc/cron.weekly; do ls -1 "$d" 2>/dev/null; done
-            awk -F: '{ print $1 ":" $7 }' /etc/passwd   # Kommentar mit rm -rf und > Datei
+            awk -F: '{ print $1 ":" $7 }' /etc/passwd   # comment with rm -rf and > file
             $SUDO dnf -C -q check-update
             PRIV=1
             export LC_ALL PATH

@@ -140,7 +140,7 @@ internal static partial class SynologyReader
         {
             var ssh = Bool(s, "enable_ssh");
             var text = OnOff("SSH", ssh);
-            services.Add(ssh == true && Long(s, "ssh_port") is { } p ? $"{text} (Port {p.ToString(Inv)})" : text);
+            services.Add(ssh == true && Long(s, "ssh_port") is { } p ? $"{text} (port {p.ToString(Inv)})" : text);
             services.Add(OnOff("Telnet", Bool(s, "enable_telnet")));
         }).ConfigureAwait(false);
         SetText(system, "services", JoinDistinct(services));
@@ -148,7 +148,7 @@ internal static partial class SynologyReader
         await Read("Firewall", StorageApiPolicy.SynologyFirewall, f =>
             SetText(system, "firewall", (Bool(f, "enable_firewall") ?? Bool(f, "enable")) switch
             {
-                true => Join(", ", "an", Redacted(f, "profile_name") is { } p ? Tr($"Profile {p}") : null),
+                true => Join(", ", Tr("on"), Redacted(f, "profile_name") is { } p ? Tr($"Profile {p}") : null),
                 false => Tr("off"),
                 _ => null,
             })).ConfigureAwait(false);
@@ -162,7 +162,7 @@ internal static partial class SynologyReader
         })).ConfigureAwait(false);
         await Read("Auto Block", StorageApiPolicy.SynologyAutoBlock, a => SetText(system, "autoBlock", Bool(a, "enable") switch
         {
-            true => Join(", ", "an", Long(a, "attempts") is { } n && Long(a, "within_mins") is { } m ? Tr($"{n.ToString(Inv)} attempts in {m.ToString(Inv)} minutes") : null),
+            true => Join(", ", Tr("on"), Long(a, "attempts") is { } n && Long(a, "within_mins") is { } m ? Tr($"{n.ToString(Inv)} attempts in {m.ToString(Inv)} minutes") : null),
             false => Tr("off"),
             _ => null,
         })).ConfigureAwait(false);
@@ -247,7 +247,7 @@ internal static partial class SynologyReader
 
     private static string? YesNo(JsonElement e, string path) => Bool(e, path) switch { true => Tr("yes"), false => Tr("no"), _ => null };
 
-    private static string? OnOff(string service, bool? on) => on switch { true => service + " an", false => Tr($"{service} off"), _ => null };
+    private static string? OnOff(string service, bool? on) => on switch { true => Tr($"{service} on"), false => Tr($"{service} off"), _ => null };
 
     /// <summary>Encryption of a folder: DSM reports a number (0 = none) or a boolean.</summary>
     private static string? Encryption(JsonElement x) => At(x, "encryption") switch

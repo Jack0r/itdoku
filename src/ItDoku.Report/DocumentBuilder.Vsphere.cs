@@ -115,7 +115,7 @@ public static partial class DocumentBuilder
             (Tr("Instance UUID"), Str(about, "instanceUuid")),
             (Tr("Datacenters"), string.Join(", ", Rows(vs, "datacenters").Select(d => Str(d, "name")).OfType<string>())),
             (o.Collector == "rvtools" ? Tr("Export date") : Tr("Queried"), DateTimeText(o.CollectedAt)),
-            (Tr("Source"), o.Collector == "rvtools" ? $"RVTools-Export {SourceFile(o)}" + (Str(vs["source"], "rvtoolsVersion") is { } v ? $" (RVTools {v})" : "") : null));
+            (Tr("Source"), o.Collector == "rvtools" ? $"{Tr("RVTools export")} {SourceFile(o)}" + (Str(vs["source"], "rvtoolsVersion") is { } v ? $" (RVTools {v})" : "") : null));
         if (o.Collector == "rvtools")
             s.Note(Tr("Imported from an RVTools export, not read live: the state is that of the export."));
         if (Bool(vs, "truncated") == true)

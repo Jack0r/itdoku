@@ -44,7 +44,7 @@ public static partial class DocumentBuilder
                 return (IReadOnlyList<string>)
                 [
                     Str(v, "description") ?? Str(v, "index") ?? "", Str(v, "kind") ?? "", Bytes(size), Bytes(used),
-                    size is > 0 && used is { } u ? $"{(u * 100 / size.Value).ToString("0", Texts.Culture)} %" : "",
+                    size is > 0 && used is { } u ? Texts.Percent(u * 100 / size.Value) : "",
                 ];
             })));
 }

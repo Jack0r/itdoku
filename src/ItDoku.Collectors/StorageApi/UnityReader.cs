@@ -180,7 +180,7 @@ internal static class UnityReader
             ("name", Text(u, "name")), ("role", Text(u, "role.id"))))).ConfigureAwait(false);
         await Read(Tr("Licenses"), StorageApiPolicy.UnityLicenses, l => Add(data, "licenses", Row(
             ("name", Text(l, "name")), ("installed", YesNo(l, "isInstalled")), ("valid", YesNo(l, "isValid")),
-            ("expiry", Bool(l, "isPermanent") == true ? "unbefristet" : Text(l, "expires"))))).ConfigureAwait(false);
+            ("expiry", Bool(l, "isPermanent") == true ? Tr("perpetual") : Text(l, "expires"))))).ConfigureAwait(false);
 
         var alerts = new List<JsonElement>();
         await Read(Tr("Alarms"), StorageApiPolicy.UnityAlerts, alerts.Add, complete: false).ConfigureAwait(false);

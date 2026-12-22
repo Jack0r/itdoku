@@ -98,7 +98,7 @@ internal static class XlsxBuilder
     public static void Patch(string path, string entryName, Func<string, string> change)
     {
         using var zip = ZipFile.Open(path, ZipArchiveMode.Update);
-        var entry = zip.GetEntry(entryName) ?? throw new InvalidOperationException(entryName + " fehlt");
+        var entry = zip.GetEntry(entryName) ?? throw new InvalidOperationException(entryName + " is missing");
         string text;
         using (var reader = new StreamReader(entry.Open())) text = reader.ReadToEnd();
         entry.Delete();

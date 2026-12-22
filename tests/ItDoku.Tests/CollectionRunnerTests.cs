@@ -49,7 +49,7 @@ public sealed class CollectionRunnerTests : IDisposable
         var stopping = new FakeCollector(ctx =>
         {
             lock (tried) tried.Add(ctx.Credential!.Name);
-            throw new AuthenticationFailedException("abgelehnt");
+            throw new AuthenticationFailedException("rejected");
         }) { StopAfterRejection = true };
 
         await runner.RunAsync([Job("10.0.0.1", stopping, bad, other)], TestContext.Current.CancellationToken);
@@ -64,7 +64,7 @@ public sealed class CollectionRunnerTests : IDisposable
         var normal = new FakeCollector(ctx =>
         {
             lock (tried) tried.Add(ctx.Credential!.Name);
-            throw new AuthenticationFailedException("abgelehnt");
+            throw new AuthenticationFailedException("rejected");
         });
         await runner2.RunAsync([Job("10.0.0.1", normal, Profile("ZZZ QA A"), Profile("ZZZ QA B"))], TestContext.Current.CancellationToken);
         Assert.Equal(["ZZZ QA A", "ZZZ QA B"], tried);
@@ -72,7 +72,7 @@ public sealed class CollectionRunnerTests : IDisposable
 
     private (CollectionRunner Runner, RunStore Store, List<RunEvent> Events) Create(int parallelism = 1, TimeSpan? timeout = null)
     {
-        var store = RunStore.Create(_dir, "ZZZ QA Kunde", DateTimeOffset.Now);
+        var store = RunStore.Create(_dir, "ZZZ QA Customer", DateTimeOffset.Now);
         var events = new List<RunEvent>();
         var progress = new SyncProgress<RunEvent>(e => { lock (events) events.Add(e); });
         var transport = new TransportSettings(ScopePolicy.Parse(["127.0.0.1"]), new MemoryAuditSink());
@@ -108,8 +108,8 @@ public sealed class CollectionRunnerTests : IDisposable
     {
         var (runner, store, _) = Create();
         using var _s = store;
-        var bad = Profile("Alt");
-        var good = Profile("Neu");
+        var bad = Profile("Old");
+        var good = Profile("New");
         var reads = 0;
         var collector = new FakeCollector(async ctx =>
         {
@@ -120,13 +120,13 @@ public sealed class CollectionRunnerTests : IDisposable
                 return Task.FromResult(true);
             });
             // Logon error only after the shared part (e.g. LDAP 49 in the middle of reading).
-            if (ctx.Credential == bad) throw new AuthenticationFailedException("abgelehnt");
+            if (ctx.Credential == bad) throw new AuthenticationFailedException("rejected");
         });
 
         var results = await runner.RunAsync([Job("10.0.0.1", collector, bad, good)], TestContext.Current.CancellationToken);
 
         Assert.Equal(2, reads);
-        Assert.Equal("Neu", (string?)results[0].Data["domain"]);
+        Assert.Equal("New", (string?)results[0].Data["domain"]);
     }
 
     [Fact]
@@ -176,9 +176,9 @@ public sealed class CollectionRunnerTests : IDisposable
     [Fact]
     public void Domain_controllers_get_only_domain_accounts()
     {
-        var local = new CredentialProfile { Name = "Lokal", Kind = CredentialKind.UserPassword, UserName = @".\Administrator", Secret = CredentialProfile.ToSecure("x") };
-        var plain = new CredentialProfile { Name = "Ohne Domäne", Kind = CredentialKind.UserPassword, UserName = "admin", Secret = CredentialProfile.ToSecure("x") };
-        var domain = new CredentialProfile { Name = "Domäne", Kind = CredentialKind.UserPassword, UserName = @"CORP\admin", Secret = CredentialProfile.ToSecure("x") };
+        var local = new CredentialProfile { Name = "Local", Kind = CredentialKind.UserPassword, UserName = @".\Administrator", Secret = CredentialProfile.ToSecure("x") };
+        var plain = new CredentialProfile { Name = "No domain", Kind = CredentialKind.UserPassword, UserName = "admin", Secret = CredentialProfile.ToSecure("x") };
+        var domain = new CredentialProfile { Name = "Domain", Kind = CredentialKind.UserPassword, UserName = @"CORP\admin", Secret = CredentialProfile.ToSecure("x") };
         var upn = new CredentialProfile { Name = "UPN", Kind = CredentialKind.UserPassword, UserName = "admin@corp.local", Secret = CredentialProfile.ToSecure("x") };
         var dc = new Target { Address = "10.0.0.5", OpenPorts = [88, 135, 389, 445] };
         var member = new Target { Address = "10.0.0.6", OpenPorts = [135, 445] };
@@ -186,8 +186,8 @@ public sealed class CollectionRunnerTests : IDisposable
         var jobs = CollectorCatalog.Plan([dc, member], [local, plain, domain, upn]);
 
         // A DC has no local accounts: every attempt with "admin" counted against the domain account of the same name.
-        Assert.Equal(["Domäne", "UPN"], jobs.Single(j => j.Collector.Name == "activedirectory").Credentials.Select(c => c!.Name));
-        Assert.Equal(["Domäne", "UPN"], jobs.Single(j => j.Collector.Name == "windows" && j.Target == dc).Credentials.Select(c => c!.Name));
+        Assert.Equal(["Domain", "UPN"], jobs.Single(j => j.Collector.Name == "activedirectory").Credentials.Select(c => c!.Name));
+        Assert.Equal(["Domain", "UPN"], jobs.Single(j => j.Collector.Name == "windows" && j.Target == dc).Credentials.Select(c => c!.Name));
         // Counter-check: a member server still gets all profiles, including the local ones.
         Assert.Equal(4, jobs.Single(j => j.Collector.Name == "windows" && j.Target == member).Credentials.Count);
         // Only local profiles: on the DC the signed-in account instead of a hopeless attempt, also for Windows.
@@ -197,15 +197,15 @@ public sealed class CollectionRunnerTests : IDisposable
     }
 
     private static CredentialProfile Profile(string name) =>
-        new() { Name = name, Kind = CredentialKind.UserPassword, UserName = "qa", Secret = CredentialProfile.ToSecure("falsch") };
+        new() { Name = name, Kind = CredentialKind.UserPassword, UserName = "qa", Secret = CredentialProfile.ToSecure("wrong") };
 
     [Fact]
     public async Task Rejection_by_a_device_account_affects_only_that_target()
     {
         var (runner, store, _) = Create();
         using var _s = store;
-        var local = Profile("ZZZ QA BMC alt");
-        var other = Profile("ZZZ QA BMC neu");
+        var local = Profile("ZZZ QA BMC old");
+        var other = Profile("ZZZ QA BMC new");
         var attempts = new List<string>();
         // The first BMC knows only the second profile, the second BMC only the first.
         var collector = new FakeCollector(ctx =>
@@ -218,8 +218,8 @@ public sealed class CollectionRunnerTests : IDisposable
 
         Assert.All(results, r => Assert.Equal(CollectStatus.Ok, r.Status));
         Assert.False(local.IsDisabled);
-        Assert.Equal(["10.0.0.1:ZZZ QA BMC alt", "10.0.0.1:ZZZ QA BMC neu", "10.0.0.2:ZZZ QA BMC alt"], attempts);
-        Assert.Contains(results[0].Warnings, w => w.Contains("an diesem Gerät abgelehnt", StringComparison.Ordinal));
+        Assert.Equal(["10.0.0.1:ZZZ QA BMC old", "10.0.0.1:ZZZ QA BMC new", "10.0.0.2:ZZZ QA BMC old"], attempts);
+        Assert.Contains(results[0].Warnings, w => w.Contains("rejected on this device", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -319,7 +319,7 @@ public sealed class CollectionRunnerTests : IDisposable
         var results = await runner.RunAsync([Job("10.0.0.1", collector, profiles)], TestContext.Current.CancellationToken);
 
         Assert.Equal(CollectionRunner.MaxRejectedProfilesPerDevice, collector.Calls);
-        Assert.Contains(results[0].Warnings, w => w.Contains("keine weiteren Versuche an diesem Gerät", StringComparison.Ordinal));
+        Assert.Contains(results[0].Warnings, w => w.Contains("No further attempts on this device", StringComparison.Ordinal));
         Assert.All(profiles, p => Assert.False(p.IsDisabled));
     }
 
@@ -330,7 +330,7 @@ public sealed class CollectionRunnerTests : IDisposable
         // old disabling applies.
         var (runner, store, _) = Create();
         using var _s = store;
-        var domain = new CredentialProfile { Name = "ZZZ QA Domäne", Kind = CredentialKind.UserPassword, UserName = @"ZZZQA\svc-doku", Secret = CredentialProfile.ToSecure("x") };
+        var domain = new CredentialProfile { Name = "ZZZ QA Domain", Kind = CredentialKind.UserPassword, UserName = @"ZZZQA\svc-docs", Secret = CredentialProfile.ToSecure("x") };
         var collector = new FakeCollector(ctx => throw AuthErrors.RejectedHere(ctx.Target.Address, "HTTP"));
         await runner.RunAsync([Job("10.0.0.1", collector, domain), Job("10.0.0.2", collector, domain)], TestContext.Current.CancellationToken);
 
@@ -343,8 +343,8 @@ public sealed class CollectionRunnerTests : IDisposable
     {
         var (runner, store, events) = Create();
         using var _ = store;
-        var collector = new FakeCollector(_ => throw new AuthenticationFailedException("abgelehnt"));
-        var profile = Profile("Domäne");
+        var collector = new FakeCollector(_ => throw new AuthenticationFailedException("rejected"));
+        var profile = Profile("Domain");
         var jobs = Enumerable.Range(1, 3)
             .Select(i => new CollectJob(new Target { Address = $"10.0.0.{i}" }, collector, [profile]))
             .ToArray();
@@ -355,7 +355,7 @@ public sealed class CollectionRunnerTests : IDisposable
         Assert.True(profile.IsDisabled);
         Assert.Equal(CollectStatus.Failed, results[0].Status);
         Assert.All(results.Skip(1), r => Assert.Equal(CollectStatus.Skipped, r.Status));
-        Assert.Contains(events, e => e.Message.Contains("gesperrt", StringComparison.Ordinal));
+        Assert.Contains(events, e => e.Message.Contains("disabled for this run", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -363,11 +363,11 @@ public sealed class CollectionRunnerTests : IDisposable
     {
         var (runner, store, _) = Create();
         using var _s = store;
-        var bad = Profile("Alt");
-        var good = Profile("Neu");
+        var bad = Profile("Old");
+        var good = Profile("New");
         var collector = new FakeCollector(ctx =>
         {
-            if (ctx.Credential == bad) throw new AuthenticationFailedException("abgelehnt");
+            if (ctx.Credential == bad) throw new AuthenticationFailedException("rejected");
             ctx.Output.Data["ok"] = true;
             return Task.CompletedTask;
         });
@@ -375,7 +375,7 @@ public sealed class CollectionRunnerTests : IDisposable
         var results = await runner.RunAsync([new CollectJob(new Target { Address = "10.0.0.1" }, collector, [bad, good])], TestContext.Current.CancellationToken);
 
         Assert.Equal(CollectStatus.Ok, results[0].Status);
-        Assert.Equal("Neu", results[0].CredentialProfile);
+        Assert.Equal("New", results[0].CredentialProfile);
         Assert.Empty(results[0].Errors);
         // Positive control: the good profile remains usable
         Assert.False(good.IsDisabled);
@@ -388,9 +388,9 @@ public sealed class CollectionRunnerTests : IDisposable
         using var _s = store;
         var collector = new FakeCollector(async ctx =>
         {
-            await ctx.SectionAsync("Teil A", () => { ctx.Output.Data["a"] = 1; });
-            await ctx.SectionAsync("Teil B", () => throw new InvalidOperationException("Klasse fehlt"));
-            await ctx.SectionAsync("Teil C", () => { ctx.Output.Data["c"] = 3; });
+            await ctx.SectionAsync("Part A", () => { ctx.Output.Data["a"] = 1; });
+            await ctx.SectionAsync("Part B", () => throw new InvalidOperationException("class missing"));
+            await ctx.SectionAsync("Part C", () => { ctx.Output.Data["c"] = 3; });
         });
 
         var results = await runner.RunAsync([new CollectJob(new Target { Address = "10.0.0.1" }, collector, [])], TestContext.Current.CancellationToken);
@@ -398,7 +398,7 @@ public sealed class CollectionRunnerTests : IDisposable
         Assert.Equal(CollectStatus.Partial, results[0].Status);
         Assert.NotNull(results[0].Data["a"]);
         Assert.NotNull(results[0].Data["c"]);
-        Assert.Contains(results[0].Warnings, w => w.Contains("Klasse fehlt", StringComparison.Ordinal));
+        Assert.Contains(results[0].Warnings, w => w.Contains("class missing", StringComparison.Ordinal));
         // Raw data was written and can be read back
         Assert.Single(store.ReadAllRaw());
     }
@@ -425,7 +425,7 @@ public sealed class CollectionRunnerTests : IDisposable
     // sparingly.
 
     private static Section SnmpDoc(IReadOnlyList<CollectorOutput> outputs) =>
-        DocumentBuilder.Build("ZZZ QA Kunde", outputs, DateTimeOffset.Now).Sections.Single(s => s.Title == "Netzwerkgeräte (SNMP)");
+        DocumentBuilder.Build("ZZZ QA Customer", outputs, DateTimeOffset.Now).Sections.Single(s => s.Title == "Network devices (SNMP)");
 
     [Fact]
     public async Task Snmp_without_any_answer_is_skipped_and_no_profile_is_disabled()
@@ -451,12 +451,12 @@ public sealed class CollectionRunnerTests : IDisposable
         Assert.All(agent.Requests.Where(r => r.Version == VersionCode.V3), r => Assert.True(r.IsDiscovery));
         Assert.Equal(2, agent.Requests.Count(r => r.Version == VersionCode.V2));
         // "rejected" was not correct: nobody answered.
-        Assert.Equal(["Keine Antwort (versucht: ZZZ QA SNMP v3, ZZZ QA SNMP v2c)"], result.Warnings);
+        Assert.Equal(["No response (tried: ZZZ QA SNMP v3, ZZZ QA SNMP v2c)"], result.Warnings);
 
         // The document names the target in the summary sentence, not as a note on the query (contract IsAbsent ↔ report).
         var section = SnmpDoc([result]);
-        Assert.Contains("Ohne SNMP-Antwort (kein SNMP, Port 161 gefiltert oder Zugang falsch): 127.0.0.1.", WindowsDetailsTests.Texts(section));
-        Assert.DoesNotContain(section.Subsections, s => s.Title == "Hinweise zur Abfrage");
+        Assert.Contains("No SNMP response (no SNMP, port 161 filtered or wrong credentials): 127.0.0.1.", WindowsDetailsTests.Texts(section));
+        Assert.DoesNotContain(section.Subsections, s => s.Title == "Query notes");
     }
 
     [Fact]
@@ -499,21 +499,21 @@ public sealed class CollectionRunnerTests : IDisposable
         var (runner, store, _) = Create();
         using var _s = store;
         await using var agent = SnmpCollectorTests.MinimalAgent();
-        var v2 = SnmpCollectorTests.V2(community: "zzzqa-falsche-community");
-        var v3 = SnmpCollectorTests.V3(user: "zzzqa-unbekannt");
+        var v2 = SnmpCollectorTests.V2(community: "zzzqa-wrong-community");
+        var v3 = SnmpCollectorTests.V3(user: "zzzqa-unknown");
         var jobs = CollectorCatalog.Plan([new Target { Address = "127.0.0.1" }], [v2, v3], [new SnmpCollector { Port = agent.Port }]);
 
         var result = Assert.Single(await runner.RunAsync(jobs, TestContext.Current.CancellationToken));
 
         Assert.Equal(CollectStatus.Failed, result.Status);
-        Assert.Contains(result.Warnings, w => w.Contains("Profil 'ZZZ QA SNMP v3' an diesem Gerät abgelehnt", StringComparison.Ordinal));
+        Assert.Contains(result.Warnings, w => w.Contains("Profile 'ZZZ QA SNMP v3' rejected on this device", StringComparison.Ordinal));
         Assert.Equal(1, agent.Reports.UnknownUser);
         Assert.False(v2.IsDisabled);
         Assert.False(v3.IsDisabled);
 
         var section = SnmpDoc([result]);
-        Assert.DoesNotContain(WindowsDetailsTests.Texts(section), t => t.StartsWith("Ohne SNMP-Antwort", StringComparison.Ordinal));
-        var hints = Assert.Single(section.Subsections, s => s.Title == "Hinweise zur Abfrage");
+        Assert.DoesNotContain(WindowsDetailsTests.Texts(section), t => t.StartsWith("No SNMP response", StringComparison.Ordinal));
+        var hints = Assert.Single(section.Subsections, s => s.Title == "Query notes");
         Assert.Equal("127.0.0.1", Assert.Single(((TableBlock)hints.Blocks.Single()).Rows)[0]);
     }
 
@@ -538,7 +538,7 @@ public sealed class CollectionRunnerTests : IDisposable
 
         // Counter-check: if the device cannot do v3 (user unknown), v2c is used afterwards.
         await using var old = SnmpCollectorTests.MinimalAgent();
-        var v3Unknown = SnmpCollectorTests.V3(user: "zzzqa-unbekannt", name: "ZZZ QA SNMP v3 alt");
+        var v3Unknown = SnmpCollectorTests.V3(user: "zzzqa-unknown", name: "ZZZ QA SNMP v3 old");
         var fallback = Assert.Single(await runner.RunAsync(
             CollectorCatalog.Plan([new Target { Address = "127.0.0.1" }], [v2, v3Unknown], [new SnmpCollector { Port = old.Port }]),
             TestContext.Current.CancellationToken));
@@ -554,7 +554,7 @@ public sealed class CollectionRunnerTests : IDisposable
         var (runner, store, _) = Create();
         using var _s = store;
         await using var agent = SnmpCollectorTests.MinimalAgent();
-        const string lateUser = "zzzqa-spaet";
+        const string lateUser = "zzzqa-late";
         var v3 = SnmpCollectorTests.V3(user: lateUser);
         var collector = new SnmpCollector { Port = agent.Port };
         var count = CollectionRunner.MaxDeviceRejections + 2;
@@ -589,8 +589,8 @@ public sealed class CollectionRunnerTests : IDisposable
         Assert.False(CollectionRunner.CountsRejectionsAcrossDevices(CredentialKind.ApiToken));
         Assert.True(CollectionRunner.CountsRejectionsAcrossDevices(CredentialKind.UserPassword));
         // An SNMPv3 user with @ is not a domain account (otherwise immediate disabling would apply).
-        Assert.False(CollectionRunner.IsDomainAccount(SnmpCollectorTests.V3(user: "zzzqa@netz")));
-        Assert.True(CollectionRunner.IsDomainAccount(new CredentialProfile { Name = "ZZZ QA", Kind = CredentialKind.UserPassword, UserName = "zzzqa@netz" }));
+        Assert.False(CollectionRunner.IsDomainAccount(SnmpCollectorTests.V3(user: "zzzqa@net")));
+        Assert.True(CollectionRunner.IsDomainAccount(new CredentialProfile { Name = "ZZZ QA", Kind = CredentialKind.UserPassword, UserName = "zzzqa@net" }));
     }
 
     [Fact]
@@ -612,8 +612,8 @@ public sealed class CollectionRunnerTests : IDisposable
         Assert.Empty(covered.Data);
         var section = SnmpDoc(results);
         Assert.Single(section.Subsections, s => s.Title == "zzzqa-sw1");
-        Assert.Contains($"Weitere Adressen bereits dokumentierter Geräte (gleiche Bridge-MAC, siehe Protokoll): {covered.Target}.", WindowsDetailsTests.Texts(section));
-        Assert.DoesNotContain(section.Subsections, s => s.Title == "Hinweise zur Abfrage");
+        Assert.Contains($"Further addresses of devices already documented (same bridge MAC, see log): {covered.Target}.", WindowsDetailsTests.Texts(section));
+        Assert.DoesNotContain(section.Subsections, s => s.Title == "Query notes");
 
         // Counter-check: without bridge MAC two devices; equal names are distinguished by the address.
         var (runner2, store2, _) = Create();
@@ -634,25 +634,25 @@ public sealed class CollectionRunnerTests : IDisposable
         var tried = new List<string>();
         // Thrown in the section, as from a collector: must neither become a warning ("partial result") nor fetch the next
         // profile.
-        var collector = new FakeCollector(ctx => ctx.SectionAsync("lesen", () =>
+        var collector = new FakeCollector(ctx => ctx.SectionAsync("read", () =>
         {
             lock (tried) tried.Add(ctx.Credential!.Name);
-            throw new IdentityChangedException("127.0.0.1:443: TLS-Zertifikat hat sich geändert");
+            throw new IdentityChangedException("127.0.0.1:443: TLS certificate has changed");
         }));
 
         var results = await runner.RunAsync([Job("10.0.0.1", collector, first, second)], TestContext.Current.CancellationToken);
 
         Assert.Equal(["ZZZ QA A"], tried);
         Assert.Equal(CollectStatus.Failed, results[0].Status);
-        Assert.Contains(results[0].Errors, e => e.Contains("TLS-Zertifikat", StringComparison.Ordinal));
+        Assert.Contains(results[0].Errors, e => e.Contains("TLS certificate", StringComparison.Ordinal));
         Assert.False(first.IsDisabled);
         Assert.False(second.IsDisabled);
-        Assert.Contains(events, e => e.Level == RunEventLevel.Error && e.Message.Contains("TLS-Zertifikat", StringComparison.Ordinal));
+        Assert.Contains(events, e => e.Level == RunEventLevel.Error && e.Message.Contains("TLS certificate", StringComparison.Ordinal));
 
         // Counter-check: an ordinary read error in the section remains a warning with a partial result.
         var (runner2, store2, _) = Create();
         using var _s2 = store2;
-        var partial = new FakeCollector(ctx => ctx.SectionAsync("lesen", () => throw new IOException("Lesefehler")));
+        var partial = new FakeCollector(ctx => ctx.SectionAsync("read", () => throw new IOException("read error")));
         var results2 = await runner2.RunAsync([Job("10.0.0.1", partial, Profile("ZZZ QA A"))], TestContext.Current.CancellationToken);
         Assert.Equal(CollectStatus.Partial, results2[0].Status);
     }

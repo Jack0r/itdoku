@@ -30,13 +30,13 @@ public sealed partial class CompanyDocumentTests
         var logo = CompanyTemplates.ImportLogo(_root, FirmLogo);
         CompanyTemplates.Update(_root, t =>
         {
-            t.Name = "ZZZ QA Firma global";
+            t.Name = "ZZZ QA Company global";
             t.Phone = "0000 111111";
             t.AccentColor = "#1F7A3D";
-            t.Confidentiality = "ZZZ QA global vertraulich";
+            t.Confidentiality = "ZZZ QA global confidential";
             t.Logo = logo;
         });
-        CustomerRedactions.Update(_root, Customer, r => r.Company = new CompanyTemplate { Name = "ZZZ QA Firma Kunde", AccentColor = "#E3007A" });
+        CustomerRedactions.Update(_root, Customer, r => r.Company = new CompanyTemplate { Name = "ZZZ QA Company override", AccentColor = "#E3007A" });
     }
 
     private static string Text(string html) => WebUtility.HtmlDecode(File.ReadAllText(html));
@@ -58,19 +58,19 @@ public sealed partial class CompanyDocumentTests
         Assert.Null(files.RedactionNote);
 
         var html = Text(files.Html);
-        Assert.Contains("ZZZ QA Firma Kunde", html, StringComparison.Ordinal);
-        Assert.DoesNotContain("ZZZ QA Firma global", html, StringComparison.Ordinal);
+        Assert.Contains("ZZZ QA Company override", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("ZZZ QA Company global", html, StringComparison.Ordinal);
         // Fields not overridden: global.
-        Assert.Contains("Telefon: 0000 111111", html, StringComparison.Ordinal);
-        Assert.Contains("ZZZ QA global vertraulich", html, StringComparison.Ordinal);
+        Assert.Contains("Phone: 0000 111111", html, StringComparison.Ordinal);
+        Assert.Contains("ZZZ QA global confidential", html, StringComparison.Ordinal);
         Assert.Contains($"--title:#{Title("#E3007A")}", html, StringComparison.Ordinal);
         Assert.DoesNotContain($"--title:#{Title("#1F7A3D")}", html, StringComparison.Ordinal);
         Assert.Contains(Convert.ToBase64String(FirmLogo), html, StringComparison.Ordinal);
-        Assert.Equal("ZZZ QA Firma Kunde · " + Customer, HeaderText(files.Word));
+        Assert.Equal("ZZZ QA Company override · " + Customer, HeaderText(files.Word));
 
-        // Kopie im Laufordner, unter eigenem Namen; company.json gibt es dort nicht.
+        // Copy in the run folder under its own name; there is no company.json there.
         var copy = CompanyTemplates.LoadCopy(run)!;
-        Assert.Equal("ZZZ QA Firma Kunde", copy.Name);
+        Assert.Equal("ZZZ QA Company override", copy.Name);
         Assert.Equal("0000 111111", copy.Phone);
         Assert.Equal("#E3007A", copy.AccentColor);
         Assert.Equal(FirmLogo, CompanyTemplates.ReadCopyLogo(run));
@@ -84,9 +84,9 @@ public sealed partial class CompanyDocumentTests
         CustomerRedactions.Update(_root, Customer, r => r.Company = null);
         var files = ReportWriter.WriteWithCustomerRedaction(NewRun(Date), Customer, Date);
         var html = Text(files.Html);
-        Assert.Contains("ZZZ QA Firma global", html, StringComparison.Ordinal);
+        Assert.Contains("ZZZ QA Company global", html, StringComparison.Ordinal);
         Assert.Contains($"--title:#{Title("#1F7A3D")}", html, StringComparison.Ordinal);
-        Assert.Equal("ZZZ QA Firma global · " + Customer, HeaderText(files.Word));
+        Assert.Equal("ZZZ QA Company global · " + Customer, HeaderText(files.Word));
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public sealed partial class CompanyDocumentTests
         GlobalAndOverride();
         style = ReportWriter.LoadStyle(CustomerDir, own)!;
         Assert.Equal("0000 222", style.Company.Phone);
-        Assert.Equal("ZZZ QA Firma global", style.Company.Name);
+        Assert.Equal("ZZZ QA Company global", style.Company.Name);
         Assert.Equal(FirmLogo, style.CompanyLogo);
     }
 
@@ -134,7 +134,7 @@ public sealed partial class CompanyDocumentTests
         var first = ReportWriter.WriteWithCustomerRedaction(run, Customer, Date);
         var before = Text(first.Html);
 
-        CompanyTemplates.Update(_root, t => { t.Phone = "0000 999999"; t.Confidentiality = "ZZZ QA neu vertraulich"; });
+        CompanyTemplates.Update(_root, t => { t.Phone = "0000 999999"; t.Confidentiality = "ZZZ QA new confidential"; });
         var rewrite = ReportWriter.WriteAll(run, Customer, Date);
         Assert.Null(rewrite.RedactionNote);
         var after = Text(rewrite.Html);
@@ -144,8 +144,8 @@ public sealed partial class CompanyDocumentTests
         // Counter-check: rewritten with the customer's template, the new global values apply.
         var fresh = Text(ReportWriter.WriteWithCustomerRedaction(run, Customer, Date).Html);
         Assert.Contains("0000 999999", fresh, StringComparison.Ordinal);
-        Assert.Contains("ZZZ QA neu vertraulich", fresh, StringComparison.Ordinal);
-        Assert.Contains("ZZZ QA Firma Kunde", fresh, StringComparison.Ordinal);
+        Assert.Contains("ZZZ QA new confidential", fresh, StringComparison.Ordinal);
+        Assert.Contains("ZZZ QA Company override", fresh, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -156,19 +156,19 @@ public sealed partial class CompanyDocumentTests
         ReportWriter.WriteWithCustomerRedaction(run, Customer, Date);
         var copy = File.ReadAllBytes(Path.Combine(run, CompanyTemplates.CopyFileName));
 
-        File.WriteAllText(CompanyTemplates.PathIn(_root), "{ kaputt");
+        File.WriteAllText(CompanyTemplates.PathIn(_root), "{ broken");
         var files = ReportWriter.WriteWithCustomerRedaction(run, Customer, Date);
-        Assert.Contains("es gilt die zuletzt angewandte dieses Laufs", files.RedactionNote, StringComparison.Ordinal);
+        Assert.Contains("the one last applied to this run is used", files.RedactionNote, StringComparison.Ordinal);
         Assert.True(File.Exists(files.Word));
-        Assert.Contains("ZZZ QA Firma Kunde", Text(files.Html), StringComparison.Ordinal);
+        Assert.Contains("ZZZ QA Company override", Text(files.Html), StringComparison.Ordinal);
         Assert.Equal(copy, File.ReadAllBytes(Path.Combine(run, CompanyTemplates.CopyFileName)));
-        Assert.Equal("{ kaputt", File.ReadAllText(CompanyTemplates.PathIn(_root)));
+        Assert.Equal("{ broken", File.ReadAllText(CompanyTemplates.PathIn(_root)));
 
         // Counter-check: a run without a copy is created without a template, and the note says so.
         var other = NewRun(Date.AddHours(1));
         files = ReportWriter.WriteWithCustomerRedaction(other, Customer, Date.AddHours(1));
-        Assert.Contains("das Dokument ist ohne Firmenvorlage geschrieben", files.RedactionNote, StringComparison.Ordinal);
-        Assert.DoesNotContain("zuletzt angewandte", files.RedactionNote, StringComparison.Ordinal);
+        Assert.Contains("the document is written without a company template", files.RedactionNote, StringComparison.Ordinal);
+        Assert.DoesNotContain("last applied", files.RedactionNote, StringComparison.Ordinal);
         Assert.True(File.Exists(files.Word));
         Assert.DoesNotContain("<div class=\"company\">", File.ReadAllText(files.Html), StringComparison.Ordinal);
     }
@@ -179,13 +179,13 @@ public sealed partial class CompanyDocumentTests
         GlobalAndOverride();
         var run = NewRun(Date);
         ReportWriter.WriteWithCustomerRedaction(run, Customer, Date);
-        File.WriteAllText(Path.Combine(run, CompanyTemplates.CopyFileName), "{ kaputt");
+        File.WriteAllText(Path.Combine(run, CompanyTemplates.CopyFileName), "{ broken");
 
         var files = ReportWriter.WriteAll(run, Customer, Date);
-        Assert.Contains("Firmenvorlage", files.RedactionNote, StringComparison.Ordinal);
+        Assert.Contains("company template in the run folder", files.RedactionNote, StringComparison.Ordinal);
         Assert.True(File.Exists(files.Word));
         var html = Text(files.Html);
-        Assert.DoesNotContain("ZZZ QA Firma Kunde", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("ZZZ QA Company override", html, StringComparison.Ordinal);
         Assert.DoesNotContain($"--title:#{Title("#E3007A")}", html, StringComparison.Ordinal);
     }
 
@@ -195,8 +195,8 @@ public sealed partial class CompanyDocumentTests
         GlobalAndOverride();
         var run = NewRun(Date);
         ReportWriter.WriteWithCustomerRedaction(run, Customer, Date);
-        // Fremde company.json im Laufordner: darf nie angefasst werden.
-        File.WriteAllText(CompanyTemplates.PathIn(run), """{ "Name": "ZZZ QA fremd" }""");
+        // Foreign company.json in the run folder: must never be touched.
+        File.WriteAllText(CompanyTemplates.PathIn(run), """{ "Name": "ZZZ QA foreign" }""");
 
         // Global template and override gone (e.g. run moved to another output folder): the copy still applies.
         File.Delete(CompanyTemplates.PathIn(_root));
@@ -204,23 +204,23 @@ public sealed partial class CompanyDocumentTests
         CustomerRedactions.Update(_root, Customer, r => r.Company = null);
         var files = ReportWriter.WriteWithCustomerRedaction(run, Customer, Date);
         Assert.NotNull(CompanyTemplates.LoadCopy(run));
-        Assert.Contains("ZZZ QA Firma Kunde", Text(files.Html), StringComparison.Ordinal);
+        Assert.Contains("ZZZ QA Company override", Text(files.Html), StringComparison.Ordinal);
 
         // Actively pass an empty template: copy and copy logo gone, document without template.
         files = ReportWriter.WriteAll(run, Customer, Date, style: DocumentStyle.Default);
         Assert.Null(CompanyTemplates.LoadCopy(run));
         Assert.Null(CompanyTemplates.ReadCopyLogo(run));
         Assert.DoesNotContain(CompanyTemplates.CopyLogoNames, n => File.Exists(Path.Combine(run, n)));
-        Assert.DoesNotContain("ZZZ QA Firma Kunde", Text(files.Html), StringComparison.Ordinal);
-        Assert.Equal("""{ "Name": "ZZZ QA fremd" }""", File.ReadAllText(CompanyTemplates.PathIn(run)));
+        Assert.DoesNotContain("ZZZ QA Company override", Text(files.Html), StringComparison.Ordinal);
+        Assert.Equal("""{ "Name": "ZZZ QA foreign" }""", File.ReadAllText(CompanyTemplates.PathIn(run)));
         // And a later rewrite stays without a template.
-        Assert.DoesNotContain("ZZZ QA Firma Kunde", Text(ReportWriter.WriteAll(run, Customer, Date).Html), StringComparison.Ordinal);
+        Assert.DoesNotContain("ZZZ QA Company override", Text(ReportWriter.WriteAll(run, Customer, Date).Html), StringComparison.Ordinal);
     }
 
     [Fact]
     public void A_moved_run_without_global_template_keeps_its_copy_byte_for_byte()
     {
-        // Kopie entsteht mit Vorlage; danach gibt es im Großelternordner keine company.json und beim Kunden keine Firmenangaben.
+        // The copy is created with a template; afterwards there is no company.json in the grandparent folder and no company details for the customer.
         GlobalAndOverride();
         var run = NewRun(Date);
         ReportWriter.WriteWithCustomerRedaction(run, Customer, Date);
@@ -244,7 +244,7 @@ public sealed partial class CompanyDocumentTests
     [Theory]
     [InlineData("{}")]
     [InlineData("""{ "Version": 1, "Name": "", "AccentColor": "  " }""")]
-    public void An_existing_but_empty_global_template_removes_the_copy(string firma)
+    public void An_existing_but_empty_global_template_removes_the_copy(string company)
     {
         GlobalAndOverride();
         var run = NewRun(Date);
@@ -252,7 +252,7 @@ public sealed partial class CompanyDocumentTests
         Assert.NotNull(CompanyTemplates.LoadCopy(run));
         CompanyTemplates.RemoveLogos(_root);
         CustomerRedactions.Update(_root, Customer, r => r.Company = null);
-        File.WriteAllText(CompanyTemplates.PathIn(_root), firma);
+        File.WriteAllText(CompanyTemplates.PathIn(_root), company);
 
         var files = ReportWriter.WriteWithCustomerRedaction(run, Customer, Date);
         Assert.Null(files.RedactionNote);
@@ -260,16 +260,16 @@ public sealed partial class CompanyDocumentTests
         Assert.DoesNotContain(CompanyTemplates.CopyLogoNames, n => File.Exists(Path.Combine(run, n)));
         var html = File.ReadAllText(files.Html);
         Assert.DoesNotContain(":root { --title:", html, StringComparison.Ordinal);
-        Assert.DoesNotContain("ZZZ QA Firma", html, StringComparison.Ordinal);
-        Assert.Equal(firma, File.ReadAllText(CompanyTemplates.PathIn(_root)));
+        Assert.DoesNotContain("ZZZ QA Company", html, StringComparison.Ordinal);
+        Assert.Equal(company, File.ReadAllText(CompanyTemplates.PathIn(_root)));
     }
 
     [Fact]
-    public void Writing_into_the_output_or_customer_folder_never_touches_firma_json_or_firm_logos()
+    public void Writing_into_the_output_or_customer_folder_never_touches_company_json_or_company_logos()
     {
         GlobalAndOverride();
         CompanyTemplates.ImportLogo(CustomerDir, CustomerFirmLogo);
-        File.WriteAllText(CompanyTemplates.PathIn(CustomerDir), """{ "Name": "ZZZ QA im Kundenordner" }""");
+        File.WriteAllText(CompanyTemplates.PathIn(CustomerDir), """{ "Name": "ZZZ QA in customer folder" }""");
         var snapshot = new[] { _root, CustomerDir }
             .SelectMany(d => CompanyTemplates.LogoNames.Append(CompanyTemplate.FileName).Select(n => Path.Combine(d, n)))
             .Where(File.Exists).ToDictionary(p => p, File.ReadAllBytes);
@@ -293,7 +293,7 @@ public sealed partial class CompanyDocumentTests
 
         foreach (var (path, bytes) in snapshot) Assert.Equal(bytes, File.ReadAllBytes(path));
         foreach (var (path, bytes) in redactionFiles)
-            Assert.True(File.Exists(path) && bytes.SequenceEqual(File.ReadAllBytes(path)), $"Redaktion des Kunden verändert: {path}");
+            Assert.True(File.Exists(path) && bytes.SequenceEqual(File.ReadAllBytes(path)), $"Customer document edits changed: {path}");
     }
 
     [Fact]
@@ -313,7 +313,7 @@ public sealed partial class CompanyDocumentTests
             var errors = ValidationErrors(word);
             Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors.Take(6)));
             Assert.Equal(title, StyleColor(word, "Title"));
-            Assert.Equal("ZZZ QA Firma Kunde · " + Customer, word.MainDocumentPart!.HeaderParts.Single().Header!.InnerText);
+            Assert.Equal("ZZZ QA Company override · " + Customer, word.MainDocumentPart!.HeaderParts.Single().Header!.InnerText);
         }
 
         // Counter-check: a newer run without a copy yields the previous colors.
@@ -335,12 +335,12 @@ public sealed partial class CompanyDocumentTests
         var own = CompanyTemplates.ImportLogo(CustomerDir, CustomerFirmLogo);
         var redaction = new CustomerRedaction
         {
-            Customer = Customer, Company = new CompanyTemplate { Name = "ZZZ QA Firma Kunde", Logo = own, NoLogo = true },
+            Customer = Customer, Company = new CompanyTemplate { Name = "ZZZ QA Company override", Logo = own, NoLogo = true },
         };
         var style = ReportWriter.LoadStyle(CustomerDir, redaction)!;
         Assert.Null(style.CompanyLogo);
         // The other details still apply.
-        Assert.Equal("ZZZ QA Firma Kunde", style.Company.Name);
+        Assert.Equal("ZZZ QA Company override", style.Company.Name);
         Assert.Equal("0000 111111", style.Company.Phone);
 
         // Even without its own logo: the global one is dropped.
@@ -348,19 +348,19 @@ public sealed partial class CompanyDocumentTests
         Assert.Null(ReportWriter.LoadStyle(CustomerDir, redaction)!.CompanyLogo);
 
         // Counter-checks: without the check box its own, without its own the global one.
-        redaction.Company = new CompanyTemplate { Name = "ZZZ QA Firma Kunde", Logo = own };
+        redaction.Company = new CompanyTemplate { Name = "ZZZ QA Company override", Logo = own };
         Assert.Equal(CustomerFirmLogo, ReportWriter.LoadStyle(CustomerDir, redaction)!.CompanyLogo);
-        redaction.Company = new CompanyTemplate { Name = "ZZZ QA Firma Kunde" };
+        redaction.Company = new CompanyTemplate { Name = "ZZZ QA Company override" };
         Assert.Equal(FirmLogo, ReportWriter.LoadStyle(CustomerDir, redaction)!.CompanyLogo);
     }
 
     [Fact]
     public void A_no_logo_flag_in_the_global_template_is_ignored()
     {
-        // Nur je Kunde: von Hand in company.json eingetragen, unterdrückt es nichts.
+        // Per customer only: entered by hand in company.json, it suppresses nothing.
         GlobalAndOverride();
-        var firma = File.ReadAllText(CompanyTemplates.PathIn(_root));
-        File.WriteAllText(CompanyTemplates.PathIn(_root), firma.Replace("\"Name\":", "\"NoLogo\": true, \"Name\":", StringComparison.Ordinal));
+        var json = File.ReadAllText(CompanyTemplates.PathIn(_root));
+        File.WriteAllText(CompanyTemplates.PathIn(_root), json.Replace("\"Name\":", "\"NoLogo\": true, \"Name\":", StringComparison.Ordinal));
         Assert.True(CompanyTemplates.LoadFrom(_root)!.NoLogo);
         var style = ReportWriter.LoadStyle(CustomerDir, new CustomerRedaction { Customer = Customer })!;
         Assert.Equal(FirmLogo, style.CompanyLogo);
@@ -382,7 +382,7 @@ public sealed partial class CompanyDocumentTests
         Assert.DoesNotContain("class=\"logo company\"", raw, StringComparison.Ordinal);
         Assert.DoesNotContain(Convert.ToBase64String(FirmLogo), raw, StringComparison.Ordinal);
         Assert.Null(CompanyTemplates.ReadCopyLogo(run));
-        Assert.Contains("ZZZ QA Firma Kunde", Text(files.Html), StringComparison.Ordinal);
+        Assert.Contains("ZZZ QA Company override", Text(files.Html), StringComparison.Ordinal);
         // The customer logo remains: the check box concerns only the company logo.
         Assert.Contains("class=\"logo\" alt=\"Logo\"", raw, StringComparison.Ordinal);
         using (var word = WordprocessingDocument.Open(files.Word, false))
@@ -409,19 +409,19 @@ public sealed partial class CompanyDocumentTests
         CustomerRedactions.Update(_root, Customer, r => r.Company!.NoConfidentiality = true);
         var run = NewRun(Date);
         var files = ReportWriter.WriteWithCustomerRedaction(run, Customer, Date);
-        Assert.DoesNotContain("ZZZ QA global vertraulich", Text(files.Html), StringComparison.Ordinal);
+        Assert.DoesNotContain("ZZZ QA global confidential", Text(files.Html), StringComparison.Ordinal);
         using (var word = WordprocessingDocument.Open(files.Word, false))
-            Assert.DoesNotContain("ZZZ QA global vertraulich", word.MainDocumentPart!.FooterParts.Single().Footer!.InnerText, StringComparison.Ordinal);
+            Assert.DoesNotContain("ZZZ QA global confidential", word.MainDocumentPart!.FooterParts.Single().Footer!.InnerText, StringComparison.Ordinal);
         Assert.Null(CompanyTemplates.LoadCopy(run)!.Confidentiality);
         // Other details remain.
-        Assert.Contains("Telefon: 0000 111111", Text(files.Html), StringComparison.Ordinal);
+        Assert.Contains("Phone: 0000 111111", Text(files.Html), StringComparison.Ordinal);
 
         // Counter-check: without the check box the notice is in Word and HTML.
         CustomerRedactions.Update(_root, Customer, r => r.Company!.NoConfidentiality = false);
         files = ReportWriter.WriteWithCustomerRedaction(run, Customer, Date);
-        Assert.Contains("ZZZ QA global vertraulich", Text(files.Html), StringComparison.Ordinal);
+        Assert.Contains("ZZZ QA global confidential", Text(files.Html), StringComparison.Ordinal);
         using (var word = WordprocessingDocument.Open(files.Word, false))
-            Assert.StartsWith("ZZZ QA global vertraulich", word.MainDocumentPart!.FooterParts.Single().Footer!.InnerText, StringComparison.Ordinal);
+            Assert.StartsWith("ZZZ QA global confidential", word.MainDocumentPart!.FooterParts.Single().Footer!.InnerText, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -458,18 +458,18 @@ public sealed partial class CompanyDocumentTests
 
     /// <summary>
     /// Writes a sample document with a full template (color #E3007A, notice, both logos) as DOCX and HTML. Target:
-    /// environment variable ITDOKU_BEISPIEL_DIR, otherwise a folder in Temp. Deliberately not cleaned up.
+    /// environment variable ITDOKU_SAMPLE_DIR, otherwise a folder in Temp. Deliberately not cleaned up.
     /// Call: dotnet test --solution ItDoku.slnx -- --filter-method *Write_sample_files* --explicit only
     /// </summary>
     [Fact(Explicit = true)]
     public void Write_sample_files()
     {
-        var target = Environment.GetEnvironmentVariable("ITDOKU_BEISPIEL_DIR") is { Length: > 0 } dir
-            ? dir : Path.Combine(Path.GetTempPath(), "itdoku-vorlage-beispiel");
+        var target = Environment.GetEnvironmentVariable("ITDOKU_SAMPLE_DIR") is { Length: > 0 } dir
+            ? dir : Path.Combine(Path.GetTempPath(), "itdoku-template-sample");
         Directory.CreateDirectory(target);
         var doc = Doc(new DocumentStyle(Full(), TestImages.Png(240, 80, 227, 0, 122)), TestImages.Png(160, 80, 30, 120, 200));
-        var word = Path.Combine(target, "Beispiel_Firmenvorlage.docx");
-        var html = Path.Combine(target, "Beispiel_Firmenvorlage.html");
+        var word = Path.Combine(target, "Sample_CompanyTemplate.docx");
+        var html = Path.Combine(target, "Sample_CompanyTemplate.html");
         WordRenderer.Render(doc, word);
         File.WriteAllText(html, HtmlRenderer.Render(doc));
         using (var w = WordprocessingDocument.Open(word, false))
@@ -477,6 +477,6 @@ public sealed partial class CompanyDocumentTests
             var errors = ValidationErrors(w);
             Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors.Take(6)));
         }
-        TestContext.Current.SendDiagnosticMessage($"Beispiel: {word} | {html}");
+        TestContext.Current.SendDiagnosticMessage($"Sample: {word} | {html}");
     }
 }

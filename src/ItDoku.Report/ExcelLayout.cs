@@ -45,7 +45,7 @@ public static partial class ExcelLayout
     /// Identifiers stay text even if they look like numbers (serial number, build, address …): Excel would otherwise lose zeros
     /// or digits or offer them as a sum.
     /// </summary>
-    [GeneratedRegex(@"(?i)\b(ID|IP|SID|GUID|MAC|WWN|IQN|OID|LUN|SN|PLZ)\b|S/N|seriennr|serial|kennung|version|build|firmware|adresse|telefon|durchwahl|service-tag|inventar|asset|patch|nummer|number|identifier|address|phone|extension|inventory")]
+    [GeneratedRegex(@"(?i)\b(ID|IP|SID|GUID|MAC|WWN|IQN|OID|LUN|SN|PLZ)\b|S/N|seriennr|serial|kennung|version|build|firmware|adresse|telefon|durchwahl|service[- ]tag|inventar|asset|patch|nummer|number|identifier|address|phone|extension|inventory")]
     private static partial Regex IdentifierHeader();
 
     // Only the forms that Fmt outputs (without thousands separator): integer without leading zero, decimal comma. At most 11

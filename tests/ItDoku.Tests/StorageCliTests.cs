@@ -107,11 +107,11 @@ public sealed class StorageCliTests
 
         var problems = Problems(d);
         Assert.Contains(problems, p => p.Contains("Degraded", StringComparison.Ordinal) && p.Contains("A disk is degraded", StringComparison.Ordinal));
-        Assert.Contains(problems, p => p.StartsWith("1 Laufwerk", StringComparison.Ordinal) && p.Contains("1.3", StringComparison.Ordinal));
-        Assert.Contains(problems, p => p.Contains("RAID-/Disk-Gruppe", StringComparison.Ordinal));
-        Assert.Contains(problems, p => p.StartsWith("2 Warnungen", StringComparison.Ordinal));
+        Assert.Contains(problems, p => p.StartsWith("1 drive(s)", StringComparison.Ordinal) && p.Contains("1.3", StringComparison.Ordinal));
+        Assert.Contains(problems, p => p.Contains("RAID/disk group(s)", StringComparison.Ordinal));
+        Assert.Contains(problems, p => p.StartsWith("2 warnings", StringComparison.Ordinal));
         // Counter-check: controllers, pools and volumes are fine and do not appear.
-        Assert.DoesNotContain(problems, p => p.Contains("Controller", StringComparison.Ordinal) || p.Contains("Volume", StringComparison.Ordinal)
+        Assert.DoesNotContain(problems, p => p.Contains("controller", StringComparison.Ordinal) || p.Contains("Volume", StringComparison.Ordinal)
                                              || p.Contains("Pool(s)", StringComparison.Ordinal));
         // The CLI's status line is not output.
         Assert.DoesNotContain("Success", d.ToJsonString(), StringComparison.Ordinal);
@@ -141,10 +141,10 @@ public sealed class StorageCliTests
         Assert.Equal(["198.51.100.60", "zzzqa-dr01"], Column(d, "replication", "partner"));
 
         var problems = Problems(d);
-        Assert.Contains(problems, p => p.StartsWith("1 Laufwerk", StringComparison.Ordinal) && p.Contains("3 (failed)", StringComparison.Ordinal));
-        Assert.Contains(problems, p => p.StartsWith("1 Volume", StringComparison.Ordinal) && p.Contains("zzzqa-old", StringComparison.Ordinal));
+        Assert.Contains(problems, p => p.StartsWith("1 drive(s)", StringComparison.Ordinal) && p.Contains("3 (failed)", StringComparison.Ordinal));
+        Assert.Contains(problems, p => p.StartsWith("1 volume(s)", StringComparison.Ordinal) && p.Contains("zzzqa-old", StringComparison.Ordinal));
         // Counter-check: "standby", "in use" and "connected" are not problems.
-        Assert.DoesNotContain(problems, p => p.Contains("Controller", StringComparison.Ordinal) || p.Contains("Replikation", StringComparison.Ordinal));
+        Assert.DoesNotContain(problems, p => p.Contains("controller", StringComparison.Ordinal) || p.Contains("replication", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -167,18 +167,18 @@ public sealed class StorageCliTests
         Assert.Equal(["Available", "Not Ready"], Column(d, "volumes", "status"));
         Assert.Equal(["PG_ZZZQA"], Column(d, "mappings", "ports"));
         Assert.Equal(["HG_ZZZQA_ESX"], Column(d, "mappings", "host"));
-        Assert.Equal(["LUN-Gruppe LG_ZZZQA"], Column(d, "mappings", "volume"));
+        Assert.Equal(["LUN group LG_ZZZQA"], Column(d, "mappings", "volume"));
 
         var problems = Problems(d);
-        Assert.Equal(["1 Volume(s) nicht in Ordnung: ZZZQA-VOL02 (Not Ready)"], problems);
+        Assert.Equal(["1 volume(s) not OK: ZZZQA-VOL02 (Not Ready)"], problems);
     }
 
     [Fact]
     public void Brackets_take_several_pairs_per_line_and_skip_empty_values()
     {
-        var b = StorageCliParser.Brackets("Name [ZZZ-QA] Site [Lager]\nDescription []\n Status [Normal] ");
+        var b = StorageCliParser.Brackets("Name [ZZZ-QA] Site [Warehouse]\nDescription []\n Status [Normal] ");
         Assert.Equal("ZZZ-QA", b["Name"]);
-        Assert.Equal("Lager", b["Site"]);
+        Assert.Equal("Warehouse", b["Site"]);
         Assert.Equal("Normal", b["status"]);
         Assert.False(b.ContainsKey("Description"));
     }
@@ -198,11 +198,11 @@ public sealed class StorageCliTests
     [Fact]
     public void Dash_tables_need_two_column_groups_and_stop_at_a_blank_line()
     {
-        var rows = StorageCliParser.DashTable("Name  Wert\n----  ----\nzzzqa 1\nzzzqb 2\n\nnachher  9").ToList();
+        var rows = StorageCliParser.DashTable("Name  Value\n----  -----\nzzzqa 1\nzzzqb 2\n\nafter  9").ToList();
         Assert.Equal(["zzzqa", "zzzqb"], rows.Select(r => r.Get("Name")));
-        Assert.Equal(["1", "2"], rows.Select(r => r.Get("Wert")));
+        Assert.Equal(["1", "2"], rows.Select(r => r.Get("Value")));
         // Counter-check: a continuous dash line (MSA style) does not define columns.
-        Assert.Empty(StorageCliParser.DashTable("Name Wert\n----------\nzzzqa 1"));
+        Assert.Empty(StorageCliParser.DashTable("Name Value\n----------\nzzzqa 1"));
     }
 
     [Theory]
@@ -276,7 +276,7 @@ public sealed class StorageCliTests
         var target = SshTarget("192.0.2.50");
         Assert.Equal((StoragePlatforms.Nimble, "SNMP"), Pick(target));
         target.Fingerprints[StoragePlatforms.ListedFingerprint] = StoragePlatforms.Eternus;
-        Assert.Equal((StoragePlatforms.Eternus, "eingetragen"), Pick(target));
+        Assert.Equal((StoragePlatforms.Eternus, "listed"), Pick(target));
         // Counter-checks: different address (also with the same beginning), and a banner alone is never enough.
         Assert.Null(StoragePlatforms.Detect(SshTarget("192.0.2.5"), shared.Published(StoragePlatforms.SnmpPublishedKey)));
         Assert.Null(StoragePlatforms.Detect(SshTarget("192.0.2.500"), shared.Published(StoragePlatforms.SnmpPublishedKey)));
@@ -299,8 +299,8 @@ public sealed class StorageCliTests
 
         Assert.Equal("snmp", storage.RunsAfter);
         // Nimble (OpenSSH banner like a Linux server): the storage CLI only.
-        Assert.Contains("Speichersystem", linux.SkipReason(nimble, shared), StringComparison.Ordinal);
-        Assert.Contains("Speichersystem", net.SkipReason(nimble, shared), StringComparison.Ordinal);
+        Assert.Contains("Storage system", linux.SkipReason(nimble, shared), StringComparison.Ordinal);
+        Assert.Contains("Storage system", net.SkipReason(nimble, shared), StringComparison.Ordinal);
         Assert.Null(storage.SkipReason(nimble, shared));
         // Switch: the network CLI only.
         Assert.NotNull(storage.SkipReason(cx, shared));
@@ -311,10 +311,10 @@ public sealed class StorageCliTests
         // Explicitly entered as a network device beats the SNMP identifier as storage (and vice versa).
         var listedNet = DeviceList.Apply([nimble], [new NetworkDeviceEntry("192.0.2.60", NetPlatforms.ArubaCx)])[0];
         Assert.Null(net.SkipReason(listedNet, shared));
-        Assert.Equal("als Netzwerkgerät eingetragen", storage.SkipReason(listedNet, shared));
+        Assert.Equal("listed as a network device", storage.SkipReason(listedNet, shared));
         var listedStorage = DeviceList.Apply([cx], [new NetworkDeviceEntry("192.0.2.21", StoragePlatforms.HpeMsa)])[0];
         Assert.Null(storage.SkipReason(listedStorage, shared));
-        Assert.Contains("Speichersystem", net.SkipReason(listedStorage, shared), StringComparison.Ordinal);
+        Assert.Contains("Storage system", net.SkipReason(listedStorage, shared), StringComparison.Ordinal);
         Assert.False(((LinuxCollector)linux).AppliesTo(listedStorage));
         Assert.True(storage.AppliesTo(listedStorage));
     }
@@ -365,16 +365,16 @@ public sealed class StorageCliTests
         Assert.True(new StorageCliCollector().StopAfterRejection);
         Assert.Equal(CredentialPurpose.Storage, CredentialPurposes.Parse("storage"));
         Assert.Equal(CredentialPurpose.Storage, CredentialPurposes.Parse(" Storage "));
-        Assert.Null(CredentialPurposes.Parse("speichersystem"));
+        Assert.Null(CredentialPurposes.Parse("storagesystem"));
         // Since stage 5c also for the API (NetApp ONTAP): deliberately changed text.
-        Assert.Equal("Nur Speichersysteme (SSH, API)", CredentialPurposes.Label(CredentialPurpose.Storage));
+        Assert.Equal("Storage systems only (SSH, API)", CredentialPurposes.Label(CredentialPurpose.Storage));
     }
 
     [Fact]
     public void Ssh_keys_are_allowed_for_storage_profiles()
     {
         var key = Path.Combine(Path.GetTempPath(), "itdoku-test-" + Guid.NewGuid().ToString("N"));
-        File.WriteAllText(key, "zzzqa kein echter Schlüssel");
+        File.WriteAllText(key, "zzzqa not a real key");
         try
         {
             CredentialProfile Key(CredentialPurpose p) => new() { Name = "ZZZ QA Key " + p, Kind = CredentialKind.SshKey, UserName = "zzzqa", Purpose = p, KeyFile = key };
@@ -424,7 +424,7 @@ public sealed class StorageCliTests
         var d = Parse(StoragePlatforms.HpeMsa, MsaOutputs);
         d["vendor"] = "HPE";
         d["family"] = "MSA";
-        d["detectedBy"] = "eingetragen";
+        d["detectedBy"] = "listed";
         d["outputs"] = new JsonArray(new JsonObject { ["command"] = "show system", ["text"] = MsaSystem });
         return d;
     }
@@ -433,12 +433,12 @@ public sealed class StorageCliTests
     public void Document_has_a_chapter_with_problems_tables_and_the_output_file()
     {
         var o = Output("192.0.2.50", MsaData());
-        var doc = DocumentBuilder.Build("ZZZ QA Kunde", [o], Now);
-        var chapter = Assert.Single(doc.Sections, s => s.Title == "Speichersysteme (SSH-CLI)");
+        var doc = DocumentBuilder.Build("ZZZ QA Customer", [o], Now);
+        var chapter = Assert.Single(doc.Sections, s => s.Title == "Storage systems (SSH CLI)");
         var system = Assert.Single(chapter.Subsections, s => s.Title == "ZZZ-QA-MSA01");
-        Assert.Contains(system.Subsections, s => s.Title == "Zuordnungen (LUN-Mapping)");
+        Assert.Contains(system.Subsections, s => s.Title == "Mappings (LUN mapping)");
         var text = string.Join("\n", Texts(chapter));
-        Assert.Contains("Vom System gemeldet", text, StringComparison.Ordinal);
+        Assert.Contains("Reported by the system", text, StringComparison.Ordinal);
         Assert.Contains("ZZZQADISK0003", text, StringComparison.Ordinal);
         Assert.Contains("Storage-Outputs/ZZZ-QA-MSA01_192.0.2.50.txt", text, StringComparison.Ordinal);
         Assert.Equal("ZZZ-QA-MSA01_192.0.2.50.txt", DocumentBuilder.StorageOutputFileName(o));
@@ -446,11 +446,11 @@ public sealed class StorageCliTests
         // Counter-checks: no note without problems; no chapter without output; a covered system does not appear twice.
         var healthy = MsaData();
         healthy["problems"] = new JsonArray();
-        Assert.DoesNotContain("Vom System gemeldet", string.Join("\n", Texts(DocumentBuilder.Build("ZZZ QA", [Output("192.0.2.50", healthy)], Now).Sections
-            .Single(s => s.Title == "Speichersysteme (SSH-CLI)"))), StringComparison.Ordinal);
-        Assert.DoesNotContain(DocumentBuilder.Build("ZZZ QA Kunde", [], Now).Sections, s => s.Title == "Speichersysteme (SSH-CLI)");
+        Assert.DoesNotContain("Reported by the system", string.Join("\n", Texts(DocumentBuilder.Build("ZZZ QA", [Output("192.0.2.50", healthy)], Now).Sections
+            .Single(s => s.Title == "Storage systems (SSH CLI)"))), StringComparison.Ordinal);
+        Assert.DoesNotContain(DocumentBuilder.Build("ZZZ QA Customer", [], Now).Sections, s => s.Title == "Storage systems (SSH CLI)");
         var covered = new CollectorOutput { Collector = "storagecli", Target = "192.0.2.51", Status = CollectStatus.Covered, CollectedAt = Now };
-        Assert.Single(Assert.Single(DocumentBuilder.Build("ZZZ QA", [o, covered], Now).Sections, s => s.Title == "Speichersysteme (SSH-CLI)").Subsections);
+        Assert.Single(Assert.Single(DocumentBuilder.Build("ZZZ QA", [o, covered], Now).Sections, s => s.Title == "Storage systems (SSH CLI)").Subsections);
     }
 
     [Fact]
@@ -471,13 +471,13 @@ public sealed class StorageCliTests
         var dir = Path.Combine(Path.GetTempPath(), "itdoku-test-" + Guid.NewGuid().ToString("N"));
         try
         {
-            using var store = RunStore.Create(dir, "ZZZ QA Kunde", Now);
+            using var store = RunStore.Create(dir, "ZZZ QA Customer", Now);
             store.WriteRaw(Output("192.0.2.50", MsaData()));
             var noOutputs = MsaData();
             noOutputs.Remove("outputs");
             noOutputs["system"]!["name"] = "ZZZ-QA-MSA02";
             store.WriteRaw(Output("192.0.2.52", noOutputs));
-            ReportWriter.WriteAll(store.Directory, "ZZZ QA Kunde", Now);
+            ReportWriter.WriteAll(store.Directory, "ZZZ QA Customer", Now);
             var folder = Path.Combine(store.Directory, DocumentBuilder.StorageOutputFolder);
             var content = File.ReadAllText(Path.Combine(folder, "ZZZ-QA-MSA01_192.0.2.50.txt"));
             Assert.Contains("### show system", content, StringComparison.Ordinal);

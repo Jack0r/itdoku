@@ -75,13 +75,13 @@ public sealed class FortiGateTests
 
         Assert.Equal("fortigate", d["platform"]!.GetValue<string>());
         var sys = d["system"]!;
-        Assert.Equal(("ZZZQA-FW1", "FortiGate 60F", FortiGateFixtures.Serial, "v7.2.8 (Build 1639)", "kein Cluster", "FortiCare: registered"),
+        Assert.Equal(("ZZZQA-FW1", "FortiGate 60F", FortiGateFixtures.Serial, "v7.2.8 (Build 1639)", "no cluster", "FortiCare: registered"),
             (Str(sys, "hostname"), Str(sys, "model"), Str(sys, "serial"), Str(sys, "version"), Str(sys, "ha"), Str(sys, "license")));
 
         // Rules complete and in order.
         Assert.Equal([1, 2, 3, 4, 5, 6, 7, 8], d["rules"]!.AsArray().Select(r => r!["position"]!.GetValue<int>()));
         var r1 = Rule(d, 1);
-        Assert.Equal(("1", "ZZZQA LAN nach WAN", "allow", true, true, true), (Str(r1, "id"), Str(r1, "name"), Str(r1, "action"), r1["enabled"]!.GetValue<bool>(),
+        Assert.Equal(("1", "ZZZQA LAN to WAN", "allow", true, true, true), (Str(r1, "id"), Str(r1, "name"), Str(r1, "action"), r1["enabled"]!.GetValue<bool>(),
             r1["log"]!.GetValue<bool>(), r1["nat"]!.GetValue<bool>()));
         Assert.Equal(("internal", "wan1", "any", "any", "any"), (J(r1["from"]), J(r1["to"]), J(r1["source"]), J(r1["destination"]), J(r1["service"])));
         Assert.Equal((1234L, "2025-11-29 07:06 UTC"), (r1["hits"]!.GetValue<long>(), Str(r1, "lastHit")));
@@ -94,10 +94,10 @@ public sealed class FortiGateTests
         var r4 = Rule(d, 4);
         Assert.Null(r4["name"]);
         // "utm" logs only security events, no traffic.
-        Assert.Equal((false, "nur Sicherheitsereignisse"), (r4["log"]!.GetValue<bool>(), Str(r4, "logMode")));
-        Assert.Equal(("nicht any", "any"), (J(Rule(d, 5)["destination"]), J(Rule(d, 5)["source"])));
-        Assert.Equal("ZZZQA-VPN-Gruppe", J(Rule(d, 6)["users"]));
-        Assert.Equal("Internet-Service Microsoft-Update", J(Rule(d, 7)["destination"]));
+        Assert.Equal((false, "security events only"), (r4["log"]!.GetValue<bool>(), Str(r4, "logMode")));
+        Assert.Equal(("not any", "any"), (J(Rule(d, 5)["destination"]), J(Rule(d, 5)["source"])));
+        Assert.Equal("ZZZQA-VPN-Group", J(Rule(d, 6)["users"]));
+        Assert.Equal("Internet service Microsoft-Update", J(Rule(d, 7)["destination"]));
         Assert.Null(Rule(d, 8)["action"]); // empty: no assumption
         Assert.Equal(["any"], Strings(r4["source"])); // "all" for IPv4 and IPv6 only once
         Assert.True(d["hitCounts"]!.GetValue<bool>());
@@ -111,20 +111,20 @@ public sealed class FortiGateTests
         Assert.Null(interfaces["wan2"]["wanAccess"]); // WAN with ping only
         Assert.Equal(["internal", "vlan10"], Strings(d["zones"]![0]!["interfaces"]));
         // Free text redacted, but not discarded.
-        Assert.StartsWith("ZZZQA Gäste", Str(interfaces["vlan10"], "description"), StringComparison.Ordinal);
-        Assert.DoesNotContain(FortiGateFixtures.CommentSecret, Str(interfaces["vlan10"], "description"), StringComparison.Ordinal);
+        Assert.StartsWith("ZZZQA Café guests", Str(interfaces["vlan10"], "description"), StringComparison.Ordinal); // non-ASCII on purpose (decoding)
+        Assert.DoesNotContain(FortiGateFixtures.CommentSecret, Str(interfaces["vlan10"], "description"), StringComparison.Ordinal); // non-ASCII on purpose (decoding)
 
         // NAT, VPN, routes, services.
         var nat = d["nat"]!.AsArray();
         Assert.Equal(("203.0.113.3:443/tcp", "192.0.2.10:443"), (Str(nat[0], "original"), Str(nat[0], "translated")));
         Assert.Equal("203.0.113.4 - 203.0.113.5", Str(nat[1], "translated"));
         var vpn = d["vpn"]!.AsArray();
-        Assert.Equal(("203.0.113.50", "IKEv2", "PSK", "verbunden"), (Str(vpn[0], "remote"), Str(vpn[0], "ike"), Str(vpn[0], "auth"), Str(vpn[0], "status")));
-        Assert.Equal(["192.0.2.0/24 ↔ 198.51.100.128/25", "ZZZQA-Gruppe ↔ 198.51.100.10 - 198.51.100.20"], Strings(vpn[0]!["networks"]));
-        Assert.Equal(("dynamisch (Einwahl)", "Zertifikat", "unbekannt"), (Str(vpn[1], "remote"), Str(vpn[1], "auth"), Str(vpn[1], "status")));
+        Assert.Equal(("203.0.113.50", "IKEv2", "PSK", "connected"), (Str(vpn[0], "remote"), Str(vpn[0], "ike"), Str(vpn[0], "auth"), Str(vpn[0], "status")));
+        Assert.Equal(["192.0.2.0/24 ↔ 198.51.100.128/25", "ZZZQA-Group ↔ 198.51.100.10 - 198.51.100.20"], Strings(vpn[0]!["networks"]));
+        Assert.Equal(("dynamic (dial-in)", "Certificate", "unknown"), (Str(vpn[1], "remote"), Str(vpn[1], "auth"), Str(vpn[1], "status")));
         Assert.Equal(("zzzqa-filiale.example", "PSK", null), (Str(vpn[2], "remote"), Str(vpn[2], "auth"), Str(vpn[2], "status")));
         var settings = d["settings"]!;
-        Assert.Equal("SSL-VPN auf wan1, Port 10443", Str(settings, "remoteAccess"));
+        Assert.Equal("SSL VPN on wan1, port 10443", Str(settings, "remoteAccess"));
         Assert.Equal(("192.0.2.53", "FortiGuard", "FortiAnalyzer 192.0.2.41"), (J(settings["dns"]), J(settings["ntp"]), J(settings["syslog"])));
         Assert.True(settings["snmpV2c"]!.GetValue<bool>());
         var routes = d["routes"]!.AsArray();
@@ -132,13 +132,13 @@ public sealed class FortiGateTests
         Assert.False(routes[1]!["enabled"]!.GetValue<bool>());
         // A route via an address object is not a default route; blackhole without gateway.
         Assert.Equal(("ZZZQA-WEB", "192.0.2.254"), (Str(routes[2], "destination"), Str(routes[2], "gateway")));
-        Assert.Equal(("10.98.0.0/16", "verwerfen (Blackhole)", null), (Str(routes[3], "destination"), Str(routes[3], "gateway"), Str(routes[3], "interface")));
+        Assert.Equal(("10.98.0.0/16", "discard (blackhole)", null), (Str(routes[3], "destination"), Str(routes[3], "gateway"), Str(routes[3], "interface")));
         Assert.Null(interfaces["wan2"]["address"]); // 0.0.0.0/0 means: no address
         string? Value(string name) => Str(d["addresses"]!.AsArray().Single(a => Str(a, "name") == name), "value");
-        Assert.Equal(("00:00:5e:00:53:01", "dynamisch (zzzqa-sdn)", "192.0.2.0 255.255.0.255", null, "192.0.2.10/32", "0.0.0.0/0"),
-            (Value("ZZZQA-MAC"), Value("ZZZQA-SDN"), Value("ZZZQA-WC"), Value("ZZZQA-Neu"), Value("ZZZQA-WEB"), Value("all")));
+        Assert.Equal(("00:00:5e:00:53:01", "dynamic (zzzqa-sdn)", "192.0.2.0 255.255.0.255", null, "192.0.2.10/32", "0.0.0.0/0"),
+            (Value("ZZZQA-MAC"), Value("ZZZQA-SDN"), Value("ZZZQA-WC"), Value("ZZZQA-New"), Value("ZZZQA-WEB"), Value("all")));
         Assert.Contains(d["addresses"]!.AsArray(), a => Str(a, "name") == "ZZZQA-Range" && Str(a, "value") == "192.0.2.100 - 192.0.2.120");
-        Assert.Contains(d["addresses"]!.AsArray(), a => Str(a, "name") == "ZZZQA-Gruppe" && Str(a, "value") == "ZZZQA-WEB, ZZZQA-Range");
+        Assert.Contains(d["addresses"]!.AsArray(), a => Str(a, "name") == "ZZZQA-Group" && Str(a, "value") == "ZZZQA-WEB, ZZZQA-Range");
         Assert.Contains(d["services"]!.AsArray(), s => Str(s, "name") == "DNS" && Str(s, "value") == "TCP 53; UDP 53");
 
         // Admins: name, profile, 2FA, trusted hosts; never the hash.
@@ -153,18 +153,18 @@ public sealed class FortiGateTests
         var (output, server) = await Collect(new Fake(FortiGateFixtures.Responses()));
         await using var _ = server;
         var findings = Strings(output.Data["firewall"]!["findings"]);
-        Assert.Contains("Regel „ZZZQA LAN nach WAN“ (Nr. 1, internal → wan1) erlaubt jeden Verkehr (Quelle, Ziel und Dienst „any“).", findings);
-        Assert.Contains("1 Regel ist deaktiviert: ZZZQA Alt.", findings);
-        Assert.Contains("2 erlaubende Regeln protokollieren keinen Verkehr: ZZZQA DMZ Web, 4.", findings);
-        Assert.Contains(findings, f => f.StartsWith("1 aktive Regel hat keine Treffer", StringComparison.Ordinal) && f.EndsWith(": ZZZQA DMZ Web.", StringComparison.Ordinal));
-        Assert.Contains("SNMPv1/v2c-Community konfiguriert (unverschlüsselt).", findings);
-        Assert.Contains("Verwaltung über WAN-Schnittstelle wan1 erlaubt (https, ssh).", findings);
+        Assert.Contains("Rule \"ZZZQA LAN to WAN\" (No. 1, internal → wan1) allows all traffic (source, destination and service \"any\").", findings);
+        Assert.Contains("1 rule is disabled: ZZZQA Alt.", findings);
+        Assert.Contains("2 allow rules log no traffic: ZZZQA DMZ Web, 4.", findings);
+        Assert.Contains(findings, f => f.StartsWith("1 active rule has no hits", StringComparison.Ordinal) && f.EndsWith(": ZZZQA DMZ Web.", StringComparison.Ordinal));
+        Assert.Contains("SNMPv1/v2c community configured (unencrypted).", findings);
+        Assert.Contains("Management over WAN interface wan1 allowed (https, ssh).", findings);
         // Counter-checks: NTP set, FortiAnalyzer active; rule 4 has service "Web Access", rule 5 a negated destination, rule 6
         // only for users,
         // rule 8 no action: not "all traffic"; rule 3 (deny, hits 0) does not count as unused.
-        Assert.DoesNotContain("Kein NTP-Server konfiguriert.", findings);
-        Assert.DoesNotContain(findings, f => f.Contains("Protokollserver", StringComparison.Ordinal));
-        Assert.Single(findings, f => f.Contains("erlaubt jeden Verkehr", StringComparison.Ordinal));
+        Assert.DoesNotContain("No NTP server configured.", findings);
+        Assert.DoesNotContain(findings, f => f.Contains("Log server", StringComparison.Ordinal));
+        Assert.Single(findings, f => f.Contains("allows all traffic", StringComparison.Ordinal));
         Assert.Equal(6, findings.Length);
     }
 
@@ -176,7 +176,7 @@ public sealed class FortiGateTests
         var raw = JsonSerializer.Serialize(output, RunStore.Json);
         var doc = DocumentBuilder.Build("ZZZ QA", [output], DateTimeOffset.Now);
         var text = string.Join("\n", Texts(doc.Sections));
-        foreach (var secret in new[] { FortiGateFixtures.Psk, "zzzqaPskGeheim", FortiGateFixtures.Community, "zzzqaHashGeheim", "zzzqaHaGeheim", FortiGateFixtures.CommentSecret, Key })
+        foreach (var secret in new[] { FortiGateFixtures.Psk, "zzzqaPskSecret", FortiGateFixtures.Community, "zzzqaHashSecret", "zzzqaHaSecret", FortiGateFixtures.CommentSecret, Key })
         {
             Assert.DoesNotContain(secret, raw, StringComparison.Ordinal);
             Assert.DoesNotContain(secret, text, StringComparison.Ordinal);
@@ -184,7 +184,7 @@ public sealed class FortiGateTests
         // Counter-check: the comments themselves are in it, only the secret is not.
         Assert.Contains("Ticket 4711", raw, StringComparison.Ordinal);
         Assert.Contains("ZZZQA LAN", raw, StringComparison.Ordinal);
-        Assert.Contains("ZZZQA Gäste", text, StringComparison.Ordinal);
+        Assert.Contains("ZZZQA Café guests", text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -220,14 +220,14 @@ public sealed class FortiGateTests
         await using var _ = server;
         var d = output.Data["firewall"]!;
 
-        Assert.Contains(output.Warnings, w => w.Contains("Administratoren", StringComparison.Ordinal) && w.Contains("Leserechte", StringComparison.Ordinal));
-        Assert.Contains(output.Warnings, w => w.Contains("mehreren VDOMs (multi-vdom)", StringComparison.Ordinal));
-        Assert.Contains("Kein externer Protokollserver (Syslog, FortiAnalyzer, Panorama o. Ä.) konfiguriert.", Strings(d["findings"]));
+        Assert.Contains(output.Warnings, w => w.Contains("administrators", StringComparison.Ordinal) && w.Contains("read permissions", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.Contains("multiple VDOMs (multi-vdom)", StringComparison.Ordinal));
+        Assert.Contains("No external log server (syslog, FortiAnalyzer, Panorama or similar) configured.", Strings(d["findings"]));
         Assert.Empty(d["admins"]!.AsArray());
         Assert.False(d["hitCounts"]!.GetValue<bool>());
         Assert.Null(Rule(d, 2)["hits"]);
         // Without counters no "no hits" note; the other sections are there (positive control).
-        Assert.DoesNotContain(Strings(d["findings"]), f => f.Contains("Treffer", StringComparison.Ordinal));
+        Assert.DoesNotContain(Strings(d["findings"]), f => f.Contains("no hits", StringComparison.OrdinalIgnoreCase));
         Assert.Equal(8, d["rules"]!.AsArray().Count);
         Assert.NotEmpty(d["vpn"]!.AsArray());
     }
@@ -241,18 +241,18 @@ public sealed class FortiGateTests
         var chapter = Assert.Single(doc.Sections, s => s.Title == "Firewalls");
         var device = Assert.Single(chapter.Subsections);
         Assert.Equal("ZZZQA-FW1", device.Title);
-        var rules = device.Subsections.Single(s => s.Title == "Regeln").Blocks.OfType<TableBlock>().Single();
-        Assert.Equal(["Nr.", "Name", "Aktion", "Von", "Nach", "Quelle", "Ziel", "Dienst", "Log", "Treffer", "Kommentar"], rules.Header);
+        var rules = device.Subsections.Single(s => s.Title == "Rules").Blocks.OfType<TableBlock>().Single();
+        Assert.Equal(["No.", "Name", "Action", "From", "To", "Source", "Target", "Service", "Log", "Hits", "Comment"], rules.Header);
         Assert.Equal(8, rules.Rows.Count);
-        Assert.Equal(["1", "ZZZQA LAN nach WAN", "erlauben", "internal", "wan1", "any", "any", "any", "ja", "1234 (zuletzt 2025-11-29 07:06 UTC)", ""], rules.Rows[0]);
-        Assert.Equal("verwerfen (deaktiviert)", rules.Rows[2][2]);
+        Assert.Equal(["1", "ZZZQA LAN to WAN", "allow", "internal", "wan1", "any", "any", "any", "yes", "1234 (last 2025-11-29 07:06 UTC)", ""], rules.Rows[0]);
+        Assert.Equal("discard (disabled)", rules.Rows[2][2]);
         Assert.Equal("4", rules.Rows[3][1]); // without a name the ID
-        var findings = device.Subsections.Single(s => s.Title == "Hinweise").Blocks.OfType<TableBlock>().Single();
+        var findings = device.Subsections.Single(s => s.Title == "Notes").Blocks.OfType<TableBlock>().Single();
         Assert.Equal(6, findings.Rows.Count);
-        Assert.Equal("nur Sicherheitsereignisse", rules.Rows[3][8]);
-        Assert.Equal("any (nur Benutzer: ZZZQA-VPN-Gruppe)", rules.Rows[5][5]);
+        Assert.Equal("security events only", rules.Rows[3][8]);
+        Assert.Equal("any (users only: ZZZQA-VPN-Group)", rules.Rows[5][5]);
         Assert.Contains(device.Subsections, s => s.Title == "VPN");
-        Assert.Contains(device.Subsections, s => s.Title == "Administratoren");
+        Assert.Contains(device.Subsections, s => s.Title == "Administrators");
     }
 
     [Fact]
@@ -262,7 +262,7 @@ public sealed class FortiGateTests
         await using var server = new TestHttpServer(line =>
         {
             fake.Paths.Enqueue(line);
-            return TestHttpServer.Response(200, "<html><body>Anmeldung</body></html>", "Content-Type: text/html");
+            return TestHttpServer.Response(200, "<html><body>Logon</body></html>", "Content-Type: text/html");
         }, tls: true);
         var target = DeviceList.Apply([], [new NetworkDeviceEntry("127.0.0.1", $"fortigate:{server.Port}")]).Single();
         var output = new CollectorOutput { Collector = "firewall", Target = target.Address, Category = CollectorCategory.Network };
@@ -270,7 +270,7 @@ public sealed class FortiGateTests
         var ctx = new CollectContext(target, Profile(), settings, output, _ => { }, Ct);
 
         var ex = await Assert.ThrowsAsync<IOException>(() => new FirewallCollector().CollectAsync(ctx, Ct));
-        Assert.Contains("kein JSON", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("not JSON", ex.Message, StringComparison.Ordinal);
         Assert.Single(fake.Paths);
         Assert.Null(output.Data["firewall"]);
     }

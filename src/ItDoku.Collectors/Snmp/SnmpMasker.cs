@@ -492,7 +492,7 @@ internal sealed class SnmpMasker
 
     // ---------- Mappings ----------
 
-    /// <summary>Name per name part (case-insensitive), so that "sw1" and "sw1.firma.local" match each other.</summary>
+    /// <summary>Name per name part (case-insensitive), so that "sw1" and "sw1.example.com" match each other.</summary>
     internal string MapName(string name) =>
         string.Join(".", name.Split('.').Select(l => l.Length == 0 ? l : "zzzqa-" + Hex("name", l.ToLowerInvariant(), 5)));
 

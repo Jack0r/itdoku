@@ -192,7 +192,7 @@ public static partial class DocumentBuilder
 
     private static string BackupSelection(JsonNode b)
     {
-        if (Bool(b, "all") == true) return "alle" + (Str(b, "exclude") is { Length: > 0 } ex ? Tr($" except {ex}") : "") + (Str(b, "node") is { } n ? Tr($" on {n}") : "");
+        if (Bool(b, "all") == true) return Tr("all") + (Str(b, "exclude") is { Length: > 0 } ex ? Tr($" except {ex}") : "") + (Str(b, "node") is { } n ? Tr($" on {n}") : "");
         if (Str(b, "pool") is { } pool) return "Pool " + pool;
         return Str(b, "vmid") ?? "";
     }

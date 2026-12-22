@@ -158,7 +158,7 @@ public sealed class PowerStoreTests
                  })
             await Assert.ThrowsAsync<ReadOnlyViolationException>(() => http.SendAsync(new HttpRequestMessage(method, new Uri(b, path)), Ct));
         Assert.Empty(server.Requests);
-        Assert.Equal(5, audit.Entries.Count(e => e.Outcome == "blockiert"));
+        Assert.Equal(5, audit.Entries.Count(e => e.Outcome == "blocked"));
         // Positive control: the logon with password goes out.
         (await http.SendAsync(new HttpRequestMessage(HttpMethod.Get, new Uri(b, StorageApiPolicy.PowerStoreLogin.TrimStart('/'))), Ct)).Dispose();
         Assert.Single(server.Requests);
@@ -172,7 +172,7 @@ public sealed class PowerStoreTests
         // No read request without logon.
         Assert.Throws<InvalidOperationException>(() => api.GetAsync(StorageApiPolicy.PowerStoreCluster, Ct).GetAwaiter().GetResult());
         Assert.Throws<ArgumentException>(() => new SafePowerStoreApi(Settings(new MemoryAuditSink()), Profile(user: "zzzqa:ro"), "127.0.0.1", 443));
-        Assert.Throws<ArgumentException>(() => new SafePowerStoreApi(Settings(new MemoryAuditSink()), Profile(password: "Kennwört"), "127.0.0.1", 443));
+        Assert.Throws<ArgumentException>(() => new SafePowerStoreApi(Settings(new MemoryAuditSink()), Profile(password: "Passwört" /* non-ASCII on purpose */), "127.0.0.1", 443));
         var discovery = Settings(new MemoryAuditSink()).ForDiscovery(TimeSpan.FromSeconds(3));
         Assert.Throws<ReadOnlyViolationException>(() => new SafePowerStoreApi(discovery, Profile(), "127.0.0.1", 443));
         Assert.Null(StorageApiCredentials.Problem(Profile()));
@@ -194,33 +194,33 @@ public sealed class PowerStoreTests
         var d = output.Data["storageapi"]!;
         var s = d["system"];
         Assert.Equal(("dell-powerstore", "Dell", "PowerStore"), (Str(d, "platform"), Str(d, "vendor"), Str(d, "family")));
-        Assert.Equal(("zzzqa-ps01", PowerStoreFake.GlobalId, "PowerStoreOS 3.6.0.0", "PowerStore 1200T", "ZZZQA01", "192.0.2.90", "ja"),
+        Assert.Equal(("zzzqa-ps01", PowerStoreFake.GlobalId, "PowerStoreOS 3.6.0.0", "PowerStore 1200T", "ZZZQA01", "192.0.2.90", "yes"),
             (Str(s, "name"), Str(s, "uuid"), Str(s, "firmware"), Str(s, "model"), Str(s, "serial"), Str(s, "managementIp"), Str(s, "encryption")));
-        Assert.Equal(("192.0.2.123", "192.0.2.53", "Probleme gemeldet"), (Str(s, "ntpServers"), Str(s, "dnsServers"), Str(s, "health")));
+        Assert.Equal(("192.0.2.123", "192.0.2.53", "Problems reported"), (Str(s, "ntpServers"), Str(s, "dnsServers"), Str(s, "health")));
 
         Assert.Equal(("3.6.0.0", "Single"), (Str(Named(d, "controllers", "name", "ZZZQA-appliance-1"), "version"), Str(Named(d, "controllers", "name", "ZZZQA-appliance-1"), "faultTolerance")));
         Assert.Equal(("Node", "Intel Xeon ZZZQA", "Healthy"), (Str(Named(d, "hardware", "name", "BaseEnclosure-NodeA"), "type"),
             Str(Named(d, "hardware", "name", "BaseEnclosure-NodeA"), "model"), Str(Named(d, "hardware", "name", "BaseEnclosure-NodeA"), "status")));
-        Assert.Equal(("Basisgehäuse", "Base_Enclosure_2U_25_Drives"), (Str(Named(d, "shelves", "name", "BaseEnclosure"), "type"), Str(Named(d, "shelves", "name", "BaseEnclosure"), "model")));
+        Assert.Equal(("Base enclosure", "Base_Enclosure_2U_25_Drives"), (Str(Named(d, "shelves", "name", "BaseEnclosure"), "type"), Str(Named(d, "shelves", "name", "BaseEnclosure"), "model")));
         // The empty bay (Drive-1, "Empty") is not a drive.
         var drive = Assert.Single(d["disks"]!.AsArray())!;
         Assert.Equal("BaseEnclosure-Drive-0", Str(drive, "location"));
-        Assert.Equal(("NVMe_SSD", "3,5 TB", "ZZ01", "Healthy"), (Str(drive, "type"), Str(drive, "size"), Str(drive, "firmware"), Str(drive, "status")));
+        Assert.Equal(("NVMe_SSD", "3.5 TB", "ZZ01", "Healthy"), (Str(drive, "type"), Str(drive, "size"), Str(drive, "firmware"), Str(drive, "status")));
         var vol = Named(d, "volumes", "name", "zzzqa-vmfs01");
-        Assert.Equal(("2 TB", "512 GB", "25 %", "zzzqa-taeglich", "Ready"), (Str(vol, "size"), Str(vol, "used"), Str(vol, "usedPercent"), Str(vol, "snapshotPolicy"), Str(vol, "status")));
+        Assert.Equal(("2 TB", "512 GB", "25%", "zzzqa-daily", "Ready"), (Str(vol, "size"), Str(vol, "used"), Str(vol, "usedPercent"), Str(vol, "snapshotPolicy"), Str(vol, "status")));
         Assert.Equal(("zzzqa-cluster", "ESXi", "iqn.1998-01.com.vmware:zzzqa-esx01"),
             (Str(Named(d, "hosts", "name", "zzzqa-esx01"), "group"), Str(Named(d, "hosts", "name", "zzzqa-esx01"), "type"), Str(Named(d, "hosts", "name", "zzzqa-esx01"), "ids")));
         var map = Assert.Single(d["mappings"]!.AsArray())!;
-        Assert.Equal(("zzzqa-vmfs01", "zzzqa-cluster (Hostgruppe)", "1"), (Str(map, "volume"), Str(map, "host"), Str(map, "lun")));
-        Assert.Equal(("zzzqa-nas01", "1 TB", "25 %"), (Str(Named(d, "filesystems", "name", "zzzqa-daten"), "svm"),
-            Str(Named(d, "filesystems", "name", "zzzqa-daten"), "size"), Str(Named(d, "filesystems", "name", "zzzqa-daten"), "usedPercent")));
-        Assert.Equal(("ja", "nein"), (Str(Named(d, "shares", "name", "zzzqa-daten"), "abe"), Str(Named(d, "shares", "name", "zzzqa-daten"), "encryption")));
+        Assert.Equal(("zzzqa-vmfs01", "zzzqa-cluster (host group)", "1"), (Str(map, "volume"), Str(map, "host"), Str(map, "lun")));
+        Assert.Equal(("zzzqa-nas01", "1 TB", "25%"), (Str(Named(d, "filesystems", "name", "zzzqa-data"), "svm"),
+            Str(Named(d, "filesystems", "name", "zzzqa-data"), "size"), Str(Named(d, "filesystems", "name", "zzzqa-data"), "usedPercent")));
+        Assert.Equal(("yes", "no"), (Str(Named(d, "shares", "name", "zzzqa-data"), "abe"), Str(Named(d, "shares", "name", "zzzqa-data"), "encryption")));
         Assert.Equal("rw 192.0.2.0/24", Str(Named(d, "exports", "name", "zzzqa-nfs"), "rules"));
         Assert.Equal(("192.0.2.91/24", "20", "Storage_Iscsi_Target"), (Str(Named(d, "interfaces", "name", "zzzqa-iscsi-a"), "ip"),
             Str(Named(d, "interfaces", "name", "zzzqa-iscsi-a"), "vlan"), Str(Named(d, "interfaces", "name", "zzzqa-iscsi-a"), "services")));
-        Assert.Equal(("25 Gbps", "verbunden"), (Str(Named(d, "ports", "type", "Ethernet"), "speed"), Str(Named(d, "ports", "type", "Ethernet"), "status")));
-        Assert.Equal("zzzqa-stuendlich (stündlich) 48 h aufbewahren", Str(Named(d, "snapshotPolicies", "name", "zzzqa-taeglich"), "copies"));
-        Assert.Equal(("Administrator", "ja"), (Str(Named(d, "accounts", "name", "admin"), "role"), Str(Named(d, "accounts", "name", "admin"), "defaultPassword")));
+        Assert.Equal(("25 Gbps", "connected"), (Str(Named(d, "ports", "type", "Ethernet"), "speed"), Str(Named(d, "ports", "type", "Ethernet"), "status")));
+        Assert.Equal("zzzqa-hourly (hourly) keep 48 h", Str(Named(d, "snapshotPolicies", "name", "zzzqa-daily"), "copies"));
+        Assert.Equal(("Administrator", "yes"), (Str(Named(d, "accounts", "name", "admin"), "role"), Str(Named(d, "accounts", "name", "admin"), "defaultPassword")));
         Assert.All(d["accounts"]!.AsArray(), a => Assert.Subset(new HashSet<string> { "name", "role", "locked", "builtIn", "defaultPassword" },
             a!.AsObject().Select(p => p.Key).ToHashSet()));
         // Only Major and Critical go into the alerts.
@@ -228,15 +228,15 @@ public sealed class PowerStoreTests
         Assert.Equal(("Major", "hardware BaseEnclosure-NodeB-PSU0"), (Str(ev, "severity"), Str(ev, "node")));
 
         var problems = string.Join("\n", d["problems"]!.AsArray().Select(p => p!.ToString()));
-        Assert.Contains("1 Hardware-Komponente(n) nicht in Ordnung: BaseEnclosure-NodeB-PSU0 (Failed)", problems, StringComparison.Ordinal);
-        Assert.Contains("1 Volume(s) nicht in Ordnung: zzzqa-alt (Offline)", problems, StringComparison.Ordinal);
-        Assert.Contains("1 Replikation(en) nicht in Ordnung: zzzqa-ps-dr (Fractured)", problems, StringComparison.Ordinal);
-        Assert.Contains("1 Konto/Konten mit Standardkennwort: admin", problems, StringComparison.Ordinal);
-        Assert.Contains("1 aktive Alarme", problems, StringComparison.Ordinal);
+        Assert.Contains("1 hardware component(s) not OK: BaseEnclosure-NodeB-PSU0 (Failed)", problems, StringComparison.Ordinal);
+        Assert.Contains("1 volume(s) not OK: zzzqa-old (Offline)", problems, StringComparison.Ordinal);
+        Assert.Contains("1 replication(s) not OK: zzzqa-ps-dr (Fractured)", problems, StringComparison.Ordinal);
+        Assert.Contains("1 account(s) with default password: admin", problems, StringComparison.Ordinal);
+        Assert.Contains("1 active alarms", problems, StringComparison.Ordinal);
         // Counter-check: empty slot and healthy parts are not a problem.
-        Assert.DoesNotContain("Laufwerk", problems, StringComparison.Ordinal);
-        Assert.DoesNotContain("Gehäuse", problems, StringComparison.Ordinal);
-        Assert.DoesNotContain("NAS-Server", problems, StringComparison.Ordinal);
+        Assert.DoesNotContain("drive(s)", problems, StringComparison.Ordinal);
+        Assert.DoesNotContain("BaseEnclosure (", problems, StringComparison.Ordinal);
+        Assert.DoesNotContain("NAS server", problems, StringComparison.Ordinal);
 
         var all = Everything(output, audit);
         var basic = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{PowerStoreFake.User}:{PowerStoreFake.Password}"));
@@ -244,7 +244,7 @@ public sealed class PowerStoreTests
             Assert.DoesNotContain(secret, all, StringComparison.Ordinal);
         // Counter-check: the decoys really did arrive.
         var responses = string.Join("\n", fake.Responses);
-        Assert.All(PowerStoreFake.Secrets.Where(x => x != "ZZZQA-echo-geheim"), x => Assert.Contains(x, responses, StringComparison.Ordinal));
+        Assert.All(PowerStoreFake.Secrets.Where(x => x != "ZZZQA-echo-s3cr3t"), x => Assert.Contains(x, responses, StringComparison.Ordinal));
 
         // Sequence: logon with password, then each read request once without password with cookie, finally the logoff with
         // token.
@@ -285,7 +285,7 @@ public sealed class PowerStoreTests
     public async Task A_rejected_login_locks_the_profile_and_sends_nothing_else()
     {
         var fake = new PowerStoreFake();
-        var profile = Profile(password: "ZZZQA-falsch");
+        var profile = Profile(password: "ZZZQA-wrong");
         var logins = 0;
         var (output, error, audit) = await Collect(fake, profile, loginAccepted: () => logins++);
         var auth = Assert.IsType<AuthenticationFailedException>(error);
@@ -296,7 +296,7 @@ public sealed class PowerStoreTests
         // A single request, no logoff without a session.
         Assert.Single(fake.Requests);
         Assert.Null(output.Data["storageapi"]);
-        Assert.DoesNotContain("ZZZQA-falsch", Everything(output, audit, error), StringComparison.Ordinal);
+        Assert.DoesNotContain("ZZZQA-wrong", Everything(output, audit, error), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -313,7 +313,7 @@ public sealed class PowerStoreTests
         Assert.Single(fake.Requests);
         Assert.Null(output.Data["storageapi"]);
         // Counter-check: 403 without a PowerStore error response (another service at the address) is no verdict on the account.
-        var foreign = new PowerStoreFake { Override = key => key == "login_session" ? TestHttpServer.Response(403, "<html>verboten</html>") : null };
+        var foreign = new PowerStoreFake { Override = key => key == "login_session" ? TestHttpServer.Response(403, "<html>forbidden</html>") : null };
         var other = Profile();
         var (_, error2, _) = await Collect(foreign, other);
         Assert.IsType<IOException>(error2);
@@ -324,7 +324,7 @@ public sealed class PowerStoreTests
     [Theory]
     [InlineData("ZZZQA;token", PowerStoreFake.Cookie)]
     [InlineData("ZZZQA token", PowerStoreFake.Cookie)]
-    [InlineData(PowerStoreFake.Token, "ZZZQA,sitzung")]
+    [InlineData(PowerStoreFake.Token, "ZZZQA,session")]
     [InlineData("long", PowerStoreFake.Cookie)]
     public async Task A_login_with_odd_session_values_is_not_used(string token, string cookie)
     {
@@ -377,14 +377,14 @@ public sealed class PowerStoreTests
         var requests = fake.Requests.ToList();
         Assert.Equal(("POST", StorageApiPolicy.PowerStoreLogout), (requests[^1].Method, requests[^1].Path));
         // Counter-check: it really was aborted in the middle of reading (not all read requests went out).
-        Assert.True(requests.Count < StorageApiPolicy.PowerStoreRequests.Count, $"{requests.Count} Anfragen");
+        Assert.True(requests.Count < StorageApiPolicy.PowerStoreRequests.Count, $"{requests.Count} requests");
     }
 
     [Theory]
     [InlineData(200, "[{\"id\":\"x\"}]", false, true)] // without token and cookie
-    [InlineData(200, "<html>Anmeldung</html>", true, true)]
+    [InlineData(200, "<html>Login</html>", true, true)]
     [InlineData(200, "[]", true, true)]
-    [InlineData(404, "<html>nicht hier</html>", false, false)]
+    [InlineData(404, "<html>not here</html>", false, false)]
     [InlineData(302, "", false, false)]
     public async Task A_foreign_service_is_not_read(int status, string body, bool withSession, bool _)
     {
@@ -409,7 +409,7 @@ public sealed class PowerStoreTests
         var (output, error, _) = await Collect(fake, profile);
         Assert.Null(error);
         Assert.Equal(CollectStatus.Partial, output.Status);
-        Assert.Contains(output.Warnings, w => w.Contains("HTTP 401 nach der Anmeldung", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.Contains("HTTP 401 after logon", StringComparison.Ordinal));
         Assert.False(profile.IsDisabled);
         // No read request after the 401, no second logon; the logoff is attempted anyway.
         var requests = fake.Requests.ToList();
@@ -420,9 +420,9 @@ public sealed class PowerStoreTests
     }
 
     [Theory]
-    [InlineData(403, "Volumes: keine Leserechte (HTTP 403, Code 0xE0101001000C")]
-    [InlineData(400, "Volumes: Anfrage von dieser PowerStore-Version nicht angenommen (HTTP 400, Code 0xE0101001000C")]
-    [InlineData(404, "Volumes: in dieser PowerStore-Version nicht vorhanden (HTTP 404, Code 0xE0101001000C)")]
+    [InlineData(403, "Volumes: no read permissions (HTTP 403, code 0xE0101001000C")]
+    [InlineData(400, "Volumes: request not accepted by this PowerStore version (HTTP 400, code 0xE0101001000C")]
+    [InlineData(404, "Volumes: not available in this PowerStore version (HTTP 404, code 0xE0101001000C)")]
     public async Task A_section_without_rights_or_fields_costs_only_that_section(int status, string warning)
     {
         var fake = new PowerStoreFake { Override = key => key == "volume" ? PowerStoreFake.Error(status, "0xE0101001000C") : null };
@@ -432,7 +432,7 @@ public sealed class PowerStoreTests
         Assert.Contains(output.Warnings, w => w.StartsWith(warning, StringComparison.Ordinal));
         Assert.Empty(output.Data["storageapi"]!["volumes"]!.AsArray());
         Assert.NotEmpty(output.Data["storageapi"]!["hosts"]!.AsArray());
-        Assert.DoesNotContain("ZZZQA-echo-geheim", Everything(output, audit), StringComparison.Ordinal);
+        Assert.DoesNotContain("ZZZQA-echo-s3cr3t", Everything(output, audit), StringComparison.Ordinal);
         Assert.NotEqual("OK", Str(output.Data["storageapi"]!["system"], "health"));
     }
 
@@ -445,7 +445,7 @@ public sealed class PowerStoreTests
         };
         var (output, error, _) = await Collect(alerts);
         Assert.Null(error);
-        Assert.DoesNotContain(output.Warnings, w => w.Contains("mehr als", StringComparison.Ordinal));
+        Assert.DoesNotContain(output.Warnings, w => w.Contains("more than", StringComparison.Ordinal));
         Assert.Equal(CollectStatus.Ok, output.Status);
         // Counter-check: 206 on the volumes is a truncated list, and nothing is fetched afterwards.
         var volumes = new PowerStoreFake
@@ -454,7 +454,7 @@ public sealed class PowerStoreTests
         };
         var (cut, error2, _) = await Collect(volumes);
         Assert.Null(error2);
-        Assert.Contains(cut.Warnings, w => w.StartsWith("Volumes: mehr als 2000 Einträge", StringComparison.Ordinal));
+        Assert.Contains(cut.Warnings, w => w.StartsWith("Volumes: more than 2000 entries", StringComparison.Ordinal));
         Assert.Equal(CollectStatus.Partial, cut.Status);
         Assert.Single(volumes.Requests, r => r.Path == "/api/rest/volume");
         Assert.DoesNotContain(volumes.Requests, r => r.Query.Contains("offset", StringComparison.Ordinal));
@@ -532,12 +532,12 @@ public sealed class PowerStoreTests
     }
 
     [Theory]
-    [InlineData("Five_Minutes", "alle 5 Minuten")]
-    [InlineData("One_Hour", "stündlich")]
-    [InlineData("Twelve_Hours", "alle 12 Stunden")]
-    [InlineData("One_Day", "täglich")]
-    [InlineData("Ninety_Minutes", "alle Ninety Minutes")]
-    public void Snapshot_intervals_are_german(string value, string text) => Assert.Equal(text, PowerStoreReader.Interval(value));
+    [InlineData("Five_Minutes", "every 5 minutes")]
+    [InlineData("One_Hour", "hourly")]
+    [InlineData("Twelve_Hours", "every 12 hours")]
+    [InlineData("One_Day", "daily")]
+    [InlineData("Ninety_Minutes", "every Ninety Minutes")]
+    public void Snapshot_intervals_read_as_text(string value, string text) => Assert.Equal(text, PowerStoreReader.Interval(value));
 
     private static async Task<(CollectorOutput Output, Exception? Error, MemoryAuditSink Audit)> OntapCollect(RunShared shared)
     {
@@ -589,21 +589,21 @@ public sealed class PowerStoreTests
         var (output, error, _) = await Collect(new PowerStoreFake());
         Assert.Null(error);
         var doc = DocumentBuilder.Build("ZZZ QA", [output], DateTimeOffset.Now);
-        var chapter = Assert.Single(doc.Sections, s => s.Title == "Speichersysteme (API)");
+        var chapter = Assert.Single(doc.Sections, s => s.Title == "Storage systems (API)");
         var text = string.Join("\n", UniFiTests.Texts([chapter]));
-        Assert.Contains("zzzqa-ps01 | Dell PowerStore | PowerStore 1200T | ZZZQA01 | PowerStoreOS 3.6.0.0 | Probleme gemeldet", text, StringComparison.Ordinal);
+        Assert.Contains("zzzqa-ps01 | Dell PowerStore | PowerStore 1200T | ZZZQA01 | PowerStoreOS 3.6.0.0 | Problems reported", text, StringComparison.Ordinal);
         var titles = chapter.Subsections.Single().Subsections.Select(s => s.Title).ToList();
-        foreach (var title in new[] { "Appliances", "Gehäuse", "Hardware", "Laufwerke", "Volumes", "Hosts", "Zuordnungen (Volume-Mapping)", "NAS-Server",
-                     "Dateisysteme", "SMB-Freigaben", "NFS-Exporte", "Schutzrichtlinien", "Replikation", "Netzwerkadressen", "Ports", "Konten",
-                     "Alarme (aktiv, Major und Critical)" })
+        foreach (var title in new[] { "Appliances", "Enclosure", "Hardware", "Drives", "Volumes", "Hosts", "Mappings (volume mapping)", "NAS server",
+                     "File systems", "SMB shares", "NFS exports", "Protection policies", "Replication", "Network addresses", "Ports", "Accounts",
+                     "Alarms (active, Major and Critical)" })
             Assert.Contains(title, titles);
-        Assert.Contains("Verschlüsselung ruhender Daten", text, StringComparison.Ordinal);
+        Assert.Contains("Encryption of data at rest", text, StringComparison.Ordinal);
         // Counter-check: no ONTAP terms.
         Assert.DoesNotContain("Aggregates", titles);
         Assert.DoesNotContain("SVMs (Storage VMs)", titles);
         // Counter-check against Unity: its terms and rows do not appear for PowerStore.
-        Assert.DoesNotContain("Storage-Prozessoren", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Storage processors", text, StringComparison.Ordinal);
         Assert.DoesNotContain("All-Flash", text, StringComparison.Ordinal);
-        Assert.Contains("Vom System gemeldet: 1 Hardware-Komponente(n) nicht in Ordnung", text, StringComparison.Ordinal);
+        Assert.Contains("Reported by the system: 1 hardware component(s) not OK", text, StringComparison.Ordinal);
     }
 }

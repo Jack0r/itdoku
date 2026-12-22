@@ -109,7 +109,7 @@ public sealed class DiscoveryFactsTests
         Assert.Throws<ScopeViolationException>(() => SafeNeighbors.MacFor(transport, Ip, new Dictionary<IPAddress, string>()));
         // Positive control: in the target range, own address from the list of own adapters
         var inside = new TransportSettings(ScopePolicy.Parse(["127.0.0.1"]), new MemoryAuditSink());
-        Assert.Equal((DocMac, "eigener Rechner"), SafeNeighbors.MacFor(inside, IPAddress.Loopback, new Dictionary<IPAddress, string> { [IPAddress.Loopback] = DocMac }));
+        Assert.Equal((DocMac, "this computer"), SafeNeighbors.MacFor(inside, IPAddress.Loopback, new Dictionary<IPAddress, string> { [IPAddress.Loopback] = DocMac }));
     }
 
     // ---------- NetBIOS ----------
@@ -272,9 +272,9 @@ public sealed class DiscoveryFactsTests
     }
 
     [Theory]
-    [InlineData("<html><head><title>ZZZQA Drucker &amp; Scanner</title></head>", "ZZZQA Drucker & Scanner")]
-    [InlineData("<TITLE lang=\"de\">\n  Anmeldung\n</TITLE >", "Anmeldung")]
-    [InlineData("<html><body>kein Titel</body></html>", null)]
+    [InlineData("<html><head><title>ZZZQA Printer &amp; Scanner</title></head>", "ZZZQA Printer & Scanner")]
+    [InlineData("<TITLE lang=\"en\">\n  Logon\n</TITLE >", "Logon")]
+    [InlineData("<html><body>no title</body></html>", null)]
     [InlineData("<title></title>", null)]
     [InlineData(null, null)]
     public void Page_title_is_read_from_the_start_page(string? html, string? expected) =>
@@ -314,7 +314,7 @@ public sealed class DiscoveryFactsTests
         // The selection of queries stays the same too (it determines where credentials are sent).
         var profile = new CredentialProfile
         {
-            Name = "ZZZQA Domäne", Kind = CredentialKind.UserPassword, UserName = @"ZZZQA\pruefer", Secret = CredentialProfile.ToSecure("x"),
+            Name = "ZZZQA Domain", Kind = CredentialKind.UserPassword, UserName = @"ZZZQA\auditor", Secret = CredentialProfile.ToSecure("x"),
         };
         Assert.Equal(Plan(plain, profile), Plan(withFacts, profile));
     }
@@ -341,7 +341,7 @@ public sealed class DiscoveryFactsTests
         t.Fingerprints[TargetFacts.TlsSubject] = "ZZZQA";
         t.Fingerprints[TargetFacts.TlsIssuer] = "ZZZQA";
         Assert.Equal("12 ms", TargetFacts.PingText(t));
-        Assert.Equal("TTL 128 · Zertifikat ZZZQA (selbst ausgestellt)", TargetFacts.Summary(t));
+        Assert.Equal("TTL 128 · Certificate ZZZQA (self-signed)", TargetFacts.Summary(t));
     }
 
     [Fact]
@@ -370,7 +370,7 @@ public sealed class DiscoveryFactsTests
     [Fact]
     public void Document_lists_devices_with_mac_and_vendor_sorted_by_address()
     {
-        var doc = DocumentBuilder.Build("ZZZ QA Kunde", [], DateTimeOffset.Now,
+        var doc = DocumentBuilder.Build("ZZZ QA Customer", [], DateTimeOffset.Now,
         [
             Device("192.0.2.20", null, TargetKind.Linux, 22),
             Device("192.0.2.3", DocMac, TargetKind.Windows, 135, 445),
@@ -381,15 +381,15 @@ public sealed class DiscoveryFactsTests
         Assert.Equal("192.0.2.20", table.Rows[1][0]); // sorted numerically, not as text
         Assert.Equal("", table.Rows[1][2]);
         // Before the query log
-        Assert.Equal("Abfrageprotokoll", doc.Sections[^1].Title);
+        Assert.Equal("Query log", doc.Sections[^1].Title);
         Assert.Equal(DocumentBuilder.DevicesTitle, doc.Sections[^2].Title);
     }
 
     [Fact]
     public void Document_without_targets_has_no_device_chapter()
     {
-        Assert.DoesNotContain(DocumentBuilder.Build("ZZZ QA Kunde", [], DateTimeOffset.Now).Sections, s => s.Title == DocumentBuilder.DevicesTitle);
-        Assert.DoesNotContain(DocumentBuilder.Build("ZZZ QA Kunde", [], DateTimeOffset.Now, []).Sections, s => s.Title == DocumentBuilder.DevicesTitle);
+        Assert.DoesNotContain(DocumentBuilder.Build("ZZZ QA Customer", [], DateTimeOffset.Now).Sections, s => s.Title == DocumentBuilder.DevicesTitle);
+        Assert.DoesNotContain(DocumentBuilder.Build("ZZZ QA Customer", [], DateTimeOffset.Now, []).Sections, s => s.Title == DocumentBuilder.DevicesTitle);
     }
 
     [Fact]
@@ -397,7 +397,7 @@ public sealed class DiscoveryFactsTests
     {
         var t = Device("192.0.2.3", DocMac);
         t.Fingerprints[TargetFacts.HttpTitle] = "<script>alert(1)</script>";
-        var html = HtmlRenderer.Render(DocumentBuilder.Build("ZZZ QA Kunde", [], DateTimeOffset.Now, [t]));
+        var html = HtmlRenderer.Render(DocumentBuilder.Build("ZZZ QA Customer", [], DateTimeOffset.Now, [t]));
         Assert.DoesNotContain("<script>alert", html, StringComparison.Ordinal);
         Assert.Contains("&lt;script&gt;", html, StringComparison.Ordinal);
     }
@@ -417,7 +417,7 @@ public sealed class DiscoveryFactsTests
             Assert.Equal(TargetKind.Linux, old.Kind);
             Assert.Null(TargetFacts.MacOf(old));
             Assert.NotNull(DocumentBuilder.DevicesSection([old]));
-            File.WriteAllText(Path.Combine(dir, "targets.json"), "{ kaputt");
+            File.WriteAllText(Path.Combine(dir, "targets.json"), "{ broken");
             Assert.Empty(RunStore.ReadTargets(dir));
         }
         finally
@@ -453,7 +453,7 @@ public sealed class DiscoveryFactsTests
         try
         {
             var file = Path.Combine(dir, "zzzqa.docx");
-            WordRenderer.Render(DocumentBuilder.Build("ZZZ QA Kunde", [], DateTimeOffset.Now, [t]), file);
+            WordRenderer.Render(DocumentBuilder.Build("ZZZ QA Customer", [], DateTimeOffset.Now, [t]), file);
             Assert.True(new FileInfo(file).Length > 0);
             using var docx = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(file, false); // readable = valid XML
             Assert.Contains("ZZZQA", docx.MainDocumentPart!.Document!.InnerText, StringComparison.Ordinal);
@@ -472,10 +472,10 @@ public sealed class DiscoveryFactsTests
         Directory.CreateDirectory(dir);
         try
         {
-            var html = WebUtility.HtmlDecode(File.ReadAllText(ReportWriter.WriteAll(dir, "ZZZ QA Kunde", DateTimeOffset.Now).Html));
+            var html = WebUtility.HtmlDecode(File.ReadAllText(ReportWriter.WriteAll(dir, "ZZZ QA Customer", DateTimeOffset.Now).Html));
             Assert.DoesNotContain(DocumentBuilder.DevicesTitle, html, StringComparison.Ordinal); // Counter-check: no chapter without targets.json
             File.WriteAllText(Path.Combine(dir, "targets.json"), System.Text.Json.JsonSerializer.Serialize(new[] { Device("192.0.2.3", DocMac) }, RunStore.Json));
-            html = WebUtility.HtmlDecode(File.ReadAllText(ReportWriter.WriteAll(dir, "ZZZ QA Kunde", DateTimeOffset.Now).Html));
+            html = WebUtility.HtmlDecode(File.ReadAllText(ReportWriter.WriteAll(dir, "ZZZ QA Customer", DateTimeOffset.Now).Html));
             Assert.Contains(DocumentBuilder.DevicesTitle, html, StringComparison.Ordinal);
             Assert.Contains(DocMac, html, StringComparison.Ordinal);
         }
@@ -492,7 +492,7 @@ public sealed class DiscoveryFactsTests
         await using var server = TestHttpServer.ForRequests(r =>
         {
             lock (requests) requests.Add(r);
-            return TestHttpServer.Response(302, "<title>Weiter</title>", "Server: ZZZQA-httpd", "Location: http://192.0.2.99/login");
+            return TestHttpServer.Response(302, "<title>Continue</title>", "Server: ZZZQA-httpd", "Location: http://192.0.2.99/login");
         });
         var discovery = new DiscoveryService(new TransportSettings(ScopePolicy.Parse(["127.0.0.1"]), new MemoryAuditSink()), new SyncProgress<RunEvent>(_ => { }));
         Assert.Equal(("ZZZQA-httpd", null), await discovery.ProbeWebAsync("127.0.0.1", false, Ct, server.Port));
@@ -565,7 +565,7 @@ public sealed class DiscoveryFactsTests
             Assert.NotNull(t.Fingerprint(TargetFacts.PingMs));
             Assert.NotNull(t.Fingerprint(TargetFacts.PingTtl));
             Assert.Equal(DocMac, t.Fingerprint(TargetFacts.Mac));
-            Assert.Equal("eigener Rechner", t.Fingerprint(TargetFacts.MacSource));
+            Assert.Equal("this computer", t.Fingerprint(TargetFacts.MacSource));
             Assert.Null(t.HostName);
             Assert.Contains("NetBIOS", Assert.Single(audit.Entries, e => e.Target == "127.0.0.1" && e.Transport == "Discovery").Operation, StringComparison.Ordinal);
 

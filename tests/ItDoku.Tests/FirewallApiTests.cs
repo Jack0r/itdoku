@@ -78,10 +78,10 @@ public sealed class FirewallApiTests
     [InlineData("<?xml version='1.0'?><!DOCTYPE Request [<!ENTITY e 'x'>]><Request><Login><Username>&e;</Username><Password>b</Password></Login><Get><FirewallRule/></Get></Request>")]
     [InlineData("<Request><Login><Username>a</Username><Password>b</Password></Login><Get><FirewallRule/></Get></Request><Request/>")]
     [InlineData("<Request xmlns='urn:x'><Login><Username>a</Username><Password>b</Password></Login><Get><FirewallRule/></Get></Request>")]
-    [InlineData("kein xml")]
+    [InlineData("not xml")]
     [InlineData("<Request><Login><?pi x?><Username>a</Username><Password>b</Password></Login><Get><FirewallRule/></Get></Request>")]
     [InlineData("<Request><Login><!-- x --><Username>a</Username><Password>b</Password></Login><Get><FirewallRule/></Get></Request>")]
-    [InlineData("<!-- nur ein Kommentar -->")]
+    [InlineData("<!-- only a comment -->")]
     [InlineData("<Request><Login><Username>a</Username><Password>b</Password></Login><Get><HAConfigure/></Get></Request>")] // Passphrase
     [InlineData("<Request><Login><Username>a</Username><Password>b</Password></Login><Get><Admin/></Get></Request>")] // does not exist
     [InlineData("<?xml version=\"1.0\" encoding=\"utf-16\"?><Request><Login><Username>a</Username><Password>b</Password></Login><Get><FirewallRule/></Get></Request>")]
@@ -126,7 +126,7 @@ public sealed class FirewallApiTests
         using var request = new HttpRequestMessage(new HttpMethod(method), new Uri(server.BaseUri, path));
         await Assert.ThrowsAsync<ReadOnlyViolationException>(() => http.SendAsync(request, Ct));
         Assert.Empty(server.Requests);
-        Assert.Contains(audit.Entries, e => e.Outcome == "blockiert");
+        Assert.Contains(audit.Entries, e => e.Outcome == "blocked");
         // Positive control through the same instance: an allowed path passes.
         using var ok = await http.SendAsync(new HttpRequestMessage(HttpMethod.Get, new Uri(server.BaseUri, "api/v2/monitor/system/status")), Ct);
         Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
@@ -238,7 +238,7 @@ public sealed class FirewallApiTests
         // document).
         foreach (var attributes in new[] { "status=\"error\"", "status=\"error\" code=\"16\"" })
         {
-            await using var server = TestHttpServer.ForRequests(_ => Xml(200, $"<response {attributes}><result><system><authpwd>zzzqaAuthGeheim</authpwd></system></result></response>"), tls: true);
+            await using var server = TestHttpServer.ForRequests(_ => Xml(200, $"<response {attributes}><result><system><authpwd>zzzqaAuthS3cr3t</authpwd></system></result></response>"), tls: true);
             using var api = new SafeFirewallApi(Settings(), FirewallApiKind.PanOs, Key(), "127.0.0.1", server.Port);
             var ex = await Assert.ThrowsAsync<IOException>(() => api.PanConfigAsync(P.PanDevice + "/deviceconfig/system", Ct));
             Assert.DoesNotContain("zzzqa", ex.Message, StringComparison.Ordinal);
@@ -356,21 +356,21 @@ public sealed class FirewallApiTests
     public async Task Sophos_errors_carry_only_the_message_text()
     {
         // Error of an entity (e.g. missing permissions): only the message text, never the elements sent along.
-        var io = await SophosFails(SophosLoginOk + "<FirewallRule><Status code=\"599\">Not having privilege<Secret>zzzqa-geheim</Secret></Status></FirewallRule></Response>");
+        var io = await SophosFails(SophosLoginOk + "<FirewallRule><Status code=\"599\">Not having privilege<Secret>zzzqa-s3cr3t</Secret></Status></FirewallRule></Response>");
         Assert.Contains("599", io.Message, StringComparison.Ordinal);
         Assert.Contains("Not having privilege", io.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("zzzqa-geheim", io.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("zzzqa-s3cr3t", io.Message, StringComparison.Ordinal);
         // General errors under <Response> likewise.
-        io = await SophosFails("<Response><Status code=\"541\">Operation failed<Secret>zzzqa-geheim</Secret></Status></Response>");
+        io = await SophosFails("<Response><Status code=\"541\">Operation failed<Secret>zzzqa-s3cr3t</Secret></Status></Response>");
         Assert.Contains("Operation failed", io.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("zzzqa-geheim", io.Message, StringComparison.Ordinal);
-        Assert.Contains("API-Freigabeliste", (await SophosFails("<Response><Status code=\"534\">x</Status></Response>")).Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("zzzqa-s3cr3t", io.Message, StringComparison.Ordinal);
+        Assert.Contains("API allow list", (await SophosFails("<Response><Status code=\"534\">x</Status></Response>")).Message, StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData("<html><body>Anmeldung</body></html>", "keine Antwort der Sophos-API")]
-    [InlineData("<Response APIVersion=\"2000.2\"><FirewallRule><Name>a</Name></FirewallRule></Response>", "ohne Anmeldebestätigung")]
-    [InlineData(SophosLoginOk + "<IPHost><Name>a</Name></IPHost></Response>", "keine Angaben zu FirewallRule")]
+    [InlineData("<html><body>Login</body></html>", "no response from the Sophos API")]
+    [InlineData("<Response APIVersion=\"2000.2\"><FirewallRule><Name>a</Name></FirewallRule></Response>", "without logon confirmation")]
+    [InlineData(SophosLoginOk + "<IPHost><Name>a</Name></IPHost></Response>", "no information on FirewallRule")]
     public async Task Sophos_answers_that_are_not_from_the_api_are_errors(string body, string message) =>
         Assert.Contains(message, (await SophosFails(body)).Message, StringComparison.Ordinal);
 
@@ -379,7 +379,7 @@ public sealed class FirewallApiTests
     [Theory]
     [InlineData("", false)]
     [InlineData("zzzqa\r\nX-Evil: 1", false)]
-    [InlineData("zzzqä", false)]
+    [InlineData("zzzqä" /* non-ASCII on purpose */, false)]
     [InlineData("zzzqa-ABC_123=/+", true)]
     public void Secrets_must_be_printable_ascii(string secret, bool ok) => Assert.Equal(ok, SafeFirewallApi.SecretProblem(secret) is null);
 

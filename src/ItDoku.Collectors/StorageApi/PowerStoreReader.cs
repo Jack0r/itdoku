@@ -258,7 +258,7 @@ internal static class PowerStoreReader
         "Eight_Hours" => Tr("every 8 hours"),
         "Twelve_Hours" => Tr("every 12 hours"),
         "One_Day" => Tr("daily"),
-        _ => Tr($"all {value.Replace('_', ' ')}"),
+        _ => Tr($"every {value.Replace('_', ' ')}"),
     };
 
     private static string? YesNo(JsonElement e, string path) => Bool(e, path) is { } b ? (b ? Tr("yes") : Tr("no")) : null;

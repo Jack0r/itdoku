@@ -48,7 +48,7 @@ internal static class UniFiReader
         if (Text(info, "applicationVersion") is { } version) SetText(data.System, "version", version);
 
         var sites = new List<(string Id, string Name)>();
-        await ctx.SectionAsync(Tr("Read Omada sites"), async () =>
+        await ctx.SectionAsync(Tr("Read UniFi sites"), async () =>
         {
             foreach (var s in await List(api, "sites", data, "Sites", ctx, ct).ConfigureAwait(false) ?? [])
             {
@@ -274,7 +274,7 @@ internal static class UniFiReader
         ctx.MarkLoginAccepted();
         try
         {
-            ctx.Step(Tr("Read Omada sites"));
+            ctx.Step(Tr("Read UniFi sites"));
             var sites = new List<(string Key, string Name)>();
             foreach (var s in await api.SessionListAsync("self/sites", ct).ConfigureAwait(false)
                               ?? throw new IOException(Tr("UniFi: sites not readable (account without permissions?)")))

@@ -27,7 +27,7 @@ public sealed class OntapTests
     internal static CredentialProfile Profile(string password = OntapFake.Password, string user = OntapFake.User,
         CredentialKind kind = CredentialKind.UserPassword, CredentialPurpose purpose = CredentialPurpose.Storage) => new()
     {
-        Name = "ZZZ QA Speicher", Kind = kind, UserName = user, Purpose = purpose, Secret = CredentialProfile.ToSecure(password),
+        Name = "ZZZ QA Storage", Kind = kind, UserName = user, Purpose = purpose, Secret = CredentialProfile.ToSecure(password),
     };
 
     private static TransportSettings Settings(MemoryAuditSink audit) =>
@@ -164,7 +164,7 @@ public sealed class OntapTests
                  })
             await Assert.ThrowsAsync<ReadOnlyViolationException>(() => http.SendAsync(new HttpRequestMessage(method, new Uri(b, path)), Ct));
         Assert.Empty(server.Requests);
-        Assert.Equal(7, audit.Entries.Count(e => e.Outcome == "blockiert"));
+        Assert.Equal(7, audit.Entries.Count(e => e.Outcome == "blocked"));
 
         // Positive control: a request on the list goes out.
         (await http.SendAsync(new HttpRequestMessage(HttpMethod.Get, new Uri(b, StorageApiPolicy.OntapCluster.TrimStart('/'))), Ct)).Dispose();
@@ -194,7 +194,7 @@ public sealed class OntapTests
         using var api = new SafeOntapApi(Settings(new MemoryAuditSink()), Profile(), "127.0.0.1", 443);
         Assert.Throws<ArgumentException>(() => api.GetAsync("/api/storage/volumes?fields=*", Ct).GetAwaiter().GetResult());
         Assert.Throws<ArgumentException>(() => new SafeOntapApi(Settings(new MemoryAuditSink()), Profile(user: "zzzqa:ro"), "127.0.0.1", 443));
-        Assert.Throws<ArgumentException>(() => new SafeOntapApi(Settings(new MemoryAuditSink()), Profile(password: "Kennwört"), "127.0.0.1", 443));
+        Assert.Throws<ArgumentException>(() => new SafeOntapApi(Settings(new MemoryAuditSink()), Profile(password: "Kennwört"), "127.0.0.1", 443)); // non-ASCII password is what is rejected here
         Assert.Throws<ArgumentException>(() => new SafeOntapApi(Settings(new MemoryAuditSink()), Profile(user: " zzzqa"), "127.0.0.1", 443));
         Assert.Throws<ArgumentException>(() => new SafeOntapApi(Settings(new MemoryAuditSink()), Profile(kind: CredentialKind.ApiKey), "127.0.0.1", 443));
         // Without a verified certificate (discovery settings) no password goes out.
@@ -219,23 +219,23 @@ public sealed class OntapTests
         Assert.Equal(1, accepted);
         var d = output.Data["storageapi"]!;
         var s = d["system"];
-        Assert.Equal("Probleme gemeldet", Str(s, "health"));
-        Assert.Equal(("netapp-ontap", "NetApp", "ONTAP", "Projektliste"), (Str(d, "platform"), Str(d, "vendor"), Str(d, "family"), Str(d, "detectedBy")));
+        Assert.Equal("Problems reported", Str(s, "health"));
+        Assert.Equal(("netapp-ontap", "NetApp", "ONTAP", "Project list"), (Str(d, "platform"), Str(d, "vendor"), Str(d, "family"), Str(d, "detectedBy")));
         Assert.Equal(("zzzqa-cluster01", OntapFake.ClusterUuid, "ONTAP 9.13.1P5", "AFF-A250", "ZZZQASN0001, ZZZQASN0002"),
             (Str(s, "name"), Str(s, "uuid"), Str(s, "firmware"), Str(s, "model"), Str(s, "serial")));
-        Assert.Equal(("ZZZQA Serverraum", "zzzqa.example.invalid", "192.0.2.53", "192.0.2.123", "Europe/Berlin", "192.0.2.60"),
+        Assert.Equal(("ZZZQA server room", "zzzqa.example.invalid", "192.0.2.53", "192.0.2.123", "Europe/Berlin", "192.0.2.60"),
             (Str(s, "location"), Str(s, "dnsDomains"), Str(s, "dnsServers"), Str(s, "ntpServers"), Str(s, "timezone"), Str(s, "managementIp")));
 
         var n1 = Named(d, "controllers", "name", "zzzqa-cluster01-01");
-        Assert.Equal(("AFF-A250", "ZZZQASN0001", "up", "192.0.2.61", "zzzqa-cluster01-02", "192.0.2.71", "10 Tage"),
+        Assert.Equal(("AFF-A250", "ZZZQASN0001", "up", "192.0.2.61", "zzzqa-cluster01-02", "192.0.2.71", "10 days"),
             (Str(n1, "model"), Str(n1, "serial"), Str(n1, "status"), Str(n1, "ip"), Str(n1, "haPartner"), Str(n1, "spIp"), Str(n1, "uptime")));
         var aggr = Named(d, "pools", "name", "zzzqa_aggr1");
-        Assert.Equal(("10 TB", "5 TB", "50 %", "raid_dp", "12", "online"),
+        Assert.Equal(("10 TB", "5 TB", "50%", "raid_dp", "12", "online"),
             (Str(aggr, "size"), Str(aggr, "used"), Str(aggr, "usedPercent"), Str(aggr, "raid"), Str(aggr, "diskCount"), Str(aggr, "status")));
-        var vol = Named(d, "volumes", "name", "zzzqa_daten");
-        Assert.Equal(("zzzqa-svm1", "zzzqa_aggr1", "1 TB", "256 GB", "25 %", "/zzzqa_daten", "default", "Dedupe both, Kompression inline"),
+        var vol = Named(d, "volumes", "name", "zzzqa_data");
+        Assert.Equal(("zzzqa-svm1", "zzzqa_aggr1", "1 TB", "256 GB", "25%", "/zzzqa_data", "default", "Dedupe both, Compression inline"),
             (Str(vol, "svm"), Str(vol, "pool"), Str(vol, "size"), Str(vol, "used"), Str(vol, "usedPercent"), Str(vol, "path"), Str(vol, "snapshotPolicy"), Str(vol, "efficiency")));
-        Assert.Equal(("vmware", "ja", "online"), (Str(Named(d, "luns", "name", "/vol/zzzqa_lun/lun0"), "osType"), Str(Named(d, "luns", "name", "/vol/zzzqa_lun/lun0"), "mapped"),
+        Assert.Equal(("vmware", "yes", "online"), (Str(Named(d, "luns", "name", "/vol/zzzqa_lun/lun0"), "osType"), Str(Named(d, "luns", "name", "/vol/zzzqa_lun/lun0"), "mapped"),
             Str(Named(d, "luns", "name", "/vol/zzzqa_lun/lun0"), "status")));
         var map = Assert.Single(d["mappings"]!.AsArray())!;
         Assert.Equal(("/vol/zzzqa_lun/lun0", "zzzqa-esx", "0"), (Str(map, "volume"), Str(map, "host"), Str(map, "lun")));
@@ -243,18 +243,18 @@ public sealed class OntapTests
         Assert.Equal(("iscsi vmware", "iqn.1998-01.com.vmware:zzzqa-esx01, iqn.1998-01.com.vmware:zzzqa-esx02"), (Str(igroup, "type"), Str(igroup, "ids")));
         var svm = Named(d, "svms", "name", "zzzqa-svm1");
         Assert.Equal(("SMB, NFS, iSCSI", "ZZZQA-NAS", "zzzqa.example.invalid", "running"), (Str(svm, "protocols"), Str(svm, "cifsName"), Str(svm, "adDomain"), Str(svm, "status")));
-        var share = Named(d, "shares", "name", "zzzqa-daten");
-        Assert.Equal((@"ZZZQA\Domänen-Benutzer: change; Everyone: read", "ja", "nein"), (Str(share, "acls"), Str(share, "abe"), Str(share, "encryption")));
+        var share = Named(d, "shares", "name", "zzzqa-data");
+        Assert.Equal((@"ZZZQA\Domänen-Benutzer: change; Everyone: read", "yes", "no"), (Str(share, "acls"), Str(share, "abe"), Str(share, "encryption"))); // German Windows output: localized group name
         Assert.Equal("192.0.2.0/24 (ro sys; rw sys; root none; nfs3; anon 65534)", Str(Named(d, "exports", "name", "default"), "rules"));
         var lif = Named(d, "interfaces", "name", "zzzqa_lif_data1");
         Assert.Equal(("192.0.2.81/24", "zzzqa-cluster01-01 e0c", "data_core, data_cifs, data_nfs"), (Str(lif, "ip"), Str(lif, "home"), Str(lif, "services")));
         Assert.Equal(("10000 Mbit/s", "9000"), (Str(Named(d, "ports", "name", "e0c"), "speed"), Str(Named(d, "ports", "name", "e0c"), "mtu")));
-        Assert.Equal("20 auf a0a", Str(Named(d, "ports", "name", "a0a-20"), "vlan"));
+        Assert.Equal("20 on a0a", Str(Named(d, "ports", "name", "a0a-20"), "vlan"));
         var mirror = Assert.Single(d["replication"]!.AsArray())!;
-        Assert.Equal(("zzzqa-dr:zzzqa_daten_dst", "zzzqa-svm1:zzzqa_daten", "snapmirrored, nicht gesund", "PT26H", "MirrorAllSnapshots (async)", "Transfer failed."),
+        Assert.Equal(("zzzqa-dr:zzzqa_data_dst", "zzzqa-svm1:zzzqa_data", "snapmirrored, not healthy", "PT26H", "MirrorAllSnapshots (async)", "Transfer failed."),
             (Str(mirror, "name"), Str(mirror, "partner"), Str(mirror, "status"), Str(mirror, "lag"), Str(mirror, "policy"), Str(mirror, "reason")));
         Assert.Equal("hourly ×6, daily ×2", Str(Named(d, "snapshotPolicies", "name", "default"), "copies"));
-        Assert.Equal(("ssd", "3,5 TB", "zzzqa_aggr1", "ZZZQADISK0001", "present"),
+        Assert.Equal(("ssd", "3.5 TB", "zzzqa_aggr1", "ZZZQADISK0001", "present"),
             (Str(Named(d, "disks", "location", "1.0.0"), "type"), Str(Named(d, "disks", "location", "1.0.0"), "size"), Str(Named(d, "disks", "location", "1.0.0"), "pool"),
              Str(Named(d, "disks", "location", "1.0.0"), "serial"), Str(Named(d, "disks", "location", "1.0.0"), "status")));
         Assert.Equal(("DS224-12", "ok"), (Str(Named(d, "shelves", "name", "1.0"), "model"), Str(Named(d, "shelves", "name", "1.0"), "status")));
@@ -270,14 +270,14 @@ public sealed class OntapTests
 
         // Reported by the system: node down, volume offline, drive failed, SnapMirror unhealthy, interface down, event.
         var problems = string.Join("\n", d["problems"]!.AsArray().Select(p => p!.ToString()));
-        Assert.Contains("1 Knoten nicht in Ordnung: zzzqa-cluster01-02 (down)", problems, StringComparison.Ordinal);
-        Assert.Contains("1 Volume(s) nicht in Ordnung: zzzqa_alt (offline)", problems, StringComparison.Ordinal);
-        Assert.Contains("1 Laufwerk(e) nicht in Ordnung: 1.0.11 (broken)", problems, StringComparison.Ordinal);
-        Assert.Contains("1 SnapMirror-Beziehung(en) nicht gesund: zzzqa-dr:zzzqa_daten_dst", problems, StringComparison.Ordinal);
-        Assert.Contains("1 eingeschaltete Netzwerkschnittstelle(n) nicht aktiv: zzzqa_lif_data2", problems, StringComparison.Ordinal);
+        Assert.Contains("1 Node not OK: zzzqa-cluster01-02 (down)", problems, StringComparison.Ordinal);
+        Assert.Contains("1 volume(s) not OK: zzzqa_old (offline)", problems, StringComparison.Ordinal);
+        Assert.Contains("1 drive(s) not OK: 1.0.11 (broken)", problems, StringComparison.Ordinal);
+        Assert.Contains("1 SnapMirror relationship(s) not healthy: zzzqa-dr:zzzqa_data_dst", problems, StringComparison.Ordinal);
+        Assert.Contains("1 enabled network interface(s) not active: zzzqa_lif_data2", problems, StringComparison.Ordinal);
         // Counter-check: what is fine is not listed (aggregate online, shelf ok, drive present).
-        Assert.DoesNotContain("Aggregate", problems, StringComparison.Ordinal);
-        Assert.DoesNotContain("Shelf", problems, StringComparison.Ordinal);
+        Assert.DoesNotContain("aggregate(s)", problems, StringComparison.Ordinal);
+        Assert.DoesNotContain("shelf/shelves", problems, StringComparison.Ordinal);
         Assert.DoesNotContain("1.0.0 ", problems, StringComparison.Ordinal);
 
         var all = Everything(output, audit);
@@ -287,7 +287,7 @@ public sealed class OntapTests
         // Counter-check: the Basic header really did go out, and the responses contained the decoys.
         Assert.Contains(basic, fake.Requests.First().Raw, StringComparison.Ordinal);
         var responses = string.Join("\n", fake.Responses);
-        Assert.All(OntapFake.Secrets.Where(x => x != "ZZZQA-echo-geheim"), x => Assert.Contains(x, responses, StringComparison.Ordinal));
+        Assert.All(OntapFake.Secrets.Where(x => x != "ZZZQA-echo-secret"), x => Assert.Contains(x, responses, StringComparison.Ordinal));
 
         // Exactly the requests on the list, each once, only GET, each with Basic and JSON; the first one reads the cluster.
         var requests = fake.Requests.ToList();
@@ -313,7 +313,7 @@ public sealed class OntapTests
         };
         var (output, error, _) = await Collect(fake);
         Assert.Null(error);
-        Assert.Contains(output.Warnings, w => w.StartsWith("Volumes: mehr als 5000 Einträge", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.StartsWith("Volumes: more than 5000 entries", StringComparison.Ordinal));
         Assert.Equal(CollectStatus.Partial, output.Status);
         Assert.Equal("zzzqa_v1", Str(Assert.Single(output.Data["storageapi"]!["volumes"]!.AsArray()), "name"));
         // No continuation: exactly the list, nothing with start.uuid.
@@ -323,17 +323,17 @@ public sealed class OntapTests
     }
 
     [Theory]
-    [InlineData(403, "6", "Volumes: keine Leserechte (HTTP 403, Code 6")]
-    [InlineData(400, "6", "Volumes: keine Leserechte (Code 6")]
-    [InlineData(400, "262197", "Volumes: Anfrage von dieser ONTAP-Version nicht angenommen (HTTP 400, Code 262197")]
-    [InlineData(404, "3", "Volumes: in dieser ONTAP-Version nicht vorhanden (HTTP 404, Code 3)")]
+    [InlineData(403, "6", "Volumes: no read permissions (HTTP 403, code 6")]
+    [InlineData(400, "6", "Volumes: no read permissions (code 6")]
+    [InlineData(400, "262197", "Volumes: request not accepted by this ONTAP version (HTTP 400, code 262197")]
+    [InlineData(404, "3", "Volumes: not available in this ONTAP version (HTTP 404, code 3)")]
     public async Task A_section_without_rights_or_fields_costs_only_that_section(int status, string code, string warning)
     {
         // The device's error message echoes parts of the request: it must not arrive anywhere, only the numeric code.
         var fake = new OntapFake
         {
             Override = key => key == "storage/volumes"
-                ? OntapFake.Json(status, $$$"""{"error":{"message":"ZZZQA-echo-geheim not authorized","code":"{{{code}}}","target":"ZZZQA-echo-geheim"}}""")
+                ? OntapFake.Json(status, $$$"""{"error":{"message":"ZZZQA-echo-secret not authorized","code":"{{{code}}}","target":"ZZZQA-echo-secret"}}""")
                 : null,
         };
         var (output, error, audit) = await Collect(fake);
@@ -344,22 +344,22 @@ public sealed class OntapTests
         // The rest is read (counter-check), and all remaining requests went out.
         Assert.NotEmpty(output.Data["storageapi"]!["pools"]!.AsArray());
         Assert.Equal(StorageApiPolicy.OntapRequests.Count, fake.Requests.Count);
-        Assert.DoesNotContain("ZZZQA-echo-geheim", Everything(output, audit), StringComparison.Ordinal);
-        Assert.Contains("ZZZQA-echo-geheim", string.Join("\n", fake.Responses), StringComparison.Ordinal);
+        Assert.DoesNotContain("ZZZQA-echo-secret", Everything(output, audit), StringComparison.Ordinal);
+        Assert.Contains("ZZZQA-echo-secret", string.Join("\n", fake.Responses), StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task A_wrong_password_ends_after_the_first_request()
     {
         var fake = new OntapFake();
-        var (output, error, audit) = await Collect(fake, Profile(password: "ZZZQA-falsch"));
+        var (output, error, audit) = await Collect(fake, Profile(password: "ZZZQA-wrong"));
         var auth = Assert.IsType<AuthenticationFailedException>(error);
         // As with the SSH CLI: the profile is disabled for the run (often an AD account), not just on this system.
         Assert.False(auth.TargetOnly);
         Assert.False(auth.AccessDenied);
         Assert.Single(fake.Requests);
         Assert.Null(output.Data["storageapi"]);
-        Assert.DoesNotContain("ZZZQA-falsch", Everything(output, audit, error), StringComparison.Ordinal);
+        Assert.DoesNotContain("ZZZQA-wrong", Everything(output, audit, error), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -372,15 +372,15 @@ public sealed class OntapTests
         Assert.Equal(4, fake.Requests.Count);
         // The profile stays disabled for the run (account presumably locked or changed by now).
         Assert.True(profile.IsDisabled);
-        Assert.Contains(output.Warnings, w => w.Contains("HTTP 401 nach angenommener Anfrage", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.Contains("HTTP 401 after an accepted request", StringComparison.Ordinal));
         Assert.Equal(CollectStatus.Partial, output.Status);
         // Counter-check: what came before is read.
         Assert.NotEmpty(output.Data["storageapi"]!["controllers"]!.AsArray());
     }
 
     [Theory]
-    [InlineData(404, "<html>nicht hier</html>")]
-    [InlineData(200, "<html>Anmeldung</html>")]
+    [InlineData(404, "<html>not here</html>")]
+    [InlineData(200, "<html>Logon</html>")]
     [InlineData(200, "{}")]
     [InlineData(403, "{\"message\":\"forbidden\"}")]
     public async Task A_foreign_service_is_not_read(int status, string body)
@@ -480,7 +480,7 @@ public sealed class OntapTests
 
     [Fact]
     public void Storage_purpose_names_both_ways() =>
-        Assert.Equal("Nur Speichersysteme (SSH, API)", CredentialPurposes.Label(CredentialPurpose.Storage));
+        Assert.Equal("Storage systems only (SSH, API)", CredentialPurposes.Label(CredentialPurpose.Storage));
 
     // ---------- Document ----------
 
@@ -490,17 +490,17 @@ public sealed class OntapTests
         var (output, error, _) = await Collect(new OntapFake());
         Assert.Null(error);
         var doc = DocumentBuilder.Build("ZZZ QA", [output], DateTimeOffset.Now);
-        var chapter = Assert.Single(doc.Sections, s => s.Title == "Speichersysteme (API)");
+        var chapter = Assert.Single(doc.Sections, s => s.Title == "Storage systems (API)");
         var text = string.Join("\n", UniFiTests.Texts([chapter]));
-        Assert.Contains("Ein Speichersystem wurde über die API des Herstellers gelesen", text, StringComparison.Ordinal);
+        Assert.Contains("One storage system was read via the vendor's API", text, StringComparison.Ordinal);
         Assert.Contains("zzzqa-cluster01 | NetApp ONTAP | AFF-A250 | ZZZQASN0001, ZZZQASN0002 | ONTAP 9.13.1P5", text, StringComparison.Ordinal);
-        foreach (var title in new[] { "Knoten", "Aggregates", "SVMs (Storage VMs)", "Volumes", "LUNs", "SMB-Freigaben", "NFS-Export-Richtlinien", "SnapMirror",
-                     "Netzwerkschnittstellen (LIFs)", "Ports", "Laufwerke", "Lizenzen", "Konten", "Ereignisse (Notfälle, Alarme, Fehler)" })
+        foreach (var title in new[] { "Node", "Aggregates", "SVMs (Storage VMs)", "Volumes", "LUNs", "SMB shares", "NFS export policies", "SnapMirror",
+                     "Network interfaces (LIFs)", "Ports", "Drives", "Licenses", "Accounts", "Events (emergencies, alerts, errors)" })
             Assert.Contains(chapter.Subsections.Single().Subsections, s => s.Title == title);
-        Assert.Contains("Vom System gemeldet: 1 Knoten nicht in Ordnung", text, StringComparison.Ordinal);
+        Assert.Contains("Reported by the system: 1 Node not OK", text, StringComparison.Ordinal);
         Assert.DoesNotContain("Storage-Outputs", text, StringComparison.Ordinal);
         // Counter-check against PowerStore: its terms and rows do not appear for ONTAP.
-        Assert.DoesNotContain("Verschlüsselung ruhender Daten", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Encryption of data at rest", text, StringComparison.Ordinal);
         Assert.DoesNotContain(chapter.Subsections.Single().Subsections, s => s.Title == "Appliances");
     }
 
@@ -518,8 +518,8 @@ public sealed class OntapTests
         var snmpSame = new CollectorOutput { Collector = "snmp", Target = api.Target, Category = CollectorCategory.Network, CollectedAt = DateTimeOffset.Now, Data = { ["snmp"] = Snmp("zzzqa-netapp-snmp") } };
         var snmpOther = new CollectorOutput { Collector = "snmp", Target = "192.0.2.2", Category = CollectorCategory.Network, CollectedAt = DateTimeOffset.Now, Data = { ["snmp"] = Snmp("zzzqa-switch") } };
         var doc = DocumentBuilder.Build("ZZZ QA", [api, cli, snmpSame, snmpOther], DateTimeOffset.Now);
-        var chapter = Assert.Single(doc.Sections, s => s.Title.StartsWith("Speichersysteme (", StringComparison.Ordinal));
-        Assert.Equal("Speichersysteme (API und SSH-CLI)", chapter.Title);
+        var chapter = Assert.Single(doc.Sections, s => s.Title.StartsWith("Storage systems (", StringComparison.Ordinal));
+        Assert.Equal("Storage systems (API and SSH CLI)", chapter.Title);
         Assert.Equal(["ZZZ-QA-MSA01", "zzzqa-cluster01"], chapter.Subsections.Select(s => s.Title).Where(t => t.StartsWith("ZZZ", StringComparison.OrdinalIgnoreCase)));
         var all = string.Join("\n", UniFiTests.Texts(doc.Sections));
         Assert.DoesNotContain("zzzqa-netapp-snmp", all, StringComparison.Ordinal);
@@ -557,7 +557,7 @@ public sealed class OntapTests
             Assert.Null(error);
             Assert.Equal(1, logins);
             Assert.Equal(StorageApiPolicy.OntapRequests.Count, fake.Requests.Count);
-            Assert.Contains(output.Warnings, w => w.StartsWith("Cluster: keine Leserechte", StringComparison.Ordinal));
+            Assert.Contains(output.Warnings, w => w.StartsWith("Cluster: no read permissions", StringComparison.Ordinal));
             Assert.Equal(CollectStatus.Partial, output.Status);
         }
         else
@@ -584,8 +584,8 @@ public sealed class OntapTests
         };
         var (output, error, _) = await Collect(fake);
         Assert.Null(error);
-        Assert.Contains(output.Warnings, w => w.StartsWith("Shelves: in dieser ONTAP-Version nicht vorhanden", StringComparison.Ordinal));
-        Assert.Contains(output.Warnings, w => w.StartsWith("Laufwerke lesen: ONTAP: storage/disks: HTTP 500", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.StartsWith("Shelves: not available in this ONTAP version", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.StartsWith("Read Drives: ONTAP: storage/disks: HTTP 500", StringComparison.Ordinal));
         Assert.Equal(StorageApiPolicy.OntapRequests.Count, fake.Requests.Count);
         // Not all sections read: no "OK" as overall state.
         Assert.NotEqual("OK", Str(output.Data["storageapi"]!["system"], "health"));
@@ -603,7 +603,7 @@ public sealed class OntapTests
         };
         var (output, error, _) = await Collect(events);
         Assert.Null(error);
-        Assert.DoesNotContain(output.Warnings, w => w.Contains("mehr als", StringComparison.Ordinal));
+        Assert.DoesNotContain(output.Warnings, w => w.Contains("more than", StringComparison.Ordinal));
         Assert.Equal(CollectStatus.Ok, output.Status);
         Assert.Single(output.Data["storageapi"]!["events"]!.AsArray());
         // Counter-check: the same response form for the volumes is a truncated list.
@@ -613,7 +613,7 @@ public sealed class OntapTests
         };
         var (cut, error2, _) = await Collect(volumes);
         Assert.Null(error2);
-        Assert.Contains(cut.Warnings, w => w.StartsWith("Volumes: mehr als", StringComparison.Ordinal));
+        Assert.Contains(cut.Warnings, w => w.StartsWith("Volumes: more than", StringComparison.Ordinal));
         Assert.Equal(CollectStatus.Partial, cut.Status);
     }
 
@@ -664,14 +664,14 @@ public sealed class OntapTests
         var fake = new OntapFake();
         fake.Override = _ =>
         {
-            if (fake.Requests.Count == 3) profile.Disable("ZZZQA an anderem System abgelehnt");
+            if (fake.Requests.Count == 3) profile.Disable("ZZZQA rejected on another system");
             return null;
         };
         var (output, error, _) = await Collect(fake, profile);
         Assert.Null(error);
         Assert.Equal(3, fake.Requests.Count);
         Assert.Equal(CollectStatus.Partial, output.Status);
-        Assert.Contains(output.Warnings, w => w.Contains("Profil inzwischen an einem anderen System abgelehnt", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.Contains("profile meanwhile rejected on another system", StringComparison.Ordinal));
         Assert.DoesNotContain(output.Warnings, w => w.Contains("HTTP 401", StringComparison.Ordinal));
         Assert.NotEmpty(output.Data["storageapi"]!["controllers"]!.AsArray());
     }
@@ -692,33 +692,33 @@ public sealed class OntapTests
         Assert.Equal(option, DeviceList.CliOption(platform)?.Option);
 
     [Fact]
-    public void Unknown_platforms_have_no_command_line_option() => Assert.Null(DeviceList.CliOption("zzzqa-unbekannt"));
+    public void Unknown_platforms_have_no_command_line_option() => Assert.Null(DeviceList.CliOption("zzzqa-unknown"));
 
     private static CollectorOutput StorageOutput(string collector, string target, JsonObject? data, CollectStatus status = CollectStatus.Ok)
     {
         var o = new CollectorOutput { Collector = collector, Target = target, Category = CollectorCategory.Storage, CollectedAt = DateTimeOffset.Now, Status = status };
         if (data is not null) o.Data[collector] = data;
-        if (data is null && status == CollectStatus.Failed) o.Errors.Add("ZZZQA abgelehnt");
+        if (data is null && status == CollectStatus.Failed) o.Errors.Add("ZZZQA rejected");
         return o;
     }
 
     private static string ChapterText(params CollectorOutput[] outputs) => string.Join("\n",
-        UniFiTests.Texts(DocumentBuilder.Build("ZZZ QA", outputs, DateTimeOffset.Now).Sections.Where(s => s.Title.StartsWith("Speichersysteme (", StringComparison.Ordinal))));
+        UniFiTests.Texts(DocumentBuilder.Build("ZZZ QA", outputs, DateTimeOffset.Now).Sections.Where(s => s.Title.StartsWith("Storage systems (", StringComparison.Ordinal))));
 
     [Fact]
     public void Chapter_texts_without_api_systems_stay_as_before()
     {
         JsonObject Msa() => new() { ["system"] = new JsonObject { ["name"] = "ZZZ-QA-MSA01" }, ["vendor"] = "HPE", ["family"] = "MSA" };
         var read = ChapterText(StorageOutput("storagecli", "192.0.2.50", Msa()));
-        Assert.StartsWith("Speichersysteme (SSH-CLI)", read, StringComparison.Ordinal);
-        Assert.Contains("Ein Speichersystem wurde per SSH mit festen Anzeigebefehlen gelesen.", read, StringComparison.Ordinal);
+        Assert.StartsWith("Storage systems (SSH CLI)", read, StringComparison.Ordinal);
+        Assert.Contains("One storage system was read via SSH with fixed show commands.", read, StringComparison.Ordinal);
         Assert.DoesNotContain("API", read, StringComparison.Ordinal);
         var failed = ChapterText(StorageOutput("storagecli", "192.0.2.50", null, CollectStatus.Failed));
-        Assert.Contains("Kein Speichersystem konnte per SSH-CLI gelesen werden", failed, StringComparison.Ordinal);
+        Assert.Contains("No storage system could be read via SSH CLI", failed, StringComparison.Ordinal);
         // Counter-check: a failed API system alone does not mention an SSH CLI.
         var apiFailed = ChapterText(StorageOutput("storageapi", "192.0.2.60", null, CollectStatus.Failed));
-        Assert.StartsWith("Speichersysteme (API)", apiFailed, StringComparison.Ordinal);
-        Assert.Contains("Kein Speichersystem konnte gelesen werden", apiFailed, StringComparison.Ordinal);
+        Assert.StartsWith("Storage systems (API)", apiFailed, StringComparison.Ordinal);
+        Assert.Contains("No storage system could be read (see", apiFailed, StringComparison.Ordinal);
         Assert.DoesNotContain("SSH", apiFailed, StringComparison.Ordinal);
     }
 
@@ -750,13 +750,13 @@ public sealed class OntapTests
                 await using var server = TestHttpServer.ForRequests(fake.Respond, tls: true);
                 var first = Profile(password: firstPassword);
                 var second = Profile();
-                using var store = RunStore.Create(dir, "ZZZ QA Kunde", DateTimeOffset.Now);
+                using var store = RunStore.Create(dir, "ZZZ QA Customer", DateTimeOffset.Now);
                 var runner = new CollectionRunner(Settings(new MemoryAuditSink()), store, new SyncProgress<RunEvent>(_ => { }), new RunOptions { Parallelism = 1 });
                 await runner.RunAsync([new CollectJob(Listed(server.Port), new StorageApiCollector(), [first, second])], Ct);
                 return (fake, first, second);
             }
 
-            var (rejected, bad, good) = await Run("ZZZQA-falsch");
+            var (rejected, bad, good) = await Run("ZZZQA-wrong");
             // A single request with the wrong password, the second profile does not go out, the first is disabled.
             Assert.Single(rejected.Requests);
             Assert.True(bad.IsDisabled);

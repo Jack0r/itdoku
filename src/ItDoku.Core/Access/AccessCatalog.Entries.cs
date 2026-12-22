@@ -1,4 +1,4 @@
-// Generated from the table "Accounts and permissions" of the data sheet; the test DatenblattAccessTableMatchesCatalog keeps
+// Generated from the table "Accounts and permissions" of the data sheet; the test Data_sheet_access_table_matches_the_catalog keeps
 // the two identical.
 using ItDoku.Core;
 

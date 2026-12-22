@@ -37,15 +37,15 @@ public static class RunComparer
     private static (string Label, Func<Device, IEnumerable<string>> Keys, Func<Device, Device, bool> Same, Func<Device, Device, bool> Conflict)[] MatchOrder => MatchOrderByLanguage.Value;
 
     private static readonly PerLanguage<(string Label, Func<Device, IEnumerable<string>> Keys, Func<Device, Device, bool> Same, Func<Device, Device, bool> Conflict)[]> MatchOrderByLanguage = new(() => [
-        (Tr("Serial number"), d => d.Serials, (a, b) => a.Serials.Overlaps(b.Serials), (_, _) => false),
+        (Tr("serial number"), d => d.Serials, (a, b) => a.Serials.Overlaps(b.Serials), (_, _) => false),
         (Tr("MAC address"), d => d.Macs, (a, b) => a.Macs.Overlaps(b.Macs), SerialConflict),
         // For the name, only the serial number counts as counter-evidence: MACs from different sources (ARP, base MAC of the
         // CLI) often differ.
-        ("Name", d => d.Names.Select(ShortName), (a, b) => a.Names.Any(x => b.Names.Any(y => DocumentBuilder.SameHostName(x, y))), SerialConflict),
+        (Tr("name"), d => d.Names.Select(ShortName), (a, b) => a.Names.Any(x => b.Names.Any(y => DocumentBuilder.SameHostName(x, y))), SerialConflict),
         (ByAddress, d => d.Addresses, (a, b) => a.Addresses.Overlaps(b.Addresses), (a, b) => SerialConflict(a, b) || MacConflict(a, b)),
     ]);
 
-    internal static string ByAddress => Tr("Address");
+    internal static string ByAddress => Tr("address");
 
     private static string ShortName(string name) => name.Split('.')[0].ToLowerInvariant();
     private static bool SerialConflict(Device a, Device b) => a.Serials.Count > 0 && b.Serials.Count > 0 && !a.Serials.Overlaps(b.Serials);

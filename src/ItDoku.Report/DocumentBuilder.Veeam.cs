@@ -17,7 +17,7 @@ public static partial class DocumentBuilder
         if (read.Count == 0)
             section.Paragraph(Tr("Veeam Backup & Replication could not be read on any server."));
         foreach (var o in read)
-            AddVeeamServer(section.Sub($"Veeam-Server {Str(Field(o.Data["veeam"], "server"), "name") ?? o.HostName ?? o.Target}"), o);
+            AddVeeamServer(section.Sub($"{Tr("Veeam server")} {Str(Field(o.Data["veeam"], "server"), "name") ?? o.HostName ?? o.Target}"), o);
 
         var messages = all.Where(o => o.Errors.Count + o.Warnings.Count > 0).ToList();
         if (messages.Count > 0)
@@ -148,13 +148,13 @@ public static partial class DocumentBuilder
         return Str(s, "kind") switch
         {
             "daily" => Tr($"daily {time}").Trim() + (s["days"] is JsonArray { Count: > 0 } ? $" ({Join(s, "days")})" : ""),
-            "monthly" => $"monatlich {time}".Trim(),
+            "monthly" => $"{Tr("monthly")} {time}".Trim(),
             "periodically" => Num(s, "frequency") is { } f
-                ? $"alle {f.ToString("0", CultureInfo.InvariantCulture)} {Str(s, "unit") switch { "hours" => Tr("hours"), "minutes" or null => Tr("minutes"), "days" => Tr("days"), "seconds" => Tr("seconds"), var u => u }}"
+                ? Tr($"every {f.ToString("0", CultureInfo.InvariantCulture)} {Str(s, "unit") switch { "hours" => Tr("hours"), "minutes" or null => Tr("minutes"), "days" => Tr("days"), "seconds" => Tr("seconds"), var u => u }}")
                 : Tr("periodic"),
             "continuous" => Tr("continuous"),
             "after" => Str(s, "afterJob") is { } after ? Tr($"after job {after}") : Tr("after another job"),
-            "manual" => "manuell",
+            "manual" => Tr("manual"),
             _ => "",
         };
     }

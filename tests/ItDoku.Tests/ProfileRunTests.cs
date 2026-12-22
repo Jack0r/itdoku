@@ -7,9 +7,9 @@ using ItDoku.Core.Model;
 namespace ItDoku.Tests;
 
 /// <summary>
-/// Lauf aus dem Kundenprofil ohne Assistenten (itdoku-cli run --profile): Was der Techniker im Assistenten entschieden hat (Abwahl,
-/// Plattform je Gerät, gerätegebundene Profile), gilt weiter; die Befehlszeile ergänzt Listen und überschreibt Einzelwerte; beim
-/// Zurückschreiben geht keine Vorlage verloren. Jede Prüfung mit Gegenprobe. Testdaten anonymisiert (ZZZ QA, 10.0.0.x).
+/// Run from the customer profile without the wizard (itdoku-cli run --profile): What the technician decided in the wizard (deselection,
+/// platform per device, device-bound profiles) still applies; the command line adds to lists and overrides single values;
+/// writing back loses no template. Every check has a counter-check. Test data anonymized (ZZZ QA, 10.0.0.x).
 /// </summary>
 public sealed class ProfileRunTests
 {
@@ -19,27 +19,27 @@ public sealed class ProfileRunTests
 
     private static CustomerProfile Profile() => new()
     {
-        Customer = "ZZZ QA Kunde",
+        Customer = "ZZZ QA Customer",
         Ranges = ["10.0.0.0/24"],
         Exclusions = ["10.0.0.1"],
         ManualTargets = ["10.0.0.8"],
         UseDiscovery = true,
-        NetworkDevices = [new NetworkDeviceEntry("10.0.0.9", "zzz-profil")],
+        NetworkDevices = [new NetworkDeviceEntry("10.0.0.9", "zzz-profile")],
         Parallelism = 3,
         ConnectionTimeoutSeconds = 11,
         CollectorTimeoutMinutes = 7,
         Ups = new UpsThresholds { RuntimeMinutes = 21, LoadPercent = 61, BatteryAgeYears = 4 },
         Map = new NetworkMapSettings { UplinkMacs = 17 },
-        DevicePlatforms = [new NetworkDeviceEntry("10.0.0.6", "cisco-ios"), new NetworkDeviceEntry("10.0.0.99", "zzz-weg")],
+        DevicePlatforms = [new NetworkDeviceEntry("10.0.0.6", "cisco-ios"), new NetworkDeviceEntry("10.0.0.99", "zzz-gone")],
         Deselected = ["10.0.0.7", "10.0.0.8", "10.0.0.9"],
         KnownTargets = ["10.0.0.6", "10.0.0.7"],
-        Credentials = [Template("Admin"), Template("Nur Server 5", "10.0.0.5")],
+        Credentials = [Template("Admin"), Template("Server 5 only", "10.0.0.5")],
     };
 
     private static ProjectDefinition Cli(params string[] ranges) => new()
     {
-        Customer = "ignoriert",
-        OutputDirectory = @"C:\ZZZQA\Ausgabe",
+        Customer = "ignored",
+        OutputDirectory = @"C:\ZZZQA\Output",
         Ranges = [.. ranges],
         SnmpCapture = SnmpCaptureMode.Read,
         LinuxSudo = true,
@@ -52,13 +52,13 @@ public sealed class ProfileRunTests
     {
         var cli = Cli("10.0.1.0/24", "10.0.0.0/24");
         cli.Exclusions = ["10.0.1.1"];
-        cli.NetworkDevices = [new NetworkDeviceEntry("10.0.0.9", "zzz-befehlszeile")];
+        cli.NetworkDevices = [new NetworkDeviceEntry("10.0.0.9", "zzz-cli")];
         var project = ProfileRun.Project(Profile(), cli, new ProfileOverrides(UpsLoadPercent: 90));
 
-        Assert.Equal("ZZZ QA Kunde", project.Customer);
+        Assert.Equal("ZZZ QA Customer", project.Customer);
         Assert.Equal(["10.0.0.0/24", "10.0.1.0/24"], project.Ranges); // added, duplicates once
         Assert.Equal(["10.0.0.1", "10.0.1.1"], project.Exclusions);
-        Assert.Equal("zzz-befehlszeile", Assert.Single(project.NetworkDevices).Platform); // command line replaces the same address
+        Assert.Equal("zzz-cli", Assert.Single(project.NetworkDevices).Platform); // command line replaces the same address
         Assert.Equal((3, 11, 7), (project.Parallelism, project.ConnectionTimeoutSeconds, project.CollectorTimeoutMinutes));
         Assert.Equal(90, project.Ups.LoadPercent);
         Assert.Equal(21, project.Ups.RuntimeMinutes); // Counter-check: not specified, so from the profile
@@ -66,10 +66,10 @@ public sealed class ProfileRunTests
         // Per run only: from the command line, never from the profile.
         Assert.Equal(SnmpCaptureMode.Read, project.SnmpCapture);
         Assert.True(project.LinuxSudo);
-        Assert.Equal(@"C:\ZZZQA\Ausgabe", project.OutputDirectory);
+        Assert.Equal(@"C:\ZZZQA\Output", project.OutputDirectory);
 
         var plain = ProfileRun.Project(Profile(), Cli(), new ProfileOverrides());
-        Assert.Equal("zzz-profil", Assert.Single(plain.NetworkDevices).Platform); // Counter-check without a command line entry
+        Assert.Equal("zzz-profile", Assert.Single(plain.NetworkDevices).Platform); // Counter-check without a command line entry
         Assert.Equal(61, plain.Ups.LoadPercent);
     }
 
@@ -108,7 +108,7 @@ public sealed class ProfileRunTests
     public void Localhost_only_profile_neither_searches_127_0_0_1_nor_stores_it()
     {
         // Like a profile the wizard creates for a pure localhost run: discovery on, no range.
-        var profile = new CustomerProfile { Customer = "ZZZ QA Kunde", ManualTargets = ["localhost"], UseDiscovery = true };
+        var profile = new CustomerProfile { Customer = "ZZZ QA Customer", ManualTargets = ["localhost"], UseDiscovery = true };
         var project = ProfileRun.Project(profile, Cli(), new ProfileOverrides());
         var manual = ProfileRun.ManualTargets(profile, []);
         var entered = project.Ranges.ToList();
@@ -128,11 +128,11 @@ public sealed class ProfileRunTests
         Assert.Contains(devices, d => d is { Address: "10.0.0.6", Platform: "cisco-ios" });
         // No longer found: the platform must not bring the device back into the run.
         Assert.DoesNotContain(devices, d => d.Address == "10.0.0.99");
-        Assert.Equal("zzz-profil", Assert.Single(devices, d => d.Address == "10.0.0.9").Platform);
+        Assert.Equal("zzz-profile", Assert.Single(devices, d => d.Address == "10.0.0.9").Platform);
 
         profile.DevicePlatforms = [new NetworkDeviceEntry("10.0.0.9", "cisco-ios")];
         // Counter-check: a device list entry takes precedence over the choice in the row (as in the wizard).
-        Assert.Equal("zzz-profil", Assert.Single(ProfileRun.Devices(project, profile, [T("10.0.0.9")])).Platform);
+        Assert.Equal("zzz-profile", Assert.Single(ProfileRun.Devices(project, profile, [T("10.0.0.9")])).Platform);
     }
 
     [Fact]
@@ -145,7 +145,7 @@ public sealed class ProfileRunTests
         profile.DevicePlatforms =
         [
             new NetworkDeviceEntry("10.0.0.6", "fortigate:8443"), // with port: would silently turn the device into a firewall on a freely chosen port
-            new NetworkDeviceEntry("10.0.0.7", "zzz-unbekannt"),
+            new NetworkDeviceEntry("10.0.0.7", "zzz-unknown"),
             new NetworkDeviceEntry("10.0.0.8", known),
         ];
         var devices = ProfileRun.Devices(project, profile, [T("10.0.0.6"), T("10.0.0.7"), T("10.0.0.8")]);
@@ -168,20 +168,20 @@ public sealed class ProfileRunTests
     [Fact]
     public void Credentials_come_from_command_line_then_vault_then_prompt()
     {
-        static VaultEntry V(string name, params string[] only) => new(Template(name, only), CredentialProfile.ToSecure("ZZZ-GEHEIM"));
-        var entries = new[] { V("Windows"), V("Admin"), V("Nur Server 5", "10.0.0.5"), V("Nur Tresor") };
+        static VaultEntry V(string name, params string[] only) => new(Template(name, only), CredentialProfile.ToSecure("ZZZ-SECRET"));
+        var entries = new[] { V("Windows"), V("Admin"), V("Server 5 only", "10.0.0.5"), V("Vault only") };
         try
         {
             // "Windows" already comes from the command line (--user): that one applies for this run.
             var (use, bound) = ProfileRun.FromVault(entries, ["windows"]);
-            Assert.Equal(["Admin", "Nur Tresor"], use.Select(e => e.Credential.Name));
-            Assert.Equal(["Nur Server 5"], bound);
+            Assert.Equal(["Admin", "Vault only"], use.Select(e => e.Credential.Name));
+            Assert.Equal(["Server 5 only"], bound);
 
             var templates = new[] { Template("Admin"), Template("Linux"), Template("Windows") };
-            Assert.Equal(["Linux"], ProfileRun.ToPrompt(templates, ["Windows", "Admin", "Nur Tresor"]).Select(t => t.Name));
+            Assert.Equal(["Linux"], ProfileRun.ToPrompt(templates, ["Windows", "Admin", "Vault only"]).Select(t => t.Name));
             // Counter-check: if "Admin" from the vault did not work (not among the finished profiles), its template is
             // prompted for.
-            Assert.Equal(["Admin", "Linux"], ProfileRun.ToPrompt(templates, ["Windows", "Nur Tresor"]).Select(t => t.Name));
+            Assert.Equal(["Admin", "Linux"], ProfileRun.ToPrompt(templates, ["Windows", "Vault only"]).Select(t => t.Name));
         }
         finally
         {
@@ -194,7 +194,7 @@ public sealed class ProfileRunTests
     {
         var devices = new[] { new NetworkDeviceEntry("10.0.0.40", "fortigate"), new NetworkDeviceEntry("10.0.0.41", "cisco-ios") };
         Assert.Equal(["10.0.0.40"], ProfileRun.UnreadListings(devices, []).Select(h => h.Split(' ')[0]));
-        using var key = CredentialProfile.ToSecure("ZZZ-api-schluessel");
+        using var key = CredentialProfile.ToSecure("ZZZ-api-key");
         var profile = ApiKeyPlatforms.Profile(ApiKeyPlatforms.Find("fortigate")!, key);
         Assert.Empty(ProfileRun.UnreadListings(devices, [profile])); // Counter-check: with a key no note
     }
@@ -205,23 +205,23 @@ public sealed class ProfileRunTests
         var profile = Profile();
         var (usable, bound) = ProfileRun.Templates(profile.Credentials);
         Assert.Equal(["Admin"], usable.Select(t => t.Name));
-        Assert.Equal(["Nur Server 5"], bound.Select(t => t.Name));
+        Assert.Equal(["Server 5 only"], bound.Select(t => t.Name));
 
         // This run left out Admin and has a profile from the command line; one of the same name without binding does not
         // overwrite the bound template.
         var used = new[]
         {
             new CredentialProfile { Name = "Linux", Kind = CredentialKind.UserPassword, UserName = "zzzqa", Purpose = CredentialPurpose.Linux },
-            new CredentialProfile { Name = "nur server 5", Kind = CredentialKind.UserPassword, UserName = "zzzqa", Purpose = CredentialPurpose.Windows },
+            new CredentialProfile { Name = "server 5 only", Kind = CredentialKind.UserPassword, UserName = "zzzqa", Purpose = CredentialPurpose.Windows },
         };
         var merged = ProfileRun.MergeTemplates(profile.Credentials, used);
-        Assert.Equal(["Admin", "Nur Server 5", "Linux"], merged.Select(t => t.Name));
+        Assert.Equal(["Admin", "Server 5 only", "Linux"], merged.Select(t => t.Name));
         Assert.Equal(["10.0.0.5"], merged[1].RestrictTo!);
 
         // Counter-check: a profile of the same name replaces an unbound template (new user).
         var replaced = ProfileRun.MergeTemplates(profile.Credentials,
-            [new CredentialProfile { Name = "admin", Kind = CredentialKind.UserPassword, UserName = @"ZZZQA\neu", Purpose = CredentialPurpose.Windows }]);
-        Assert.Equal(@"ZZZQA\neu", replaced[0].UserName);
+            [new CredentialProfile { Name = "admin", Kind = CredentialKind.UserPassword, UserName = @"ZZZQA\new", Purpose = CredentialPurpose.Windows }]);
+        Assert.Equal(@"ZZZQA\new", replaced[0].UserName);
         Assert.Equal(2, replaced.Count);
     }
 
@@ -247,28 +247,28 @@ public sealed class ProfileRunTests
     [Fact]
     public void Recording_a_run_keeps_known_addresses_and_puts_the_run_first()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "itdoku-profilrun-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(Path.GetTempPath(), "itdoku-profilerun-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var output = Path.Combine(dir, "Ausgabe");
+            var output = Path.Combine(dir, "Output");
             var profile = Profile();
             CustomerProfiles.Update(output, profile.Customer, p =>
             {
                 p.KnownTargets = ["10.0.0.7"];
-                p.Runs = [new RunEntry(Guid.NewGuid(), DateTimeOffset.Now.AddDays(-7), @"C:\ZZZQA\alt")];
+                p.Runs = [new RunEntry(Guid.NewGuid(), DateTimeOffset.Now.AddDays(-7), @"C:\ZZZQA\old")];
             });
             var customerDir = RunStore.CustomerDirectory(output, profile.Customer);
             var runId = Guid.NewGuid();
             var started = DateTimeOffset.Now;
             var project = ProfileRun.Project(profile, Cli(), new ProfileOverrides());
             var now = ProfileRun.Snapshot(profile, project, project.Ranges, [], true, ["10.0.0.30"], []);
-            CustomerProfiles.Update(output, profile.Customer, p => CustomerProfiles.RecordRun(p, now, runId, started, customerDir, Path.Combine(customerDir, "lauf")));
+            CustomerProfiles.Update(output, profile.Customer, p => CustomerProfiles.RecordRun(p, now, runId, started, customerDir, Path.Combine(customerDir, "run")));
             var after = CustomerProfiles.Load(output, profile.Customer)!;
             Assert.Equal(["10.0.0.7", "10.0.0.30"], after.KnownTargets);
             Assert.Equal(runId, after.Runs[0].RunId);
-            Assert.Equal("lauf", after.Runs[0].Path); // relative to the customer folder
+            Assert.Equal("run", after.Runs[0].Path); // relative to the customer folder
             Assert.Equal(2, after.Runs.Count); // Counter-check: the old run remains
-            Assert.Equal(["Admin", "Nur Server 5"], after.Credentials.Select(c => c.Name));
+            Assert.Equal(["Admin", "Server 5 only"], after.Credentials.Select(c => c.Name));
         }
         finally
         {
@@ -290,16 +290,16 @@ public sealed class CredentialFactoryTests
     [Fact]
     public void Builds_an_own_read_only_copy_and_enable_only_for_network()
     {
-        var password = S("ZZZ-Kennwort");
+        var password = S("ZZZ-Password");
         var enable = S("ZZZ-enable");
         Assert.Null(CredentialFactory.TryCreate(Spec("Switches", CredentialKind.UserPassword, "zzzqa", CredentialPurpose.Network), password, null, enable, [], out var net));
         password.Dispose();
         enable.Dispose();
-        Assert.Equal("ZZZ-Kennwort", Plain(net!.Secret)); // own copy survives disposal of the input
+        Assert.Equal("ZZZ-Password", Plain(net!.Secret)); // own copy survives disposal of the input
         Assert.True(net.Secret!.IsReadOnly());
         Assert.True(net.HasEnableSecret);
 
-        using var p2 = S("ZZZ-Kennwort");
+        using var p2 = S("ZZZ-Password");
         using var e2 = S("ZZZ-enable");
         Assert.Null(CredentialFactory.TryCreate(Spec("Server", CredentialKind.UserPassword, @"ZZZQA\admin", CredentialPurpose.Windows), p2, null, e2, [], out var win));
         Assert.False(win!.HasEnableSecret); // Counter-check: no enable password goes to Windows
@@ -309,27 +309,27 @@ public sealed class CredentialFactoryTests
     public void Rules_per_kind_hold_for_every_caller()
     {
         using var empty = new SecureString();
-        using var pw = S("ZZZ-Kennwort");
-        using var shortPass = S("kurz");
-        using var longPass = S("ZZZ-passphrase-lang");
-        using var badToken = S("kein-uuid");
+        using var pw = S("ZZZ-Password");
+        using var shortPass = S("short");
+        using var longPass = S("ZZZ-passphrase-long");
+        using var badToken = S("not-a-uuid");
         using var token = S("01234567-89ab-cdef-0123-456789abcdef");
         var existing = new[] { new CredentialProfile { Name = "Admin", Kind = CredentialKind.UserPassword, UserName = "x" } };
 
-        Assert.Contains("Kennwort fehlt", CredentialFactory.TryCreate(Spec("A", CredentialKind.UserPassword, "zzzqa"), empty, null, null, [], out _));
-        Assert.Contains("gibt es schon", CredentialFactory.TryCreate(Spec("admin", CredentialKind.UserPassword, "zzzqa"), pw, null, null, existing, out _));
+        Assert.Contains("Password is missing", CredentialFactory.TryCreate(Spec("A", CredentialKind.UserPassword, "zzzqa"), empty, null, null, [], out _));
+        Assert.Contains("already exists", CredentialFactory.TryCreate(Spec("admin", CredentialKind.UserPassword, "zzzqa"), pw, null, null, existing, out _));
         Assert.Equal(SnmpProfiles.PassphraseProblem, CredentialFactory.TryCreate(Spec("v3", CredentialKind.SnmpV3, "zzzqa"), shortPass, longPass, null, [], out _));
         Assert.Equal(ProxmoxTokens.SecretProblem, CredentialFactory.TryCreate(Spec("PVE", CredentialKind.ApiToken, "zzzqa@pve!doku", CredentialPurpose.Virtualization), badToken, null, null, [], out _));
-        using var community = S("intern");
-        Assert.Contains("gleich der Community", CredentialFactory.TryCreate(Spec("intern", CredentialKind.SnmpCommunity, null), community, null, null, [], out _));
+        using var community = S("internal");
+        Assert.Contains("same as the community", CredentialFactory.TryCreate(Spec("internal", CredentialKind.SnmpCommunity, null), community, null, null, [], out _));
         // The catalog checks too: a key file on the network is never read.
-        Assert.NotNull(CredentialFactory.TryCreate(Spec("Linux", CredentialKind.SshKey, "zzzqa", CredentialPurpose.Linux, @"\\zzzqa.example.invalid\freigabe\id_ed25519"), empty, null, null, [], out _));
+        Assert.NotNull(CredentialFactory.TryCreate(Spec("Linux", CredentialKind.SshKey, "zzzqa", CredentialPurpose.Linux, @"\\zzzqa.example.invalid\share\id_ed25519"), empty, null, null, [], out _));
 
         // Counter-checks: valid input passes.
         Assert.Null(CredentialFactory.TryCreate(Spec("v3", CredentialKind.SnmpV3, "zzzqa"), longPass, longPass, null, [], out var v3));
-        Assert.Equal("ZZZ-passphrase-lang", Plain(v3!.PrivacySecret));
+        Assert.Equal("ZZZ-passphrase-long", Plain(v3!.PrivacySecret));
         Assert.Null(CredentialFactory.TryCreate(Spec("PVE", CredentialKind.ApiToken, "zzzqa@pve!doku", CredentialPurpose.Virtualization), token, null, null, [], out _));
-        Assert.Null(CredentialFactory.TryCreate(Spec("SNMP intern", CredentialKind.SnmpCommunity, null), community, null, null, [], out _));
+        Assert.Null(CredentialFactory.TryCreate(Spec("SNMP internal", CredentialKind.SnmpCommunity, null), community, null, null, [], out _));
         Assert.Null(CredentialFactory.TryCreate(Spec("Admin 2", CredentialKind.UserPassword, "zzzqa"), pw, null, null, existing, out _));
     }
 }

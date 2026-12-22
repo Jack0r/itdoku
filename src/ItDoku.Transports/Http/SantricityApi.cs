@@ -239,7 +239,7 @@ public sealed partial class SafeSantricityApi : IDisposable
         if (!response.IsSuccessStatusCode)
         {
             // Only the identifier (retcode), never the device's text.
-            var code = StorageApiPolicy.SantricityErrorCode(text) is { } c ? $", Code {c}" : "";
+            var code = StorageApiPolicy.SantricityErrorCode(text) is { } c ? $", code {c}" : "";
             // A 403 with a SANtricity error response proves that the account was checked and accepted (only the role is not
             // sufficient); a bare 403 could come from something else (lockout, filter) and must not wave a wrong password
             // through. Anything else on the first request does not fit SANtricity (the system list exists in every version).

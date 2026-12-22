@@ -80,7 +80,7 @@ internal static class StorageJson
     internal static string? Size(long? bytes) => bytes is >= 0 ? ProfileReader.Bytes(bytes.Value) : null;
 
     internal static string? Percent(long? used, long? size) =>
-        used is >= 0 && size is > 0 ? ((decimal)used.Value * 100 / size.Value).ToString("0", Texts.Culture) + " %" : null;
+        used is >= 0 && size is > 0 ? Texts.Percent((decimal)used.Value * 100 / size.Value) : null;
 
     internal static string? Uptime(long? seconds) => seconds is >= 0
         ? (seconds.Value / 86400) is var days && days == 1 ? Tr("1 day") : Tr($"{days.ToString(Inv)} days")

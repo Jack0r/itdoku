@@ -54,7 +54,7 @@ public sealed class TlsCertificateTests : IDisposable
         var entry = Assert.Single(TofuStore.ReadEntries(StorePath));
         Assert.Equal(Key(server), entry.Key);
         Assert.Equal(TlsCertificateStore.Fingerprint(server.Certificate), entry.Value);
-        Assert.Contains(audit.Entries, e => e.Target == Key(server) && e.Operation == "Zertifikat beim ersten Kontakt gespeichert");
+        Assert.Contains(audit.Entries, e => e.Target == Key(server) && e.Operation == "Certificate stored on first contact");
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public sealed class TlsCertificateTests : IDisposable
         Assert.Contains(Key(server), ex.Message);
         // The stored entry remains the old one: a mismatch overwrites nothing.
         Assert.Equal(before, Assert.Single(TofuStore.ReadEntries(StorePath)).Value);
-        Assert.Contains(audit.Entries, e => e.Target == Key(server) && e.Outcome == "abgebrochen");
+        Assert.Contains(audit.Entries, e => e.Target == Key(server) && e.Outcome == "aborted");
     }
 
     [Fact]
@@ -288,7 +288,7 @@ public sealed class TlsCertificateTests : IDisposable
 
         Assert.True(store.Check("192.0.2.1:443", "192.0.2.1:443", second, chainValid: true, audit));
         Assert.Equal(TlsCertificateStore.Fingerprint(second), Assert.Single(TofuStore.ReadEntries(StorePath)).Value);
-        var replaced = Assert.Single(audit.Entries, e => e.Operation == "Zertifikat mit gültiger Kette ersetzt gespeichertes");
+        var replaced = Assert.Single(audit.Entries, e => e.Operation == "Certificate with a valid chain replaces the stored one");
         Assert.Contains(TlsCertificateStore.Fingerprint(first), replaced.Detail, StringComparison.Ordinal);
     }
 

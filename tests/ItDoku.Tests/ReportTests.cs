@@ -42,7 +42,7 @@ public sealed partial class ReportTests : IDisposable
             },
         };
         output.Warnings.Add(Hostile);
-        return DocumentBuilder.Build("ZZZ QA <Kunde>", [output], new DateTimeOffset(2026, 3, 15, 10, 0, 0, TimeSpan.FromHours(1)));
+        return DocumentBuilder.Build("ZZZ QA <Customer>", [output], new DateTimeOffset(2026, 3, 15, 10, 0, 0, TimeSpan.FromHours(1)));
     }
 
     [Fact]
@@ -58,7 +58,7 @@ public sealed partial class ReportTests : IDisposable
         // Counter-check: the data are there, only escaped
         Assert.Contains("&lt;script&gt;", html, StringComparison.Ordinal);
         Assert.Contains("SRV-QA-01", html, StringComparison.Ordinal);
-        Assert.Contains("Installierte Software", html, StringComparison.Ordinal);
+        Assert.Contains("Installed software", html, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -80,7 +80,7 @@ public sealed partial class ReportTests : IDisposable
         // Counter-check: the content really is in the document
         var text = doc.MainDocumentPart!.Document!.InnerText;
         Assert.Contains("SRV-QA-01", text, StringComparison.Ordinal);
-        Assert.Contains("Installierte Software", text, StringComparison.Ordinal);
+        Assert.Contains("Installed software", text, StringComparison.Ordinal);
         Assert.Contains("<script>", text, StringComparison.Ordinal); // in Word only text, not executable
     }
 
@@ -100,7 +100,7 @@ public sealed partial class ReportTests : IDisposable
             }),
             ["neighbors"] = new JsonArray(new JsonObject { ["protocol"] = "LLDP", ["localPort"] = "Gi1/0/1", ["name"] = Hostile, ["description"] = ControlChars }),
         };
-        return DocumentBuilder.Build("ZZZ QA Kunde", [output], new DateTimeOffset(2026, 3, 15, 10, 0, 0, TimeSpan.FromHours(1)));
+        return DocumentBuilder.Build("ZZZ QA Customer", [output], new DateTimeOffset(2026, 3, 15, 10, 0, 0, TimeSpan.FromHours(1)));
     }
 
     [Fact]
@@ -113,7 +113,7 @@ public sealed partial class ReportTests : IDisposable
         Assert.DoesNotContain("<img", html, StringComparison.OrdinalIgnoreCase);
         Assert.Empty(ExternalReference().Matches(html));
         // Counter-check: chapter and data are there, only escaped.
-        Assert.Contains("Netzwerkgeräte (SNMP)", System.Net.WebUtility.HtmlDecode(html), StringComparison.Ordinal); // Umlauts as entities
+        Assert.Contains("Network devices (SNMP)", System.Net.WebUtility.HtmlDecode(html), StringComparison.Ordinal); // Umlauts as entities
         Assert.Contains("zzzqa-sw&lt;script&gt;", html, StringComparison.Ordinal);
 
         Directory.CreateDirectory(_dir);
@@ -136,6 +136,6 @@ public sealed partial class ReportTests : IDisposable
         Assert.Single(ExternalReference().Matches("<img src=\"http://x/y.png\">"));
         Assert.Single(ExternalReference().Matches("<a href='//x/'>"));
         Assert.Single(ExternalReference().Matches("background:url(https://x/)"));
-        Assert.Empty(ExternalReference().Matches("<p>http://x/ als Text</p>"));
+        Assert.Empty(ExternalReference().Matches("<p>http://x/ as text</p>"));
     }
 }

@@ -445,8 +445,8 @@ internal static partial class ProxmoxReader
         if (p is null) return null;
         var labels = new (string Key, string Label)[]
         {
-            ("keep-all", "alle"), ("keep-last", Tr("last")), ("keep-hourly", Tr("hourly")), ("keep-daily", Tr("daily")),
-            ("keep-weekly", Tr("weekly")), ("keep-monthly", "monatlich"), ("keep-yearly", Tr("yearly")),
+            ("keep-all", Tr("all")), ("keep-last", Tr("last")), ("keep-hourly", Tr("hourly")), ("keep-daily", Tr("daily")),
+            ("keep-weekly", Tr("weekly")), ("keep-monthly", Tr("monthly")), ("keep-yearly", Tr("yearly")),
         };
         var parts = labels.Where(l => p.TryGetValue(l.Key, out var v) && v is not null and not "0")
             .Select(l => l.Key == "keep-all" ? Tr("keep all") : $"{l.Label} {p[l.Key]}").ToList();

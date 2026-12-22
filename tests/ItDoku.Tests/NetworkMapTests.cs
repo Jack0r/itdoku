@@ -190,7 +190,7 @@ public sealed partial class NetworkMapTests : IDisposable
         Assert.Equal([("zzzqa-sw2", "Gi0/5"), ("zzzqa-sw2", "Gi0/7")], win1.Select(l => (Label(g, l.A), l.PortA!)));
         // Win2: a single port, but with six further MACs → hint of an unmanaged switch.
         var win2 = Link(g, "zzzqa-core1", "zzzqa-win2");
-        Assert.Contains("6 weiteren MAC-Adressen", win2.Note, StringComparison.Ordinal);
+        Assert.Contains("6 further MAC addresses", win2.Note, StringComparison.Ordinal);
         // Win3 on two access ports: no line, but a note.
         Assert.DoesNotContain(g.Links, l => Label(g, l.B) == "zzzqa-win3");
         Assert.Contains(g.Ambiguous, a => a.Device == "zzzqa-win3" && a.Text.Contains("Gi1/0/5", StringComparison.Ordinal) && a.Text.Contains("Gi0/8", StringComparison.Ordinal));
@@ -248,7 +248,7 @@ public sealed partial class NetworkMapTests : IDisposable
     public void Layout_is_deterministic_and_groups_unread_leaves()
     {
         var outputs = Scenario();
-        var first = MapSvg.Render(MapLayout.Build(NetworkMap.Build(outputs), "Karte"));
+        var first = MapSvg.Render(MapLayout.Build(NetworkMap.Build(outputs), "Map"));
         // Reverse the order within the raw data (ports, neighbors, MAC table) and that of the outputs.
         foreach (var o in outputs.Where(o => o.Collector == "snmp"))
             foreach (var key in new[] { "ports", "neighbors", "macTable" })
@@ -258,26 +258,26 @@ public sealed partial class NetworkMapTests : IDisposable
         // Counter-check: the reversal really changed the raw data.
         Assert.NotEqual(Scenario()[1].Data["snmp"]!["neighbors"]!.ToJsonString(),
             outputs.Single(o => o.Target == "192.0.2.2").Data["snmp"]!["neighbors"]!.ToJsonString());
-        Assert.Equal(first, MapSvg.Render(MapLayout.Build(NetworkMap.Build(outputs), "Karte")));
+        Assert.Equal(first, MapSvg.Render(MapLayout.Build(NetworkMap.Build(outputs), "Map")));
 
-        var d = MapLayout.Build(NetworkMap.Build(Scenario()), "Karte");
+        var d = MapLayout.Build(NetworkMap.Build(Scenario()), "Map");
         // Eight phones and the neighbor with markup hang only on sw2: one group box.
         var group = Assert.Single(d.Boxes, b => b.Grouped > 0);
-        Assert.Equal((9, "9 weitere Nachbarn"), (group.Grouped, group.Label));
+        Assert.Equal((9, "9 more neighbors"), (group.Grouped, group.Label));
         Assert.Contains("zzzqa-phone10", group.Tooltip, StringComparison.Ordinal);
         // The root bridge is at the top, nothing overlaps.
         var core = d.Boxes.Single(b => b.Label == "zzzqa-core1");
         Assert.Equal(d.Boxes.Min(b => b.Y), core.Y);
         foreach (var a in d.Boxes)
             foreach (var b in d.Boxes.Where(b => string.CompareOrdinal(b.Id, a.Id) > 0))
-                Assert.False(a.X < b.X + b.W && b.X < a.X + a.W && a.Y < b.Y + b.H && b.Y < a.Y + a.H, $"{a.Label} überlappt {b.Label}");
+                Assert.False(a.X < b.X + b.W && b.X < a.X + a.W && a.Y < b.Y + b.H && b.Y < a.Y + a.H, $"{a.Label} overlaps {b.Label}");
         // Win3 without a connection in its own area at the bottom.
         Assert.True(d.Boxes.Single(b => b.Label == "zzzqa-win3").Y > d.LooseTop);
         // One line per pair: core–sw2 (two links) with count; only one is blocked, the line stays normal.
         var pair = Assert.Single(d.Lines, l => d.Boxes.Single(b => b.Id == l.A).Label is "zzzqa-core1" or "zzzqa-sw2"
                                                && d.Boxes.Single(b => b.Id == l.B).Label is "zzzqa-core1" or "zzzqa-sw2");
         Assert.Equal((2, false, 1, false), (pair.Count, pair.Blocked, pair.BlockedCount, pair.Derived));
-        Assert.Equal("2× (1 blockiert)", MapSvg.LineLabel(pair));
+        Assert.Equal("2× (1 blocked)", MapSvg.LineLabel(pair));
     }
 
     [Fact]
@@ -287,7 +287,7 @@ public sealed partial class NetworkMapTests : IDisposable
         var outputs = Scenario();
         outputs[0].Data["snmp"]!["neighbors"] = new JsonArray();
         outputs[1].Data["snmp"]!["neighbors"]!.AsArray().RemoveAt(0);
-        var d = MapLayout.Build(NetworkMap.Build(outputs), "Karte");
+        var d = MapLayout.Build(NetworkMap.Build(outputs), "Map");
         var core = d.Boxes.Single(b => b.Label == "zzzqa-core1").Id;
         var sw2 = d.Boxes.Single(b => b.Label == "zzzqa-sw2").Id;
         var line = Assert.Single(d.Lines, l => (l.A, l.B) == (core, sw2) || (l.A, l.B) == (sw2, core));
@@ -302,7 +302,7 @@ public sealed partial class NetworkMapTests : IDisposable
         var outputs = Scenario();
         var neighbors = outputs[1].Data["snmp"]!["neighbors"]!.AsArray();
         while (neighbors.Count > 2 + MapLayout.MaxUnreadLeaves) neighbors.RemoveAt(neighbors.Count - 1);
-        var d = MapLayout.Build(NetworkMap.Build(outputs), "Karte");
+        var d = MapLayout.Build(NetworkMap.Build(outputs), "Map");
         Assert.DoesNotContain(d.Boxes, b => b.Grouped > 0);
         Assert.Equal(MapLayout.MaxUnreadLeaves, d.Boxes.Count(b => b.Kind == MapNodeKind.Unread));
     }
@@ -319,7 +319,7 @@ public sealed partial class NetworkMapTests : IDisposable
             ["ports"] = new JsonArray(Port(1, "1")),
             ["neighbors"] = new JsonArray(Lldp(1, "1", null, Hostile + "\u0001", "x\"y")),
         }));
-        return DocumentBuilder.Build("ZZZ QA Kunde", o, new DateTimeOffset(2026, 3, 15, 10, 0, 0, TimeSpan.FromHours(1)));
+        return DocumentBuilder.Build("ZZZ QA Customer", o, new DateTimeOffset(2026, 3, 15, 10, 0, 0, TimeSpan.FromHours(1)));
     }
 
     [Fact]
@@ -419,9 +419,9 @@ public sealed partial class NetworkMapTests : IDisposable
     public void Drawio_file_is_written_with_valid_cells_and_plain_text_labels()
     {
         Directory.CreateDirectory(_dir);
-        using var store = RunStore.Create(_dir, "ZZZ QA Kunde", DateTimeOffset.Now);
+        using var store = RunStore.Create(_dir, "ZZZ QA Customer", DateTimeOffset.Now);
         foreach (var o in Scenario()) store.WriteRaw(o);
-        var files = ReportWriter.WriteAll(store.Directory, "ZZZ QA Kunde", new DateTimeOffset(2026, 3, 15, 10, 0, 0, TimeSpan.FromHours(1)));
+        var files = ReportWriter.WriteAll(store.Directory, "ZZZ QA Customer", new DateTimeOffset(2026, 3, 15, 10, 0, 0, TimeSpan.FromHours(1)));
         Assert.NotNull(files.DrawIo);
         Assert.EndsWith(".drawio", files.DrawIo, StringComparison.Ordinal);
         var x = XDocument.Load(files.DrawIo);
@@ -447,15 +447,15 @@ public sealed partial class NetworkMapTests : IDisposable
         // The run comparison rewrites the main document (note pointing to the change report); a map edited in draw.io must not
         // be lost in the process.
         Directory.CreateDirectory(_dir);
-        using var store = RunStore.Create(_dir, "ZZZ QA Kunde", DateTimeOffset.Now);
+        using var store = RunStore.Create(_dir, "ZZZ QA Customer", DateTimeOffset.Now);
         foreach (var o in Scenario()) store.WriteRaw(o);
         var date = new DateTimeOffset(2026, 3, 15, 10, 0, 0, TimeSpan.FromHours(1));
-        var drawIo = ReportWriter.WriteAll(store.Directory, "ZZZ QA Kunde", date).DrawIo!;
-        File.WriteAllText(drawIo, "ZZZ QA von Hand bearbeitet");
-        ReportWriter.WriteAll(store.Directory, "ZZZ QA Kunde", date, writeDrawIo: false);
-        Assert.Equal("ZZZ QA von Hand bearbeitet", File.ReadAllText(drawIo));
+        var drawIo = ReportWriter.WriteAll(store.Directory, "ZZZ QA Customer", date).DrawIo!;
+        File.WriteAllText(drawIo, "ZZZ QA edited by hand");
+        ReportWriter.WriteAll(store.Directory, "ZZZ QA Customer", date, writeDrawIo: false);
+        Assert.Equal("ZZZ QA edited by hand", File.ReadAllText(drawIo));
         // Counter-check: without the switch the map is rewritten as before.
-        ReportWriter.WriteAll(store.Directory, "ZZZ QA Kunde", date);
+        ReportWriter.WriteAll(store.Directory, "ZZZ QA Customer", date);
         Assert.StartsWith("<", File.ReadAllText(drawIo), StringComparison.Ordinal);
     }
 
@@ -463,16 +463,16 @@ public sealed partial class NetworkMapTests : IDisposable
     public void Drawio_is_not_written_through_a_hard_link()
     {
         Directory.CreateDirectory(_dir);
-        using var store = RunStore.Create(_dir, "ZZZ QA Kunde", DateTimeOffset.Now);
+        using var store = RunStore.Create(_dir, "ZZZ QA Customer", DateTimeOffset.Now);
         foreach (var o in Scenario()) store.WriteRaw(o);
         var date = new DateTimeOffset(2026, 3, 15, 10, 0, 0, TimeSpan.FromHours(1));
-        var drawIo = ReportWriter.WriteAll(store.Directory, "ZZZ QA Kunde", date).DrawIo!;
-        var outside = Path.Combine(_dir, "fremd.drawio");
-        File.WriteAllText(outside, "ZZZ QA außerhalb");
+        var drawIo = ReportWriter.WriteAll(store.Directory, "ZZZ QA Customer", date).DrawIo!;
+        var outside = Path.Combine(_dir, "foreign.drawio");
+        File.WriteAllText(outside, "ZZZ QA outside");
         File.Delete(drawIo);
         TestJunction.HardLink(drawIo, outside);
-        ReportWriter.WriteAll(store.Directory, "ZZZ QA Kunde", date);
-        Assert.Equal("ZZZ QA außerhalb", File.ReadAllText(outside));
+        ReportWriter.WriteAll(store.Directory, "ZZZ QA Customer", date);
+        Assert.Equal("ZZZ QA outside", File.ReadAllText(outside));
         // Positive control: the map in the run folder has been rewritten.
         Assert.StartsWith("<", File.ReadAllText(drawIo), StringComparison.Ordinal);
     }
@@ -481,14 +481,14 @@ public sealed partial class NetworkMapTests : IDisposable
     public void No_map_chapter_and_no_drawio_without_links()
     {
         var doc = DocumentBuilder.Build("ZZZ QA", [Scenario()[2]], DateTimeOffset.Now);
-        Assert.DoesNotContain(doc.Sections, s => s.Title == "Netzwerkkarte");
+        Assert.DoesNotContain(doc.Sections, s => s.Title == "Network map");
         Assert.Empty(doc.Figures());
         // Positive control: with the switches there is a chapter, a table and a map.
         var full = Document();
-        var map = full.Sections.Single(s => s.Title == "Netzwerkkarte");
+        var map = full.Sections.Single(s => s.Title == "Network map");
         Assert.Single(full.Figures());
-        Assert.Contains(map.Subsections, s => s.Title == "Verbindungen");
-        Assert.Contains(map.Subsections, s => s.Title == "Nicht eindeutig zugeordnet");
+        Assert.Contains(map.Subsections, s => s.Title == "Connections");
+        Assert.Contains(map.Subsections, s => s.Title == "Not uniquely assigned");
     }
 
     // ---------- Cases from the review ----------
@@ -702,7 +702,7 @@ public sealed partial class NetworkMapTests : IDisposable
         Assert.Equal(1, g.Nodes.Single(n => n.Label == "zzzqa-sw").Endpoints);
         // Counter-check: without Hyper-V the six count as foreign devices behind the port.
         var g2 = NetworkMap.Build(Site(hyperV: false));
-        Assert.Contains("6 weiteren MAC-Adressen", Link(g2, "zzzqa-sw", "zzzqa-hv").Note, StringComparison.Ordinal);
+        Assert.Contains("6 further MAC addresses", Link(g2, "zzzqa-sw", "zzzqa-hv").Note, StringComparison.Ordinal);
     }
 
     [Fact]

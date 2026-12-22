@@ -22,7 +22,7 @@ public sealed class VeeamTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static CredentialProfile Profile() =>
-        new() { Name = "ZZZ QA Veeam", Kind = CredentialKind.UserPassword, UserName = @"ZZZQA\svc-doku", Secret = CredentialProfile.ToSecure("geheim") };
+        new() { Name = "ZZZ QA Veeam", Kind = CredentialKind.UserPassword, UserName = @"ZZZQA\svc-doku", Secret = CredentialProfile.ToSecure("secret-zzz") };
 
     private static (CollectContext Ctx, CollectorOutput Output, MemoryAuditSink Audit) Context(CredentialProfile? credential, string address = "127.0.0.1", params int[] ports)
     {
@@ -53,11 +53,11 @@ public sealed class VeeamTests
             "/api/v1/jobs/states" => TestHttpServer.Response(200, Page(
                 """{"id":"j1","name":"ZZZ QA Server","type":"Backup","status":"inactive","lastRun":"2026-11-27T23:10:00Z","lastResult":"Success","nextRun":"2026-11-28T21:00:00Z","repositoryName":"ZZZ QA Repo"}""",
                 """{"id":"j2","name":"ZZZ QA Fileserver","type":"Backup","status":"inactive","lastRun":"2026-11-27T23:40:00Z","lastResult":"Failed","repositoryName":"ZZZ QA Hardened"}""",
-                """{"id":"j3","name":"ZZZ QA Alt","type":"Backup","status":"disabled","lastResult":"None"}""")),
+                """{"id":"j3","name":"ZZZ QA Legacy","type":"Backup","status":"disabled","lastResult":"None"}""")),
             "/api/v1/jobs" => TestHttpServer.Response(200, Page(
-                """{"id":"j1","name":"ZZZ QA Server","isDisabled":false,"description":"Nachts alle Server","storage":{"retentionPolicy":{"type":"RestorePoints","quantity":14}},"schedule":{"runAutomatically":true,"daily":{"isEnabled":true,"localTime":"22:00","dailyKind":"Everyday"}}}""",
+                """{"id":"j1","name":"ZZZ QA Server","isDisabled":false,"description":"All servers at night","storage":{"retentionPolicy":{"type":"RestorePoints","quantity":14}},"schedule":{"runAutomatically":true,"daily":{"isEnabled":true,"localTime":"22:00","dailyKind":"Everyday"}}}""",
                 """{"id":"j2","name":"ZZZ QA Fileserver","isDisabled":false,"storage":{"retentionPolicy":{"type":"Days","quantity":30}},"schedule":{"runAutomatically":true,"daily":{"isEnabled":false},"afterThisJob":{"isEnabled":true,"jobName":"ZZZ QA Server"}}}""",
-                """{"id":"j3","name":"ZZZ QA Alt","isDisabled":true,"storage":{"retentionPolicy":{"type":"RestorePoints","quantity":7}},"schedule":{"runAutomatically":false}}""")),
+                """{"id":"j3","name":"ZZZ QA Legacy","isDisabled":true,"storage":{"retentionPolicy":{"type":"RestorePoints","quantity":7}},"schedule":{"runAutomatically":false}}""")),
             "/api/v1/backupInfrastructure/repositories/states" => TestHttpServer.Response(200, Page(
                 """{"id":"r1","name":"ZZZ QA Repo","type":"WinLocal","hostName":"zzzqa-vbr","path":"D:\\Backup","capacityGB":1024,"freeGB":50}""",
                 """{"id":"r2","name":"ZZZ QA Hardened","type":"LinuxHardened","hostName":"zzzqa-lhr","path":"/backup","capacityGB":2048,"freeGB":1024}""")),
@@ -67,7 +67,7 @@ public sealed class VeeamTests
             "/api/v1/backupInfrastructure/proxies" => TestHttpServer.Response(200, Page(
                 """{"id":"p1","name":"zzzqa-vbr","type":"ViProxy","server":{"hostId":"h1","transportMode":"Auto","maxTaskCount":4}}""")),
             "/api/v1/backupInfrastructure/managedServers" => TestHttpServer.Response(200, Page(
-                """{"id":"h1","name":"zzzqa-vbr","type":"WindowsHost","description":"Sicherungsserver","status":"Available"}""",
+                """{"id":"h1","name":"zzzqa-vbr","type":"WindowsHost","description":"Backup server","status":"Available"}""",
                 """{"id":"h2","name":"zzzqa-esx01","type":"ViHost","status":"Unavailable"}""")),
             "/api/v1/configBackup" => TestHttpServer.Response(200, """{"isEnabled":true,"backupRepositoryId":"r1","restorePointsToKeep":10,"lastSuccessfulBackup":{"lastSuccessfulTime":"2026-11-27T10:00:00Z"},"encryption":{"isEnabled":false}}"""),
             _ => TestHttpServer.Response(404, "{}"),
@@ -109,7 +109,7 @@ public sealed class VeeamTests
         Assert.Equal("22:00", (string?)j1["schedule"]!["time"]);
         Assert.Equal("points", (string?)j1["retention"]!["type"]);
         Assert.Equal("after", (string?)jobs.Single(j => (string?)j!["name"] == "ZZZ QA Fileserver")!["schedule"]!["kind"]);
-        Assert.False((bool?)jobs.Single(j => (string?)j!["name"] == "ZZZ QA Alt")!["enabled"]);
+        Assert.False((bool?)jobs.Single(j => (string?)j!["name"] == "ZZZ QA Legacy")!["enabled"]);
         var repos = model["repositories"]!.AsArray();
         Assert.Equal([false, true], repos.Select(r => (bool?)r!["immutable"]));
         Assert.Equal(1024m * 1024 * 1024 * 1024, (decimal?)repos[0]!["capacityBytes"]);
@@ -172,7 +172,7 @@ public sealed class VeeamTests
         var (ctx, output, _) = Context(profile);
         Assert.Null(await VeeamRest.ReadAsync(ctx, profile, server.BaseUri, Ct));
         Assert.False(profile.IsDisabled);
-        Assert.Contains(output.Warnings, w => w.StartsWith("REST-API nicht nutzbar", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.StartsWith("REST API not usable", StringComparison.Ordinal));
         // Counter-check: a server outside the target range is no reason for a fallback, it is blocked.
         var outside = new TransportSettings(ScopePolicy.Parse(["10.0.0.0/8"]), new MemoryAuditSink());
         var blocked = new CollectContext(new Target { Address = "127.0.0.1" }, profile, outside, new CollectorOutput { Collector = "veeam", Target = "127.0.0.1" }, _ => { }, Ct);
@@ -197,7 +197,7 @@ public sealed class VeeamTests
         var transport = new TransportSettings(ScopePolicy.Parse(["127.0.0.1"]), new MemoryAuditSink()) { Timeout = TimeSpan.FromSeconds(1) };
         var ctx = new CollectContext(new Target { Address = "127.0.0.1" }, profile, transport, output, _ => { }, Ct);
         Assert.Null(await VeeamRest.ReadAsync(ctx, profile, server.BaseUri, Ct));
-        Assert.Contains(output.Warnings, w => w.StartsWith("REST-API nicht nutzbar", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.StartsWith("REST API not usable", StringComparison.Ordinal));
         Assert.False(profile.IsDisabled);
     }
 
@@ -250,7 +250,7 @@ public sealed class VeeamTests
         var (ctx, output, _) = Context(profile);
         var model = await VeeamRest.ReadAsync(ctx, profile, server.BaseUri, Ct);
         Assert.Null(model!["proxies"]);
-        Assert.Contains(output.Warnings, w => w.StartsWith("Proxies lesen:", StringComparison.Ordinal) && w.Contains("abgebrochen", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.StartsWith("Read proxies:", StringComparison.Ordinal) && w.Contains("aborted", StringComparison.Ordinal));
         Assert.Equal(100, server.RequestLines.Count(l => l.Contains("/proxies", StringComparison.Ordinal)));
     }
 
@@ -263,7 +263,7 @@ public sealed class VeeamTests
         await using var _s = server;
         Assert.Null(model!["server"]);
         Assert.NotNull(model["license"]); // Counter-check: normal responses are read
-        Assert.Contains(output.Warnings, w => w.StartsWith("Server lesen:", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.StartsWith("Read server:", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -287,7 +287,7 @@ public sealed class VeeamTests
         {
             Assert.Null(await VeeamRest.ReadAsync(ctx, profile, server.BaseUri, Ct));
             Assert.False(profile.IsDisabled);
-            Assert.Contains(output.Warnings, w => w.StartsWith("REST-API nicht nutzbar", StringComparison.Ordinal));
+            Assert.Contains(output.Warnings, w => w.StartsWith("REST API not usable", StringComparison.Ordinal));
         }
         Assert.Single(server.RequestLines);
     }
@@ -317,7 +317,7 @@ public sealed class VeeamTests
         Assert.NotNull(model["repositories"]);
         Assert.False(profile.IsDisabled);
         Assert.Equal(CollectStatus.Partial, output.Status);
-        Assert.Contains(output.Warnings, w => w.StartsWith("Jobs lesen:", StringComparison.Ordinal) && w.Contains("401", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.StartsWith("Read jobs:", StringComparison.Ordinal) && w.Contains("401", StringComparison.Ordinal));
         Assert.StartsWith("POST /api/oauth2/logout", server.RequestLines.Last(), StringComparison.Ordinal);
     }
 
@@ -330,10 +330,10 @@ public sealed class VeeamTests
         Assert.Null(model!["configBackup"]);
         Assert.NotNull(model["jobs"]);
         Assert.Equal(CollectStatus.Partial, output.Status);
-        Assert.Contains(output.Warnings, w => w.StartsWith("Konfigurations-Backup lesen:", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.StartsWith("Read configuration backup:", StringComparison.Ordinal));
         Assert.False(profile.IsDisabled); // 403 on a query is not a logon failure
         output.Data["veeam"] = model;
-        Assert.Contains("nicht gelesen (siehe Hinweise zur Abfrage)", VeeamTexts(output));
+        Assert.Contains("not read (see query notes)", VeeamTexts(output));
     }
 
     // ---------- Script (PowerShell fallback) ----------
@@ -346,11 +346,11 @@ public sealed class VeeamTests
             $o
         }
         $none = [pscustomobject]@{ Enabled = $false }
-        # Wie auf einem deutschen Server: NextRun als Text im Format der Kultur.
+        # As on a German server: NextRun as text in the culture format (German culture on purpose).
         [System.Threading.Thread]::CurrentThread.CurrentCulture = 'de-DE'
         $nextRun = ([datetime]'2026-11-28T21:00:00Z').ToLocalTime().ToString('dd.MM.yyyy HH:mm:ss', [System.Globalization.CultureInfo]'de-DE')
         function Get-VBRJob { [CmdletBinding()] param()
-            New-ZzzObject @{ Name = 'ZZZ QA Server'; JobType = 'Backup'; Description = 'Nachts alle Server'; IsScheduleEnabled = $true
+            New-ZzzObject @{ Name = 'ZZZ QA Server'; JobType = 'Backup'; Description = 'All servers at night'; IsScheduleEnabled = $true
                 ScheduleOptions = [pscustomobject]@{ OptionsContinuous = $none; OptionsDaily = [pscustomobject]@{ Enabled = $true; TimeLocal = [datetime]'2026-01-01T22:00:00' }; OptionsMonthly = $none; OptionsPeriodically = $none; NextRun = $nextRun }
                 Options = [pscustomobject]@{ JobOptions = [pscustomobject]@{ RunManually = $false }; BackupStorageOptions = [pscustomobject]@{ RetentionType = 'Cycles'; RetainCycles = 14 } } } @{
                 GetLastResult = { 'Success' }; FindLastSession = { [pscustomobject]@{ EndTime = [datetime]'2026-11-27T23:10:00Z' } }; GetTargetRepository = { [pscustomobject]@{ Name = 'ZZZ QA Repo' } } }
@@ -358,7 +358,7 @@ public sealed class VeeamTests
                 ScheduleOptions = [pscustomobject]@{ OptionsContinuous = $none; OptionsDaily = $none; OptionsMonthly = $none; OptionsPeriodically = $none; NextRun = $null }
                 Options = [pscustomobject]@{ JobOptions = [pscustomobject]@{ RunManually = $false }; BackupStorageOptions = [pscustomobject]@{ RetentionType = 'Days'; RetainDaysToKeep = 30 } } } @{
                 GetLastResult = { 'Failed' }; FindLastSession = { [pscustomobject]@{ EndTime = [datetime]'2026-11-27T23:40:00Z' } }; GetTargetRepository = { [pscustomobject]@{ Name = 'ZZZ QA Hardened' } } }
-            New-ZzzObject @{ Name = 'ZZZ QA Alt'; JobType = 'Backup'; Description = ''; IsScheduleEnabled = $false
+            New-ZzzObject @{ Name = 'ZZZ QA Legacy'; JobType = 'Backup'; Description = ''; IsScheduleEnabled = $false
                 ScheduleOptions = [pscustomobject]@{ OptionsContinuous = $none; OptionsDaily = $none; OptionsMonthly = $none; OptionsPeriodically = $none; NextRun = $null }
                 Options = [pscustomobject]@{ JobOptions = [pscustomobject]@{ RunManually = $true }; BackupStorageOptions = [pscustomobject]@{ RetentionType = 'Cycles'; RetainCycles = 7 } } } @{
                 GetLastResult = { 'None' }; FindLastSession = { $null }; GetTargetRepository = { $null } }
@@ -373,7 +373,7 @@ public sealed class VeeamTests
         function Get-VBRViProxy { [CmdletBinding()] param() [pscustomobject]@{ Name = 'zzzqa-vbr'; Type = 'Vi'; MaxTasksCount = 4; Options = [pscustomobject]@{ TransportMode = 'Auto' } } }
         function Get-VBRHvProxy { [CmdletBinding()] param() }
         function Get-VBRServer { [CmdletBinding()] param()
-            [pscustomobject]@{ Name = 'zzzqa-vbr'; Type = 'Windows'; Description = 'Sicherungsserver'; IsUnavailable = $false }
+            [pscustomobject]@{ Name = 'zzzqa-vbr'; Type = 'Windows'; Description = 'Backup server'; IsUnavailable = $false }
             [pscustomobject]@{ Name = 'zzzqa-esx01'; Type = 'ESXi'; Description = ''; IsUnavailable = $true } }
         function Get-VBRInstalledLicense { [CmdletBinding()] param()
             [pscustomobject]@{ Status = 'Valid'; Type = 'Subscription'; Edition = 'EnterprisePlus'; ExpirationDate = [datetime]'2027-03-31T00:00:00Z'; SupportExpirationDate = [datetime]'2027-03-31T00:00:00Z'; LicensedTo = 'ZZZ QA GmbH'
@@ -409,12 +409,12 @@ public sealed class VeeamTests
             function Get-VBRConfigurationBackupJob { [CmdletBinding()] param() [pscustomobject]@{ LastResult = 'Success' } }
             function Get-VBRBackupRepository { [CmdletBinding()] param([switch]$ScaleOut)
                 if ($ScaleOut) { return }
-                [pscustomobject]@{ Name = 'ZZZ QA Fähig'; Type = 'LinuxHardened'; FriendlyPath = '/b'; IsImmutabilitySupported = $true; CanUseImmutability = $true } }
+                [pscustomobject]@{ Name = 'ZZZ QA Capable'; Type = 'LinuxHardened'; FriendlyPath = '/b'; IsImmutabilitySupported = $true; CanUseImmutability = $true } }
             function Get-VBRJob { [CmdletBinding()] param()
-                $o = [pscustomobject]@{ Name = 'ZZZ QA Kette'; JobType = 'Backup'; PreviousJobIdInScheduleChain = [guid]::Empty
+                $o = [pscustomobject]@{ Name = 'ZZZ QA Chain'; JobType = 'Backup'; PreviousJobIdInScheduleChain = [guid]::Empty
                     ScheduleOptions = [pscustomobject]@{ OptionsContinuous = $none; OptionsDaily = $none; OptionsMonthly = $none; OptionsPeriodically = $none }
                     Options = [pscustomobject]@{ JobOptions = [pscustomobject]@{ RunManually = $false } } }
-                $o | Add-Member -MemberType ScriptMethod -Name GetLastResult -Value { throw 'nicht lesbar' }
+                $o | Add-Member -MemberType ScriptMethod -Name GetLastResult -Value { throw 'not readable' }
                 $o }
             """);
         // Capability is not a setting; missing values stay empty instead of "no".
@@ -466,7 +466,7 @@ public sealed class VeeamTests
     {
         // On the VBR server the script runs in the Microsoft.PowerShell endpoint (5.1), not in PowerShell 7.
         var exe = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
-        Assert.True(File.Exists(exe), "Windows PowerShell 5.1 fehlt auf diesem Rechner");
+        Assert.True(File.Exists(exe), "Windows PowerShell 5.1 is missing on this machine");
         var dir = Path.Combine(Path.GetTempPath(), "itdoku-test-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
@@ -508,10 +508,10 @@ public sealed class VeeamTests
     [Fact]
     public void Script_reports_a_failing_part_and_keeps_the_rest()
     {
-        var (model, warnings) = RunScript(Stubs + "\nfunction Get-VBRConfigurationBackupJob { [CmdletBinding()] param() throw 'Zugriff verweigert' }");
+        var (model, warnings) = RunScript(Stubs + "\nfunction Get-VBRConfigurationBackupJob { [CmdletBinding()] param() throw 'Access denied' }");
         Assert.Null(model["configBackup"]);
         Assert.Equal(3, model["jobs"]!.AsArray().Count);
-        Assert.Contains(warnings, w => w == "Configuration backup: Zugriff verweigert");
+        Assert.Contains(warnings, w => w == "Configuration backup: Access denied");
     }
 
     [Fact]
@@ -537,13 +537,13 @@ public sealed class VeeamTests
     [Fact]
     public void Script_result_keeps_known_fields_only()
     {
-        var model = VeeamCollector.ParseScriptResult("""{"server":{"name":"x","password":"geheim"},"jobs":[{"name":"j","credentials":{"user":"a"}}],"extra":1}""");
-        Assert.DoesNotContain("geheim", model.ToJsonString(), StringComparison.Ordinal);
+        var model = VeeamCollector.ParseScriptResult("""{"server":{"name":"x","password":"secret-zzz"},"jobs":[{"name":"j","credentials":{"user":"a"}}],"extra":1}""");
+        Assert.DoesNotContain("secret-zzz", model.ToJsonString(), StringComparison.Ordinal);
         Assert.DoesNotContain("credentials", model.ToJsonString(), StringComparison.Ordinal);
         Assert.DoesNotContain("extra", model.ToJsonString(), StringComparison.Ordinal);
         Assert.Equal("x", (string?)model["server"]!["name"]); // Counter-check: known fields stay
         Assert.Null(model["license"]); // not delivered = not read
-        Assert.Throws<InvalidDataException>(() => VeeamCollector.ParseScriptResult("""{"error":"Veeam-PowerShell-Modul nicht gefunden"}"""));
+        Assert.Throws<InvalidDataException>(() => VeeamCollector.ParseScriptResult("""{"error":"Veeam PowerShell module not found"}"""));
         Assert.Throws<InvalidDataException>(() => VeeamCollector.ParseScriptResult(""));
     }
 
@@ -554,9 +554,9 @@ public sealed class VeeamTests
         // the script's error (missing module) is the result.
         var (ctx, output, audit) = Context(null, "localhost", VeeamCollector.RestPort);
         var ex = await Assert.ThrowsAsync<InvalidDataException>(() => new VeeamCollector().CollectAsync(ctx, Ct));
-        Assert.Contains("Veeam-PowerShell-Modul nicht gefunden", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("Veeam PowerShell module not found", ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(output.Warnings, w => w.Contains("REST", StringComparison.Ordinal));
-        Assert.Contains(audit.Entries, e => e.Operation == "Skript Veeam.ps1" && e.Outcome == "ok");
+        Assert.Contains(audit.Entries, e => e.Operation == "Script Veeam.ps1" && e.Outcome == "ok");
         Assert.DoesNotContain(audit.Entries, e => e.Transport is "HTTP" or "TCP");
     }
 
@@ -568,12 +568,12 @@ public sealed class VeeamTests
         var profile = Profile();
         var (ctx, output, audit) = Context(profile, "localhost", VeeamCollector.RestPort);
         var ex = await Assert.ThrowsAsync<IOException>(() => new VeeamCollector().CollectAsync(ctx, Ct));
-        Assert.Contains("weder per PowerShell-Remoting noch über die REST-API", ex.Message, StringComparison.Ordinal);
-        var remoting = output.Warnings.FindIndex(w => w.StartsWith("PowerShell-Remoting nicht nutzbar", StringComparison.Ordinal));
-        var rest = output.Warnings.FindIndex(w => w.StartsWith("REST-API nicht nutzbar", StringComparison.Ordinal));
+        Assert.Contains("readable neither via PowerShell remoting nor via the REST API", ex.Message, StringComparison.Ordinal);
+        var remoting = output.Warnings.FindIndex(w => w.StartsWith("PowerShell remoting not usable", StringComparison.Ordinal));
+        var rest = output.Warnings.FindIndex(w => w.StartsWith("REST API not usable", StringComparison.Ordinal));
         Assert.True(remoting >= 0 && rest > remoting, string.Join(" | ", output.Warnings));
         var entries = audit.Entries.ToList();
-        var script = entries.FindIndex(e => e.Operation == "Skript Veeam.ps1");
+        var script = entries.FindIndex(e => e.Operation == "Script Veeam.ps1");
         Assert.True(script >= 0);
         Assert.DoesNotContain(entries.Take(script), e => e.Transport is "HTTP" or "TCP"); // no REST attempt before the script
         Assert.False(profile.IsDisabled);
@@ -583,13 +583,13 @@ public sealed class VeeamTests
     public void Remoting_falls_back_only_when_the_account_is_not_rejected()
     {
         // Fallback: endpoint/module missing, connection timeout, "access denied".
-        Assert.True(VeeamCollector.IsRemotingUnusable(new IOException("WinRM nicht erreichbar"), Ct));
-        Assert.True(VeeamCollector.IsRemotingUnusable(new AuthenticationFailedException("keine Rechte", accessDenied: true), Ct));
+        Assert.True(VeeamCollector.IsRemotingUnusable(new IOException("WinRM not reachable"), Ct));
+        Assert.True(VeeamCollector.IsRemotingUnusable(new AuthenticationFailedException("no permissions", accessDenied: true), Ct));
         Assert.True(VeeamCollector.IsRemotingUnusable(new OperationCanceledException(), Ct));
         // Never: rejected password, violations, cancellation of the job.
-        Assert.False(VeeamCollector.IsRemotingUnusable(new AuthenticationFailedException("abgelehnt"), Ct));
-        Assert.False(VeeamCollector.IsRemotingUnusable(new ScopeViolationException("außerhalb"), Ct));
-        Assert.False(VeeamCollector.IsRemotingUnusable(new ReadOnlyViolationException("schreibend"), Ct));
+        Assert.False(VeeamCollector.IsRemotingUnusable(new AuthenticationFailedException("rejected"), Ct));
+        Assert.False(VeeamCollector.IsRemotingUnusable(new ScopeViolationException("outside"), Ct));
+        Assert.False(VeeamCollector.IsRemotingUnusable(new ReadOnlyViolationException("writing"), Ct));
         Assert.False(VeeamCollector.IsRemotingUnusable(new OperationCanceledException(), new CancellationToken(canceled: true)));
     }
 
@@ -639,7 +639,7 @@ public sealed class VeeamTests
     // ---------- Document ----------
 
     private static List<string> VeeamTexts(params CollectorOutput[] outputs) =>
-        DocumentBuilder.Build("ZZZ QA Kunde", outputs, DateTimeOffset.Now).Sections.SingleOrDefault(s => s.Title == "Datensicherung (Veeam)") is { } s
+        DocumentBuilder.Build("ZZZ QA Customer", outputs, DateTimeOffset.Now).Sections.SingleOrDefault(s => s.Title == "Backup (Veeam)") is { } s
             ? WindowsDetailsTests.Texts(s).ToList()
             : [];
 
@@ -651,22 +651,22 @@ public sealed class VeeamTests
         output.Data["veeam"] = model;
         var texts = VeeamTexts(output);
 
-        Assert.Contains("Veeam-Server zzzqa-vbr", texts);
-        Assert.Contains("täglich 22:00", texts);
-        Assert.Contains("nach Job ZZZ QA Server", texts);
-        Assert.Contains("14 Wiederherstellungspunkte", texts);
-        Assert.Contains("30 Tage", texts);
-        Assert.Contains("Zuletzt fehlgeschlagen: ZZZ QA Fileserver.", texts);
-        Assert.Contains("Deaktiviert: ZZZ QA Alt.", texts);
-        Assert.Contains("ja (14 Tage)", texts);
-        Assert.Contains("Weniger als 10 % frei: ZZZ QA Repo.", texts);
-        Assert.Contains("Nicht erreichbare Server: zzzqa-esx01.", texts);
-        Assert.Contains(texts, t => t.StartsWith("Das Konfigurations-Backup ist nicht verschlüsselt", StringComparison.Ordinal));
-        Assert.Contains(texts, t => t.StartsWith("Die Job-Beschreibungen", StringComparison.Ordinal));
-        Assert.Contains(texts, t => t.StartsWith("Die Beschreibungen der verwalteten Server", StringComparison.Ordinal));
+        Assert.Contains("Veeam server zzzqa-vbr", texts);
+        Assert.Contains("daily 22:00", texts);
+        Assert.Contains("after job ZZZ QA Server", texts);
+        Assert.Contains("14 restore points", texts);
+        Assert.Contains("30 days", texts);
+        Assert.Contains("Failed most recently: ZZZ QA Fileserver.", texts);
+        Assert.Contains("Disabled: ZZZ QA Legacy.", texts);
+        Assert.Contains("yes (14 days)", texts);
+        Assert.Contains("Less than 10% free: ZZZ QA Repo.", texts);
+        Assert.Contains("Unreachable servers: zzzqa-esx01.", texts);
+        Assert.Contains(texts, t => t.StartsWith("The configuration backup is not encrypted", StringComparison.Ordinal));
+        Assert.Contains(texts, t => t.StartsWith("The job descriptions", StringComparison.Ordinal));
+        Assert.Contains(texts, t => t.StartsWith("The descriptions of the managed servers", StringComparison.Ordinal));
         Assert.Contains("12 / 50", texts);
         // An immutable repository exists: no note that it is missing.
-        Assert.DoesNotContain(texts, t => t.StartsWith("Kein Repository mit Unveränderbarkeit", StringComparison.Ordinal));
+        Assert.DoesNotContain(texts, t => t.StartsWith("No repository with immutability", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -681,8 +681,8 @@ public sealed class VeeamTests
         await using var _s = server;
         output.Data["veeam"] = model;
         var texts = VeeamTexts(output);
-        Assert.Contains(texts, t => t.StartsWith("Kein Repository mit Unveränderbarkeit", StringComparison.Ordinal));
-        Assert.Contains(texts, t => t.StartsWith("Das Konfigurations-Backup ist ausgeschaltet", StringComparison.Ordinal));
+        Assert.Contains(texts, t => t.StartsWith("No repository with immutability", StringComparison.Ordinal));
+        Assert.Contains(texts, t => t.StartsWith("Configuration backup is disabled", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -697,18 +697,18 @@ public sealed class VeeamTests
         await using var _s = server;
         output.Data["veeam"] = model;
         var texts = VeeamTexts(output);
-        Assert.Contains("12 / unbekannt", texts);
+        Assert.Contains("12 / unknown", texts);
         // Without a description, no note about unchanged free texts of the servers.
-        Assert.DoesNotContain(texts, t => t.StartsWith("Die Beschreibungen der verwalteten Server", StringComparison.Ordinal));
+        Assert.DoesNotContain(texts, t => t.StartsWith("The descriptions of the managed servers", StringComparison.Ordinal));
     }
 
     [Fact]
     public void Document_explains_when_no_server_could_be_read()
     {
         Assert.Empty(VeeamTexts());
-        var failed = new CollectorOutput { Collector = "veeam", Target = "zzzqa-vbr", Status = CollectStatus.Failed, Errors = ["Veeam-PowerShell-Modul nicht gefunden"] };
+        var failed = new CollectorOutput { Collector = "veeam", Target = "zzzqa-vbr", Status = CollectStatus.Failed, Errors = ["Veeam PowerShell module not found"] };
         var texts = VeeamTexts(failed);
-        Assert.Contains("Veeam Backup & Replication konnte auf keinem Server gelesen werden.", texts);
-        Assert.Contains("Veeam-PowerShell-Modul nicht gefunden", texts);
+        Assert.Contains("Veeam Backup & Replication could not be read on any server.", texts);
+        Assert.Contains("Veeam PowerShell module not found", texts);
     }
 }

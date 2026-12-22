@@ -95,14 +95,14 @@ public sealed class VsphereTests : IDisposable
         Assert.Contains(replay.Calls, c => c.StartsWith("ContinueRetrievePropertiesEx-", StringComparison.Ordinal));
         Assert.Equal(6, data["vms"]!.AsArray().Count);
         Assert.Equal("LocalDS_0", (string?)data["datastores"]![0]!["name"]);
-        Assert.Equal("verteilt", (string?)Find(data["networks"], "DC0_DVPG0")["type"]);
+        Assert.Equal("distributed", (string?)Find(data["networks"], "DC0_DVPG0")["type"]);
         Assert.Equal("Standard", (string?)Find(data["networks"], "VM Network")["type"]);
 
         // The VM with a note and two snapshots (created in the simulator during capture).
         var vm = Find(data["vms"], "DC0_H0_VM0");
-        Assert.Equal("ZZZ QA Notiz: Testserver", (string?)vm["annotation"]);
+        Assert.Equal("ZZZ QA note: test server", (string?)vm["annotation"]);
         Assert.Equal("DC0_H0", (string?)vm["host"]);
-        Assert.Equal(["ZZZ QA vor Update", "ZZZ QA nach Update"], vm["snapshots"]!.AsArray().Select(s => (string?)s!["name"]));
+        Assert.Equal(["ZZZ QA before update", "ZZZ QA after update"], vm["snapshots"]!.AsArray().Select(s => (string?)s!["name"]));
         // Counter-check: another VM has no snapshots.
         Assert.Empty(Find(data["vms"], "DC0_H0_VM1")["snapshots"]!.AsArray());
 
@@ -150,14 +150,14 @@ public sealed class VsphereTests : IDisposable
         var file = Path.Combine(VimReplay.FixtureRoot, "vcenter", "RetrievePropertiesEx-Datacenter.http");
         var lines = File.ReadAllText(file).Split('\n', 3);
         var longNote = "ZZZ QA " + new string('x', VsphereReader.MaxTextLength + 500);
-        var body = lines[2].Replace("ZZZ QA Notiz: Testserver", longNote, StringComparison.Ordinal);
+        var body = lines[2].Replace("ZZZ QA note: test server", longNote, StringComparison.Ordinal);
         Assert.NotEqual(lines[2], body);
 
         var (data, _, _, _) = await Read("vcenter", r => r.Overrides["RetrievePropertiesEx-Datacenter"] = (200, body));
 
         var note = (string?)Find(data["vms"], "DC0_H0_VM0")["annotation"];
         Assert.NotNull(note);
-        Assert.True(note.Length <= VsphereReader.MaxTextLength + 1, $"Länge {note.Length}");
+        Assert.True(note.Length <= VsphereReader.MaxTextLength + 1, $"length {note.Length}");
         Assert.StartsWith("ZZZ QA xxx", note, StringComparison.Ordinal);
     }
 
@@ -165,7 +165,7 @@ public sealed class VsphereTests : IDisposable
     [InlineData("ABCDE-12345-FGHIJ-67890-KLMNO", "…KLMNO")]
     [InlineData("00000-00000-00000-00000-00000", "…00000")]
     [InlineData("1234567890", "…")]
-    [InlineData("kurz", "…")]
+    [InlineData("abcd", "…")]
     public void License_keys_are_masked(string key, string expected) =>
         Assert.Equal(expected, VsphereReader.MaskKey(key));
 
@@ -207,7 +207,7 @@ public sealed class VsphereTests : IDisposable
     [Fact]
     public async Task Logout_follows_even_when_reading_fails()
     {
-        var (error, replay, _) = await ReadFailing("vcenter", r => r.Overrides["RetrievePropertiesEx-Datacenter"] = (500, VimReplay.Fault("SystemError", "ZZZ QA Fehler")));
+        var (error, replay, _) = await ReadFailing("vcenter", r => r.Overrides["RetrievePropertiesEx-Datacenter"] = (500, VimReplay.Fault("SystemError", "ZZZ QA error")));
 
         Assert.IsType<VimFaultException>(error);
         Assert.Equal("SystemError", ((VimFaultException)error).Fault);
@@ -295,10 +295,10 @@ public sealed class VsphereTests : IDisposable
         Assert.NotNull(VimGuardHandler.Check(HttpMethod.Post, new Uri("https://10.0.0.9/sdk?x=1"), Retrieve("name")).Reason);
         Assert.NotNull(VimGuardHandler.Check(HttpMethod.Post, new Uri("https://10.0.0.9/mob"), Retrieve("name")).Reason);
         Assert.NotNull(VimGuardHandler.Check(HttpMethod.Post, Sdk, Envelope("<Logout/><PowerOffVM_Task/>")).Reason);
-        Assert.NotNull(VimGuardHandler.Check(HttpMethod.Post, Sdk, "kein XML").Reason);
+        Assert.NotNull(VimGuardHandler.Check(HttpMethod.Post, Sdk, "not XML").Reason);
         // Foreign namespace with an allowed name.
         Assert.NotNull(VimGuardHandler.Check(HttpMethod.Post, Sdk,
-            """<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"><soapenv:Body><x:Login xmlns:x="urn:fremd"/></soapenv:Body></soapenv:Envelope>""").Reason);
+            """<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"><soapenv:Body><x:Login xmlns:x="urn:foreign"/></soapenv:Body></soapenv:Envelope>""").Reason);
         // The envelope is strict: no header, no second body, no other root element.
         const string soap = "http://schemas.xmlsoap.org/soap/envelope/";
         Assert.NotNull(VimGuardHandler.Check(HttpMethod.Post, Sdk,
@@ -306,7 +306,7 @@ public sealed class VsphereTests : IDisposable
         Assert.NotNull(VimGuardHandler.Check(HttpMethod.Post, Sdk,
             $"""<s:Envelope xmlns:s="{soap}" xmlns="urn:vim25"><s:Body><Logout/></s:Body><s:Body><PowerOffVM_Task/></s:Body></s:Envelope>""").Reason);
         Assert.NotNull(VimGuardHandler.Check(HttpMethod.Post, Sdk,
-            $"""<s:Fremd xmlns:s="{soap}" xmlns="urn:vim25"><s:Body><Logout/></s:Body></s:Fremd>""").Reason);
+            $"""<s:Foreign xmlns:s="{soap}" xmlns="urn:vim25"><s:Body><Logout/></s:Body></s:Foreign>""").Reason);
         // all and pathSet without a namespace are checked the same way.
         Assert.NotNull(VimGuardHandler.Check(HttpMethod.Post, Sdk, Retrieve("name").Replace("<all>false</all>", "<all xmlns=\"\">true</all>", StringComparison.Ordinal)).Reason);
         Assert.NotNull(VimGuardHandler.Check(HttpMethod.Post, Sdk, Retrieve("name").Replace("<pathSet>name</pathSet>", "<pathSet xmlns=\"\">config.extraConfig</pathSet>", StringComparison.Ordinal)).Reason);
@@ -334,7 +334,7 @@ public sealed class VsphereTests : IDisposable
         await Assert.ThrowsAsync<ReadOnlyViolationException>(() =>
             client.PostAsync(Sdk, new StringContent(Envelope("<PowerOffVM_Task/>")), Ct));
         Assert.Equal(0, inner.Calls);
-        Assert.Contains(audit.Entries, e => e.Operation == "SOAP PowerOffVM_Task" && e.Outcome == "blockiert");
+        Assert.Contains(audit.Entries, e => e.Operation == "SOAP PowerOffVM_Task" && e.Outcome == "blocked");
 
         // Positive control: an allowed request goes out through the same handler.
         using var ok = await client.PostAsync(Sdk, new StringContent(Envelope("<RetrieveServiceContent/>")), Ct);
@@ -376,7 +376,7 @@ public sealed class VsphereTests : IDisposable
     [Fact]
     public async Task Discovery_ignores_a_web_server_that_is_not_vsphere()
     {
-        await using var server = TestHttpServer.ForRequests(_ => VimReplay.Http(404, "<html>nicht gefunden</html>"), tls: true);
+        await using var server = TestHttpServer.ForRequests(_ => VimReplay.Http(404, "<html>not found</html>"), tls: true);
         var transport = new TransportSettings(ScopePolicy.Parse(["127.0.0.1"]), new MemoryAuditSink());
         var discovery = new DiscoveryService(transport, new SyncProgress<RunEvent>(_ => { }));
         var target = new Target { Address = "127.0.0.1" };
@@ -482,7 +482,7 @@ public sealed class VsphereTests : IDisposable
 
     private CollectionRunner Runner(int parallelism, out RunStore store)
     {
-        store = RunStore.Create(_dir, "ZZZ QA Kunde", DateTimeOffset.Now);
+        store = RunStore.Create(_dir, "ZZZ QA Customer", DateTimeOffset.Now);
         var transport = new TransportSettings(ScopePolicy.Parse(["10.0.0.0/24"]), new MemoryAuditSink());
         return new CollectionRunner(transport, store, new SyncProgress<RunEvent>(_ => { }), new RunOptions { Parallelism = parallelism });
     }
@@ -511,7 +511,7 @@ public sealed class VsphereTests : IDisposable
 
         // Not a failure: documented elsewhere, and the summary counts it that way.
         Assert.Equal(CollectStatus.Covered, results[0].Status);
-        Assert.Equal("2 vollständig, 0 mit Hinweisen, 0 fehlgeschlagen, 0 übersprungen, 1 anderweitig dokumentiert.", CollectSummary.Text(results));
+        Assert.Equal("2 complete, 0 with notes, 0 failed, 0 skipped, 1 documented elsewhere.", CollectSummary.Text(results));
         Assert.Contains(results[0].Warnings, w => w.Contains("vCenter 10.0.0.10", StringComparison.Ordinal));
         // Counter-check: the free host is read, the managed one gets no logon.
         Assert.Equal(CollectStatus.Ok, results[1].Status);
@@ -522,7 +522,7 @@ public sealed class VsphereTests : IDisposable
     [Fact]
     public async Task Esxi_is_read_directly_when_its_vcenter_fails()
     {
-        var vcenter = new FakeVsphere("vcenter", _ => throw new IOException("ZZZ QA vCenter nicht erreichbar"));
+        var vcenter = new FakeVsphere("vcenter", _ => throw new IOException("ZZZ QA vCenter not reachable"));
         var esxi = new FakeVsphere("esxi", _ => Task.CompletedTask, runsAfter: "vcenter");
         var runner = Runner(parallelism: 2, out var store);
         using var _s = store;
@@ -692,7 +692,7 @@ public sealed class VsphereTests : IDisposable
         var cookies = replay.Cookies.ToList();
         Assert.Equal(("RetrieveServiceContent", ""), cookies[0]);
         Assert.Equal(("Login", ""), cookies[1]);
-        Assert.All(cookies.Skip(2), c => Assert.Equal("vmware_soap_session=\"zzzqa-sitzung\"", c.Cookie));
+        Assert.All(cookies.Skip(2), c => Assert.Equal("vmware_soap_session=\"zzzqa-session\"", c.Cookie));
     }
 
     [Fact]
@@ -707,7 +707,7 @@ public sealed class VsphereTests : IDisposable
         Assert.Contains("CancelRetrievePropertiesEx-" + token, replay.Calls);
         Assert.Equal(true, (bool?)data["truncated"]);
         Assert.Equal(CollectStatus.Partial, output.Status);
-        Assert.Contains(output.Warnings, w => w.StartsWith("Umgebung zu groß", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.StartsWith("Environment too large", StringComparison.Ordinal));
         // Objects delivered twice count once.
         Assert.Equal(6, data["vms"]!.AsArray().Count);
         Assert.Equal("Logout", replay.Calls.Last());
@@ -750,7 +750,7 @@ public sealed class VsphereTests : IDisposable
     // ---------- Document ----------
 
     private static ItDoku.Report.Section VsphereDoc(DateTimeOffset date, params CollectorOutput[] outputs) =>
-        ItDoku.Report.DocumentBuilder.Build("ZZZ QA Kunde", outputs, date).Sections.Single(s => s.Title == "Virtualisierung (VMware vSphere)");
+        ItDoku.Report.DocumentBuilder.Build("ZZZ QA Customer", outputs, date).Sections.Single(s => s.Title == "Virtualization (VMware vSphere)");
 
     private static List<string> Notes(ItDoku.Report.Section s) =>
         s.Blocks.Concat(s.Subsections.SelectMany(x => x.Blocks)).OfType<ItDoku.Report.ParagraphBlock>().Where(p => p.IsNote).Select(p => p.Text).ToList();
@@ -774,22 +774,22 @@ public sealed class VsphereTests : IDisposable
         var texts = WindowsDetailsTests.Texts(section).ToList();
         var source = Assert.Single(section.Subsections, s => s.Title.StartsWith("vCenter ", StringComparison.Ordinal));
 
-        Assert.Equal(["Cluster", "Hosts", "Datastores", "Netzwerk", "Virtuelle Maschinen", "Snapshots", "Notizen zu VMs", "Lizenzen"],
+        Assert.Equal(["Cluster", "Hosts", "Datastores", "Network", "Virtual machines", "Snapshots", "Notes on VMs", "Licenses"],
             source.Subsections.Select(s => s.Title));
         Assert.Contains("DC0_C0_H2", texts);
         Assert.Contains("LocalDS_0", texts);
         Assert.Contains("DC0_DVPG1", texts);
         Assert.DoesNotContain(texts, t => t.Contains("-DVUplinks-", StringComparison.Ordinal));
         // The VM is matched to the read Windows server.
-        var vmRow = ((ItDoku.Report.TableBlock)source.Subsections.Single(s => s.Title == "Virtuelle Maschinen").Blocks.Single()).Rows
+        var vmRow = ((ItDoku.Report.TableBlock)source.Subsections.Single(s => s.Title == "Virtual machines").Blocks.Single()).Rows
             .Single(r => r[0] == "DC0_H0_VM0");
         Assert.Equal("zzzqa-app01", vmRow[^1]);
         // Counter-check: another VM is matched to no server.
-        Assert.Equal("", ((ItDoku.Report.TableBlock)source.Subsections.Single(s => s.Title == "Virtuelle Maschinen").Blocks.Single()).Rows
+        Assert.Equal("", ((ItDoku.Report.TableBlock)source.Subsections.Single(s => s.Title == "Virtual machines").Blocks.Single()).Rows
             .Single(r => r[0] == "DC0_H0_VM1")[^1]);
-        Assert.Contains("ZZZ QA vor Update", texts);
-        Assert.Contains("10 Tage", texts);
-        Assert.Contains("ZZZ QA Notiz: Testserver", texts);
+        Assert.Contains("ZZZ QA before update", texts);
+        Assert.Contains("10 days", texts);
+        Assert.Contains("ZZZ QA note: test server", texts);
         Assert.Contains("…00000", texts);
         Assert.DoesNotContain(texts, t => t.Contains("00000-00000", StringComparison.Ordinal));
     }
@@ -799,11 +799,11 @@ public sealed class VsphereTests : IDisposable
     {
         var (clean, cleanOutput, _, _) = await Read("vcenter");
         // vcsim reports "Tools not installed" on all powered-on VMs (rightly a note).
-        Assert.Contains(Notes(VsphereDoc(DateTimeOffset.Now, cleanOutput)), n => n.Contains("VMware Tools fehlen", StringComparison.Ordinal));
+        Assert.Contains(Notes(VsphereDoc(DateTimeOffset.Now, cleanOutput)), n => n.Contains("VMware Tools missing", StringComparison.Ordinal));
         foreach (var v in clean["vms"]!.AsArray()) v!["toolsStatus"] = "toolsOk";
         // Counter-check: without a Tools finding the capture has none of the findings.
         var date = DateTimeOffset.Now;
-        Assert.DoesNotContain(Notes(VsphereDoc(date, cleanOutput)), n => n.StartsWith("Auffällig", StringComparison.Ordinal));
+        Assert.DoesNotContain(Notes(VsphereDoc(date, cleanOutput)), n => n.StartsWith("Notable", StringComparison.Ordinal));
 
         Find(clean["hosts"], "DC0_C0_H1")["connectionState"] = "notResponding";
         Find(clean["hosts"], "DC0_C0_H2")["maintenance"] = true;
@@ -813,44 +813,44 @@ public sealed class VsphereTests : IDisposable
         vm["toolsStatus"] = "toolsNotInstalled";
         var ds = clean["datastores"]![0]!;
         ds["freeBytes"] = (long)ds["capacityBytes"]! / 20;
-        clean["licenses"]!.AsArray().Add(new JsonObject { ["name"] = "ZZZ QA Lizenz", ["keyEnd"] = "…ABCDE", ["expiration"] = date.AddDays(-1).ToString("o") });
+        clean["licenses"]!.AsArray().Add(new JsonObject { ["name"] = "ZZZ QA License", ["keyEnd"] = "…ABCDE", ["expiration"] = date.AddDays(-1).ToString("o") });
 
-        var note = Assert.Single(Notes(VsphereDoc(date, cleanOutput)), n => n.StartsWith("Auffällig", StringComparison.Ordinal));
-        Assert.Contains("Host DC0_C0_H1 reagiert nicht", note, StringComparison.Ordinal);
-        Assert.Contains("Host DC0_C0_H2 im Wartungsmodus", note, StringComparison.Ordinal);
-        Assert.Contains("HA im Cluster DC0_C0 ausgeschaltet", note, StringComparison.Ordinal);
-        Assert.Contains("VMware Tools fehlen oder laufen nicht: DC0_H0_VM1", note, StringComparison.Ordinal);
-        Assert.Contains("Datastore LocalDS_0: weniger als 10 % frei", note, StringComparison.Ordinal);
-        Assert.Contains("Lizenz ZZZ QA Lizenz abgelaufen", note, StringComparison.Ordinal);
+        var note = Assert.Single(Notes(VsphereDoc(date, cleanOutput)), n => n.StartsWith("Notable", StringComparison.Ordinal));
+        Assert.Contains("Host DC0_C0_H1 unresponsive", note, StringComparison.Ordinal);
+        Assert.Contains("Host DC0_C0_H2 in maintenance mode", note, StringComparison.Ordinal);
+        Assert.Contains("HA disabled in cluster DC0_C0", note, StringComparison.Ordinal);
+        Assert.Contains("VMware Tools missing or not running: DC0_H0_VM1", note, StringComparison.Ordinal);
+        Assert.Contains("Datastore LocalDS_0: less than 10% free", note, StringComparison.Ordinal);
+        Assert.Contains("License ZZZ QA License expired", note, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Document_lists_hosts_documented_through_vcenter_and_unread_systems()
     {
         var skipped = new CollectorOutput { Collector = "esxi", Target = "10.0.0.21", Category = CollectorCategory.Virtualization, Status = CollectStatus.Covered };
-        skipped.Warnings.Add("Wird über vCenter 10.0.0.10 dokumentiert (keine eigene Anmeldung am Host)");
+        skipped.Warnings.Add("Documented via vCenter 10.0.0.10 (no separate logon on the host)");
         var failed = new CollectorOutput { Collector = "vcenter", Target = "10.0.0.10", Category = CollectorCategory.Virtualization, Status = CollectStatus.Failed };
-        failed.Errors.Add("ZZZ QA nicht erreichbar");
+        failed.Errors.Add("ZZZ QA not reachable");
 
         var section = VsphereDoc(DateTimeOffset.Now, skipped, failed);
         var texts = WindowsDetailsTests.Texts(section).ToList();
 
-        Assert.Contains("Die Virtualisierung konnte an keinem vCenter oder ESXi-Host gelesen werden.", texts);
-        Assert.Contains(texts, t => t.StartsWith("Wird über vCenter 10.0.0.10", StringComparison.Ordinal));
+        Assert.Contains("Virtualization could not be read from any vCenter or ESXi host.", texts);
+        Assert.Contains(texts, t => t.StartsWith("Documented via vCenter 10.0.0.10", StringComparison.Ordinal));
         // In the query log as documented elsewhere, not as skipped.
-        var protocol = WindowsDetailsTests.Texts(ItDoku.Report.DocumentBuilder.Build("ZZZ QA Kunde", [skipped, failed], DateTimeOffset.Now)
-            .Sections.Single(s => s.Title == "Abfrageprotokoll")).ToList();
-        Assert.Contains("anderweitig dokumentiert", protocol);
-        Assert.DoesNotContain("übersprungen", protocol);
-        Assert.Contains("ZZZ QA nicht erreichbar", texts);
+        var protocol = WindowsDetailsTests.Texts(ItDoku.Report.DocumentBuilder.Build("ZZZ QA Customer", [skipped, failed], DateTimeOffset.Now)
+            .Sections.Single(s => s.Title == "Query log")).ToList();
+        Assert.Contains("documented elsewhere", protocol);
+        Assert.DoesNotContain("skipped", protocol);
+        Assert.Contains("ZZZ QA not reachable", texts);
         // Logged on, but the inventory failed: does not count as read.
         var loginOnly = new CollectorOutput { Collector = "vcenter", Target = "10.0.0.11", Category = CollectorCategory.Virtualization, Status = CollectStatus.Failed };
         loginOnly.Data["vsphere"] = new JsonObject { ["about"] = new JsonObject { ["apiType"] = "VirtualCenter" } };
-        loginOnly.Errors.Add("ZZZ QA Inventar nicht lesbar");
-        Assert.Contains("Die Virtualisierung konnte an keinem vCenter oder ESXi-Host gelesen werden.", WindowsDetailsTests.Texts(VsphereDoc(DateTimeOffset.Now, loginOnly)));
+        loginOnly.Errors.Add("ZZZ QA inventory not readable");
+        Assert.Contains("Virtualization could not be read from any vCenter or ESXi host.", WindowsDetailsTests.Texts(VsphereDoc(DateTimeOffset.Now, loginOnly)));
         // Counter-check: without vSphere results the chapter does not exist.
-        Assert.DoesNotContain(ItDoku.Report.DocumentBuilder.Build("ZZZ QA Kunde", [], DateTimeOffset.Now).Sections,
-            s => s.Title.StartsWith("Virtualisierung", StringComparison.Ordinal));
+        Assert.DoesNotContain(ItDoku.Report.DocumentBuilder.Build("ZZZ QA Customer", [], DateTimeOffset.Now).Sections,
+            s => s.Title.StartsWith("Virtualization", StringComparison.Ordinal));
     }
 
     // ---------- Capture ----------
@@ -863,7 +863,7 @@ public sealed class VsphereTests : IDisposable
     [Fact(Explicit = true)]
     public async Task Record_fixtures_from_vcsim()
     {
-        var url = Environment.GetEnvironmentVariable("ITDOKU_VCSIM_URL") ?? throw new InvalidOperationException("ITDOKU_VCSIM_URL fehlt");
+        var url = Environment.GetEnvironmentVariable("ITDOKU_VCSIM_URL") ?? throw new InvalidOperationException("ITDOKU_VCSIM_URL is missing");
         var mode = Environment.GetEnvironmentVariable("ITDOKU_VCSIM_MODE") ?? "vcenter";
         await using var server = TestHttpServer.ForRequests(VimReplay.Recorder(new Uri(url), mode), tls: true);
         var profile = new CredentialProfile { Name = "vcsim", Kind = CredentialKind.UserPassword, UserName = "zzzqa", Secret = CredentialProfile.ToSecure("zzzqa-pw") };

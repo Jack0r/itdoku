@@ -22,7 +22,7 @@ internal sealed partial class OmadaFake(string? version = "6.4.0.12")
     /// <summary>All secrets in the responses; none may appear in data, notes, document or audit.</summary>
     public static readonly string[] Secrets =
     [
-        "ZZZQA-radius-geheim", "ZZZQA-acct-geheim", "ZZZQA-coa-geheim", "ZZZQA-builtin-geheim", "ZZZQA-geheim-WLAN", "zzzqa@example.invalid",
+        "ZZZQA-radius-s3cr3t", "ZZZQA-acct-s3cr3t", "ZZZQA-coa-s3cr3t", "ZZZQA-builtin-s3cr3t", "ZZZQA-s3cr3t-WLAN", "zzzqa@example.invalid",
     ];
 
     public ConcurrentQueue<(string Method, string Path, string Query, string Raw)> Requests { get; } = new();
@@ -71,7 +71,7 @@ internal sealed partial class OmadaFake(string? version = "6.4.0.12")
 
         if (method == "GET" && path == "/api/info")
             return NoInfo
-                ? TestHttpServer.Response(404, "<html>nicht hier</html>")
+                ? TestHttpServer.Response(404, "<html>not here</html>")
                 : Ok("""{"controllerVer":@ver@,"apiVer":"3","configured":true,"type":1,"supportApp":true,"omadacId":"@Id@","registeredRoot":true}"""
                     .Replace("@ver@", version is null ? "null" : $"\"{version}\""));
 
@@ -105,7 +105,7 @@ internal sealed partial class OmadaFake(string? version = "6.4.0.12")
         if (Override?.Invoke(rest, query) is { } own) return own;
         return (api, rest) switch
         {
-            ("v1", "sites") => Page("""{"siteId":"@Site@","name":"ZZZQA Zentrale","region":"Germany","timeZone":"UTC","scenario":"Office","type":0,"primary":true}"""),
+            ("v1", "sites") => Page("""{"siteId":"@Site@","name":"ZZZQA Headquarters","region":"Germany","timeZone":"UTC","scenario":"Office","type":0,"primary":true}"""),
             ("v1", "system/setting/controller-status") => Ok("""
                 {"name":"zzzqa-omada","macAddress":"02-00-00-00-00-10","controllerVersion":"6.4.0.12","category":"local","model":"OC200",
                  "firmwareVersion":"2.18.1","sn":"ZZZQA-SN-0001","controllerType":10}
@@ -113,13 +113,13 @@ internal sealed partial class OmadaFake(string? version = "6.4.0.12")
             ("v1", $"sites/{Site}/devices") => DevicesPage(query),
             ("v2" or "v1", $"sites/{Site}/lan-networks") => Page(
                 """{"id":"n1","name":"ZZZQA LAN","purpose":1,"vlanType":0,"vlan":1,"gatewaySubnet":"192.0.2.1/24","dhcpSettingsVO":{"enable":true,"priDns":"192.0.2.53"}}""",
-                """{"id":"n2","name":"ZZZQA Gast","purpose":1,"vlanType":0,"vlan":30,"gatewaySubnet":"198.51.100.1/24","dhcpSettingsVO":{"enable":true}}""",
-                """{"id":"n3","name":"ZZZQA Kameras","purpose":0,"vlanType":1,"vlans":"40-41"}"""),
+                """{"id":"n2","name":"ZZZQA Guest","purpose":1,"vlanType":0,"vlan":30,"gatewaySubnet":"198.51.100.1/24","dhcpSettingsVO":{"enable":true}}""",
+                """{"id":"n3","name":"ZZZQA Cameras","purpose":0,"vlanType":1,"vlans":"40-41"}"""),
             ("v1", $"sites/{Site}/profiles/radius") => Ok("""
-                [{"radiusProfileId":"r1","name":"ZZZQA NPS","authServer":[{"radiusServerIp":"192.0.2.10","radiusPort":1812,"radiusPwd":"ZZZQA-radius-geheim"}],
-                  "radiusAccountingEnable":true,"acctServer":[{"accountingServerIp":"192.0.2.10","accountingServerPort":1813,"accountingServerPwd":"ZZZQA-acct-geheim"}],
-                  "coaEnable":true,"coaPassword":"ZZZQA-coa-geheim","builtInServer":false},
-                 {"radiusProfileId":"r2","name":"ZZZQA Intern","builtInServer":true,"serverEnable":true,"builtInServerSecret":"ZZZQA-builtin-geheim"}]
+                [{"radiusProfileId":"r1","name":"ZZZQA NPS","authServer":[{"radiusServerIp":"192.0.2.10","radiusPort":1812,"radiusPwd":"ZZZQA-radius-s3cr3t"}],
+                  "radiusAccountingEnable":true,"acctServer":[{"accountingServerIp":"192.0.2.10","accountingServerPort":1813,"accountingServerPwd":"ZZZQA-acct-s3cr3t"}],
+                  "coaEnable":true,"coaPassword":"ZZZQA-coa-s3cr3t","builtInServer":false},
+                 {"radiusProfileId":"r2","name":"ZZZQA Internal","builtInServer":true,"serverEnable":true,"builtInServerSecret":"ZZZQA-builtin-s3cr3t"}]
                 """),
             ("v2", $"sites/{Site}/wireless-network/ssids") => Page(Ssids),
             ("v1", $"sites/{Site}/wireless-network/wlans") => Ok("""[{"wlanId":"@Wlan@","id":"@Wlan@","name":"Default","primary":true,"site":"@Site@"}]"""),
@@ -135,8 +135,8 @@ internal sealed partial class OmadaFake(string? version = "6.4.0.12")
     // According to the specification the list contains no password; included here anyway to check the field selection.
     private static readonly string[] Ssids =
     [
-        """{"id":"s1","ssidId":"s1","name":"ZZZQA Büro","description":true,"band":3,"guestNetEnable":false,"security":3,"broadcast":true,"vlanEnable":false,"pskSetting":{"securityKey":"ZZZQA-geheim-WLAN","versionPsk":2}}""",
-        """{"id":"s2","ssidId":"s2","name":"ZZZQA Gast","description":true,"band":2,"guestNetEnable":true,"security":0,"broadcast":true,"vlanEnable":true,"vlanId":30}""",
+        """{"id":"s1","ssidId":"s1","name":"ZZZQA Café","description":true,"band":3,"guestNetEnable":false,"security":3,"broadcast":true,"vlanEnable":false,"pskSetting":{"securityKey":"ZZZQA-s3cr3t-WLAN","versionPsk":2}}""",
+        """{"id":"s2","ssidId":"s2","name":"ZZZQA Guest","description":true,"band":2,"guestNetEnable":true,"security":0,"broadcast":true,"vlanEnable":true,"vlanId":30}""",
         """{"id":"s3","ssidId":"s3","name":"ZZZQA Radius","description":false,"band":7,"guestNetEnable":false,"security":2,"broadcast":false,"vlanEnable":false}""",
     ];
 
@@ -154,7 +154,7 @@ internal sealed partial class OmadaFake(string? version = "6.4.0.12")
         var page = int.Parse(PageValue().Match(query).Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
         string[] all =
         [
-            """{"mac":"02-00-00-00-00-01","name":"ZZZQA AP Flur","type":"ap","model":"EAP245(EU) v3.0","ip":"192.0.2.21","status":1,"detailStatus":14,"firmwareVersion":"5.1.0","sn":"ZZZQA0001"}""",
+            """{"mac":"02-00-00-00-00-01","name":"ZZZQA AP Hallway","type":"ap","model":"EAP245(EU) v3.0","ip":"192.0.2.21","status":1,"detailStatus":14,"firmwareVersion":"5.1.0","sn":"ZZZQA0001"}""",
             """{"mac":"02-00-00-00-00-02","name":"ZZZQA Switch","type":"switch","model":"TL-SG2210P v3.20","ip":"192.0.2.22","status":0,"detailStatus":0,"firmwareVersion":"3.20.1"}""",
             """{"mac":"02-00-00-00-00-03","name":"ZZZQA Router","type":"gateway","model":"ER605 v2.0","ip":"192.0.2.1","status":2,"detailStatus":20}""",
         ];

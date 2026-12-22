@@ -107,22 +107,22 @@ public sealed class WindowsDetailsTests
         const string ns = @"root\Microsoft\Windows\TaskScheduler";
         cim.Answer(ns, "MSFT_ScheduledTask",
             Row(("TaskPath", @"\Microsoft\Windows\Defrag\"), ("TaskName", "ScheduledDefrag"), ("State", 3u)),
-            Row(("TaskPath", @"\"), ("TaskName", "ZZZ QA Sicherung"), ("State", 3u),
+            Row(("TaskPath", @"\"), ("TaskName", "ZZZ QA Backup"), ("State", 3u),
                 ("Principal", new Dictionary<string, object?> { ["UserId"] = @"ZZZQA\svc-backup", ["RunLevel"] = 1u, ["LogonType"] = 1u }),
-                ("Actions", new object?[] { new Dictionary<string, object?> { ["Execute"] = "powershell.exe", ["Arguments"] = "-File sich.ps1 -Password Geheim123" } })),
-            Row(("TaskPath", @"\ZZZ QA\"), ("TaskName", "Anmeldung"), ("State", 1u),
-                ("Principal", new Dictionary<string, object?> { ["GroupId"] = "Benutzer" }),
+                ("Actions", new object?[] { new Dictionary<string, object?> { ["Execute"] = "powershell.exe", ["Arguments"] = "-File backup.ps1 -Password Secret123" } })),
+            Row(("TaskPath", @"\ZZZ QA\"), ("TaskName", "Logon"), ("State", 1u),
+                ("Principal", new Dictionary<string, object?> { ["GroupId"] = "User" }),
                 ("Actions", new object?[] { new Dictionary<string, object?> { ["ClassId"] = "{11111111-2222-3333-4444-555555555555}" } })));
 
         var tasks = WindowsDetails.ReadScheduledTasks(cim);
 
         Assert.Equal(2, tasks.Count); // without the Windows task
-        var task = tasks.Single(t => (string?)t!["name"] == "ZZZ QA Sicherung")!;
+        var task = tasks.Single(t => (string?)t!["name"] == "ZZZ QA Backup")!;
         Assert.Equal(@"ZZZQA\svc-backup", (string?)task["user"]);
         Assert.Equal(1m, (decimal)task["logonType"]!);
-        Assert.Equal("-File sich.ps1 -Password Geheim123", (string?)task["actions"]![0]!["arguments"]);
-        var group = tasks.Single(t => (string?)t!["name"] == "Anmeldung")!;
-        Assert.Equal("Benutzer", (string?)group["user"]); // group instead of account
+        Assert.Equal("-File backup.ps1 -Password Secret123", (string?)task["actions"]![0]!["arguments"]);
+        var group = tasks.Single(t => (string?)t!["name"] == "Logon")!;
+        Assert.Equal("User", (string?)group["user"]); // group instead of account
         Assert.Equal("{11111111-2222-3333-4444-555555555555}", (string?)group["actions"]![0]!["classId"]);
     }
 
@@ -154,7 +154,7 @@ public sealed class WindowsDetailsTests
             parts.AddRange(data);
         }
         Prop(0x03, new byte[20]); // SHA1 hash
-        Prop(0x0B, Encoding.Unicode.GetBytes("Anzeigename\0"));
+        Prop(0x0B, Encoding.Unicode.GetBytes("Display name\0"));
         Prop(0x20, der);
         return [.. parts];
     }
@@ -178,7 +178,7 @@ public sealed class WindowsDetailsTests
         Assert.Equal(["zzzqa-srv01.zzzqa.local", "zzzqa-srv01"], good["dnsNames"]!.AsArray().Select(n => (string?)n));
         Assert.True((bool?)good["selfSigned"]);
         Assert.Equal("MY", (string?)good["store"]);
-        Assert.Equal("nicht auswertbar", (string?)certs.Single(c => c!["error"] is not null)!["error"]);
+        Assert.Equal("cannot be evaluated", (string?)certs.Single(c => c!["error"] is not null)!["error"]);
     }
 
     [Fact]
@@ -192,7 +192,7 @@ public sealed class WindowsDetailsTests
     {
         var cim = new FakeCim();
         var notAfter = new DateTimeOffset(2027, 3, 1, 0, 0, 0, TimeSpan.Zero);
-        cim.Key($@"{MyStore}\AAAA", ("Blob", Blob(CreateCertificate("gut.zzzqa.local", notAfter))));
+        cim.Key($@"{MyStore}\AAAA", ("Blob", Blob(CreateCertificate("good.zzzqa.local", notAfter))));
         cim.Key($@"{MyStore}\BBBB", ("Blob", new object?[] { 1, 2, 300 })); // not a byte: overflow
         cim.ReturnCodes[$@"{MyStore}\CCCC"] = 5u; // access denied
         cim.Key($@"{MyStore}\CCCC", ("Blob", Array.Empty<byte>()));
@@ -200,8 +200,8 @@ public sealed class WindowsDetailsTests
         var certs = WindowsDetails.ReadCertificates(cim);
 
         Assert.Equal(3, certs.Count);
-        Assert.Single(certs, c => (string?)c!["subject"] == "CN=gut.zzzqa.local");
-        Assert.Equal(2, certs.Count(c => (string?)c!["error"] == "nicht auswertbar"));
+        Assert.Single(certs, c => (string?)c!["subject"] == "CN=good.zzzqa.local");
+        Assert.Equal(2, certs.Count(c => (string?)c!["error"] == "cannot be evaluated"));
     }
 
     [Fact]
@@ -214,7 +214,7 @@ public sealed class WindowsDetailsTests
         var certs = WindowsDetails.ReadCertificates(cim);
 
         Assert.Equal(WindowsDetails.MaxCertificatesPerStore + 1, certs.Count);
-        Assert.StartsWith("3 weitere Zertifikate nicht ausgewertet", (string?)certs[^1]!["error"]);
+        Assert.StartsWith("3 more certificates not evaluated", (string?)certs[^1]!["error"]);
         // Counter-check: no more registry queries than the upper limit allows
         Assert.Equal(WindowsDetails.MaxCertificatesPerStore, cim.Methods.Count(m => m.StartsWith("GetBinaryValue", StringComparison.Ordinal)));
     }
@@ -226,17 +226,17 @@ public sealed class WindowsDetailsTests
     {
         var cim = new FakeCim();
         const string key = @"SOFTWARE\ZZZ QA";
-        cim.Key(key, ("Wert", "x"));
-        Assert.Equal("x", CimRegistry.String(cim, key, "Wert"));
-        Assert.Null(CimRegistry.String(cim, key, "Fehlt")); // value missing (1)
-        Assert.Null(CimRegistry.String(cim, @"SOFTWARE\Gibt es nicht", "Wert")); // key missing (2)
+        cim.Key(key, ("Value", "x"));
+        Assert.Equal("x", CimRegistry.String(cim, key, "Value"));
+        Assert.Null(CimRegistry.String(cim, key, "Missing")); // value missing (1)
+        Assert.Null(CimRegistry.String(cim, @"SOFTWARE\Does not exist", "Other")); // key missing (2)
 
         cim.ReturnCodes[key] = 5u; // access denied
-        Assert.Throws<InvalidOperationException>(() => CimRegistry.String(cim, key, "Wert"));
-        Assert.Throws<InvalidOperationException>(() => CimRegistry.Dword(cim, key, "Wert"));
+        Assert.Throws<InvalidOperationException>(() => CimRegistry.String(cim, key, "Value"));
+        Assert.Throws<InvalidOperationException>(() => CimRegistry.Dword(cim, key, "Value"));
         Assert.Throws<InvalidOperationException>(() => CimRegistry.SubKeys(cim, key));
         cim.ReturnCodes[key] = null; // response without return value
-        Assert.Throws<InvalidOperationException>(() => CimRegistry.String(cim, key, "Wert"));
+        Assert.Throws<InvalidOperationException>(() => CimRegistry.String(cim, key, "Value"));
     }
 
     [Fact]
@@ -258,16 +258,16 @@ public sealed class WindowsDetailsTests
         var record = 100;
         Dictionary<string, object?> Event(string log, string source, uint id, DateTimeOffset time, string message) =>
             Row(("Logfile", log), ("SourceName", source), ("EventCode", id), ("TimeGenerated", time.UtcDateTime), ("RecordNumber", (uint)record++), ("Message", message));
-        var longMessage = "Anfang " + new string('x', 5000) + " Ende";
+        var longMessage = "Start " + new string('x', 5000) + " End";
         var rows = new List<Dictionary<string, object?>>
         {
-            Event("System", "Disk", 7, now.AddDays(-1), "neu\r\n  zweite   Zeile"),
-            Event("System", "Disk", 7, now.AddDays(-3), "alt"), // older but arrives later: the most recent counts
+            Event("System", "Disk", 7, now.AddDays(-1), "new\r\n  second   line"),
+            Event("System", "Disk", 7, now.AddDays(-3), "old"), // older but arrives later: the most recent counts
             Event("Application", "ZZZ QA App", 1000, now.AddHours(-2), longMessage),
         };
         // More groups than the upper limit, once each
         for (var i = 0; i < WindowsDetails.MaxEventGroups + 5; i++)
-            rows.Add(Event("System", $"Quelle{i}", 1, now.AddHours(-i), "kurz"));
+            rows.Add(Event("System", $"Source{i}", 1, now.AddHours(-i), "short"));
         cim.Answer(@"root\cimv2", "Win32_NTLogEvent", rows.ToArray());
 
         var events = WindowsDetails.ReadEvents(cim, now);
@@ -279,7 +279,7 @@ public sealed class WindowsDetailsTests
         var disk = groups.First(g => (string?)g!["source"] == "Disk")!;
         Assert.Equal(2, (int)disk["count"]!);
         Assert.Equal("System", (string?)disk["log"]);
-        Assert.Equal("neu\r\n  zweite   Zeile", (string?)disk["message"]); // most recent message, unchanged
+        Assert.Equal("new\r\n  second   line", (string?)disk["message"]); // most recent message, unchanged
         Assert.Equal(now.AddDays(-3), disk["first"]!.GetValue<DateTimeOffset>());
         // Decision "shorten nothing": the long message is in the raw data in full
         Assert.Equal(longMessage, (string?)groups.First(g => (string?)g!["source"] == "ZZZ QA App")!["message"]);
@@ -320,13 +320,13 @@ public sealed class WindowsDetailsTests
         var cim = new FakeCim();
         var now = new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
         cim.Answer(@"root\cimv2", "Win32_NTLogEvent", Enumerable.Range(0, 10).Select(i =>
-            Row(("Logfile", "System"), ("SourceName", $"Quelle{i}"), ("EventCode", 1u), ("TimeGenerated", now.AddHours(-i).UtcDateTime), ("RecordNumber", (uint)i), ("Message", "x"))).ToArray());
-        cim.FailWhen["RecordNumber ="] = new TimeoutException("Zeitüberschreitung");
+            Row(("Logfile", "System"), ("SourceName", $"Source{i}"), ("EventCode", 1u), ("TimeGenerated", now.AddHours(-i).UtcDateTime), ("RecordNumber", (uint)i), ("Message", "x"))).ToArray());
+        cim.FailWhen["RecordNumber ="] = new TimeoutException("Timeout");
 
         var events = WindowsDetails.ReadEvents(cim, now);
 
         Assert.Equal(10, (int)events["total"]!); // count complete
-        Assert.Equal("Zeitüberschreitung", (string?)events["messageError"]);
+        Assert.Equal("Timeout", (string?)events["messageError"]);
         Assert.Single(cim.Queries, q => q.Wql.Contains("RecordNumber =")); // only one attempt
         // Counter-check without error: one query per group
         cim.FailWhen.Clear();
@@ -341,16 +341,16 @@ public sealed class WindowsDetailsTests
         var cim = new FakeCim();
         var now = new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
         cim.Answer(@"root\cimv2", "Win32_NTLogEvent",
-            Row(("Logfile", "System"), ("SourceName", "Disk"), ("EventCode", 7u), ("TimeGenerated", now.AddDays(-1).UtcDateTime), ("RecordNumber", 5u), ("Message", "jung")),
+            Row(("Logfile", "System"), ("SourceName", "Disk"), ("EventCode", 7u), ("TimeGenerated", now.AddDays(-1).UtcDateTime), ("RecordNumber", 5u), ("Message", "young")),
             Row(("Logfile", "System"), ("SourceName", "Disk"), ("EventCode", 7u), ("TimeGenerated", DateTime.MinValue)), // without time, without number
-            Row(("Logfile", "System"), ("SourceName", "Disk"), ("EventCode", 7u), ("TimeGenerated", now.AddDays(-2).UtcDateTime), ("RecordNumber", 3u), ("Message", "alt")));
+            Row(("Logfile", "System"), ("SourceName", "Disk"), ("EventCode", 7u), ("TimeGenerated", now.AddDays(-2).UtcDateTime), ("RecordNumber", 3u), ("Message", "old")));
 
         var group = Assert.Single(WindowsDetails.ReadEvents(cim, now)["groups"]!.AsArray())!;
 
         Assert.Equal(3, (int)group["count"]!);
         Assert.Equal(now.AddDays(-1), group["last"]!.GetValue<DateTimeOffset>()); // does not jump back because of older rows
         Assert.Equal(now.AddDays(-2), group["first"]!.GetValue<DateTimeOffset>());
-        Assert.Equal("jung", (string?)group["message"]);
+        Assert.Equal("young", (string?)group["message"]);
     }
 
     [Fact]
@@ -374,18 +374,18 @@ public sealed class WindowsDetailsTests
     public void Unreadable_software_entry_costs_only_itself()
     {
         var cim = new FakeCim();
-        cim.Key($@"{Uninstall}\A", ("DisplayName", "ZZZ QA Programm A"), ("DisplayVersion", "1.0"));
-        cim.Key($@"{Uninstall}\B", ("DisplayName", "ZZZ QA Programm B"));
+        cim.Key($@"{Uninstall}\A", ("DisplayName", "ZZZ QA Program A"), ("DisplayVersion", "1.0"));
+        cim.Key($@"{Uninstall}\B", ("DisplayName", "ZZZ QA Program B"));
         cim.ReturnCodes[$@"{Uninstall}\B"] = 5u; // access denied
-        cim.Key($@"{Uninstall}\C", ("DisplayName", "ZZZ QA Programm C"));
+        cim.Key($@"{Uninstall}\C", ("DisplayName", "ZZZ QA Program C"));
         cim.ReturnCodes[$@"{Uninstall}\C|DisplayVersion"] = 0x80041005u; // value with wrong type
         var warnings = new List<string>();
 
         var software = WindowsCollector.ReadSoftware(cim, warnings);
 
-        Assert.Equal(["ZZZ QA Programm A", "ZZZ QA Programm C"], software.Select(s => (string?)s!["name"]));
+        Assert.Equal(["ZZZ QA Program A", "ZZZ QA Program C"], software.Select(s => (string?)s!["name"]));
         Assert.Null(software[1]!["version"]);
-        Assert.Equal(["Installierte Software: 1 Einträge nicht lesbar (Registry SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\B [DisplayName] nicht lesbar (Fehler 5))"], warnings);
+        Assert.Equal(["Installed software: 1 entries not readable (Registry SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\B [DisplayName] not readable (error 5))"], warnings);
     }
 
     [Fact]
@@ -453,7 +453,7 @@ public sealed class WindowsDetailsTests
         await WindowsCollector.ReadDetailsAsync(Context(output), cim, productType: 3, DateTimeOffset.Now);
 
         Assert.Equal(CollectStatus.Partial, output.Status);
-        Assert.Contains(output.Warnings, w => w.StartsWith("TLS/SSL-Einstellungen lesen", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.StartsWith("Read TLS/SSL settings", StringComparison.Ordinal));
         var sec = output.Data["security"]!;
         Assert.Null(sec["schannel"]);
         Assert.Equal(0u, (uint)sec["rdp"]!["denyConnections"]!);
@@ -461,9 +461,9 @@ public sealed class WindowsDetailsTests
 
         // The document then does not claim "operating system default"
         output.Data["os"] = new JsonObject { ["Caption"] = "Windows Server 2022" };
-        var text = DocumentBuilder.Build("ZZZ QA Kunde", [output], DateTimeOffset.Now).Sections.SelectMany(Texts).ToList();
-        Assert.DoesNotContain(text, t => t.StartsWith("TLS/SSL: keine ausdrücklichen", StringComparison.Ordinal));
-        Assert.Contains("erlaubt", text); // RDP is still in there
+        var text = DocumentBuilder.Build("ZZZ QA Customer", [output], DateTimeOffset.Now).Sections.SelectMany(Texts).ToList();
+        Assert.DoesNotContain(text, t => t.StartsWith("TLS/SSL: no explicit settings", StringComparison.Ordinal));
+        Assert.Contains("allowed", text); // RDP is still in there
     }
 
     [Fact]
@@ -522,7 +522,7 @@ public sealed class WindowsDetailsTests
         Assert.Equal("16.0.4135.4", (string?)roles["sqlInstances"]![0]!["patchLevel"]);
         Assert.Equal("ZZZQA-CA", (string?)roles["certificateAuthority"]!["name"]);
         Assert.Null(roles["wsus"]);
-        Assert.Equal(["DHCP-Server"], roles["notCollected"]!.AsArray().Select(n => (string?)n));
+        Assert.Equal(["DHCP server"], roles["notCollected"]!.AsArray().Select(n => (string?)n));
         Assert.Contains(cim.Queries, q => q.Ns.Contains("MicrosoftDNS"));
         Assert.Contains(cim.Methods, m => m.Contains("Microsoft SQL Server", StringComparison.Ordinal));
     }
@@ -546,13 +546,13 @@ public sealed class WindowsDetailsTests
     public async Task Failing_role_does_not_hide_the_others()
     {
         var cim = RoleServer();
-        cim.Failures["MicrosoftDNS_Zone"] = new InvalidOperationException("Zugriff verweigert");
+        cim.Failures["MicrosoftDNS_Zone"] = new InvalidOperationException("Access denied");
         var output = ServerWith("DNS", "CertSvc", "MSSQLSERVER");
 
         await WindowsCollector.ReadDetailsAsync(Context(output), cim, productType: 3, DateTimeOffset.Now);
 
         Assert.Equal(CollectStatus.Partial, output.Status);
-        Assert.Contains(output.Warnings, w => w.StartsWith("DNS-Server lesen: Zugriff verweigert", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.StartsWith("Read DNS server: Access denied", StringComparison.Ordinal));
         Assert.NotNull(output.Data["roles"]!["sqlInstances"]);
         Assert.NotNull(output.Data["roles"]!["certificateAuthority"]);
     }
@@ -575,14 +575,14 @@ public sealed class WindowsDetailsTests
         cim.Answer(Hv, "Msvm_VirtualSystemSettingData",
             Row(("InstanceID", $"Microsoft:{Vm1}"), ("VirtualSystemIdentifier", Vm1), ("VirtualSystemType", "Microsoft:Hyper-V:System:Realized"),
                 ("ElementName", "ZZZQA-DC01"), ("VirtualSystemSubType", "Microsoft:Hyper-V:SubType:2"), ("Version", "10.0"),
-                ("Notes", new object?[] { "ZZZ QA Domänencontroller\r\nAnsprechpartner: IT" })),
+                ("Notes", new object?[] { "ZZZ QA domain controller\r\nContact: IT" })),
             Row(("InstanceID", $"Microsoft:{Recovery}"), ("VirtualSystemIdentifier", Vm2), ("VirtualSystemType", "Microsoft:Hyper-V:Snapshot:Recovery"),
                 ("ElementName", "ZZZQA-APP01 - Backup"), ("CreationTime", new DateTime(2026, 11, 20, 22, 0, 0, DateTimeKind.Utc))),
-            Row(("InstanceID", "Microsoft:Definition"), ("VirtualSystemType", "Microsoft:Hyper-V:System:Planned"), ("ElementName", "geplant")), // not a real VM
+            Row(("InstanceID", "Microsoft:Definition"), ("VirtualSystemType", "Microsoft:Hyper-V:System:Planned"), ("ElementName", "scheduled")), // not a real VM
             Row(("InstanceID", $"Microsoft:{Vm2}"), ("VirtualSystemIdentifier", Vm2), ("VirtualSystemType", "Microsoft:Hyper-V:System:Realized"),
                 ("ElementName", "ZZZQA-APP01"), ("VirtualSystemSubType", "Microsoft:Hyper-V:SubType:1"), ("Version", "9.0")),
             Row(("InstanceID", $"Microsoft:{Snap}"), ("VirtualSystemIdentifier", Vm1), ("VirtualSystemType", "Microsoft:Hyper-V:Snapshot:Realized"),
-                ("ElementName", "vor Update"), ("CreationTime", created)));
+                ("ElementName", "before update"), ("CreationTime", created)));
         cim.Answer(Hv, "Msvm_ComputerSystem",
             Row(("Name", "ZZZQA-HV01"), ("ElementName", "ZZZQA-HV01"), ("EnabledState", 2u)), // the host itself
             Row(("Name", Vm1), ("ElementName", "ZZZQA-DC01"), ("EnabledState", 2u)),
@@ -627,10 +627,10 @@ public sealed class WindowsDetailsTests
         Assert.Equal(2, (int)dc["generation"]!);
         Assert.Equal([@"D:\VMs\ZZZQA-DC01\disk0.vhdx"], dc["disks"]!.AsArray().Select(n => (string?)n)); // without ISO and without checkpoint file
         Assert.Equal([@"D:\ISO\ZZZQA-Setup.iso"], dc["mountedMedia"]!.AsArray().Select(n => (string?)n));
-        Assert.Equal("ZZZ QA Domänencontroller\r\nAnsprechpartner: IT", (string?)dc["notes"]![0]); // unchanged
+        Assert.Equal("ZZZ QA domain controller\r\nContact: IT", (string?)dc["notes"]![0]); // unchanged
         Assert.Equal(["LAN"], dc["switches"]!.AsArray().Select(n => (string?)n));
         Assert.Equal(20m, (decimal)dc["vlans"]![0]!["AccessVlanId"]!);
-        Assert.Equal("vor Update", (string?)dc["checkpoints"]![0]!["name"]);
+        Assert.Equal("before update", (string?)dc["checkpoints"]![0]!["name"]);
         Assert.Equal("standard", (string?)dc["checkpoints"]![0]!["type"]);
         var app = vms.Single(v => (string?)v!["name"] == "ZZZQA-APP01")!;
         var recovery = Assert.Single(app["checkpoints"]!.AsArray())!;
@@ -659,14 +659,14 @@ public sealed class WindowsDetailsTests
     public async Task Details_continue_after_a_failing_section_and_skip_absent_hyperv()
     {
         var cim = new FakeCim();
-        cim.Failures["MSFT_ScheduledTask"] = new InvalidOperationException("Ungültiger Namespace");
+        cim.Failures["MSFT_ScheduledTask"] = new InvalidOperationException("Invalid namespace");
         var output = new CollectorOutput { Collector = "windows", Target = "zzzqa-srv01" };
         output.Data["services"] = new JsonArray(new JsonObject { ["Name"] = "DNS" });
 
         await WindowsCollector.ReadDetailsAsync(Context(output), cim, productType: 3, DateTimeOffset.Now);
 
         Assert.Equal(CollectStatus.Partial, output.Status);
-        Assert.Contains(output.Warnings, w => w.StartsWith("Geplante Aufgaben lesen", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.StartsWith("Read scheduled tasks", StringComparison.Ordinal));
         Assert.NotNull(output.Data["certificates"]);
         Assert.NotNull(output.Data["events"]);
         Assert.NotNull(output.Data["roles"]);
@@ -738,38 +738,38 @@ public sealed class WindowsDetailsTests
         var output = new CollectorOutput { Collector = "windows", Target = "zzzqa-hv01", CollectedAt = collected };
         output.Data["os"] = new JsonObject { ["Caption"] = "Windows Server 2022" };
         output.Data["services"] = new JsonArray();
-        cim.Key($@"{MyStore}\AAAA", ("Blob", Blob(CreateCertificate("abgelaufen.zzzqa.local", collected.AddDays(-3)))));
+        cim.Key($@"{MyStore}\AAAA", ("Blob", Blob(CreateCertificate("expired.zzzqa.local", collected.AddDays(-3)))));
         cim.Key(@"SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services", ("fDenyTSConnections", 1u));
         cim.Answer(@"root\Microsoft\Windows\TaskScheduler", "MSFT_ScheduledTask",
-            Row(("TaskPath", @"\"), ("TaskName", "ZZZ QA Sicherung"), ("State", 3u),
-                ("Actions", new object?[] { new Dictionary<string, object?> { ["Execute"] = "backup.exe", ["Arguments"] = "/pwd:Geheim123" } })));
+            Row(("TaskPath", @"\"), ("TaskName", "ZZZ QA Backup"), ("State", 3u),
+                ("Actions", new object?[] { new Dictionary<string, object?> { ["Execute"] = "backup.exe", ["Arguments"] = "/pwd:Secret123" } })));
         await WindowsCollector.ReadDetailsAsync(Context(output), cim, productType: 3, collected);
 
-        var doc = DocumentBuilder.Build("ZZZ QA Kunde", [output], collected);
+        var doc = DocumentBuilder.Build("ZZZ QA Customer", [output], collected);
         var text = doc.Sections.SelectMany(Texts).ToList();
 
         Assert.Contains("Hyper-V", text);
         Assert.Contains("ZZZQA-DC01", text);
-        Assert.Contains("vor Update", text);
+        Assert.Contains("before update", text);
         Assert.Contains("88", text); // Checkpoint of 1 Sep is 88 days old on 28 Nov
         Assert.Contains("-3", text); // expired certificate
-        Assert.Contains(text, t => t.Contains("per Gruppenrichtlinie"));
+        Assert.Contains(text, t => t.Contains("by group policy"));
         Assert.Contains("LAN (VLAN 20)", text);
         Assert.Contains("8 GB", text);
-        Assert.Contains("Keine Fehler oder kritischen Ereignisse in den Protokollen System und Anwendung.", text);
+        Assert.Contains("No errors or critical events in the System and Application logs.", text);
         Assert.Contains("Heartbeat", text);
-        Assert.Contains("Sicherung (Recovery)", text);
-        Assert.Contains(text, t => t.Contains(@"eingelegt: D:\ISO\ZZZQA-Setup.iso", StringComparison.Ordinal));
-        Assert.Contains("ZZZ QA Domänencontroller Ansprechpartner: IT", text); // note, only line breaks collapsed
+        Assert.Contains("Backup (recovery)", text);
+        Assert.Contains(text, t => t.Contains(@"mounted: D:\ISO\ZZZQA-Setup.iso", StringComparison.Ordinal));
+        Assert.Contains("ZZZ QA domain controller Contact: IT", text); // note, only line breaks collapsed
         Assert.Contains("SMB1 (Server)", text);
-        Assert.Contains("nicht ermittelt", text); // no SMB namespace in the sample data
+        Assert.Contains("not determined", text); // no SMB namespace in the sample data
         // Decision: parameters unchanged but clearly marked (tasks and VM notes)
-        Assert.Contains("backup.exe /pwd:Geheim123", text);
-        Assert.Contains(text, t => t.StartsWith("Aufrufparameter und Beschreibungen der Aufgaben sind unverändert", StringComparison.Ordinal));
-        Assert.Contains(text, t => t.StartsWith("Die VM-Notizen sind unverändert", StringComparison.Ordinal));
+        Assert.Contains("backup.exe /pwd:Secret123", text);
+        Assert.Contains(text, t => t.StartsWith("Command-line arguments and descriptions of the tasks are taken unchanged", StringComparison.Ordinal));
+        Assert.Contains(text, t => t.StartsWith("The VM notes are taken unchanged", StringComparison.Ordinal));
         Assert.DoesNotContain(text, t => t.Contains("***", StringComparison.Ordinal));
         // without events no event note (counter-check to Document_marks_event_messages_as_unchanged)
-        Assert.DoesNotContain(text, t => t.StartsWith("Die Ereignismeldungen", StringComparison.Ordinal));
+        Assert.DoesNotContain(text, t => t.StartsWith("The event messages", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -778,7 +778,7 @@ public sealed class WindowsDetailsTests
         var collected = new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
         var output = new CollectorOutput { Collector = "windows", Target = "zzzqa-srv01", CollectedAt = collected };
         output.Data["os"] = new JsonObject { ["Caption"] = "Windows Server 2022" };
-        var message = "Dienst ZZZ QA\r\nkonnte nicht starten. " + new string('x', 2000);
+        var message = "Service ZZZ QA\r\nfailed to start. " + new string('x', 2000);
         output.Data["events"] = new JsonObject
         {
             ["since"] = collected.AddDays(-7), ["total"] = 1, ["groupCount"] = 1,
@@ -788,9 +788,9 @@ public sealed class WindowsDetailsTests
             }),
         };
 
-        var text = DocumentBuilder.Build("ZZZ QA Kunde", [output], collected).Sections.SelectMany(Texts).ToList();
+        var text = DocumentBuilder.Build("ZZZ QA Customer", [output], collected).Sections.SelectMany(Texts).ToList();
 
-        Assert.Contains("Dienst ZZZ QA konnte nicht starten. " + new string('x', 2000), text); // complete, only whitespace collapsed
-        Assert.Contains(text, t => t.StartsWith("Die Ereignismeldungen sind unverändert", StringComparison.Ordinal));
+        Assert.Contains("Service ZZZ QA failed to start. " + new string('x', 2000), text); // complete, only whitespace collapsed
+        Assert.Contains(text, t => t.StartsWith("The event messages are taken unchanged", StringComparison.Ordinal));
     }
 }

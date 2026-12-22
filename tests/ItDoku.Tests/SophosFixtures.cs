@@ -7,18 +7,18 @@ namespace ItDoku.Tests;
 /// </summary>
 internal static class SophosFixtures
 {
-    public const string CommentSecret = "zzzqaKommentarGeheim";
+    public const string CommentSecret = "zzzqaCommentValue91";
 
     /// <summary>Secrets: password hash and password of the users, PPPoE login, PSK, XAUTH password, RSA key,
     /// community.</summary>
     public static readonly string[] Secrets =
     [
-        "$2a$10$zzzqaHashGeheim", "zzzqaUserPwGeheim", "zzzqa-pppoe-konto", "zzzqaPppoeGeheim", "zzzqaVlanPppGeheim", "zzzqaPskGeheim",
-        "zzzqa-xauth", "zzzqaXauthGeheim", "zzzqaRsaGeheim", "zzzqaCommunityGeheim", CommentSecret,
+        "$2a$10$zzzqaHashS3cr3t", "zzzqaUserPwS3cr3t", "zzzqa-pppoe-account", "zzzqaPppoeS3cr3t", "zzzqaVlanPppS3cr3t", "zzzqaPskS3cr3t",
+        "zzzqa-xauth", "zzzqaXauthS3cr3t", "zzzqaRsaS3cr3t", "zzzqaCommunityS3cr3t", CommentSecret,
     ];
 
     /// <summary>Personal data from "User": names, email and accounts that are not administrators.</summary>
-    public static readonly string[] PersonalData = ["ZZZQA Erika Musterfrau", "zzzqa.erika@example.invalid", "zzzqa.erika", "ZZZQA Admin Person", "zzzqa.admin@example.invalid", "ZZZQA Lesekonto"];
+    public static readonly string[] PersonalData = ["ZZZQA Erika Musterfrau", "zzzqa.erika@example.invalid", "zzzqa.erika", "ZZZQA Admin Person", "zzzqa.admin@example.invalid", "ZZZQA Read Account"];
 
     /// <summary>Entity → entries (content of &lt;Response&gt; without Login).</summary>
     public static Dictionary<string, string> Responses() => new(StringComparer.Ordinal)
@@ -46,43 +46,43 @@ internal static class SophosFixtures
               <IPv4Assignment>Static</IPv4Assignment><IPAddress>192.0.2.1</IPAddress><Netmask>255.255.255.0</Netmask><MTU>1500</MTU>
               <Status>Connected, 1000 Mbps - Full Duplex, FEC off</Status><InterfaceStatus>ON</InterfaceStatus></Interface>
             <Interface transactionid=""><Name>Port2</Name><Hardware>Port2</Hardware><NetworkZone>WAN</NetworkZone><IPv4Configuration>Enable</IPv4Configuration>
-              <IPv4Assignment>PPPoE</IPv4Assignment><Username>zzzqa-pppoe-konto</Username><Password hashform="mode1">zzzqaPppoeGeheim</Password>
+              <IPv4Assignment>PPPoE</IPv4Assignment><Username>zzzqa-pppoe-account</Username><Password hashform="mode1">zzzqaPppoeS3cr3t</Password>
               <Status>Connected</Status></Interface>
-            <Interface transactionid=""><Name>ZZZQA DMZ-Netz</Name><Hardware>Port3</Hardware><NetworkZone>DMZ</NetworkZone>
+            <Interface transactionid=""><Name>ZZZQA DMZ Net</Name><Hardware>Port3</Hardware><NetworkZone>DMZ</NetworkZone>
               <IPv4Assignment>Static</IPv4Assignment><IPAddress>198.51.100.1</IPAddress><Netmask>255.255.255.0</Netmask><Status>Disconnected</Status></Interface>
             """,
         ["LAG"] = """
-            <LAG transactionid=""><Name>ZZZQA Bündel</Name><Hardware>lag1</Hardware><MemberInterface><Interface>Port5</Interface><Interface>Port6</Interface></MemberInterface>
+            <LAG transactionid=""><Name>ZZZQA Bundle</Name><Hardware>lag1</Hardware><MemberInterface><Interface>Port5</Interface><Interface>Port6</Interface></MemberInterface>
               <Mode>802.3ad(LACP)</Mode><NetworkZone>LAN</NetworkZone><IPAssignment>Static</IPAssignment><IPv4Address>203.0.113.1</IPv4Address>
               <Netmask>255.255.255.128</Netmask><InterfaceStatus>ON</InterfaceStatus></LAG>
             """,
         ["VLAN"] = """
-            <VLAN transactionid=""><Name>ZZZQA Gäste</Name><Hardware>Port1.10</Hardware><Interface>Port1</Interface><Zone>LAN</Zone><VLANID>10</VLANID>
+            <VLAN transactionid=""><Name>ZZZQA Guests</Name><Hardware>Port1.10</Hardware><Interface>Port1</Interface><Zone>LAN</Zone><VLANID>10</VLANID>
               <IPv4Configuration>Enable</IPv4Configuration><IPv4Assignment>Static</IPv4Assignment><IPAddress>203.0.113.129</IPAddress><Netmask>255.255.255.128</Netmask>
               <Status>Connected</Status></VLAN>
-            <VLAN transactionid=""><Name>ZZZQA Glasfaser</Name><Hardware>Port2.20</Hardware><Interface>Port2</Interface><Zone>WAN</Zone><VLANID>20</VLANID>
-              <IPv4Assignment>PPPoE</IPv4Assignment><Username>zzzqa-pppoe-konto</Username><Password hashform="mode1">zzzqaVlanPppGeheim</Password></VLAN>
+            <VLAN transactionid=""><Name>ZZZQA Fiber</Name><Hardware>Port2.20</Hardware><Interface>Port2</Interface><Zone>WAN</Zone><VLANID>20</VLANID>
+              <IPv4Assignment>PPPoE</IPv4Assignment><Username>zzzqa-pppoe-account</Username><Password hashform="mode1">zzzqaVlanPppS3cr3t</Password></VLAN>
             """,
         ["Alias"] = """
             <Alias transactionid=""><Name>Port1:0</Name><Interface>Port1</Interface><IPFamily>IPv4</IPFamily><IPAddress>192.0.2.2</IPAddress><Netmask>255.255.255.0</Netmask></Alias>
             """,
         ["FirewallRule"] = $"""
-            <FirewallRule transactionid=""><Name>ZZZQA Alles</Name><Description/><IPFamily>IPv4</IPFamily><Status>Enable</Status><Position>Top</Position>
+            <FirewallRule transactionid=""><Name>ZZZQA Allow All</Name><Description/><IPFamily>IPv4</IPFamily><Status>Enable</Status><Position>Top</Position>
               <PolicyType>Network</PolicyType><NetworkPolicy><Action>Accept</Action><LogTraffic>Enable</LogTraffic><SkipLocalDestined>Disable</SkipLocalDestined>
               <SourceZones><Zone>LAN</Zone></SourceZones><DestinationZones><Zone>WAN</Zone></DestinationZones><Schedule>All The Time</Schedule></NetworkPolicy></FirewallRule>
             <FirewallRule transactionid=""><Name>ZZZQA Web</Name><Description>Ticket 4711, PSK {CommentSecret}</Description><Status>Enable</Status>
               <PolicyType>Network</PolicyType><NetworkPolicy><Action>Accept</Action><LogTraffic>Disable</LogTraffic>
-              <SourceZones><Zone>LAN</Zone></SourceZones><SourceNetworks><Network>ZZZQA Netz LAN</Network></SourceNetworks>
+              <SourceZones><Zone>LAN</Zone></SourceZones><SourceNetworks><Network>ZZZQA LAN Net</Network></SourceNetworks>
               <Services><Service>HTTP</Service><Service>HTTPS</Service></Services><DestinationZones><Zone>WAN</Zone></DestinationZones></NetworkPolicy></FirewallRule>
-            <FirewallRule transactionid=""><Name>ZZZQA Alt</Name><Status>Disable</Status><PolicyType>Network</PolicyType>
+            <FirewallRule transactionid=""><Name>ZZZQA Old</Name><Status>Disable</Status><PolicyType>Network</PolicyType>
               <NetworkPolicy><Action>Drop</Action><LogTraffic>Enable</LogTraffic><SourceZones><Zone>DMZ</Zone></SourceZones></NetworkPolicy></FirewallRule>
-            <FirewallRule transactionid=""><Name>ZZZQA Ausnahme</Name><Status>Enable</Status><PolicyType>Network</PolicyType>
+            <FirewallRule transactionid=""><Name>ZZZQA Exception</Name><Status>Enable</Status><PolicyType>Network</PolicyType>
               <NetworkPolicy><Action>Accept</Action><LogTraffic>Enable</LogTraffic><SourceZones><Zone>LAN</Zone></SourceZones>
-              <Exclusions><SourceNetworks><Network>ZZZQA Gast</Network></SourceNetworks></Exclusions></NetworkPolicy></FirewallRule>
-            <FirewallRule transactionid=""><Name>ZZZQA Benutzer</Name><Status>Enable</Status><PolicyType>User</PolicyType>
+              <Exclusions><SourceNetworks><Network>ZZZQA Guest</Network></SourceNetworks></Exclusions></NetworkPolicy></FirewallRule>
+            <FirewallRule transactionid=""><Name>ZZZQA Users</Name><Status>Enable</Status><PolicyType>User</PolicyType>
               <UserPolicy><Action>Accept</Action><LogTraffic>Enable</LogTraffic><MatchIdentity>Enable</MatchIdentity>
-              <Identity><Member>ZZZQA Gruppe Vertrieb</Member></Identity></UserPolicy></FirewallRule>
-            <FirewallRule transactionid=""><Name>ZZZQA Ablehnen</Name><Status>Enable</Status><PolicyType>Network</PolicyType>
+              <Identity><Member>ZZZQA Sales Group</Member></Identity></UserPolicy></FirewallRule>
+            <FirewallRule transactionid=""><Name>ZZZQA Reject</Name><Status>Enable</Status><PolicyType>Network</PolicyType>
               <NetworkPolicy><Action>Reject</Action><LogTraffic>Enable</LogTraffic><SourceZones><Zone>WAN</Zone></SourceZones>
               <DestinationNetworks><Network>Any</Network></DestinationNetworks></NetworkPolicy></FirewallRule>
             <FirewallRule transactionid=""><Name>ZZZQA WAF</Name><Status>Enable</Status><PolicyType>HTTPBased</PolicyType>
@@ -90,12 +90,12 @@ internal static class SophosFixtures
             """,
         ["IPHost"] = """
             <IPHost transactionid=""><Name>ZZZQA Server</Name><IPFamily>IPv4</IPFamily><HostType>IP</HostType><IPAddress>192.0.2.10</IPAddress></IPHost>
-            <IPHost transactionid=""><Name>ZZZQA Netz LAN</Name><IPFamily>IPv4</IPFamily><Description>ZZZQA internes Netz</Description><HostType>Network</HostType>
+            <IPHost transactionid=""><Name>ZZZQA LAN Net</Name><IPFamily>IPv4</IPFamily><Description>ZZZQA internal network</Description><HostType>Network</HostType>
               <IPAddress>192.0.2.0</IPAddress><Subnet>255.255.255.0</Subnet></IPHost>
-            <IPHost transactionid=""><Name>ZZZQA Bereich</Name><HostType>IPRange</HostType><StartIPAddress>192.0.2.100</StartIPAddress><EndIPAddress>192.0.2.199</EndIPAddress></IPHost>
+            <IPHost transactionid=""><Name>ZZZQA Range</Name><HostType>IPRange</HostType><StartIPAddress>192.0.2.100</StartIPAddress><EndIPAddress>192.0.2.199</EndIPAddress></IPHost>
             """,
         ["IPHostGroup"] = """
-            <IPHostGroup transactionid=""><Name>ZZZQA Gruppe</Name><HostList><Host>ZZZQA Server</Host><Host>ZZZQA Bereich</Host></HostList></IPHostGroup>
+            <IPHostGroup transactionid=""><Name>ZZZQA Group</Name><HostList><Host>ZZZQA Server</Host><Host>ZZZQA Range</Host></HostList></IPHostGroup>
             """,
         ["FQDNHost"] = """
             <FQDNHost transactionid=""><Name>ZZZQA Update</Name><FQDN>update.example.invalid</FQDN></FQDNHost>
@@ -107,35 +107,35 @@ internal static class SophosFixtures
             <Services transactionid=""><Name>ZZZQA GRE</Name><Type>IP</Type><ServiceDetails><ServiceDetail><ProtocolName>GRE</ProtocolName></ServiceDetail></ServiceDetails></Services>
             """,
         ["ServiceGroup"] = """
-            <ServiceGroup transactionid=""><Name>ZZZQA Webdienste</Name><ServiceList><Service>HTTP</Service><Service>HTTPS</Service><Service>ZZZQA Web8443</Service></ServiceList></ServiceGroup>
+            <ServiceGroup transactionid=""><Name>ZZZQA Web Services</Name><ServiceList><Service>HTTP</Service><Service>HTTPS</Service><Service>ZZZQA Web8443</Service></ServiceList></ServiceGroup>
             """,
         ["NATRule"] = """
-            <NATRule transactionid=""><Name>ZZZQA Ausgehend</Name><IPFamily>IPv4</IPFamily><Status>Enable</Status><LinkedFirewallrule>ZZZQA Alles</LinkedFirewallrule>
-              <OriginalSourceNetworks><Network>ZZZQA Netz LAN</Network></OriginalSourceNetworks><TranslatedSource>MASQ</TranslatedSource>
+            <NATRule transactionid=""><Name>ZZZQA Outbound</Name><IPFamily>IPv4</IPFamily><Status>Enable</Status><LinkedFirewallrule>ZZZQA Allow All</LinkedFirewallrule>
+              <OriginalSourceNetworks><Network>ZZZQA LAN Net</Network></OriginalSourceNetworks><TranslatedSource>MASQ</TranslatedSource>
               <TranslatedDestination>Original</TranslatedDestination><TranslatedService>Original</TranslatedService>
               <OutboundInterfaces><Interface>Port2</Interface></OutboundInterfaces></NATRule>
             <NATRule transactionid=""><Name>ZZZQA Webserver</Name><Status>Disable</Status><LinkedFirewallrule>None</LinkedFirewallrule>
               <OriginalDestinationNetworks><Network>#Port2</Network></OriginalDestinationNetworks><TranslatedSource>Original</TranslatedSource>
               <TranslatedDestination>ZZZQA Server</TranslatedDestination><OriginalServices><Service>HTTPS</Service></OriginalServices>
-              <TranslatedService>Original</TranslatedService><InboundInterfaces><Interface>Port2</Interface></InboundInterfaces><Description>ZZZQA Veröffentlichung</Description></NATRule>
+              <TranslatedService>Original</TranslatedService><InboundInterfaces><Interface>Port2</Interface></InboundInterfaces><Description>ZZZQA Publishing</Description></NATRule>
             <NATRule transactionid=""><Name>ZZZQA Port</Name><Status>Enable</Status><TranslatedSource>Original</TranslatedSource>
               <TranslatedDestination>ZZZQA Server</TranslatedDestination><OriginalServices><Service>HTTPS</Service></OriginalServices>
               <TranslatedService>ZZZQA Web8443</TranslatedService></NATRule>
             """,
         ["VPNIPSecConnection"] = """
-            <VPNIPSecConnection transactionid=""><Configuration><Name>ZZZQA-Filiale</Name><Description>ZZZQA Standort</Description>
+            <VPNIPSecConnection transactionid=""><Configuration><Name>ZZZQA-Branch</Name><Description>ZZZQA Site</Description>
               <ConnectionType>SiteToSite</ConnectionType><Policy>IKEv2</Policy><ActionOnVPNRestart>Initiate</ActionOnVPNRestart>
-              <AuthenticationType>PresharedKey</AuthenticationType><PresharedKey hashform="mode1">zzzqaPskGeheim</PresharedKey>
-              <RemoteRSAKey>zzzqaRsaGeheim</RemoteRSAKey><LocalWANPort>Port2</LocalWANPort><RemoteHost>203.0.113.50</RemoteHost>
-              <LocalSubnet>ZZZQA Netz LAN</LocalSubnet><RemoteNetwork><Network>ZZZQA Netz Filiale</Network></RemoteNetwork>
-              <UserAuthenticationMode>AsClient</UserAuthenticationMode><Username>zzzqa-xauth</Username><Password hashform="mode1">zzzqaXauthGeheim</Password>
+              <AuthenticationType>PresharedKey</AuthenticationType><PresharedKey hashform="mode1">zzzqaPskS3cr3t</PresharedKey>
+              <RemoteRSAKey>zzzqaRsaS3cr3t</RemoteRSAKey><LocalWANPort>Port2</LocalWANPort><RemoteHost>203.0.113.50</RemoteHost>
+              <LocalSubnet>ZZZQA LAN Net</LocalSubnet><RemoteNetwork><Network>ZZZQA Branch Net</Network></RemoteNetwork>
+              <UserAuthenticationMode>AsClient</UserAuthenticationMode><Username>zzzqa-xauth</Username><Password hashform="mode1">zzzqaXauthS3cr3t</Password>
               <Status>Active</Status></Configuration></VPNIPSecConnection>
-            <VPNIPSecConnection transactionid=""><Configuration><Name>ZZZQA-Mobil</Name><ConnectionType>RemoteAccess</ConnectionType>
+            <VPNIPSecConnection transactionid=""><Configuration><Name>ZZZQA-Mobile</Name><ConnectionType>RemoteAccess</ConnectionType>
               <Policy>DefaultRemoteAccess</Policy><AuthenticationType>DigitalCertificate</AuthenticationType><LocalWANPort>Port2</LocalWANPort>
               <Status>Deactive</Status></Configuration></VPNIPSecConnection>
             """,
         ["SSLVPNPolicy"] = """
-            <SSLVPNPolicy transactionid=""><TunnelPolicy><Name>ZZZQA Mitarbeiter</Name><PolicyMembers><Member>ZZZQA Gruppe Vertrieb</Member></PolicyMembers>
+            <SSLVPNPolicy transactionid=""><TunnelPolicy><Name>ZZZQA Staff</Name><PolicyMembers><Member>ZZZQA Sales Group</Member></PolicyMembers>
               <UseAsDefaultGateway>off</UseAsDefaultGateway></TunnelPolicy></SSLVPNPolicy>
             """,
         ["UnicastRoute"] = """
@@ -155,18 +155,18 @@ internal static class SophosFixtures
               <EnableSecureConnection>Disable</EnableSecureConnection><Facility>DAEMON</Facility></SyslogServers>
             """,
         ["SNMPCommunity"] = """
-            <SNMPCommunity transactionid=""><Name>zzzqaCommunityGeheim</Name><IPAddress>192.0.2.80</IPAddress>
+            <SNMPCommunity transactionid=""><Name>zzzqaCommunityS3cr3t</Name><IPAddress>192.0.2.80</IPAddress>
               <Supportv1ProtocolVersion>Disable</Supportv1ProtocolVersion><Supportv2cProtocolVersion>Enable</Supportv2cProtocolVersion></SNMPCommunity>
             """,
         ["User"] = """
-            <User transactionid=""><Username>admin</Username><Name>ZZZQA Admin Person</Name><Password hashform="mode1">zzzqaUserPwGeheim</Password>
-              <PasswordHash>$2a$10$zzzqaHashGeheim</PasswordHash><UserType>Administrator</UserType><Profile>Administrator</Profile>
+            <User transactionid=""><Username>admin</Username><Name>ZZZQA Admin Person</Name><Password hashform="mode1">zzzqaUserPwS3cr3t</Password>
+              <PasswordHash>$2a$10$zzzqaHashS3cr3t</PasswordHash><UserType>Administrator</UserType><Profile>Administrator</Profile>
               <EmailList><EmailID>zzzqa.admin@example.invalid</EmailID></EmailList><LoginRestrictionForAppliance>AnyNode</LoginRestrictionForAppliance><Status>Active</Status></User>
-            <User transactionid=""><Username>zzzqa-lesend</Username><Name>ZZZQA Lesekonto</Name><UserType>Administrator</UserType><Profile>ZZZQA Nur lesen</Profile>
+            <User transactionid=""><Username>zzzqa-reader</Username><Name>ZZZQA Read Account</Name><UserType>Administrator</UserType><Profile>ZZZQA Read only</Profile>
               <LoginRestrictionForAppliance>SelectedNodes</LoginRestrictionForAppliance><AdminAccessNodeList><IPAddress>192.0.2.5</IPAddress></AdminAccessNodeList>
               <Status>Deactive</Status></User>
-            <User transactionid=""><Username>zzzqa.erika</Username><Name>ZZZQA Erika Musterfrau</Name><PasswordHash>$2a$10$zzzqaHashGeheim</PasswordHash>
-              <UserType>User</UserType><EmailList><EmailID>zzzqa.erika@example.invalid</EmailID></EmailList><Group>ZZZQA Gruppe Vertrieb</Group><Status>Active</Status></User>
+            <User transactionid=""><Username>zzzqa.erika</Username><Name>ZZZQA Erika Musterfrau</Name><PasswordHash>$2a$10$zzzqaHashS3cr3t</PasswordHash>
+              <UserType>User</UserType><EmailList><EmailID>zzzqa.erika@example.invalid</EmailID></EmailList><Group>ZZZQA Sales Group</Group><Status>Active</Status></User>
             """,
     };
 

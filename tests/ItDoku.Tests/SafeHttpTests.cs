@@ -37,7 +37,7 @@ public class SafeHttpTests
         var req = new HttpRequestMessage(new HttpMethod(method), new Uri(server.BaseUri, "redfish/v1/Systems/1/Actions/ComputerSystem.Reset"));
         await Assert.ThrowsAsync<ReadOnlyViolationException>(() => http.SendAsync(req, TestContext.Current.CancellationToken));
         Assert.Equal(0, server.Connections);
-        Assert.Contains(audit.Entries, e => e.Outcome == "blockiert");
+        Assert.Contains(audit.Entries, e => e.Outcome == "blocked");
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public class SafeHttpTests
     public async Task Redirects_are_not_followed()
     {
         await using var other = new TestHttpServer();
-        await using var server = new TestHttpServer(_ => TestHttpServer.Response(302, "", $"Location: {other.BaseUri}woanders"));
+        await using var server = new TestHttpServer(_ => TestHttpServer.Response(302, "", $"Location: {other.BaseUri}elsewhere"));
         var audit = new MemoryAuditSink();
         using var http = new SafeHttp(Ctx(audit));
         using var resp = await http.GetAsync(server.BaseUri, TestContext.Current.CancellationToken);
@@ -78,7 +78,7 @@ public class SafeHttpTests
             // Counter-check: a normal HttpClient really uses the proxy.
             using (var plain = new HttpClient(new SocketsHttpHandler()))
             {
-                try { await plain.GetAsync(target.BaseUri, ct); } catch { /* Antwort egal */ }
+                try { await plain.GetAsync(target.BaseUri, ct); } catch { /* the response does not matter */ }
             }
             Assert.Equal(1, proxy.Connections);
 
@@ -123,13 +123,13 @@ public class SafeHttpTests
     }
 
     private static CredentialProfile Profile() =>
-        new() { Name = "ZZZ QA Veeam", Kind = CredentialKind.UserPassword, UserName = "zzzqa", Secret = CredentialProfile.ToSecure("geheim") };
+        new() { Name = "ZZZ QA Veeam", Kind = CredentialKind.UserPassword, UserName = "zzzqa", Secret = CredentialProfile.ToSecure("zzzqa-secret") };
 
     [Fact]
     public async Task Request_body_is_sent_over_https_only()
     {
         var policy = () => new HttpWritePolicy().AllowLoginPost("/api/oauth2/token");
-        FormUrlEncodedContent Body() => new([new("grant_type", "password"), new("username", "zzzqa"), new("password", "geheim")]);
+        FormUrlEncodedContent Body() => new([new("grant_type", "password"), new("username", "zzzqa"), new("password", "zzzqa-secret")]);
         var ct = TestContext.Current.CancellationToken;
 
         await using var plain = new TestHttpServer();
@@ -147,7 +147,7 @@ public class SafeHttpTests
             using var resp = await http.SendAsync(new HttpRequestMessage(HttpMethod.Post, new Uri(tls.BaseUri, "api/oauth2/token")) { Content = Body() }, ct);
             Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
         }
-        Assert.Contains(tls.Requests, r => r.EndsWith("grant_type=password&username=zzzqa&password=geheim", StringComparison.Ordinal));
+        Assert.Contains(tls.Requests, r => r.EndsWith("grant_type=password&username=zzzqa&password=zzzqa-secret", StringComparison.Ordinal));
     }
 
     [Fact]

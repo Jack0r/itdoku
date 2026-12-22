@@ -184,7 +184,7 @@ public sealed class SafeDnsClientTests
         Assert.Equal(DnsOutcome.Invalid, SafeDnsClient.Parse(good, Id + 1, Host, DnsRecordType.A).Outcome); // wrong ID
         Assert.Equal(DnsOutcome.Invalid, Parse(Answer(Id, Host, DnsRecordType.A, flags: 0x0180, records: [Address(IPAddress.Parse("192.0.2.10"))])).Outcome); // QR=0
         Assert.Equal(DnsOutcome.Invalid, Parse(Answer(Id, Host, DnsRecordType.A, flags: ResponseFlags | 0x0800, records: [Address(IPAddress.Parse("192.0.2.10"))])).Outcome); // opcode 1
-        Assert.Equal(DnsOutcome.Invalid, Parse(Answer(Id, "zzzqa-anders.example.invalid", DnsRecordType.A, records: [Address(IPAddress.Parse("192.0.2.10"))])).Outcome); // different question
+        Assert.Equal(DnsOutcome.Invalid, Parse(Answer(Id, "zzzqa-other.example.invalid", DnsRecordType.A, records: [Address(IPAddress.Parse("192.0.2.10"))])).Outcome); // different question
         Assert.Equal(DnsOutcome.Invalid, Parse(Answer(Id, Host, DnsRecordType.Aaaa)).Outcome); // different type in the question
         var twoQuestions = (byte[])good.Clone();
         twoQuestions[5] = 2;
@@ -243,7 +243,7 @@ public sealed class SafeDnsClientTests
     public void Response_code_counts_only_with_matching_question()
     {
         // NXDOMAIN for a foreign question says nothing about this name.
-        Assert.Equal(DnsOutcome.Invalid, Parse(Answer(Id, "zzzqa-anders.example.invalid", DnsRecordType.A, rcode: 3)).Outcome);
+        Assert.Equal(DnsOutcome.Invalid, Parse(Answer(Id, "zzzqa-other.example.invalid", DnsRecordType.A, rcode: 3)).Outcome);
         Assert.Equal(DnsOutcome.NameError, Parse(Answer(Id, Host, DnsRecordType.A, rcode: 3)).Outcome);
     }
 
@@ -335,10 +335,10 @@ public sealed class SafeDnsClientTests
         Assert.Equal(Host, entry.Detail);
 
         // NXDOMAIN is also in the audit log, without detail.
-        var nx = await SafeDnsClient.QueryAsync(settings, IPAddress.Loopback, "zzzqa-fehlt.example.invalid", DnsRecordType.A, TimeSpan.FromSeconds(5), Ct, server.Port);
+        var nx = await SafeDnsClient.QueryAsync(settings, IPAddress.Loopback, "zzzqa-missing.example.invalid", DnsRecordType.A, TimeSpan.FromSeconds(5), Ct, server.Port);
         Assert.Equal(DnsOutcome.NameError, nx.Outcome);
         Assert.Equal(2, audit.Entries.Count);
-        Assert.Equal("A zzzqa-fehlt.example.invalid", audit.Entries[1].Operation);
+        Assert.Equal("A zzzqa-missing.example.invalid", audit.Entries[1].Operation);
         Assert.Equal("NameError", audit.Entries[1].Outcome);
         Assert.Null(audit.Entries[1].Detail);
     }
@@ -436,8 +436,8 @@ public sealed class SafeDnsClientTests
         server.Addresses[Host] = [IPAddress.Parse("192.0.2.10")];
         var (outside, outsideAudit) = Local("10.0.0.0/24");
         var ex = await Assert.ThrowsAsync<ScopeViolationException>(() =>
-            SafeDnsClient.QueryAsync(outside, IPAddress.Loopback, "zzzqa-verweigert.example.invalid", DnsRecordType.A, TimeSpan.FromSeconds(2), Ct, server.Port));
-        Assert.Contains("außerhalb", ex.Message);
+            SafeDnsClient.QueryAsync(outside, IPAddress.Loopback, "zzzqa-refused.example.invalid", DnsRecordType.A, TimeSpan.FromSeconds(2), Ct, server.Port));
+        Assert.Contains("outside the allowed ranges", ex.Message);
         Assert.Empty(outsideAudit.Entries);
 
         // Positive control: the same server within the range is queried. The first request there is the control's, so nothing
@@ -450,8 +450,8 @@ public sealed class SafeDnsClientTests
     }
 
     [Theory]
-    [InlineData("10.0.0.0/24", "außerhalb")]
-    [InlineData("8.8.8.0/24", "öffentliche")] // in the range, but public and not approved
+    [InlineData("10.0.0.0/24", "outside the allowed ranges")]
+    [InlineData("8.8.8.0/24", "public address")] // in the range, but public and not approved
     public async Task Public_dns_server_is_refused_before_any_packet(string range, string reason)
     {
         var (settings, audit) = Local(range);

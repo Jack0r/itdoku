@@ -39,7 +39,7 @@ public sealed partial class CliOptionsTests
         if (command == "run") Assert.Contains("storage-device", used);
         if (command == "run") Assert.Contains("enable", used);
         foreach (var key in used)
-            Assert.True(allowed.Contains($"\"{key}\"", StringComparison.Ordinal), $"--{key} wird gelesen, steht aber nicht in den erlaubten Optionen von „{command}“");
+            Assert.True(allowed.Contains($"\"{key}\"", StringComparison.Ordinal), $"--{key} is read but missing from the allowed options of \"{command}\"");
     }
 
     [GeneratedRegex("(?:o\\.Single|o\\.Many|Number\\(o,|DeviceOption\\(o,)\\s*\\(?\"([a-z-]+)\"")]

@@ -35,7 +35,7 @@ public class LdapPolicyTests
     public void Secret_attributes_cannot_be_requested(string attribute)
     {
         var ex = Assert.Throws<ReadOnlyViolationException>(() => LdapPolicy.ValidateSearch("DC=corp,DC=local", Users, ["sAMAccountName", attribute]));
-        Assert.Contains("gesperrt", ex.Message);
+        Assert.Contains("blocked", ex.Message);
     }
 
     [Theory]
@@ -252,7 +252,7 @@ public class LdapPolicyTests
     [Theory]
     [InlineData("dc1.corp.local")]
     [InlineData("DC1")]
-    [InlineData("srv_alt.corp.local")]
+    [InlineData("srv_old.corp.local")]
     [InlineData("dc1.corp.local.")]
     [InlineData("10.0.0.5")]
     [InlineData("fd00::5")]
@@ -267,7 +267,7 @@ public class LdapPolicyTests
         var audit = new MemoryAuditSink();
         var ctx = new TransportSettings(ScopePolicy.Parse(["10.0.0.0/24"]), audit);
         var ex = await Assert.ThrowsAsync<ScopeViolationException>(() => SafeLdap.ConnectAsync(ctx, "dc1.invalid 10.0.0.9", null, CancellationToken.None));
-        Assert.Contains("kein gültiger Rechnername", ex.Message);
+        Assert.Contains("not a valid computer name", ex.Message);
         Assert.Empty(audit.Entries);
     }
 

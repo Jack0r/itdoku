@@ -68,7 +68,7 @@ public sealed class StorageCliCollectorTests
         var output = new CollectorOutput { Collector = "storagecli", Target = address, Category = CollectorCategory.Storage };
         var profile = new CredentialProfile
         {
-            Name = "ZZZ QA Speicher", Kind = CredentialKind.UserPassword, Purpose = CredentialPurpose.Storage, UserName = "zzzqa",
+            Name = "ZZZ QA Storage", Kind = CredentialKind.UserPassword, Purpose = CredentialPurpose.Storage, UserName = "zzzqa",
             Secret = CredentialProfile.ToSecure("zzzqa"),
         };
         return (new CollectContext(new Target { Address = address }, profile, SnmpCollectorTests.Transport(), output, _ => { }, Ct, shared: shared), output);
@@ -80,14 +80,14 @@ public sealed class StorageCliCollectorTests
         var system = new ShellSystem(Msa, Answers(Msa, StorageCliTests.MsaOutputs), "#");
         var (ctx, output) = Context("192.0.2.50", new RunShared());
 
-        await StorageCliCollector.ReadAsync(ctx, Msa, "eingetragen", "ssh-ed25519 SHA256:zzzqa1", await system.OpenAsync(Ct), Ct);
+        await StorageCliCollector.ReadAsync(ctx, Msa, "listed", "ssh-ed25519 SHA256:zzzqa1", await system.OpenAsync(Ct), Ct);
 
         var d = output.Data["storagecli"]!;
         Assert.Equal("ZZZ-QA-MSA01", d["system"]!["name"]!.GetValue<string>());
         // Both pages of "show disks" are there, the pager text is not.
         Assert.Equal(4, d["disks"]!.AsArray().Count);
         Assert.DoesNotContain("Press any key", d.ToJsonString(), StringComparison.Ordinal);
-        Assert.Equal("eingetragen", d["detectedBy"]!.GetValue<string>());
+        Assert.Equal("listed", d["detectedBy"]!.GetValue<string>());
         // Sent: exactly the fixed commands of the platform and one space for the pager – no "set cli-parameters".
         Assert.Equal(Msa.Commands.Append(" ").Order(StringComparer.Ordinal), system.Fake.Received.Order(StringComparer.Ordinal));
         // Raw outputs per answered command (the replayed system has no ports and enclosures: empty output counts too).
@@ -101,15 +101,15 @@ public sealed class StorageCliCollectorTests
     {
         var system = new ShellSystem(Msa, Answers(Msa, StorageCliTests.MsaOutputs), "#") { Reject = ["show events last 50", "show maps"] };
         var (ctx, output) = Context("192.0.2.50", new RunShared());
-        await StorageCliCollector.ReadAsync(ctx, Msa, "eingetragen", "k1", await system.OpenAsync(Ct), Ct);
-        Assert.Equal(2, output.Warnings.Count(w => w.Contains("nicht ausgeführt", StringComparison.Ordinal)));
+        await StorageCliCollector.ReadAsync(ctx, Msa, "listed", "k1", await system.OpenAsync(Ct), Ct);
+        Assert.Equal(2, output.Warnings.Count(w => w.Contains("not run", StringComparison.Ordinal)));
         Assert.Empty(output.Data["storagecli"]!["mappings"]!.AsArray());
         Assert.Equal(4, output.Data["storagecli"]!["disks"]!.AsArray().Count); // Counter-check: the rest is read
 
         var none = new ShellSystem(Msa, [], "#") { Reject = [.. Msa.Commands] };
         var (ctx2, _) = Context("192.0.2.51", new RunShared());
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await StorageCliCollector.ReadAsync(ctx2, Msa, "eingetragen", "k1", await none.OpenAsync(Ct), Ct));
+            await StorageCliCollector.ReadAsync(ctx2, Msa, "listed", "k1", await none.OpenAsync(Ct), Ct));
         Assert.Contains("monitor", ex.Message, StringComparison.Ordinal);
     }
 
@@ -171,10 +171,10 @@ public sealed class StorageCliCollectorTests
         var (ctxA, outA) = Context("192.0.2.51", shared);
         var (ctxB, outB) = Context("192.0.2.52", shared);
         var (ctxC, outC) = Context("192.0.2.70", shared);
-        await StorageCliCollector.ReadAsync(ctxA, Msa, "eingetragen", "ssh-rsa SHA256:zzzqaA", run, Ct);
-        await StorageCliCollector.ReadAsync(ctxB, Msa, "eingetragen", "ssh-rsa SHA256:zzzqaB", run, Ct);
+        await StorageCliCollector.ReadAsync(ctxA, Msa, "listed", "ssh-rsa SHA256:zzzqaA", run, Ct);
+        await StorageCliCollector.ReadAsync(ctxB, Msa, "listed", "ssh-rsa SHA256:zzzqaB", run, Ct);
         // Counter-check: an address the system does not report as its own, with a different key, is read.
-        await StorageCliCollector.ReadAsync(ctxC, Msa, "eingetragen", "ssh-rsa SHA256:zzzqaC", run, Ct);
+        await StorageCliCollector.ReadAsync(ctxC, Msa, "listed", "ssh-rsa SHA256:zzzqaC", run, Ct);
         Assert.NotNull(outA.Data["storagecli"]);
         Assert.Equal(CollectStatus.Covered, outB.Status);
         Assert.NotNull(outC.Data["storagecli"]);
@@ -188,7 +188,7 @@ public sealed class StorageCliCollectorTests
         await StorageCliCollector.ReadAsync(ctx, Nimble, "SNMP", "k1", (c, _) => Task.FromResult(c == "partner --list"
             ? StorageCliCollector.FromExec(new SshExecResult("", 1, "ERROR: Not authorized to perform this operation.", false))
             : StorageCliCollector.FromExec(new SshExecResult(answers[c], 0, "", false))), Ct);
-        Assert.Contains(output.Warnings, w => w.Contains("„partner --list“ nicht ausgeführt (Exit 1: ERROR: Not authorized", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.Contains("\"partner --list\" not run (Exit 1: ERROR: Not authorized", StringComparison.Ordinal));
         Assert.Equal(2, output.Data["storagecli"]!["disks"]!.AsArray().Count(d => d!["status"]!.GetValue<string>() == "in use"));
 
         // All commands rejected (account without CLI permissions, empty output): an error, not an empty "read" system.
@@ -201,9 +201,9 @@ public sealed class StorageCliCollectorTests
     public void Exec_results_map_to_replies()
     {
         Assert.Null(StorageCliCollector.FromExec(new SshExecResult("", 0, "", false)).Problem); // empty, but successful
-        Assert.Equal("Exit 2: rbash: x", StorageCliCollector.FromExec(new SshExecResult("teil", 2, "rbash: x", false)).Problem);
+        Assert.Equal("Exit 2: rbash: x", StorageCliCollector.FromExec(new SshExecResult("part", 2, "rbash: x", false)).Problem);
         Assert.Equal("Exit 1", StorageCliCollector.FromExec(new SshExecResult("", 1, " ", false)).Problem);
-        Assert.Equal("Zeitlimit", StorageCliCollector.FromExec(new SshExecResult("teil", null, "", true)).Problem);
+        Assert.Equal("timeout", StorageCliCollector.FromExec(new SshExecResult("part", null, "", true)).Problem);
     }
 
     [Fact]
@@ -213,7 +213,7 @@ public sealed class StorageCliCollectorTests
         var (ctx, _) = Context("192.0.2.60", new RunShared());
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => StorageCliCollector.ReadAsync(ctx, Nimble, "SNMP", "k1",
             (_, _) => Task.FromResult(new CliReply(big)), Ct));
-        Assert.Contains("zusammen größer", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("total more than", ex.Message, StringComparison.Ordinal);
         // Counter-check: just below (four commands of a quarter each minus one, rest empty) goes through.
         var calls = 0;
         var (ctx2, output2) = Context("192.0.2.61", new RunShared());
@@ -229,7 +229,7 @@ public sealed class StorageCliCollectorTests
         answers["show system"] += "\nSNMP community: zzzqa-ZZZCANARY1\nCHAP Secret     [zzzqa-ZZZCANARY2]";
         answers["show events last 50"] = "2026-11-28 09:00:00 [101] #A101: Controller A WARNING Login failed, password: zzzqa-ZZZCANARY3";
         var (ctx, output) = Context("192.0.2.50", new RunShared());
-        await StorageCliCollector.ReadAsync(ctx, Msa, "eingetragen", "k1", (c, _) => Task.FromResult(new CliReply(answers[c])), Ct);
+        await StorageCliCollector.ReadAsync(ctx, Msa, "listed", "k1", (c, _) => Task.FromResult(new CliReply(answers[c])), Ct);
         var json = output.Data.ToJsonString();
         Assert.DoesNotContain("ZZZCANARY", json, StringComparison.Ordinal);
         // Counter-check: harmless content stays readable.
@@ -242,7 +242,7 @@ public sealed class StorageCliCollectorTests
     [InlineData("CHAP Secret [zzzqasecret]", "CHAP Secret")]
     [InlineData("  Password = zzzqasecret", "  Password")]
     [InlineData("API Key: zzzqasecret", "API Key")]
-    [InlineData("Ablage Kennwort: zzzqasecret", "Ablage Kennwort")]
+    [InlineData("Ablage Kennwort: zzzqasecret", "Ablage Kennwort")] // German key word of the redaction
     public void Storage_redaction_removes_the_value_and_keeps_the_key(string line, string keyPart)
     {
         var redacted = StorageCliCollector.Redact(line);
@@ -258,24 +258,24 @@ public sealed class StorageCliCollectorTests
         // length shows it immediately.
         var line = "Password: zzzqasecret " + new string('x', 200_000);
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        var plain = "Daten " + new string('x', 200_000);
-        var redacted = StorageCliCollector.Redact("Kopf\n" + line + "\n" + plain + "\nFuss");
+        var plain = "Data " + new string('x', 200_000);
+        var redacted = StorageCliCollector.Redact("Head\n" + line + "\n" + plain + "\nFoot");
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"{sw.Elapsed}");
         Assert.DoesNotContain("zzzqasecret", redacted, StringComparison.Ordinal);
         // The password line redacts to the end of the line; the harmless long line shows the truncation marker.
-        Assert.Contains("\nPassword: <redacted>\nDaten xxx", redacted, StringComparison.Ordinal);
-        Assert.Contains("x …(gekürzt)\nFuss", redacted, StringComparison.Ordinal);
-        Assert.StartsWith("Kopf\n", redacted, StringComparison.Ordinal);
+        Assert.Contains("\nPassword: <redacted>\nData xxx", redacted, StringComparison.Ordinal);
+        Assert.Contains("x …(truncated)\nFoot", redacted, StringComparison.Ordinal);
+        Assert.StartsWith("Head\n", redacted, StringComparison.Ordinal);
         Assert.True(redacted.Length < 2 * StorageCliParser.MaxLineChars);
         // Counter-check: lines up to the limit remain unchanged.
-        var normal = "Kopf\n" + new string('y', StorageCliParser.MaxLineChars) + "\nFuss";
+        var normal = "Head\n" + new string('y', StorageCliParser.MaxLineChars) + "\nFoot";
         Assert.Same(normal, StorageCliParser.CapLines(normal));
     }
 
     [Fact]
     public void Auth_key_is_redacted_by_the_config_rule_including_the_word_key()
     {
-        // The rule of the network configurations ("key <Wert>", e.g. Cisco) applies first and takes the word "Key" with it:
+        // The rule of the network configurations ("key <value>", e.g. Cisco) applies first and takes the word "Key" with it:
         // redacted more than necessary, but the value is safely gone.
         Assert.Equal("Auth <redacted>", StorageCliCollector.Redact("Auth Key [zzzqasecret]"));
     }
@@ -283,14 +283,14 @@ public sealed class StorageCliCollectorTests
     [Theory]
     [InlineData("System Name: ZZZ-QA")]
     [InlineData("Health Reason [Normal]")]
-    [InlineData("Kennwortrichtlinie aktiv")]
+    [InlineData("Kennwortrichtlinie aktiv")] // German text containing the word for password
     [InlineData("Location Serial Number Vendor Health")]
     public void Storage_redaction_leaves_harmless_lines(string line) => Assert.Equal(line, StorageCliCollector.Redact(line));
 
     [Fact]
     public async Task Password_goes_only_to_listed_systems_or_known_host_keys()
     {
-        Assert.True(StorageCliCollector.PasswordAllowed("eingetragen", hostKeyKnownBeforeRun: false));
+        Assert.True(StorageCliCollector.PasswordAllowed("listed", hostKeyKnownBeforeRun: false));
         Assert.True(StorageCliCollector.PasswordAllowed("SNMP", hostKeyKnownBeforeRun: true));
         Assert.False(StorageCliCollector.PasswordAllowed("SNMP", hostKeyKnownBeforeRun: false));
 
@@ -318,13 +318,13 @@ public sealed class StorageCliCollectorTests
         {
             if (l != "show disks") return null;
             // Two blocks: the first ends exactly with a line that is only "#".
-            fake.Emit("show disks\r\nZeile 1\r\n#");
-            fake.Emit("\r\nZeile 2\r\n# ");
+            fake.Emit("show disks\r\nLine 1\r\n#");
+            fake.Emit("\r\nLine 2\r\n# ");
             return null;
         };
         fake.Emit("# ");
         await shell.StartAsync(Ct);
-        Assert.Equal("Zeile 1\n#\nZeile 2\n", await shell.RunAsync("show disks", Ct));
+        Assert.Equal("Line 1\n#\nLine 2\n", await shell.RunAsync("show disks", Ct));
     }
 
     [Theory]

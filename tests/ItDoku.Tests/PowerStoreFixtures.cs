@@ -13,13 +13,13 @@ namespace ItDoku.Tests;
 internal sealed class PowerStoreFake
 {
     public const string User = "zzzqa-operator";
-    public const string Password = "ZZZQA-PowerStore:\"Kennwort&";
-    public const string Cookie = "ZZZQAsitzung0123456789";
+    public const string Password = "ZZZQA-PowerStore:\"Passw0rd&";
+    public const string Cookie = "ZZZQAsession0123456789";
     public const string Token = "ZZZQAtoken0123456789";
     public const string GlobalId = "PS0ZZZQA0001";
 
-    public static readonly string[] Secrets = ["ZZZQA-community-geheim", "ZZZQA-chap-geheim", "ZZZQA-hash-geheim", "ZZZQA-extra-geheim",
-        "ZZZQA-kommentar-geheim", "ZZZQA-echo-geheim"];
+    public static readonly string[] Secrets = ["ZZZQA-community-s3cr3t", "ZZZQA-chap-s3cr3t", "ZZZQA-hash-s3cr3t", "ZZZQA-extra-s3cr3t",
+        "ZZZQA-comment-value91", "ZZZQA-echo-s3cr3t"];
 
     public ConcurrentQueue<(string Method, string Path, string Query, string Raw)> Requests { get; } = new();
     public ConcurrentQueue<string> Responses { get; } = new();
@@ -64,7 +64,7 @@ internal sealed class PowerStoreFake
         if (path == "/api/rest/logout" && method == "POST")
             return Override?.Invoke("logout") is { } bye ? bye : session && Header("DELL-EMC-TOKEN") == Token ? TestHttpServer.Response(204) : Error(401, "0xE09040040001");
         if (!session) return Error(401, "0xE09040040001");
-        if (method != "GET" || !path.StartsWith("/api/rest/", StringComparison.Ordinal)) return TestHttpServer.Response(404, "<html>nicht hier</html>");
+        if (method != "GET" || !path.StartsWith("/api/rest/", StringComparison.Ordinal)) return TestHttpServer.Response(404, "<html>not here</html>");
         var key = path["/api/rest/".Length..];
         if (Override?.Invoke(key) is { } answer) return answer;
         return key switch
@@ -75,7 +75,7 @@ internal sealed class PowerStoreFake
                 """),
             "cluster" => List("""
                 {"id":"0","name":"zzzqa-ps01","global_id":"PS0ZZZQA0001","management_address":"192.0.2.90","state":"Configured","compatibility_level":10,
-                 "appliance_count":1,"is_encryption_enabled":true,"snmp_community":"ZZZQA-community-geheim"}
+                 "appliance_count":1,"is_encryption_enabled":true,"snmp_community":"ZZZQA-community-s3cr3t"}
                 """),
             "appliance" => List("""
                 {"id":"A1","name":"ZZZQA-appliance-1","model":"PowerStore 1200T","service_tag":"ZZZQA01","express_service_code":"1234567890",
@@ -83,7 +83,7 @@ internal sealed class PowerStoreFake
                 """),
             "hardware" => List("""
                 {"id":"h1","name":"BaseEnclosure","type":"Base_Enclosure","lifecycle_state":"Healthy","serial_number":"ZZZQAENC1","part_number":"PN-ENC",
-                 "extra_details":{"enclosure_model_description":"Base_Enclosure_2U_25_Drives","zzzqa_unbekannt":"ZZZQA-extra-geheim"},"appliance":{"name":"ZZZQA-appliance-1"}},
+                 "extra_details":{"enclosure_model_description":"Base_Enclosure_2U_25_Drives","zzzqa_unknown":"ZZZQA-extra-s3cr3t"},"appliance":{"name":"ZZZQA-appliance-1"}},
                 {"id":"h2","name":"BaseEnclosure-NodeA","type":"Node","lifecycle_state":"Healthy","serial_number":"ZZZQANODEA","part_number":"PN-NODE",
                  "extra_details":{"cpu_model":"Intel Xeon ZZZQA","physical_memory_size_gb":192},"appliance":{"name":"ZZZQA-appliance-1"}},
                 {"id":"h3","name":"BaseEnclosure-NodeB-PSU0","type":"Power_Supply","lifecycle_state":"Failed","serial_number":"ZZZQAPSU0",
@@ -94,28 +94,28 @@ internal sealed class PowerStoreFake
                 """),
             "volume" => List("""
                 {"id":"v1","name":"zzzqa-vmfs01","type":"Primary","size":2199023255552,"logical_used":549755813888,"wwn":"naa.68ccf09800zzzqa",
-                 "state":"Ready","is_replication_destination":false,"appliance":{"name":"ZZZQA-appliance-1"},"protection_policy":{"name":"zzzqa-taeglich"}},
-                {"id":"v2","name":"zzzqa-alt","type":"Primary","size":1099511627776,"state":"Offline","appliance":{"name":"ZZZQA-appliance-1"}}
+                 "state":"Ready","is_replication_destination":false,"appliance":{"name":"ZZZQA-appliance-1"},"protection_policy":{"name":"zzzqa-daily"}},
+                {"id":"v2","name":"zzzqa-old","type":"Primary","size":1099511627776,"state":"Offline","appliance":{"name":"ZZZQA-appliance-1"}}
                 """),
             "host" => List("""
                 {"id":"ho1","name":"zzzqa-esx01","os_type":"ESXi","host_group":{"name":"zzzqa-cluster"},
-                 "host_initiators":[{"port_name":"iqn.1998-01.com.vmware:zzzqa-esx01","port_type":"iSCSI","chap_single_username":"zzzqa","chap_single_password":"ZZZQA-chap-geheim"}]}
+                 "host_initiators":[{"port_name":"iqn.1998-01.com.vmware:zzzqa-esx01","port_type":"iSCSI","chap_single_username":"zzzqa","chap_single_password":"ZZZQA-chap-s3cr3t"}]}
                 """),
             "host_volume_mapping" => List("""
                 {"id":"m1","logical_unit_number":1,"host":null,"host_group":{"name":"zzzqa-cluster"},"volume":{"name":"zzzqa-vmfs01"}}
                 """),
             "nas_server" => List("""{"id":"n1","name":"zzzqa-nas01","operational_status":"Started"}"""),
             "file_system" => List("""
-                {"id":"f1","name":"zzzqa-daten","size_total":1099511627776,"size_used":274877906944,"access_policy":"Native",
-                 "nas_server":{"name":"zzzqa-nas01"},"protection_policy":{"name":"zzzqa-taeglich"}}
+                {"id":"f1","name":"zzzqa-data","size_total":1099511627776,"size_used":274877906944,"access_policy":"Native",
+                 "nas_server":{"name":"zzzqa-nas01"},"protection_policy":{"name":"zzzqa-daily"}}
                 """),
             "smb_share" => List("""
-                {"id":"sh1","name":"zzzqa-daten","path":"/zzzqa-daten","description":"ZZZQA Abteilung password: ZZZQA-kommentar-geheim","is_ABE_enabled":true,
-                 "is_encryption_enabled":false,"file_system":{"name":"zzzqa-daten"}}
+                {"id":"sh1","name":"zzzqa-data","path":"/zzzqa-data","description":"ZZZQA department password: ZZZQA-comment-value91","is_ABE_enabled":true,
+                 "is_encryption_enabled":false,"file_system":{"name":"zzzqa-data"}}
                 """),
             "nfs_export" => List("""
-                {"id":"e1","name":"zzzqa-nfs","path":"/zzzqa-daten","default_access":"No_Access","min_security":"Sys","read_write_hosts":["192.0.2.0/24"],
-                 "read_only_hosts":[],"file_system":{"name":"zzzqa-daten"}}
+                {"id":"e1","name":"zzzqa-nfs","path":"/zzzqa-data","default_access":"No_Access","min_security":"Sys","read_write_hosts":["192.0.2.0/24"],
+                 "read_only_hosts":[],"file_system":{"name":"zzzqa-data"}}
                 """),
             "ip_pool_address" => List("""
                 {"id":"ip1","name":"zzzqa-iscsi-a","address":"192.0.2.91","purposes":["Storage_Iscsi_Target"],
@@ -127,12 +127,12 @@ internal sealed class PowerStoreFake
                 {"id":"r1","state":"Fractured","role":"Source","resource_type":"volume","last_sync_timestamp":"2026-11-30T10:00:00Z","remote_system":{"name":"zzzqa-ps-dr"}}
                 """),
             "policy" => List("""
-                {"id":"pol1","name":"zzzqa-taeglich","description":"ZZZQA Standard","snapshot_rules":[{"name":"zzzqa-stuendlich","interval":"One_Hour","desired_retention":48}],
-                 "replication_rules":[{"name":"zzzqa-zum-dr"}]}
+                {"id":"pol1","name":"zzzqa-daily","description":"ZZZQA Standard","snapshot_rules":[{"name":"zzzqa-hourly","interval":"One_Hour","desired_retention":48}],
+                 "replication_rules":[{"name":"zzzqa-to-dr"}]}
                 """),
             "role" => List("""{"id":"1","name":"Administrator"},{"id":"3","name":"Operator"}"""),
             "local_user" => List("""
-                {"id":"1","name":"admin","role_id":"1","is_locked":false,"is_built_in":true,"is_default_password":true,"password":"ZZZQA-hash-geheim"},
+                {"id":"1","name":"admin","role_id":"1","is_locked":false,"is_built_in":true,"is_default_password":true,"password":"ZZZQA-hash-s3cr3t"},
                 {"id":"2","name":"zzzqa-operator","role_id":"3","is_locked":false,"is_built_in":false,"is_default_password":false}
                 """),
             "alert" => List("""
@@ -151,6 +151,6 @@ internal sealed class PowerStoreFake
         TestHttpServer.Response(status, "[" + records.Trim() + "]", ["Content-Type: application/json", .. headers]);
 
     internal static string Error(int status, string code) =>
-        TestHttpServer.Response(status, "{\"messages\":[{\"code\":\"" + code + "\",\"severity\":\"Error\",\"message_l10n\":\"ZZZQA-echo-geheim abgelehnt\"}]}",
+        TestHttpServer.Response(status, "{\"messages\":[{\"code\":\"" + code + "\",\"severity\":\"Error\",\"message_l10n\":\"ZZZQA-echo-s3cr3t rejected\"}]}",
             "Content-Type: application/json");
 }

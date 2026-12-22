@@ -53,6 +53,33 @@ public partial class TextsTests
         Assert.Equal(same, SamePlaceholders(english, german));
 
     [Fact]
+    public void Both_languages_name_the_same_files_and_options()
+    {
+        var german = Texts.Entries(Language.German);
+        Assert.Contains(german.Keys, k => Names().IsMatch(k));
+        var wrong = german.Where(x => !SameNames(x.Key, x.Value)).Select(x => $"{x.Key} | {x.Value}").ToList();
+        Assert.True(wrong.Count == 0, string.Join("\n", wrong));
+
+        var help = Path.Combine(Root(), "src", "ItDoku.Cli", "Help");
+        string english = File.ReadAllText(Path.Combine(help, "en.txt")), translated = File.ReadAllText(Path.Combine(help, "de.txt"));
+        Assert.Contains("--customer", english, StringComparison.Ordinal);
+        Assert.Equal(NamesOf(english).Distinct(), NamesOf(translated).Distinct());
+    }
+
+    [Theory]
+    [InlineData("see run.json", "siehe run.json", true)]
+    [InlineData("company.json is missing", "firma.json fehlt", false)]
+    [InlineData("use --customer", "mit --kunde", false)]
+    public void Name_check_notices_differences(string english, string german, bool same) => Assert.Equal(same, SameNames(english, german));
+
+    private static bool SameNames(string a, string b) => NamesOf(a).SequenceEqual(NamesOf(b));
+
+    private static IEnumerable<string> NamesOf(string text) => Names().Matches(text).Select(m => m.Value).Order(StringComparer.Ordinal);
+
+    [GeneratedRegex(@"[\w-]+\.(?:json|jsonl|png|jpg|log|docx|xlsx|html|drawio|svg|ps1|sh)\b|(?<![\w-])--[a-z][\w-]*")]
+    private static partial Regex Names();
+
+    [Fact]
     public void No_text_is_looked_up_once_for_the_whole_process() => Assert.True(Frozen.Value.Count == 0, string.Join("\n", Frozen.Value));
 
     [Fact]

@@ -28,7 +28,7 @@ public sealed class AtomicFileTempTests : IDisposable
     private static string Temp(string dir, string name, TimeSpan age)
     {
         var path = Path.Combine(dir, name);
-        File.WriteAllText(path, "ZZZ QA Zwischendatei");
+        File.WriteAllText(path, "ZZZ QA temporary file");
         File.SetLastWriteTimeUtc(path, DateTime.UtcNow - age);
         return path;
     }
@@ -39,9 +39,9 @@ public sealed class AtomicFileTempTests : IDisposable
     [Fact]
     public void Removes_only_old_temps_with_the_name_AtomicFile_gives()
     {
-        var stale = Temp(_dir, $"bericht.html.{Hex}.tmp", Old);
+        var stale = Temp(_dir, $"report.html.{Hex}.tmp", Old);
         var staleNoExtension = Temp(_dir, $"edits.json.{Guid.NewGuid():N}.tmp", Old);
-        var fresh = Temp(_dir, $"bericht.docx.{Hex}.tmp", Fresh);
+        var fresh = Temp(_dir, $"report.docx.{Hex}.tmp", Fresh);
         var keep = new[]
         {
             Temp(_dir, "x.tmp", Old),
@@ -52,10 +52,10 @@ public sealed class AtomicFileTempTests : IDisposable
             Temp(_dir, $"x.{Hex}.tmp.bak", Old),
             Temp(_dir, $"x.{Hex[..31]}g.tmp", Old),
         };
-        var sub = Path.Combine(_dir, "unter");
+        var sub = Path.Combine(_dir, "sub");
         Directory.CreateDirectory(sub);
-        var nested = Temp(sub, $"bericht.html.{Hex}.tmp", Old);
-        var folderNamedLikeTemp = Path.Combine(_dir, $"ordner.{Hex.Replace('0', '1')}.tmp");
+        var nested = Temp(sub, $"report.html.{Hex}.tmp", Old);
+        var folderNamedLikeTemp = Path.Combine(_dir, $"folder.{Hex.Replace('0', '1')}.tmp");
         Directory.CreateDirectory(folderNamedLikeTemp);
         Directory.SetLastWriteTimeUtc(folderNamedLikeTemp, DateTime.UtcNow - Old);
 
@@ -82,19 +82,19 @@ public sealed class AtomicFileTempTests : IDisposable
     [Fact]
     public void Missing_or_empty_directory_does_not_throw()
     {
-        AtomicFile.RemoveStaleTemps(Path.Combine(_dir, "gibt-es-nicht"));
-        AtomicFile.RemoveStaleTemps(Path.Combine(_dir, "gibt-es-nicht", "auch-nicht"));
+        AtomicFile.RemoveStaleTemps(Path.Combine(_dir, "missing"));
+        AtomicFile.RemoveStaleTemps(Path.Combine(_dir, "missing", "also-missing"));
         AtomicFile.RemoveStaleTemps("");
         AtomicFile.RemoveStaleTemps(_dir);
-        Assert.False(Directory.Exists(Path.Combine(_dir, "gibt-es-nicht")));
+        Assert.False(Directory.Exists(Path.Combine(_dir, "missing")));
     }
 
     [Fact]
     public void A_directory_that_is_a_junction_is_not_cleaned()
     {
-        var outside = Path.Combine(_dir, "fremd");
+        var outside = Path.Combine(_dir, "foreign");
         Directory.CreateDirectory(outside);
-        var target = Temp(outside, $"bericht.html.{Hex}.tmp", Old);
+        var target = Temp(outside, $"report.html.{Hex}.tmp", Old);
         var link = Path.Combine(_dir, "verknuepft");
         TestJunction.Create(link, outside);
         Assert.True(File.Exists(Path.Combine(link, Path.GetFileName(target))));
@@ -111,13 +111,13 @@ public sealed class AtomicFileTempTests : IDisposable
     public void A_symbolic_link_with_a_temp_name_is_not_followed()
     {
         // Weak: the modification time of the link itself is fresh; only checks that the target remains.
-        var outside = Path.Combine(_dir, "fremd");
+        var outside = Path.Combine(_dir, "foreign");
         Directory.CreateDirectory(outside);
         var target = Temp(outside, "wichtig.txt", Old);
-        TestJunction.SymbolicLinkOrSkip(Path.Combine(_dir, $"bericht.html.{Hex}.tmp"), target);
+        TestJunction.SymbolicLinkOrSkip(Path.Combine(_dir, $"report.html.{Hex}.tmp"), target);
         AtomicFile.RemoveStaleTemps(_dir);
         Assert.True(File.Exists(target));
-        Assert.Equal("ZZZ QA Zwischendatei", File.ReadAllText(target));
+        Assert.Equal("ZZZ QA temporary file", File.ReadAllText(target));
     }
 
     // ---------- Callers ----------
@@ -130,8 +130,8 @@ public sealed class AtomicFileTempTests : IDisposable
 
     private string NewRun(DateTimeOffset start)
     {
-        using var store = RunStore.Create(_dir, "ZZZ QA Kunde", start);
-        store.WriteJson("run.json", new RunInfo("ZZZ QA Kunde", start));
+        using var store = RunStore.Create(_dir, "ZZZ QA Customer", start);
+        store.WriteJson("run.json", new RunInfo("ZZZ QA Customer", start));
         store.WriteJson("targets.json", new[] { new Target { Address = "192.0.2.10" } });
         store.WriteRaw(Win());
         return store.Directory;
@@ -141,9 +141,9 @@ public sealed class AtomicFileTempTests : IDisposable
     public void ReportWriter_WriteAll_removes_stale_temps_in_the_run_folder()
     {
         var run = NewRun(Start);
-        var stale = Temp(run, $"bericht.html.{Hex}.tmp", Old);
-        var fresh = Temp(run, $"bericht.docx.{Hex}.tmp", Fresh);
-        ReportWriter.WriteAll(run, "ZZZ QA Kunde", Start);
+        var stale = Temp(run, $"report.html.{Hex}.tmp", Old);
+        var fresh = Temp(run, $"report.docx.{Hex}.tmp", Fresh);
+        ReportWriter.WriteAll(run, "ZZZ QA Customer", Start);
         Assert.False(File.Exists(stale));
         Assert.True(File.Exists(fresh));
     }
@@ -172,7 +172,7 @@ public sealed class AtomicFileTempTests : IDisposable
         // The same run, swapped order, foreign folder: rejected, nothing touched.
         Assert.Throws<ArgumentException>(() => CompareWriter.Write(run, run, ct));
         Assert.Throws<ArgumentException>(() => CompareWriter.Write(run, old, ct));
-        var notARun = Path.Combine(_dir, "kein-lauf");
+        var notARun = Path.Combine(_dir, "not-a-run");
         Directory.CreateDirectory(notARun);
         var foreign = Temp(notARun, $"x.{Hex}.tmp", Old);
         Assert.Throws<ArgumentException>(() => CompareWriter.Write(old, notARun, ct));
@@ -187,11 +187,11 @@ public sealed class AtomicFileTempTests : IDisposable
     [Fact]
     public void CustomerRedactions_Update_removes_stale_temps_in_the_customer_folder()
     {
-        var dir = RunStore.CustomerDirectory(_dir, "ZZZ QA Kunde");
+        var dir = RunStore.CustomerDirectory(_dir, "ZZZ QA Customer");
         Directory.CreateDirectory(dir);
         var stale = Temp(dir, $"edits.json.{Hex}.tmp", Old);
         var fresh = Temp(dir, $"customer.json.{Hex}.tmp", Fresh);
-        CustomerRedactions.Update(_dir, "ZZZ QA Kunde", r => r.Introduction = "ZZZ QA");
+        CustomerRedactions.Update(_dir, "ZZZ QA Customer", r => r.Introduction = "ZZZ QA");
         Assert.False(File.Exists(stale));
         Assert.True(File.Exists(fresh));
     }
@@ -199,11 +199,11 @@ public sealed class AtomicFileTempTests : IDisposable
     [Fact]
     public void CustomerProfiles_Update_removes_stale_temps_in_the_customer_folder()
     {
-        var dir = RunStore.CustomerDirectory(_dir, "ZZZ QA Kunde");
+        var dir = RunStore.CustomerDirectory(_dir, "ZZZ QA Customer");
         Directory.CreateDirectory(dir);
         var stale = Temp(dir, $"customer.json.{Hex}.tmp", Old);
         var fresh = Temp(dir, $"edits.json.{Hex}.tmp", Fresh);
-        CustomerProfiles.Update(_dir, "ZZZ QA Kunde", _ => { });
+        CustomerProfiles.Update(_dir, "ZZZ QA Customer", _ => { });
         Assert.False(File.Exists(stale));
         Assert.True(File.Exists(fresh));
     }

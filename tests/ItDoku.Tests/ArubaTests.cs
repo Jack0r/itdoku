@@ -176,7 +176,7 @@ public sealed class ArubaTests
     [Fact]
     public async Task Rejection_reasons_never_carry_values_from_the_address()
     {
-        const string secret = "ZZZQAsitzung0123";
+        const string secret = "ZZZQAsession0123";
         foreach (var reason in new[]
                  {
                      await CheckOs8(HttpMethod.Post, $"/v1/api/login?UIDARUBA={secret}", "username=a&password=b"),
@@ -202,7 +202,7 @@ public sealed class ArubaTests
             http.SendAsync(new HttpRequestMessage(HttpMethod.Put, new Uri(server.BaseUri, $"v1/configuration/showcommand?command=show+version&UIDARUBA={secret}")), Ct));
         Assert.DoesNotContain(secret, error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(audit.Entries, e => $"{e.Target} {e.Operation} {e.Outcome} {e.Detail}".Contains(secret, StringComparison.Ordinal));
-        Assert.Contains(audit.Entries, e => e.Outcome == "blockiert");
+        Assert.Contains(audit.Entries, e => e.Outcome == "blocked");
     }
 
     [Fact]
@@ -240,7 +240,7 @@ public sealed class ArubaTests
                  })
             await Assert.ThrowsAsync<ReadOnlyViolationException>(() => http.SendAsync(new HttpRequestMessage(method, new Uri(b, path)), Ct));
         Assert.Empty(server.Requests);
-        Assert.Equal(4, audit.Entries.Count(e => e.Outcome == "blockiert"));
+        Assert.Equal(4, audit.Entries.Count(e => e.Outcome == "blocked"));
 
         // Positive control: commands on the list go out.
         (await os8.SendAsync(new HttpRequestMessage(HttpMethod.Get, new Uri(b, "v1/configuration/showcommand?command=show+version")), Ct)).Dispose();
@@ -262,24 +262,24 @@ public sealed class ArubaTests
         var s = d["system"];
         Assert.Equal(("aruba-os8", "HPE Aruba", "ArubaOS 8 (Mobility Controller Aruba7010)", "8.10.0.7", "zzzqa-mc1"),
             (Str(d, "platform"), Str(d, "vendor"), Str(s, "controller"), Str(s, "version"), Str(s, "hostname")));
-        Assert.Equal("ZZZQA-Lager,ZZZQA-Zentrale", string.Join(",", d["sites"]!.AsArray().Select(x => Str(x, "name"))));
+        Assert.Equal("ZZZQA-HQ,ZZZQA-Warehouse", string.Join(",", d["sites"]!.AsArray().Select(x => Str(x, "name"))));
 
         var mc2 = Named(d, "devices", "zzzqa-mc2");
         Assert.Equal(("Controller (MD)", "Aruba7010", "192.0.2.3", "8.10.0.7_86460", "false"),
             (Str(mc2, "type"), Str(mc2, "model"), Str(mc2, "ip"), Str(mc2, "firmware"), Str(mc2, "connected")));
-        var ap = Named(d, "devices", "zzzqa-ap-flur");
-        Assert.Equal(("ZZZQA-Zentrale", "Access Point", "515", "192.0.2.21", "02:00:00:00:00:21", "ZZZQA0021", "Up 3d:4h:5m:6s", "true"),
+        var ap = Named(d, "devices", "zzzqa-ap-hall");
+        Assert.Equal(("ZZZQA-HQ", "Access Point", "515", "192.0.2.21", "02:00:00:00:00:21", "ZZZQA0021", "Up 3d:4h:5m:6s", "true"),
             (Str(ap, "site"), Str(ap, "type"), Str(ap, "model"), Str(ap, "ip"), Str(ap, "mac"), Str(ap, "serial"), Str(ap, "state"), Str(ap, "connected")));
-        Assert.Equal("false", Str(Named(d, "devices", "zzzqa-ap-lager"), "connected"));
+        Assert.Equal("false", Str(Named(d, "devices", "zzzqa-ap-stock"), "connected"));
 
-        var office = Named(d, "ssids", "ZZZQA Büro");
+        var office = Named(d, "ssids", "ZZZQA Office");
         Assert.Equal(("wpa2-psk-aes", "personal", "false", "10"), (Str(office, "security"), Str(office, "securityClass"), Str(office, "legacyWpa"), Str(office, "vlan")));
-        Assert.Equal(("open", "30"), (Str(Named(d, "ssids", "ZZZQA Gast"), "securityClass"), Str(Named(d, "ssids", "ZZZQA Gast"), "vlan")));
-        var old = Named(d, "ssids", "ZZZQA Alt");
+        Assert.Equal(("open", "30"), (Str(Named(d, "ssids", "ZZZQA Guest"), "securityClass"), Str(Named(d, "ssids", "ZZZQA Guest"), "vlan")));
+        var old = Named(d, "ssids", "ZZZQA Old");
         Assert.Equal(("enterprise", "true", "10,20"), (Str(old, "securityClass"), Str(old, "legacyWpa"), Str(old, "vlan")));
         Assert.Equal(("enterprise", "false"), (Str(Named(d, "ssids", "ZZZQA Radius"), "securityClass"), Str(Named(d, "ssids", "ZZZQA Radius"), "legacyWpa")));
 
-        Assert.Equal("30", Str(Named(d, "networks", "ZZZQA-Gast"), "vlan"));
+        Assert.Equal("30", Str(Named(d, "networks", "ZZZQA-Guest"), "vlan"));
         var nps = Named(d, "radius", "ZZZQA-NPS");
         Assert.Equal(("192.0.2.10:1812", "192.0.2.10:1813"), (J(nps["servers"]), J(nps["accounting"])));
         // Accounts: only name and role, never the password column.
@@ -289,9 +289,9 @@ public sealed class ArubaTests
         Assert.Equal("root", Str(Named(d, "admins", "zzzqa-admin"), "role"));
 
         var findings = J(d["findings"]);
-        Assert.Contains("SSID „ZZZQA Gast“ ist offen", findings, StringComparison.Ordinal);
-        Assert.Contains("SSID „ZZZQA Alt“ erlaubt WPA (Version 1)", findings, StringComparison.Ordinal);
-        Assert.Contains("2 Geräte sind nicht mit dem Controller verbunden: zzzqa-mc2, zzzqa-ap-lager.", findings, StringComparison.Ordinal);
+        Assert.Contains("SSID \"ZZZQA Guest\" is open", findings, StringComparison.Ordinal);
+        Assert.Contains("SSID \"ZZZQA Old\" allows WPA (version 1)", findings, StringComparison.Ordinal);
+        Assert.Contains("2 devices are not connected to the controller: zzzqa-mc2, zzzqa-ap-stock.", findings, StringComparison.Ordinal);
 
         var all = Everything(output, audit);
         foreach (var secret in ArubaOs8Fake.Secrets.Concat([ArubaOs8Fake.Password, ArubaOs8Fake.Uid, ArubaOs8Fake.Csrf]))
@@ -324,15 +324,15 @@ public sealed class ArubaTests
         Assert.Null(error);
         var text = string.Join("\n", UniFiTests.Texts(DocumentBuilder.Build("ZZZ QA", [output], DateTimeOffset.Now).Sections));
         Assert.Contains("HPE Aruba", text, StringComparison.Ordinal);
-        Assert.Contains("zzzqa-ap-flur", text, StringComparison.Ordinal);
-        Assert.Contains("ZZZQA Büro", text, StringComparison.Ordinal);
+        Assert.Contains("zzzqa-ap-hall", text, StringComparison.Ordinal);
+        Assert.Contains("ZZZQA Office", text, StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task Os8_wrong_password_is_rejected_here_after_the_login_only()
     {
         var fake = new ArubaOs8Fake();
-        var (_, error, _) = await Collect(fake.Respond, "aruba-os8", Os8Profile("ZZZQA-falsch"));
+        var (_, error, _) = await Collect(fake.Respond, "aruba-os8", Os8Profile("ZZZQA-wrong"));
         Assert.True(Assert.IsType<AuthenticationFailedException>(error).TargetOnly);
         Assert.Equal(["/v1/api/login"], fake.Requests.Select(r => r.Path));
         // Likewise for HTTP 401 on the login.
@@ -342,10 +342,10 @@ public sealed class ArubaTests
     }
 
     [Theory]
-    [InlineData(404, "<html>nicht hier</html>", "kein JSON")]
+    [InlineData(404, "<html>not here</html>", "not JSON")]
     [InlineData(200, """{"_global_result":{"status":"1","status_str":"Account locked"}}""", "Status 1: Account locked")]
-    [InlineData(200, """{"_global_result":{"status":"0","status_str":"ok"}}""", "ohne gültige Sitzung")]
-    [InlineData(200, """{"_global_result":{"status":"0","UIDARUBA":"a\r\nb"}}""", "ohne gültige Sitzung")]
+    [InlineData(200, """{"_global_result":{"status":"0","status_str":"ok"}}""", "without a valid session")]
+    [InlineData(200, """{"_global_result":{"status":"0","UIDARUBA":"a\r\nb"}}""", "without a valid session")]
     public async Task Os8_other_answers_at_the_login_stop_without_reading(int status, string body, string hint)
     {
         var fake = new ArubaOs8Fake { LoginOverride = ArubaOs8Fake.Json(status, body) };
@@ -386,7 +386,7 @@ public sealed class ArubaTests
         var fake = new ArubaOs8Fake { Override = c => c == "show mgmt-user" ? ArubaOs8Fake.Json(403, "{}") : null };
         var (output, error, _) = await Collect(fake.Respond, "aruba-os8", Os8Profile());
         Assert.Null(error);
-        Assert.Contains(output.Warnings, w => w.Contains("Verwaltungskonten nicht lesbar", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.Contains("Management accounts not readable", StringComparison.Ordinal));
         // Without permissions no empty list ("no accounts") but no statement.
         Assert.Null(output.Data["wlan"]!["admins"]);
         Assert.Equal(4, output.Data["wlan"]!["devices"]!.AsArray().Count);
@@ -437,7 +437,7 @@ public sealed class ArubaTests
         };
         var (output, error, _) = await Collect(fake.Respond, "aruba-os8", Os8Profile());
         Assert.Null(error);
-        Assert.Single(output.Warnings, w => w.Contains("show ap database long: keine Tabelle", StringComparison.Ordinal));
+        Assert.Single(output.Warnings, w => w.Contains("show ap database long: no table", StringComparison.Ordinal));
         Assert.Empty(output.Data["wlan"]!["radius"]!.AsArray());
         Assert.Equal(2, output.Data["wlan"]!["devices"]!.AsArray().Count);
     }
@@ -463,28 +463,28 @@ public sealed class ArubaTests
         Assert.Empty(output.Errors);
         Assert.Empty(output.Warnings);
         var d = output.Data["wlan"]!;
-        Assert.Equal(("aruba-instant", "Aruba Instant (virtueller Controller, AP 515)", "8.12.0.1"),
+        Assert.Equal(("aruba-instant", "Aruba Instant (virtual controller, AP 515)", "8.12.0.1"),
             (Str(d, "platform"), Str(d["system"], "controller"), Str(d["system"], "version")));
         var ap1 = Named(d, "devices", "zzzqa-ap1");
         Assert.Equal(("192.0.2.31", "Access Point (Conductor)", "515", "ZZZQA0031", "access"),
             (Str(ap1, "ip"), Str(ap1, "type"), Str(ap1, "model"), Str(ap1, "serial"), Str(ap1, "state")));
         Assert.Equal(("192.0.2.32", "Access Point", "505"), (Str(Named(d, "devices", "zzzqa-ap2"), "ip"), Str(Named(d, "devices", "zzzqa-ap2"), "type"), Str(Named(d, "devices", "zzzqa-ap2"), "model")));
 
-        var office = Named(d, "ssids", "ZZZQA Büro");
-        Assert.Equal(("zzzqa-buero", "true", "wpa2-aes / 802.1x", "enterprise", "false", "all"),
+        var office = Named(d, "ssids", "ZZZQA Office");
+        Assert.Equal(("zzzqa-office", "true", "wpa2-aes / 802.1x", "enterprise", "false", "all"),
             (Str(office, "network"), Str(office, "enabled"), Str(office, "security"), Str(office, "securityClass"), Str(office, "legacyWpa"), J(office["bands"])));
-        var guest = Named(d, "ssids", "ZZZQA-Gast");
+        var guest = Named(d, "ssids", "ZZZQA-Guest");
         Assert.Equal(("open", "true"), (Str(guest, "securityClass"), Str(guest, "guest")));
-        var old = Named(d, "ssids", "ZZZQA-Alt");
+        var old = Named(d, "ssids", "ZZZQA-Old");
         Assert.Equal(("false", "personal", "true"), (Str(old, "enabled"), Str(old, "securityClass"), Str(old, "legacyWpa")));
         Assert.Equal(("personal", "false"), (Str(Named(d, "ssids", "ZZZQA-PSK"), "securityClass"), Str(Named(d, "ssids", "ZZZQA-PSK"), "legacyWpa")));
         // Instant delivers no accounts via the allowed commands: no statement instead of "no accounts".
         Assert.Null(d["admins"]);
 
         var findings = J(d["findings"]);
-        Assert.Contains("SSID „ZZZQA-Gast“ ist offen (ohne Verschlüsselung), als Gastnetz eingerichtet.", findings, StringComparison.Ordinal);
+        Assert.Contains("SSID \"ZZZQA-Guest\" is open (no encryption), set up as a guest network.", findings, StringComparison.Ordinal);
         // Disabled SSID: no note.
-        Assert.DoesNotContain("ZZZQA-Alt", findings, StringComparison.Ordinal);
+        Assert.DoesNotContain("ZZZQA-Old", findings, StringComparison.Ordinal);
 
         var all = Everything(output, audit);
         Assert.DoesNotContain(ArubaInstantFake.Password, all, StringComparison.Ordinal);
@@ -504,13 +504,13 @@ public sealed class ArubaTests
     }
 
     [Theory]
-    [InlineData("REST API Service is not enabled", "Die REST-API ist ausgeschaltet")]
-    [InlineData("This command is supported only on the master", "Conductor-AP")]
-    [InlineData("<html>Login</html>", "antwortet nicht wie die REST-API von Instant")]
-    [InlineData("""{"Status":"Success"}""", "antwortet nicht wie die REST-API von Instant")]
+    [InlineData("REST API Service is not enabled", "the REST API is disabled")]
+    [InlineData("This command is supported only on the master", "conductor AP")]
+    [InlineData("<html>Login</html>", "does not respond like the Instant REST API")]
+    [InlineData("""{"Status":"Success"}""", "does not respond like the Instant REST API")]
     // Generic JSON from another service leads to no login.
-    [InlineData("""{"message":"Not Found"}""", "antwortet nicht wie die REST-API von Instant")]
-    [InlineData("""{"Status":"Failed","Error message":"Invalid session id"}""", "antwortet nicht wie die REST-API von Instant")]
+    [InlineData("""{"message":"Not Found"}""", "does not respond like the Instant REST API")]
+    [InlineData("""{"Status":"Failed","Error message":"Invalid session id"}""", "does not respond like the Instant REST API")]
     public async Task Instant_without_a_matching_answer_gets_no_credentials(string probe, string hint)
     {
         var fake = new ArubaInstantFake { ProbeOverride = ArubaInstantFake.Json(probe) };
@@ -525,7 +525,7 @@ public sealed class ArubaTests
     public async Task Instant_needs_an_ipv4_address()
     {
         using var api = new SafeArubaInstantApi(Settings(new MemoryAuditSink()), InstantProfile(), "zzzqa-vc.example.invalid", 4343);
-        Assert.Contains("IPv4-Adresse", (await Assert.ThrowsAsync<IOException>(() => api.DetectAsync(Ct))).Message, StringComparison.Ordinal);
+        Assert.Contains("IPv4 address", (await Assert.ThrowsAsync<IOException>(() => api.DetectAsync(Ct))).Message, StringComparison.Ordinal);
         // No login without detection.
         await Assert.ThrowsAsync<InvalidOperationException>(() => api.LoginAsync(Ct));
     }
@@ -534,7 +534,7 @@ public sealed class ArubaTests
     public async Task Instant_wrong_password_is_rejected_here()
     {
         var fake = new ArubaInstantFake();
-        var (_, error, _) = await Collect(fake.Respond, "aruba-instant", InstantProfile("ZZZQA-falsch"));
+        var (_, error, _) = await Collect(fake.Respond, "aruba-instant", InstantProfile("ZZZQA-wrong"));
         Assert.True(Assert.IsType<AuthenticationFailedException>(error).TargetOnly);
         Assert.Equal(["/rest/show-cmd", "/rest/login"], fake.Requests.Select(r => r.Path));
     }
@@ -547,7 +547,7 @@ public sealed class ArubaTests
     {
         var fake = new ArubaInstantFake { LoginSid = sid };
         var (_, error, _) = await Collect(fake.Respond, "aruba-instant", InstantProfile());
-        Assert.Contains("Anmeldung", Assert.IsType<IOException>(error).Message, StringComparison.Ordinal);
+        Assert.Contains("logon", Assert.IsType<IOException>(error).Message, StringComparison.Ordinal);
         // No command after the login; counter-check: with a valid ID the same flow reads (see above).
         Assert.Equal(["/rest/show-cmd", "/rest/login"], fake.Requests.Select(r => r.Path));
     }
@@ -583,8 +583,8 @@ public sealed class ArubaTests
         };
         var (output, error, _) = await Collect(fake.Respond, "aruba-instant", InstantProfile());
         Assert.Null(error);
-        Assert.Contains(output.Warnings, w => w.Contains("Version nicht lesbar", StringComparison.Ordinal));
-        Assert.Contains(output.Warnings, w => w.Contains("1 Tabellenzeile(n) nicht lesbar", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.Contains("Version not readable", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.Contains("1 table row(s) not readable", StringComparison.Ordinal));
         Assert.Single(output.Data["wlan"]!["devices"]!.AsArray());
     }
 
@@ -635,8 +635,8 @@ public sealed class ArubaTests
         var (output, error, _) = await Collect(wrapped, "aruba-os8", Os8Profile());
         Assert.Null(error);
         Assert.Equal(2, calls);
-        Assert.Contains(output.Warnings, w => w.Contains("erneute Anmeldung ist gescheitert", StringComparison.Ordinal));
-        Assert.Contains(output.Warnings, w => w.Contains("keine Sitzung mehr", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.Contains("session expired, logging on again failed", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.Contains("no session any more", StringComparison.Ordinal));
         Assert.Equal(1, fake.Requests.Count(r => r.Path == "/v1/configuration/showcommand"));
     }
 
@@ -670,7 +670,7 @@ public sealed class ArubaTests
         };
         var (output, error, _) = await Collect(fake.Respond, "aruba-instant", InstantProfile());
         Assert.Null(error);
-        Assert.Contains(output.Warnings, w => w.Contains("Version nicht lesbar (Befehl am Controller unbekannt oder Konto ohne Rechte)", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.Contains("Version not readable (command unknown on the controller or account without permissions)", StringComparison.Ordinal));
         Assert.Contains(output.Warnings, w => w.Contains("show aps: HTTP 401", StringComparison.Ordinal));
         Assert.Contains(output.Warnings, w => w.Contains("show network: HTTP 500", StringComparison.Ordinal));
         Assert.Equal(("POST", "/rest/logout"), (fake.Requests.Last().Method, fake.Requests.Last().Path));
@@ -682,7 +682,7 @@ public sealed class ArubaTests
     public async Task Instant_needs_the_usual_ipv4_spelling(string host)
     {
         using var api = new SafeArubaInstantApi(Settings(new MemoryAuditSink()), InstantProfile(), host, 4343);
-        Assert.Contains("üblichen Schreibweise", (await Assert.ThrowsAsync<IOException>(() => api.DetectAsync(Ct))).Message, StringComparison.Ordinal);
+        Assert.Contains("usual notation", (await Assert.ThrowsAsync<IOException>(() => api.DetectAsync(Ct))).Message, StringComparison.Ordinal);
     }
 
     // ---------- Tables and classification ----------
@@ -703,16 +703,16 @@ public sealed class ArubaTests
     [InlineData("enhanced-open", null, "enhanced-open", null)]
     [InlineData("OWE", null, "enhanced-open", null)]
     [InlineData("none", "MAC Authentication", null, null)]
-    [InlineData("rätselhaft", null, null, null)]
+    [InlineData("mysterious", null, null, null)]
     public void Security_is_classified_from_the_cli_names(string a, string? b, string? cls, bool? legacy) =>
         Assert.Equal((cls, legacy), ArubaReader.Security(a, b));
 
     [Fact]
     public void Aos8_tables_unknown_formats_are_not_empty_lists()
     {
-        using var mixed = System.Text.Json.JsonDocument.Parse("""{"Leer":[],"Fremd":[{"Foo":"x"}]}""");
+        using var mixed = System.Text.Json.JsonDocument.Parse("""{"Empty":[],"Other":[{"Foo":"x"}]}""");
         Assert.Null(ArubaTables.Aos8(mixed.RootElement, "Name"));
-        using var empty = System.Text.Json.JsonDocument.Parse("""{"Leer":[],"_data":["x"]}""");
+        using var empty = System.Text.Json.JsonDocument.Parse("""{"Empty":[],"_data":["x"]}""");
         Assert.Empty(ArubaTables.Aos8(empty.RootElement, "Name")!);
         // A placeholder in the first column does not hide a value in the next.
         using var host = System.Text.Json.JsonDocument.Parse("""{"T":[{"Name":"r","IP address":"--","Host":"192.0.2.10"}]}""");
@@ -742,14 +742,14 @@ public sealed class ArubaTests
         Assert.Null(ArubaTables.Instant(aligned, "ESSID"));
 
         // Aligned with spaces in the value and an empty cell: split at the column starts, nothing slides over.
-        var gaps = ArubaInstantFake.Table("T", ["Name", "Auth", "Keys", "Status"], ["Gast WLAN", "", "wpa2-psk", "Enabled"], ["x", "802.1x", "wpa2-aes", ""]);
+        var gaps = ArubaInstantFake.Table("T", ["Name", "Auth", "Keys", "Status"], ["Guest WLAN", "", "wpa2-psk", "Enabled"], ["x", "802.1x", "wpa2-aes", ""]);
         var (gapRows, gapBad) = ArubaTables.Instant(gaps, "Name", "Keys")!.Value;
         Assert.Equal(0, gapBad);
-        Assert.Equal(("Gast WLAN", null, "wpa2-psk", "Enabled"), (gapRows[0]["Name"], gapRows[0]["Auth"], gapRows[0]["Keys"], gapRows[0]["Status"]));
+        Assert.Equal(("Guest WLAN", null, "wpa2-psk", "Enabled"), (gapRows[0]["Name"], gapRows[0]["Auth"], gapRows[0]["Keys"], gapRows[0]["Status"]));
         Assert.Equal(("802.1x", null), (gapRows[1]["Auth"], gapRows[1]["Status"]));
 
         // An empty table with foreign columns before it does not hide the matching one; an empty matching one is an empty list.
-        var other = ArubaInstantFake.Table("Andere", ["Foo", "Bar"]) + "\n" + aligned;
+        var other = ArubaInstantFake.Table("Other", ["Foo", "Bar"]) + "\n" + aligned;
         Assert.Equal(2, ArubaTables.Instant(other, "A Name", "B")!.Value.Rows.Count);
         Assert.Empty(ArubaTables.Instant(ArubaInstantFake.Table("T", ["A Name", "B"]), "A Name", "B")!.Value.Rows);
         Assert.Null(ArubaTables.Instant("2 Access Points\n---------------\n", "Name"));
@@ -786,7 +786,7 @@ public sealed class ArubaTests
         Assert.False(CollectorCatalog.Fits(collector, Os8Profile(), omada));
         var all = new CredentialProfile
         {
-            Name = "ZZZ QA Alle", Kind = CredentialKind.UserPassword, UserName = ArubaOs8Fake.User, Purpose = CredentialPurpose.All,
+            Name = "ZZZ QA All", Kind = CredentialKind.UserPassword, UserName = ArubaOs8Fake.User, Purpose = CredentialPurpose.All,
             Secret = CredentialProfile.ToSecure(ArubaOs8Fake.Password),
         };
         Assert.False(CollectorCatalog.Fits(collector, all, os8));
@@ -800,11 +800,11 @@ public sealed class ArubaTests
         var entries = RunPlanning.ParseNetworkDevices("192.0.2.2=aruba-os8 192.0.2.4=aruba-instant");
         var hints = RunPlanning.ListingsWithoutProfile(entries, [], null).ToList();
         Assert.Equal(2, hints.Count);
-        Assert.All(hints, h => Assert.EndsWith("(--user mit --purpose wlan).", h, StringComparison.Ordinal));
+        Assert.All(hints, h => Assert.EndsWith("(--user with --purpose wlan).", h, StringComparison.Ordinal));
         Assert.DoesNotContain(hints, h => h.Contains("--wlan-key", StringComparison.Ordinal));
         Assert.Empty(RunPlanning.ListingsWithoutProfile(entries, [], CredentialPurpose.Wlan));
         // Counter-check: UniFi still names both.
-        Assert.Contains("--wlan-key unifi oder --user mit --purpose wlan", Assert.Single(RunPlanning.ListingsWithoutProfile(RunPlanning.ParseNetworkDevices("192.0.2.5=unifi"), [], null)),
+        Assert.Contains("--wlan-key unifi or --user with --purpose wlan", Assert.Single(RunPlanning.ListingsWithoutProfile(RunPlanning.ParseNetworkDevices("192.0.2.5=unifi"), [], null)),
             StringComparison.Ordinal);
     }
 

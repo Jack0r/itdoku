@@ -13,11 +13,11 @@ namespace ItDoku.Tests;
 internal sealed class ArubaOs8Fake
 {
     public const string User = "zzzqa-read";
-    public const string Password = "ZZZQA-Kennwort&=+\"x";
+    public const string Password = "ZZZQA-Password&=+\"x";
     public const string Uid = "zzzqaUID0123456789abcdef";
     public const string Csrf = "MjEwNmZZZQAtNTQzNy00OGFk";
 
-    public static readonly string[] Secrets = ["ZZZQA-mgmt-hash", "ZZZQA-radius-key", "ZZZQA-userdb-kennwort"];
+    public static readonly string[] Secrets = ["ZZZQA-mgmt-hash", "ZZZQA-radius-key", "ZZZQA-userdb-password"];
 
     public ConcurrentQueue<(string Method, string Path, string Query, string Raw)> Requests { get; } = new();
     public ConcurrentQueue<string> Responses { get; } = new();
@@ -70,7 +70,7 @@ internal sealed class ArubaOs8Fake
         }
         if (method == "GET" && path == "/v1/api/logout")
             return Json(200, """{"_global_result":{"status":"0","status_str":"You've logged out successfully."}}""");
-        if (method != "GET" || path != "/v1/configuration/showcommand") return TestHttpServer.Response(404, "<html>nicht hier</html>");
+        if (method != "GET" || path != "/v1/configuration/showcommand") return TestHttpServer.Response(404, "<html>not here</html>");
         if (Header("Cookie") != "SESSION=" + Uid || (!NoCsrf && Header("X-CSRF-Token") != Csrf))
             return Json(401, """{"_global_result":{"status":"1","status_str":"Unauthorized request"}}""");
         if (ExpireNext > 0)
@@ -97,24 +97,24 @@ internal sealed class ArubaOs8Fake
                 """),
             "show ap database long" => Json(200, """
                 {"AP Database":[
-                  {"Name":"zzzqa-ap-flur","Group":"ZZZQA-Zentrale","AP Type":"515","IP Address":"192.0.2.21","Status":"Up 3d:4h:5m:6s","Flags":null,
+                  {"Name":"zzzqa-ap-hall","Group":"ZZZQA-HQ","AP Type":"515","IP Address":"192.0.2.21","Status":"Up 3d:4h:5m:6s","Flags":null,
                    "Switch IP":"192.0.2.2","Standby IP":"0.0.0.0","Wired MAC Address":"02:00:00:00:00:21","Serial #":"ZZZQA0021","Port":"N/A","FQLN":null,"Outer IP":"N/A","User":null},
-                  {"Name":"zzzqa-ap-lager","Group":"ZZZQA-Lager","AP Type":"305","IP Address":"192.0.2.22","Status":"Down","Flags":"N",
+                  {"Name":"zzzqa-ap-stock","Group":"ZZZQA-Warehouse","AP Type":"305","IP Address":"192.0.2.22","Status":"Down","Flags":"N",
                    "Switch IP":"192.0.2.2","Standby IP":"0.0.0.0","Wired MAC Address":"02:00:00:00:00:22","Serial #":"ZZZQA0022","Port":"N/A","FQLN":null,"Outer IP":"N/A","User":null}],
                  "_data":["Flags: N = Duplicate name"],"_meta":["Name","Group","AP Type","IP Address","Status","Flags","Switch IP","Standby IP","Wired MAC Address","Serial #"]}
                 """),
             "show ap essid" => Json(200, """
                 {"ESSID Summary":[
-                  {"ESSID":"ZZZQA Büro","APs":"2","Clients":"7","VLAN(s)":"10","Encryption":"wpa2-psk-aes"},
-                  {"ESSID":"ZZZQA Gast","APs":"2","Clients":"0","VLAN(s)":"30","Encryption":"opensystem"},
-                  {"ESSID":"ZZZQA Alt","APs":"1","Clients":"0","VLAN(s)":"10,20","Encryption":"wpa-tkip"},
+                  {"ESSID":"ZZZQA Office","APs":"2","Clients":"7","VLAN(s)":"10","Encryption":"wpa2-psk-aes"},
+                  {"ESSID":"ZZZQA Guest","APs":"2","Clients":"0","VLAN(s)":"30","Encryption":"opensystem"},
+                  {"ESSID":"ZZZQA Old","APs":"1","Clients":"0","VLAN(s)":"10,20","Encryption":"wpa-tkip"},
                   {"ESSID":"ZZZQA Radius","APs":"2","Clients":"1","VLAN(s)":"40","Encryption":"wpa3-aes-gcm-256"}],
                  "_meta":["ESSID","APs","Clients","VLAN(s)","Encryption"]}
                 """),
             "show vlan" => Json(200, """
                 {"VLAN CONFIGURATION":[
                   {"VLAN":"1","Description":"Default","Ports":"GE0/0/0-1","AAA Profile":"N/A","Option-82":"Disabled"},
-                  {"VLAN":"30","Description":"ZZZQA-Gast","Ports":"","AAA Profile":"N/A","Option-82":"Disabled"}],
+                  {"VLAN":"30","Description":"ZZZQA-Guest","Ports":"","AAA Profile":"N/A","Option-82":"Disabled"}],
                  "_meta":["VLAN","Description","Ports","AAA Profile","Option-82"]}
                 """),
             "show aaa authentication-server radius" => Json(200, """
@@ -129,7 +129,7 @@ internal sealed class ArubaOs8Fake
                   {"USER":"zzzqa-read","PASSWD":"********","ROLE":"read-only","STATUS":"ACTIVE"}]}
                 """),
             // Not on the allow list; the response would expose passwords in plain text (according to the manual).
-            "show local-userdb" => Json(200, """{"User Summary":[{"Name":"zzzqa","Password":"ZZZQA-userdb-kennwort"}]}"""),
+            "show local-userdb" => Json(200, """{"User Summary":[{"Name":"zzzqa","Password":"ZZZQA-userdb-password"}]}"""),
             _ => Json(200, """{"_global_result":{"status":"1","status_str":"Invalid command"}}"""),
         };
     }
@@ -190,7 +190,7 @@ internal sealed class ArubaInstantFake
             return Json(JsonSerializer.Serialize(new Dictionary<string, string> { ["Status"] = "Success", ["sid"] = LoginSid }));
         }
         if (method == "POST" && path == "/rest/logout") return Json("""{"Status":"Success","message":"Logout successful"}""");
-        if (method != "GET" || path != "/rest/show-cmd") return TestHttpServer.Response(404, "<html>nicht hier</html>");
+        if (method != "GET" || path != "/rest/show-cmd") return TestHttpServer.Response(404, "<html>not here</html>");
         var parameters = query.Split('&').Select(p => p.Split('=', 2)).ToDictionary(p => p[0], p => Uri.UnescapeDataString(p[1]));
         var command = parameters["cmd"];
         if (!parameters.TryGetValue("sid", out var sid))
@@ -221,12 +221,12 @@ internal sealed class ArubaInstantFake
 
         """;
 
-    // Aligned columns; a value with spaces ("ZZZQA Büro", "VLAN 30") is split at the column starts.
+    // Aligned columns; a value with spaces ("ZZZQA Office", "VLAN 30") is split at the column starts.
     public static string Networks => Table("Networks",
         ["Profile Name", "ESSID", "Clients", "Type", "Band", "Authentication Method", "Key Management", "IP Assignment", "Status"],
-        ["zzzqa-buero", "ZZZQA Büro", "3", "employee", "all", "802.1x", "wpa2-aes", "default", "Enabled"],
-        ["zzzqa-gast", "ZZZQA-Gast", "0", "guest", "all", "None", "None", "VLAN 30", "Enabled"],
-        ["zzzqa-alt", "ZZZQA-Alt", "0", "employee", "2.4", "None", "wpa-psk-tkip", "default", "Disabled"],
+        ["zzzqa-office", "ZZZQA Office", "3", "employee", "all", "802.1x", "wpa2-aes", "default", "Enabled"],
+        ["zzzqa-guest", "ZZZQA-Guest", "0", "guest", "all", "None", "None", "VLAN 30", "Enabled"],
+        ["zzzqa-old", "ZZZQA-Old", "0", "employee", "2.4", "None", "wpa-psk-tkip", "default", "Disabled"],
         ["zzzqa-psk", "ZZZQA-PSK", "1", "employee", "5.0", "None", "wpa3-sae-aes", "default", "Enabled"]);
 
     /// <summary>Table like the CLI: title, header, dashes, columns separated by two spaces.</summary>

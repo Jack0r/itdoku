@@ -78,7 +78,7 @@ internal sealed class ProxmoxFake
                 return Parse("""
                     [{"id":"backup-zzzqa1","type":"vzdump","enabled":1,"schedule":"sat 02:00","storage":"zzzqa-nfs","all":1,"exclude":"9000",
                       "mode":"snapshot","prune-backups":{"keep-daily":"7","keep-weekly":"4"},"mailto":"zzzqa-backup@example.invalid",
-                      "mailnotification":"always","comment":"ZZZ QA Wochensicherung"}]
+                      "mailnotification":"always","comment":"ZZZ QA weekly backup"}]
                     """);
             case "cluster/replication":
                 return Parse("""[{"id":"100-0","type":"local","guest":100,"jobnum":0,"target":"zzzqa-pve2","schedule":"*/15","comment":"ZZZ QA Replikation"}]""");
@@ -137,17 +137,17 @@ internal sealed class ProxmoxFake
     {
         yield return ("zzzqa-pve1", "qemu", 100, "zzzqa-app01", "running", false, $$"""
             {"name":"zzzqa-app01","cores":4,"sockets":1,"memory":"8192","ostype":"win11","onboot":1,"agent":"enabled=1",
-             "description":"ZZZ QA Notiz App-Server","cipassword":"**********",
+             "description":"ZZZ QA note app server","cipassword":"**********",
              "sshkeys":"ssh-ed25519%20{{SshKeyMarker}}%20zzzqa","args":"{{ArgsSecret}}","hookscript":"local:snippets/{{HookScriptMarker}}.pl",
              "net0":"virtio=BC:24:11:00:00:01,bridge=vmbr0,tag=10,firewall=1","scsi0":"local-lvm:vm-100-disk-0,size=32G",
              "ide2":"local:iso/zzzqa.iso,media=cdrom","ipconfig0":"ip=10.0.0.51/24,gw=10.0.0.1","digest":"0123456789abcdef"}
             """, $$"""
-            [{"name":"zzzqa-vor-update","description":"ZZZ QA vor Update","snaptime":{{SnapTime}},"vmstate":1},
-             {"name":"current","description":"You are here!","parent":"zzzqa-vor-update","running":1}]
+            [{"name":"zzzqa-before-update","description":"ZZZ QA before update","snaptime":{{SnapTime}},"vmstate":1},
+             {"name":"current","description":"You are here!","parent":"zzzqa-before-update","running":1}]
             """);
         yield return ("zzzqa-pve1", "lxc", 101, "zzzqa-ct01", "running", false, $$"""
             {"hostname":"zzzqa-ct01","cores":2,"memory":2048,"ostype":"debian","unprivileged":1,
-             "rootfs":"local-lvm:vm-101-disk-0,size=8G","mp0":"zzzqa-nfs:101/vm-101-disk-1.raw,mp=/srv/daten,size=100G",
+             "rootfs":"local-lvm:vm-101-disk-0,size=8G","mp0":"zzzqa-nfs:101/vm-101-disk-1.raw,mp=/srv/data,size=100G",
              "net0":"name=eth0,bridge=vmbr0,hwaddr=BC:24:11:00:00:02,ip=10.0.0.52/24,gw=10.0.0.1,type=veth",
              "env":"ZZZQA_TOKEN={{EnvSecret}}"}
             """, CurrentOnly);

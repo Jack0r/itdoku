@@ -8,8 +8,8 @@ public sealed class RunPlanningTests
 {
     private static ProjectDefinition Project(params string[] ranges) => new()
     {
-        Customer = "ZZZ QA Kunde",
-        OutputDirectory = @"X:\Ausgabe",
+        Customer = "ZZZ QA Customer",
+        OutputDirectory = @"X:\Output",
         Ranges = [.. ranges],
     };
 
@@ -31,7 +31,7 @@ public sealed class RunPlanningTests
     }
 
     [Theory]
-    [InlineData("srv01.firma.local")]
+    [InlineData("srv01.company.local")]
     [InlineData("10.0.0.5")]
     [InlineData("127.0.0.2")]
     public void Without_range_other_targets_are_refused(string name)
@@ -53,7 +53,7 @@ public sealed class RunPlanningTests
     [Fact]
     public void Invalid_ranges_and_exclusions_are_reported()
     {
-        var project = Project("10.0.0.0/24", "kein-bereich");
+        var project = Project("10.0.0.0/24", "not-a-range");
         project.Exclusions.Add("10.0.0.300");
         var errors = RunPlanning.Validate(project, []);
         Assert.Equal(2, errors.Count);

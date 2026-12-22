@@ -26,8 +26,8 @@ public sealed partial class WizardViewModelTests
         {
             var run = RedactionRun(root, RedactionSmb1("192.0.2.10", "zzzqa-srv01", "ZZZQA-SN-1"), RedactionSmb1("192.0.2.11", "zzzqa-srv02", "ZZZQA-SN-2"));
             // Decision on a suggestion this run does not have: must survive saving.
-            CustomerRedactions.Update(root, "ZZZ QA Kunde", r =>
-                r.Findings.Add(new FindingChoice { Key = "smb1|zzzqa-alt|server", Decision = FindingDecision.Rejected }));
+            CustomerRedactions.Update(root, "ZZZ QA Customer", r =>
+                r.Findings.Add(new FindingChoice { Key = "smb1|zzzqa-old|server", Decision = FindingDecision.Rejected }));
             vm.RunDirectory = run;
             await vm.OpenRedactionCommand.ExecuteAsync(null);
             Assert.Null(vm.Error);
@@ -42,30 +42,30 @@ public sealed partial class WizardViewModelTests
             var srv01Text = srv01.Text;
             var srv02Text = FindingOf(vm, "zzzqa-srv02").Text;
             srv01.State = FindingState.Accept;
-            srv01.Recommendation = "ZZZ QA eigene Empfehlung";
+            srv01.Recommendation = "ZZZ QA own recommendation";
             FindingOf(vm, "zzzqa-srv02").State = FindingState.Reject;
             vm.AddManualFindingCommand.Execute(null);
-            vm.ManualFindings[0].Text = "ZZZ QA eigener Befund";
+            vm.ManualFindings[0].Text = "ZZZ QA own finding";
             vm.AddManualFindingCommand.Execute(null); // without text: not saved
-            vm.RedactionThresholds.Single(t => t.Label == "Snapshot-Alter").Value = "14";
+            vm.RedactionThresholds.Single(t => t.Label == "Snapshot age").Value = "14";
             await vm.SaveRedactionCommand.ExecuteAsync(null);
 
-            Assert.StartsWith("Gespeichert", vm.RedactionStatus, StringComparison.Ordinal);
+            Assert.StartsWith("Saved", vm.RedactionStatus, StringComparison.Ordinal);
             var html = MainHtml(run);
-            Assert.Contains("Befunde und Empfehlungen", html, StringComparison.Ordinal);
+            Assert.Contains("Findings and recommendations", html, StringComparison.Ordinal);
             Assert.Contains(srv01Text, html, StringComparison.Ordinal);
-            Assert.Contains("ZZZ QA eigene Empfehlung", html, StringComparison.Ordinal);
-            Assert.Contains("ZZZ QA eigener Befund", html, StringComparison.Ordinal);
+            Assert.Contains("ZZZ QA own recommendation", html, StringComparison.Ordinal);
+            Assert.Contains("ZZZ QA own finding", html, StringComparison.Ordinal);
             Assert.DoesNotContain(srv02Text, html, StringComparison.Ordinal);
 
-            var saved = CustomerRedactions.Load(root, "ZZZ QA Kunde")!;
+            var saved = CustomerRedactions.Load(root, "ZZZ QA Customer")!;
             Assert.Equal(3, saved.Findings.Count);
-            Assert.NotNull(saved.Finding("smb1|zzzqa-alt|server"));
+            Assert.NotNull(saved.Finding("smb1|zzzqa-old|server"));
             var accepted = saved.Finding(srv01.Key)!;
             Assert.Equal(FindingDecision.Accepted, accepted.Decision);
-            Assert.Equal("ZZZ QA eigene Empfehlung", accepted.Recommendation);
+            Assert.Equal("ZZZ QA own recommendation", accepted.Recommendation);
             Assert.Null(accepted.Priority); // unchanged: the rule's priority applies
-            Assert.Equal("ZZZ QA eigener Befund", Assert.Single(saved.ManualFindings).Text);
+            Assert.Equal("ZZZ QA own finding", Assert.Single(saved.ManualFindings).Text);
             Assert.Equal(14, saved.Thresholds.SnapshotDays);
             Assert.All(vm.RedactionFindings, f => Assert.False(f.IsNew));
 
@@ -73,12 +73,12 @@ public sealed partial class WizardViewModelTests
             // After saving, the list is recalculated: fetch the entry anew; the decision is retained.
             srv01 = FindingOf(vm, "zzzqa-srv01");
             Assert.Equal(FindingState.Accept, srv01.State);
-            Assert.Equal("ZZZ QA eigene Empfehlung", srv01.Recommendation);
+            Assert.Equal("ZZZ QA own recommendation", srv01.Recommendation);
             srv01.State = FindingState.Open;
             await vm.SaveRedactionCommand.ExecuteAsync(null);
-            saved = CustomerRedactions.Load(root, "ZZZ QA Kunde")!;
+            saved = CustomerRedactions.Load(root, "ZZZ QA Customer")!;
             Assert.Null(saved.Finding(srv01.Key));
-            Assert.NotNull(saved.Finding("smb1|zzzqa-alt|server"));
+            Assert.NotNull(saved.Finding("smb1|zzzqa-old|server"));
             Assert.DoesNotContain(srv01Text, MainHtml(run), StringComparison.Ordinal);
         }
         finally
@@ -111,7 +111,7 @@ public sealed partial class WizardViewModelTests
             FindingOf(vm, "zzzqa-srv02").State = FindingState.Reject;
             vm.RedactionDevices.Single(d => d.Label.Contains("zzzqa-srv01", StringComparison.OrdinalIgnoreCase)).Hidden = true;
             await vm.SaveRedactionCommand.ExecuteAsync(null);
-            Assert.StartsWith("Gespeichert", vm.RedactionStatus, StringComparison.Ordinal);
+            Assert.StartsWith("Saved", vm.RedactionStatus, StringComparison.Ordinal);
             Assert.DoesNotContain(vm.RedactionFindings, f => f.Text.Contains("zzzqa-srv01", StringComparison.OrdinalIgnoreCase));
             Assert.Equal(FindingState.Reject, FindingOf(vm, "zzzqa-srv02").State);
         }
@@ -131,14 +131,14 @@ public sealed partial class WizardViewModelTests
             vm.RunDirectory = run;
             await vm.OpenRedactionCommand.ExecuteAsync(null);
             // Word document "edited" (noticeably newer than the HTML version): saving would ask.
-            var (word, _) = ReportWriter.MainFiles(run, "ZZZ QA Kunde", RedactionDate);
+            var (word, _) = ReportWriter.MainFiles(run, "ZZZ QA Customer", RedactionDate);
             File.SetLastWriteTimeUtc(word, DateTime.UtcNow.AddHours(1));
-            vm.RedactionThresholds.Single(t => t.Label == "Snapshot-Alter").Value = "-5";
+            vm.RedactionThresholds.Single(t => t.Label == "Snapshot age").Value = "-5";
             await vm.SaveRedactionCommand.ExecuteAsync(null);
-            Assert.StartsWith("Nicht gespeichert: Snapshot-Alter", vm.RedactionStatus, StringComparison.Ordinal);
+            Assert.StartsWith("Not saved: Snapshot age", vm.RedactionStatus, StringComparison.Ordinal);
             Assert.Empty(shell.Confirmations);
             // Counter-check: valid, it asks because of the edited document.
-            vm.RedactionThresholds.Single(t => t.Label == "Snapshot-Alter").Value = "14";
+            vm.RedactionThresholds.Single(t => t.Label == "Snapshot age").Value = "14";
             await vm.SaveRedactionCommand.ExecuteAsync(null);
             Assert.Single(shell.Confirmations);
         }
@@ -163,7 +163,7 @@ public sealed partial class WizardViewModelTests
 
             vm.RedactionDevices.Single(d => d.Label.Contains("zzzqa-srv01", StringComparison.OrdinalIgnoreCase)).Hidden = true;
             await vm.RecalculateFindingsCommand.ExecuteAsync(null);
-            Assert.StartsWith("Neu berechnet", vm.FindingsStatus, StringComparison.Ordinal);
+            Assert.StartsWith("Recalculated", vm.FindingsStatus, StringComparison.Ordinal);
             Assert.DoesNotContain(vm.RedactionFindings, f => f.Text.Contains("zzzqa-srv01", StringComparison.OrdinalIgnoreCase));
             // A not yet saved decision stays when recalculating.
             Assert.Equal(FindingState.Reject, FindingOf(vm, "zzzqa-srv02").State);
@@ -175,20 +175,20 @@ public sealed partial class WizardViewModelTests
             Assert.Equal(FindingState.Open, FindingOf(vm, "zzzqa-srv01").State);
 
             // Invalid threshold: not calculated, not saved.
-            var file = CustomerRedactions.PathIn(RunStore.CustomerDirectory(root, "ZZZ QA Kunde"));
+            var file = CustomerRedactions.PathIn(RunStore.CustomerDirectory(root, "ZZZ QA Customer"));
             Assert.False(File.Exists(file));
-            vm.RedactionThresholds.Single(t => t.Label == "Freier Platz").Value = "abc";
+            vm.RedactionThresholds.Single(t => t.Label == "Free space").Value = "abc";
             await vm.RecalculateFindingsCommand.ExecuteAsync(null);
-            Assert.StartsWith("Nicht neu berechnet: Freier Platz", vm.FindingsStatus, StringComparison.Ordinal);
-            vm.RedactionThresholds.Single(t => t.Label == "Freier Platz").Value = "100";
+            Assert.StartsWith("Not recalculated: Free space", vm.FindingsStatus, StringComparison.Ordinal);
+            vm.RedactionThresholds.Single(t => t.Label == "Free space").Value = "100";
             await vm.SaveRedactionCommand.ExecuteAsync(null);
-            Assert.StartsWith("Nicht gespeichert: Freier Platz", vm.RedactionStatus, StringComparison.Ordinal);
+            Assert.StartsWith("Not saved: Free space", vm.RedactionStatus, StringComparison.Ordinal);
             Assert.False(File.Exists(file));
             // Positive control: a valid one is saved.
-            vm.RedactionThresholds.Single(t => t.Label == "Freier Platz").Value = "20";
+            vm.RedactionThresholds.Single(t => t.Label == "Free space").Value = "20";
             await vm.SaveRedactionCommand.ExecuteAsync(null);
-            Assert.StartsWith("Gespeichert", vm.RedactionStatus, StringComparison.Ordinal);
-            Assert.Equal(20, CustomerRedactions.Load(root, "ZZZ QA Kunde")!.Thresholds.FreePercent);
+            Assert.StartsWith("Saved", vm.RedactionStatus, StringComparison.Ordinal);
+            Assert.Equal(20, CustomerRedactions.Load(root, "ZZZ QA Customer")!.Thresholds.FreePercent);
         }
         finally
         {

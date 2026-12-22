@@ -75,7 +75,7 @@ public static partial class DocumentBuilder
                 Add(rule + "-expired", subject, obj, FindingPriority.High, Tr($"{what} expired on {DateText(e)}."), recommendation);
             else if (days <= warnDays)
                 Add(rule, subject, obj, FindingPriority.Medium,
-                    Tr($"{what} expires on {DateText(e)} ({days switch { 0 => Tr("today"), 1 => "morgen", _ => Tr($"in {days} days") }})."), recommendation);
+                    Tr($"{what} expires on {DateText(e)} ({days switch { 0 => Tr("today"), 1 => Tr("tomorrow"), _ => Tr($"in {days} days") }})."), recommendation);
         }
 
         var vsphere = VsphereSources(outputs).Read.ToHashSet();
@@ -106,7 +106,7 @@ public static partial class DocumentBuilder
                         // Only if Defender is the active antivirus: next to another product its signatures age on purpose.
                         if (ActiveDefender(d["antivirus"]) is { } defender && Date(defender, "AntivirusSignatureLastUpdated") is { } sig
                             && Days(at - sig) >= (t.DefenderDays ?? FindingThresholds.DefaultDefenderDays))
-                            Add("defender", name, "signaturen", FindingPriority.Medium,
+                            Add("defender", name, "signatures", FindingPriority.Medium,
                                 Tr($"The Defender signatures on {name} are from {DateText(sig)} ({Days(at - sig)} days old)."),
                                 Tr("Check signature updating (update source, proxy, policy)."));
                         if (Bool(d["smbServer"], "EnableSMB1Protocol") == true)
@@ -137,7 +137,7 @@ public static partial class DocumentBuilder
                         if (Date(domain, "krbtgtPasswordLastSet") is { } krbtgt && Days(at - krbtgt) >= (t.KrbtgtDays ?? FindingThresholds.DefaultKrbtgtDays))
                         {
                             var dn = Str(domain, "dnsRoot") ?? Str(domain, "netbios") ?? dc;
-                            Add("krbtgt", dn, "kennwort", FindingPriority.Medium,
+                            Add("krbtgt", dn, "password", FindingPriority.Medium,
                                 Tr($"The password of the krbtgt account in {dn} was last changed on {DateText(krbtgt)} ({Days(at - krbtgt)} "
                                    + $"days)."),
                                 Tr("Reset the krbtgt password twice, one ticket lifetime apart (Microsoft script New-KrbtgtKeys)."));
@@ -230,7 +230,7 @@ public static partial class DocumentBuilder
                                 Tr("Set up SNMPv3 with authPriv and disable SNMPv2c."));
                         if (snmp["ups"] is not { } ups) break;
                         if (Bool(ups, "replaceBattery") == true)
-                            Add("ups-battery", title, "tausch", FindingPriority.High, Tr($"The UPS {title} reports: replace the battery."), Tr("Replace the battery."));
+                            Add("ups-battery", title, "replace", FindingPriority.High, Tr($"The UPS {title} reports: replace the battery."), Tr("Replace the battery."));
                         var ageLimit = t.UpsBatteryYears ?? Threshold(ups["thresholds"], "batteryAgeYears", UpsThresholds.DefaultBatteryAgeYears);
                         if (ups["batteryAge"] is { } age && Num(age, "days") is { } days && days / DaysPerYear >= ageLimit)
                             Add("ups-battery", title, "age", FindingPriority.Medium,

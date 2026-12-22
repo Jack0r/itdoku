@@ -20,7 +20,7 @@ internal static class TestJunction
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Assert.Skip($"Symbolische Links brauchen den Entwicklermodus oder Adminrechte ({ex.Message}).");
+            Assert.Skip($"Symbolic links need developer mode or admin rights ({ex.Message}).");
         }
     }
 

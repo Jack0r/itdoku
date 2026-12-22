@@ -277,7 +277,7 @@ public sealed class SafeHpeApi : IDisposable
         if (response.StatusCode == HttpStatusCode.ServiceUnavailable && code == 31)
             throw new IOException(Tr("HPE WSAPI: logon: all sessions of the system are in use (HTTP 503, code 31); try again later"));
         if (response.StatusCode is not (HttpStatusCode.Created or HttpStatusCode.OK))
-            throw new IOException(Tr($"HPE WSAPI: logon: HTTP {(int)response.StatusCode}{(code is null ? "" : $", Code {code}")} "
+            throw new IOException(Tr($"HPE WSAPI: logon: HTTP {(int)response.StatusCode}{(code is null ? "" : $", code {code}")} "
                                      + $"(does not respond like WSAPI)"));
         if (SessionKey(text) is not { } key)
             throw new IOException(Tr("HPE WSAPI: logon without a valid session key (does not respond like WSAPI); a session created "
@@ -328,7 +328,7 @@ public sealed class SafeHpeApi : IDisposable
                 (HttpStatusCode.NotFound, _) => new(null, false, Tr($"not available in this WSAPI version (HTTP 404, code {code})")),
                 (HttpStatusCode.BadRequest, _) => new(null, false, Tr($"request not accepted by this WSAPI version (HTTP 400, code "
                                                                       + $"{code})")),
-                _ => throw new IOException($"HPE WSAPI: {Short(request)}: HTTP {(int)response.StatusCode}, Code {code}"),
+                _ => throw new IOException($"HPE WSAPI: {Short(request)}: HTTP {(int)response.StatusCode}, code {code}"),
             };
         }
         try

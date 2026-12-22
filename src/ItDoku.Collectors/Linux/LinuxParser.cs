@@ -446,7 +446,7 @@ internal static partial class LinuxParser
             {
                 ["source"] = Clean(dir), ["schedule"] = dir[(dir.LastIndexOf('.') + 1)..] switch
                 {
-                    "hourly" => Tr("hourly"), "daily" => Tr("daily"), "weekly" => Tr("weekly"), "monthly" => "monatlich", var x => Clean(x),
+                    "hourly" => Tr("hourly"), "daily" => Tr("daily"), "weekly" => Tr("weekly"), "monthly" => Tr("monthly"), var x => Clean(x),
                 },
                 ["user"] = "root", ["program"] = Clean(line[(tab + 1)..]),
             });

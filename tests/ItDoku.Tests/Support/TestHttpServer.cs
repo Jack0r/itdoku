@@ -60,7 +60,7 @@ public sealed class TestHttpServer : IAsyncDisposable
     }
 
     /// <summary>Current certificate of the server (for the expectation of the stored fingerprint).</summary>
-    public X509Certificate2 Certificate => _certificate ?? throw new InvalidOperationException("Server ohne TLS");
+    public X509Certificate2 Certificate => _certificate ?? throw new InvalidOperationException("Server without TLS");
 
     /// <summary>
     /// Replace the certificate as after a reset or firmware update: with a new key (<paramref name="sameKey"/> false) or
@@ -142,7 +142,7 @@ public sealed class TestHttpServer : IAsyncDisposable
     {
         _cts.Cancel();
         _listener.Stop();
-        try { await _loop; } catch { /* beendet */ }
+        try { await _loop; } catch { /* ended */ }
         _cts.Dispose();
         _certificate?.Dispose();
         _key?.Dispose();

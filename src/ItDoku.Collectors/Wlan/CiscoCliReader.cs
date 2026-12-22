@@ -149,7 +149,7 @@ internal static partial class CiscoCliReader
         Check("show ap summary", aps, ApLine());
         Check("show ap tag summary", tags, TagLine());
         foreach (var (band, text) in radios)
-            Check($"show ap dot11 {band switch { "2,4 GHz" => "24ghz", "5 GHz" => "5ghz", _ => "6ghz" }} summary", text, RadioLine());
+            Check($"show ap dot11 {band switch { "5 GHz" => "5ghz", "6 GHz" => "6ghz", _ => "24ghz" }} summary", text, RadioLine());
 
         var sites = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var line in Lines(tags))
@@ -202,7 +202,8 @@ internal static partial class CiscoCliReader
         }
     }
 
-    private static int BandOrder(string band) => band switch { "2,4 GHz" => 0, "5 GHz" => 1, _ => 2 };
+    // The 2.4 GHz label has a decimal separator and thus depends on the language: it is the remaining case.
+    private static int BandOrder(string band) => band switch { "5 GHz" => 1, "6 GHz" => 2, _ => 0 };
 
     /// <summary>Mode named as with the RESTCONF reader; "Local" is the normal case and is not shown, unknown values as
     /// reported.</summary>

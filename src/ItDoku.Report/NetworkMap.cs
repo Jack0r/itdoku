@@ -657,7 +657,7 @@ internal static class NetworkMap
         });
     }
 
-    /// <summary>Name without domain, lowercase ("SEP0011.firma.local" → "sep0011"); addresses stay whole.</summary>
+    /// <summary>Name without domain, lowercase ("SEP0011.example.com" → "sep0011"); addresses stay whole.</summary>
     private static string? ShortName(string? name)
     {
         var n = name?.Trim();

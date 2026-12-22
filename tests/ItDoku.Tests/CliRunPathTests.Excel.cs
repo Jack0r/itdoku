@@ -16,7 +16,7 @@ public sealed partial class CliRunPathTests
     public void Report_rejects_an_unknown_excel_value_before_writing()
     {
         var run = NewRun(Earlier);
-        var (exit, _, err) = Run("report", "--run", run, "--excel", "vielleicht");
+        var (exit, _, err) = Run("report", "--run", run, "--excel", "maybe");
         Assert.Equal(1, exit);
         Assert.Contains(ExcelRejected, err, StringComparison.Ordinal);
         Assert.Empty(Documents(run));
@@ -24,11 +24,11 @@ public sealed partial class CliRunPathTests
     }
 
     [Fact]
-    public void Report_writes_excel_only_with_excel_ja_and_keeps_it_afterwards()
+    public void Report_writes_excel_only_with_excel_yes_and_keeps_it_afterwards()
     {
         var run = NewRun(Earlier);
         using var language = Texts.Use(Language.English); // the program runs in its default language
-        var excel = ReportWriter.ExcelFile(run, "ZZZ QA Kunde", Earlier);
+        var excel = ReportWriter.ExcelFile(run, "ZZZ QA Customer", Earlier);
 
         var (exit, stdout, err) = Run("report", "--run", run, "--excel", "no");
         Assert.True(exit == 0, err);
@@ -53,11 +53,11 @@ public sealed partial class CliRunPathTests
     [Fact]
     public void Run_rejects_an_unknown_excel_value_before_anything_happens()
     {
-        var output = Path.Combine(_dir, "ausgabe");
-        var (exit, _, err) = Run("run", "--customer", "ZZZ QA Kunde", "--target", "localhost", "--output", output, "--excel", "vielleicht");
+        var output = Path.Combine(_dir, "output");
+        var (exit, _, err) = Run("run", "--customer", "ZZZ QA Customer", "--target", "localhost", "--output", output, "--excel", "maybe");
         Assert.Equal(1, exit);
         Assert.Contains(ExcelRejected, err, StringComparison.Ordinal);
-        Assert.False(Directory.Exists(output) && Directory.EnumerateFileSystemEntries(output).Any(), "im Ausgabeordner ist etwas entstanden");
+        Assert.False(Directory.Exists(output) && Directory.EnumerateFileSystemEntries(output).Any(), "something was created in the output folder");
 
         // Positive control: "yes" passes the check; the run only fails on the missing customer.
         (exit, _, err) = Run("run", "--output", output, "--excel", "yes");
@@ -66,7 +66,7 @@ public sealed partial class CliRunPathTests
         Assert.Contains("--customer", err, StringComparison.Ordinal);
     }
     [Fact]
-    public void Compare_writes_excel_only_with_excel_ja_and_keeps_it_afterwards()
+    public void Compare_writes_excel_only_with_excel_yes_and_keeps_it_afterwards()
     {
         var old = NewRun(Earlier);
         var run = NewRun(Later);
@@ -99,7 +99,7 @@ public sealed partial class CliRunPathTests
         var run = NewRun(Later);
         var before = Directory.GetFiles(_dir, "*", SearchOption.AllDirectories).Order().ToList();
 
-        var (exit, _, err) = Run("compare", "--run", run, "--old", old, "--excel", "vielleicht");
+        var (exit, _, err) = Run("compare", "--run", run, "--old", old, "--excel", "maybe");
         Assert.Equal(1, exit);
         Assert.Contains(ExcelRejected, err, StringComparison.Ordinal);
         Assert.Empty(Directory.GetFiles(run, "Changes_*"));
@@ -112,7 +112,7 @@ public sealed partial class CliRunPathTests
     }
 
     [Theory]
-    [InlineData("de", "--run <Laufordner> fehlt")]
+    [InlineData("de", "--run <Laufordner> fehlt")] // German output with --lang de
     [InlineData("en", "--run <run folder> is missing")]
     [InlineData("fr", "--lang: allowed values are en, de")]
     public void Messages_are_in_the_chosen_language(string language, string expected)

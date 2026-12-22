@@ -188,7 +188,7 @@ public static partial class DocumentBuilder
             [
                 Str(d, "name") ?? "", Str(d, "model") ?? "", Str(d, "serialNumber") ?? "", Bytes(Num(d, "capacityBytes")),
                 string.Join(" ", new[] { Str(d, "mediaType"), Str(d, "protocol") }.Where(x => x is not null)) + (Str(d, "hotspare") is { } hs and not "None" ? Tr(" (hot spare)") : ""),
-                Num(d, "lifeLeftPercent") is { } life ? $"{life:0} %" : "",
+                Num(d, "lifeLeftPercent") is { } life ? Texts.Percent(life) : "",
                 Bool(d, "failurePredicted") == true ? Tr("failure predicted") : HealthText(Str(d, "health")),
             ]), Tr($"Drives ({drives.Count})"));
         s.Table(["Volume", "RAID", Tr("Size"), Tr("Encrypted"), Tr("State")],
@@ -213,7 +213,7 @@ public static partial class DocumentBuilder
             chassis.SelectMany(c => Rows(c, "fans")).Select(f => (IReadOnlyList<string>)
             [
                 Str(f, "name") ?? "",
-                Num(f, "reading") is { } r ? (Str(f, "unit") is "Percent" ? $"{r:0} %" : Tr($"{r:0} rpm")) : "",
+                Num(f, "reading") is { } r ? (Str(f, "unit") is "Percent" ? Texts.Percent(r) : Tr($"{r:0} rpm")) : "",
                 HealthText(Str(f, "health")),
             ]), Tr("Fans"));
         var temps = chassis.SelectMany(c => Rows(c, "temperatures")).ToList();

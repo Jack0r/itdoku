@@ -22,8 +22,8 @@ public sealed class RunSessionDevicesTests : IDisposable
 
     private ProjectDefinition Project() => new()
     {
-        Customer = "ZZZ QA Kunde",
-        OutputDirectory = Path.Combine(_dir, "Ausgabe"),
+        Customer = "ZZZ QA Customer",
+        OutputDirectory = Path.Combine(_dir, "Output"),
         NetworkDevices = [new NetworkDeviceEntry("192.0.2.1", "fortigate")],
     };
 
@@ -48,7 +48,7 @@ public sealed class RunSessionDevicesTests : IDisposable
         using (var session = new RunSession(Project(), new SyncProgress<RunEvent>(_ => { })))
         {
             await session.CollectAsync([], [], Ct, Deselected);
-            session.Store.WriteJson("run.json", new RunInfo("ZZZ QA Kunde", DateTimeOffset.Now));
+            session.Store.WriteJson("run.json", new RunInfo("ZZZ QA Customer", DateTimeOffset.Now));
             Assert.Equal(Deselected, DeselectedTargets.Read(session.Store.Directory));
             var data = ItDoku.Report.Compare.CompareWriter.Load(session.Store.Directory);
             Assert.All(Deselected, a => Assert.Single(data.Targets, t => t.Address == a && t.Excluded));
@@ -74,7 +74,7 @@ public sealed class RunSessionDevicesTests : IDisposable
         found.Fingerprints["tls.subject"] = "CN=zzzqa-fw.example.test";
         session.Discovered = [found];
         await session.CollectAsync([], [], Ct, [" 192.0.2.1 ", "192.0.2.2", "192.0.2.2", "192.0.2.2 "]);
-        session.Store.WriteJson("run.json", new RunInfo("ZZZ QA Kunde", DateTimeOffset.Now));
+        session.Store.WriteJson("run.json", new RunInfo("ZZZ QA Customer", DateTimeOffset.Now));
 
         var targets = RunStore.ReadTargets(session.Store.Directory);
         Assert.Equal(["192.0.2.1", "192.0.2.2"], targets.Select(t => t.Address));
@@ -85,7 +85,7 @@ public sealed class RunSessionDevicesTests : IDisposable
         // Only what list and recognition need: MAC and NetBIOS name yes, ports and certificate no.
         Assert.Equal(["net.mac", "netbios.name"], targets[0].Fingerprints.Keys);
         Assert.Empty(targets[0].OpenPorts);
-        // deselected.json mit derselben bereinigten Liste; der Laufvergleich führt jede Adresse genau einmal.
+        // deselected.json with the same cleaned list; the run comparison lists every address exactly once.
         Assert.Equal(["192.0.2.1", "192.0.2.2"], DeselectedTargets.Read(session.Store.Directory));
         var data = ItDoku.Report.Compare.CompareWriter.Load(session.Store.Directory);
         Assert.Single(data.Targets, t => t.Address == "192.0.2.1");
@@ -97,10 +97,10 @@ public sealed class RunSessionDevicesTests : IDisposable
     [Fact]
     public void An_older_run_folder_counts_each_deselected_address_once()
     {
-        // Älterer Lauf: deselected.json roh (Leerraum, doppelt), targets.json ohne Abgewählte.
-        var dir = Path.Combine(_dir, "alt");
+        // Older run: raw deselected.json (whitespace, duplicates), targets.json without deselected ones.
+        var dir = Path.Combine(_dir, "old");
         Directory.CreateDirectory(dir);
-        File.WriteAllText(Path.Combine(dir, "run.json"), JsonSerializer.Serialize(new RunInfo("ZZZ QA Kunde", DateTimeOffset.Now), RunStore.Json));
+        File.WriteAllText(Path.Combine(dir, "run.json"), JsonSerializer.Serialize(new RunInfo("ZZZ QA Customer", DateTimeOffset.Now), RunStore.Json));
         File.WriteAllText(Path.Combine(dir, "targets.json"), """[{ "Address": "192.0.2.10" }]""");
         File.WriteAllText(Path.Combine(dir, DeselectedTargets.FileName), """[" 192.0.2.5 ", "192.0.2.5", "192.0.2.10"]""");
         var data = ItDoku.Report.Compare.CompareWriter.Load(dir);
@@ -114,7 +114,7 @@ public sealed class RunSessionDevicesTests : IDisposable
     {
         // Counter-check: what was found and is not deselected is not appended as deselected. Without a network device list so
         // that the run opens no connection without deselection.
-        var project = new ProjectDefinition { Customer = "ZZZ QA Kunde", OutputDirectory = Path.Combine(_dir, "Ausgabe") };
+        var project = new ProjectDefinition { Customer = "ZZZ QA Customer", OutputDirectory = Path.Combine(_dir, "Output") };
         using var session = new RunSession(project, new SyncProgress<RunEvent>(_ => { }));
         session.Discovered = [new Target { Address = "192.0.2.1", HostName = "zzzqa-fw.example.test" }];
         await session.CollectAsync([], [], Ct);

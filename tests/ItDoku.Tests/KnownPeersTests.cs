@@ -12,7 +12,7 @@ namespace ItDoku.Tests;
 /// </summary>
 public sealed class KnownPeersTests : IDisposable
 {
-    private const string Customer = "ZZZ QA Kunde";
+    private const string Customer = "ZZZ QA Customer";
     private readonly string _root = Path.Combine(Path.GetTempPath(), "itdoku-peers-" + Guid.NewGuid().ToString("N"));
 
     public KnownPeersTests()
@@ -47,7 +47,7 @@ public sealed class KnownPeersTests : IDisposable
         Assert.Equal(7, All().Count);
         Assert.Equal(4, All().Count(p => p.Kind == KnownPeer.Tls));
         // Counter-check: other customer, nothing stored.
-        Assert.Empty(KnownPeers.List(_root, "ZZZ QA Anderer"));
+        Assert.Empty(KnownPeers.List(_root, "ZZZ QA Other"));
     }
 
     [Theory]

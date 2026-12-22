@@ -135,7 +135,7 @@ public sealed class SantricityTests
     {
         var settings = Settings(new MemoryAuditSink());
         Assert.Throws<ArgumentException>(() => new SafeSantricityApi(settings, Profile(user: "zzzqa:ro"), "127.0.0.1", 8443));
-        Assert.Throws<ArgumentException>(() => new SafeSantricityApi(settings, Profile(password: "Kennwört"), "127.0.0.1", 8443));
+        Assert.Throws<ArgumentException>(() => new SafeSantricityApi(settings, Profile(password: "Kennwört"), "127.0.0.1", 8443)); // non-ASCII password on purpose
         Assert.Throws<ReadOnlyViolationException>(() => new SafeSantricityApi(settings.ForDiscovery(TimeSpan.FromSeconds(3)), Profile(), "127.0.0.1", 8443));
         using var api = new SafeSantricityApi(settings, Profile(), "127.0.0.1", 8443);
         // Read nothing without detection; nothing outside the list.
@@ -159,62 +159,62 @@ public sealed class SantricityTests
         var d = output.Data["storageapi"]!;
         var s = d["system"];
         Assert.Equal(("lenovo-de", "Lenovo", "ThinkSystem DE"), (Str(d, "platform"), Str(d, "vendor"), Str(d, "family")));
-        Assert.Equal("SANtricity Web Services 11.80.0000.0001 (eingebettet, Benutzer und Kennwort, nur GET)", Str(d, "api"));
+        Assert.Equal("SANtricity Web Services 11.80.0000.0001 (embedded, user and password, GET only)", Str(d, "api"));
         Assert.Equal(("zzzqa-de4000", "2806", SantricityFake.Serial, SantricityFake.Wwn, "11.80.0", "192.0.2.60, 192.0.2.61"),
             (Str(s, "name"), Str(s, "model"), Str(s, "serial"), Str(s, "wwn"), Str(s, "firmware"), Str(s, "managementIp")));
         // Sizes come as text of digits: still read.
-        Assert.Equal(("5 TB in Pools, 3 TB frei", "optimal", "an", "nein", "1", "2 Snapshot-Gruppe(n)"),
+        Assert.Equal(("5 TB in pools, 3 TB free", "optimal", "on", "no", "1", "2 snapshot group(s)"),
             (Str(s, "capacity"), Str(s, "state"), Str(s, "autoSupport"), Str(s, "encryption"), Str(s, "hotSpares"), Str(s, "snapshots")));
         // Both controllers report the same two servers: each server exactly once.
         Assert.Equal(("192.0.2.53, 192.0.2.54", "192.0.2.123, 192.0.2.124"), (Str(s, "dnsServers"), Str(s, "ntpServers")));
         Assert.Equal("192.0.2.61, 2001:0db8:0000:0000:0000:0000:0000:0061",
             Str(d["interfaces"]!.AsArray().Single(i => Str(i, "name") == "Controller 2 wan0"), "ip"));
-        Assert.Equal("Probleme gemeldet", Str(s, "health"));
+        Assert.Equal("Problems reported", Str(s, "health"));
 
         Assert.Equal(["Controller A", "Controller B"], d["controllers"]!.AsArray().Select(c => Str(c, "name")));
-        Assert.Equal(("ZZZQA-CTL", "ZZZQACTLA", "ja", "optimal"), (Str(Named(d, "controllers", "name", "Controller A"), "model"),
+        Assert.Equal(("ZZZQA-CTL", "ZZZQACTLA", "yes", "optimal"), (Str(Named(d, "controllers", "name", "Controller A"), "model"),
             Str(Named(d, "controllers", "name", "Controller A"), "serial"), Str(Named(d, "controllers", "name", "Controller A"), "active"),
             Str(Named(d, "controllers", "name", "Controller A"), "status")));
-        Assert.Equal("ZZZQATRAY1", Str(Named(d, "shelves", "name", "Gehäuse 99"), "serial"));
-        Assert.Equal("ausgefallen", Str(Named(d, "hardware", "name", "Netzteil (Gehäuse 99, Platz 2)"), "status"));
-        Assert.Equal("Lernzyklus", Str(Named(d, "hardware", "name", "Batterie (Gehäuse 99, Platz 1)"), "status"));
+        Assert.Equal("ZZZQATRAY1", Str(Named(d, "shelves", "name", "Enclosure 99"), "serial"));
+        Assert.Equal("down", Str(Named(d, "hardware", "name", "Power supply (Enclosure 99, Slot 2)"), "status"));
+        Assert.Equal("Learning cycle", Str(Named(d, "hardware", "name", "Battery (Enclosure 99, Slot 1)"), "status"));
 
         var ddp = Named(d, "pools", "name", "zzzqa-ddp");
-        Assert.Equal(("Disk Pool (DDP)", "DDP", "SSD", "4 TB", "2 TB", "2 TB", "50 %", "optimal"), (Str(ddp, "type"), Str(ddp, "raid"), Str(ddp, "media"),
+        Assert.Equal(("Disk Pool (DDP)", "DDP", "SSD", "4 TB", "2 TB", "2 TB", "50%", "optimal"), (Str(ddp, "type"), Str(ddp, "raid"), Str(ddp, "media"),
             Str(ddp, "size"), Str(ddp, "used"), Str(ddp, "free"), Str(ddp, "usedPercent"), Str(ddp, "status")));
-        Assert.Equal(("Volume-Gruppe", "RAID 6", "1 TB", "beeinträchtigt"), (Str(Named(d, "pools", "name", "zzzqa-vg"), "type"),
+        Assert.Equal(("Volume group", "RAID 6", "1 TB", "degraded"), (Str(Named(d, "pools", "name", "zzzqa-vg"), "type"),
             Str(Named(d, "pools", "name", "zzzqa-vg"), "raid"), Str(Named(d, "pools", "name", "zzzqa-vg"), "size"), Str(Named(d, "pools", "name", "zzzqa-vg"), "status")));
 
         var drive = Named(d, "disks", "location", "99:1");
-        Assert.Equal(("SAS SSD", "1,7 TB", "zzzqa-ddp", "ZZZQA SSD1920", "ZZZQADRV1", "ZZ01", "optimal"), (Str(drive, "type"), Str(drive, "size"),
+        Assert.Equal(("SAS SSD", "1.7 TB", "zzzqa-ddp", "ZZZQA SSD1920", "ZZZQADRV1", "ZZ01", "optimal"), (Str(drive, "type"), Str(drive, "size"),
             Str(drive, "pool"), Str(drive, "model"), Str(drive, "serial"), Str(drive, "firmware"), Str(drive, "status")));
-        Assert.Equal("Hot-Spare", Str(Named(d, "disks", "location", "99:3"), "usage"));
+        Assert.Equal("Hot spare", Str(Named(d, "disks", "location", "99:3"), "usage"));
 
         var vol = Named(d, "volumes", "name", "zzzqa-vmfs01");
-        Assert.Equal(("zzzqa-ddp", "1 TB", "nein", "DDP", "ja", "optimal"), (Str(vol, "pool"), Str(vol, "size"), Str(vol, "thin"), Str(vol, "raid"),
+        Assert.Equal(("zzzqa-ddp", "1 TB", "no", "DDP", "yes", "optimal"), (Str(vol, "pool"), Str(vol, "size"), Str(vol, "thin"), Str(vol, "raid"),
             Str(vol, "mapped"), Str(vol, "status")));
         var thin = Named(d, "volumes", "name", "zzzqa-thin");
-        Assert.Equal(("2 TB", "512 GB", "25 %", "ja"), (Str(thin, "size"), Str(thin, "used"), Str(thin, "usedPercent"), Str(thin, "thin")));
+        Assert.Equal(("2 TB", "512 GB", "25%", "yes"), (Str(thin, "size"), Str(thin, "used"), Str(thin, "usedPercent"), Str(thin, "thin")));
 
         var esx = Named(d, "hosts", "name", "zzzqa-esx01");
-        Assert.Equal(("zzzqa-cluster", "VMware", "100000109BZZQA01, 100000109BZZQA02", "ja"), (Str(esx, "group"), Str(esx, "type"), Str(esx, "ids"), Str(esx, "chap")));
+        Assert.Equal(("zzzqa-cluster", "VMware", "100000109BZZQA01, 100000109BZZQA02", "yes"), (Str(esx, "group"), Str(esx, "type"), Str(esx, "ids"), Str(esx, "chap")));
         var win = Named(d, "hosts", "name", "zzzqa-win01");
-        Assert.Equal((null, "Typ 99", "nein"), (Str(win, "group"), Str(win, "type"), Str(win, "chap")));
+        Assert.Equal((null, "Type 99", "no"), (Str(win, "group"), Str(win, "type"), Str(win, "chap")));
         Assert.Equal("zzzqa-esx01", Str(Named(d, "hostGroups", "name", "zzzqa-cluster"), "members"));
-        Assert.Equal(("Gruppe zzzqa-cluster", "1"), (Str(Named(d, "mappings", "volume", "zzzqa-vmfs01"), "host"), Str(Named(d, "mappings", "volume", "zzzqa-vmfs01"), "lun")));
+        Assert.Equal(("Group zzzqa-cluster", "1"), (Str(Named(d, "mappings", "volume", "zzzqa-vmfs01"), "host"), Str(Named(d, "mappings", "volume", "zzzqa-vmfs01"), "lun")));
         Assert.Equal("zzzqa-win01", Str(Named(d, "mappings", "volume", "zzzqa-thin"), "host"));
 
-        Assert.Equal(("192.0.2.60", "statisch", "verbunden"), (Str(Named(d, "interfaces", "name", "Controller 1 wan0"), "ip"),
+        Assert.Equal(("192.0.2.60", "static", "connected"), (Str(Named(d, "interfaces", "name", "Controller 1 wan0"), "ip"),
             Str(Named(d, "interfaces", "name", "Controller 1 wan0"), "mode"), Str(Named(d, "interfaces", "name", "Controller 1 wan0"), "status")));
-        Assert.Equal(("asynchron", "primär", "zzzqa-dr", "optimal"), (Str(Named(d, "replication", "name", "zzzqa-amg"), "mode"),
+        Assert.Equal(("asynchronous", "primary", "zzzqa-dr", "optimal"), (Str(Named(d, "replication", "name", "zzzqa-amg"), "mode"),
             Str(Named(d, "replication", "name", "zzzqa-amg"), "role"), Str(Named(d, "replication", "name", "zzzqa-amg"), "partner"),
             Str(Named(d, "replication", "name", "zzzqa-amg"), "status")));
 
         var problems = d["problems"]!.AsArray().Select(p => p!.ToString()).ToList();
         Assert.Equal(new[]
         {
-            "Netzteil (Gehäuse 99, Platz 2): ausgefallen", "Pool zzzqa-vg: beeinträchtigt", "Laufwerk 99:2: ausgefallen",
-            "Laufwerk 99:3: Ausfall vorhergesagt", "Ausfall gemeldet: failedDrive (drive)",
+            "Power supply (Enclosure 99, Slot 2): down", "Pool zzzqa-vg: degraded", "Drive 99:2: down",
+            "Drive 99:3: failure predicted", "Failure reported: failedDrive (drive)",
         }, problems);
 
         var all = Everything(output, audit);
@@ -222,7 +222,7 @@ public sealed class SantricityTests
             Assert.DoesNotContain(secret, all, StringComparison.Ordinal);
         // Counter-check: the decoys actually arrived (except the echo, which only error responses carry).
         var responses = string.Join("\n", fake.Responses);
-        Assert.All(SantricityFake.Secrets.Where(x => x != "ZZZQA-echo-geheim"), x => Assert.Contains(x, responses, StringComparison.Ordinal));
+        Assert.All(SantricityFake.Secrets.Where(x => x != "ZZZQA-echo-secret"), x => Assert.Contains(x, responses, StringComparison.Ordinal));
 
         // Sequence: detection without password, then every request of the list exactly once with Basic, nothing else.
         var requests = fake.Requests.ToList();
@@ -256,27 +256,27 @@ public sealed class SantricityTests
         Assert.Null(error);
         var d = output.Data["storageapi"]!;
         var problems = d["problems"]!.AsArray().Select(p => p!.ToString()).ToList();
-        Assert.Contains("Controller A: ausgefallen", problems);
+        Assert.Contains("Controller A: down", problems);
         Assert.DoesNotContain(problems, p => p.Contains("Controller Controller", StringComparison.Ordinal));
-        Assert.Contains("Volume zzzqa-thin: voll", problems);
-        Assert.Contains("Spiegelgruppe zzzqa-amg: nicht synchron", problems);
-        Assert.Contains("Spiegelpaar ?: ausgefallen", problems);
-        Assert.Contains("Batterie: abgelaufen", problems);
-        Assert.Contains("Temperaturfühler: Temperatur kritisch", problems);
-        Assert.Equal("sekundär", Str(Named(d, "replication", "name", "zzzqa-amg"), "role"));
-        Assert.Equal(("RAID 1/10", "gemischt"), (Str(Named(d, "pools", "name", "zzzqa-mix"), "raid"), Str(Named(d, "pools", "name", "zzzqa-mix"), "media")));
+        Assert.Contains("Volume zzzqa-thin: full", problems);
+        Assert.Contains("Mirror group zzzqa-amg: not synchronized", problems);
+        Assert.Contains("Mirrored pair ?: down", problems);
+        Assert.Contains("Battery: expired", problems);
+        Assert.Contains("Temperature sensor: temperature critical", problems);
+        Assert.Equal("secondary", Str(Named(d, "replication", "name", "zzzqa-amg"), "role"));
+        Assert.Equal(("RAID 1/10", "mixed"), (Str(Named(d, "pools", "name", "zzzqa-mix"), "raid"), Str(Named(d, "pools", "name", "zzzqa-mix"), "media")));
         // At most 20 failures individually, the rest counted.
-        Assert.Equal(20, problems.Count(p => p == "Ausfall gemeldet: failedDrive"));
-        Assert.Contains("… und 5 weitere Ausfälle", problems);
+        Assert.Equal(20, problems.Count(p => p == "Failure reported: failedDrive"));
+        Assert.Contains("… and 5 more failures", problems);
         // Counter-check: controller B (optimal) is not a problem.
         Assert.DoesNotContain(problems, p => p.StartsWith("Controller B", StringComparison.Ordinal));
     }
 
     [Theory]
-    [InlineData("drives", "{}", "Laufwerke: Antwort ist keine Liste")]
-    [InlineData("hardware-inventory", "[]", "Hardware: Antwort ist kein Objekt")]
-    [InlineData("snapshot-groups", "{}", "Snapshot-Gruppen: Antwort ist keine Liste")]
-    [InlineData("failures", "[\"x\"]", "Ausfälle: unerwarteter Eintrag in der Liste")]
+    [InlineData("drives", "{}", "Drives: response is not a list")]
+    [InlineData("hardware-inventory", "[]", "Hardware: response is not an object")]
+    [InlineData("snapshot-groups", "{}", "Snapshot groups: response is not a list")]
+    [InlineData("failures", "[\"x\"]", "Failures: unexpected entry in the list")]
     public async Task An_unexpected_format_is_not_read_as_empty(string key, string body, string warning)
     {
         var (output, error, _) = await Collect(new SantricityFake { Override = k => k == key ? SantricityFake.Json(200, body) : Healthy(k) });
@@ -305,13 +305,13 @@ public sealed class SantricityTests
         var (denied, error2, _) = await Collect(new SantricityFake { Override = key => key == "failures" ? SantricityFake.Error(403, "accessDenied") : Healthy(key) });
         Assert.Null(error2);
         Assert.Equal(CollectStatus.Partial, denied.Status);
-        Assert.Contains("Ausfälle: keine Leserechte (HTTP 403, Code accessDenied; Rolle des Kontos prüfen)", denied.Warnings);
+        Assert.Contains("Failures: no read permissions (HTTP 403, code accessDenied; check the account's role)", denied.Warnings);
         Assert.Null(Str(denied.Data["storageapi"]!["system"], "health"));
         // Counter-check 1b: failures as an object instead of a list are no evidence.
         var (odd, error4, _) = await Collect(new SantricityFake { Override = key => key == "failures" ? SantricityFake.Json(200, "{}") : Healthy(key) });
         Assert.Null(error4);
         Assert.Equal(CollectStatus.Partial, odd.Status);
-        Assert.Contains("Ausfälle: Antwort ist keine Liste", odd.Warnings);
+        Assert.Contains("Failures: response is not a list", odd.Warnings);
         Assert.Null(Str(odd.Data["storageapi"]!["system"], "health"));
         // Counter-check 1c: failures read and empty, but another section is missing: no "OK".
         var (gap, error5, _) = await Collect(new SantricityFake { Override = key => key == "volumes" ? SantricityFake.Error(403, "accessDenied") : Healthy(key) });
@@ -326,13 +326,13 @@ public sealed class SantricityTests
         // Counter-check 2: a state other than "optimal" is a problem, even without failures.
         var (attention, error3, _) = await Collect(new SantricityFake { Override = Healthy, SystemStatus = "needsAttn" });
         Assert.Null(error3);
-        Assert.Equal("Probleme gemeldet", Str(attention.Data["storageapi"]!["system"], "health"));
-        Assert.Equal("Systemzustand: Wartung nötig", Assert.Single(attention.Data["storageapi"]!["problems"]!.AsArray())!.ToString());
+        Assert.Equal("Problems reported", Str(attention.Data["storageapi"]!["system"], "health"));
+        Assert.Equal("System status: maintenance required", Assert.Single(attention.Data["storageapi"]!["problems"]!.AsArray())!.ToString());
     }
 
     [Theory]
-    [InlineData(404, "<html>nicht hier</html>")]
-    [InlineData(200, "<html>Anmeldung</html>")]
+    [InlineData(404, "<html>not here</html>")]
+    [InlineData(200, "<html>Logon</html>")]
     [InlineData(200, """{"runningAsProxy":true,"version":"03.20.9000.0004"}""")]
     [InlineData(200, """{"runningAsProxy":"false"}""")]
     [InlineData(200, """{"version":"11.80"}""")]
@@ -355,7 +355,7 @@ public sealed class SantricityTests
     public async Task A_rejected_password_locks_the_profile_after_one_attempt()
     {
         var fake = new SantricityFake();
-        var profile = Profile(password: "ZZZQA-falsch");
+        var profile = Profile(password: "ZZZQA-wrong");
         var logins = 0;
         var (output, error, audit) = await Collect(fake, profile, loginAccepted: () => logins++);
         Assert.False(Assert.IsType<AuthenticationFailedException>(error).TargetOnly);
@@ -364,8 +364,8 @@ public sealed class SantricityTests
         // Detection and exactly one attempt (SANtricity locks for 10 minutes after several failed attempts).
         Assert.Equal(2, fake.Requests.Count);
         Assert.Null(output.Data["storageapi"]);
-        Assert.DoesNotContain("ZZZQA-falsch", Everything(output, audit, error), StringComparison.Ordinal);
-        Assert.DoesNotContain("ZZZQA-echo-geheim", Everything(output, audit, error), StringComparison.Ordinal);
+        Assert.DoesNotContain("ZZZQA-wrong", Everything(output, audit, error), StringComparison.Ordinal);
+        Assert.DoesNotContain("ZZZQA-echo-secret", Everything(output, audit, error), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -375,20 +375,20 @@ public sealed class SantricityTests
         var fake = new SantricityFake();
         fake.Override = _ =>
         {
-            if (fake.Requests.Count == 3) profile.Disable("ZZZQA an anderem System abgelehnt");
+            if (fake.Requests.Count == 3) profile.Disable("ZZZQA rejected on another system");
             return null;
         };
         var (output, error, _) = await Collect(fake, profile);
         Assert.Null(error);
         Assert.Equal(3, fake.Requests.Count);
         Assert.Equal(CollectStatus.Partial, output.Status);
-        Assert.Contains(output.Warnings, w => w.Contains("Profil inzwischen an einem anderen System abgelehnt", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.Contains("profile meanwhile rejected on another system", StringComparison.Ordinal));
         Assert.DoesNotContain(output.Warnings, w => w.Contains("HTTP 401", StringComparison.Ordinal));
     }
 
     [Theory]
-    [InlineData("invalid lockdown", "vom System nicht beantwortet (HTTP 422)")]
-    [InlineData("invalidLockdownState", "vom System nicht beantwortet (HTTP 422, Code invalidLockdownState)")]
+    [InlineData("invalid lockdown", "not answered by the system (HTTP 422)")]
+    [InlineData("invalidLockdownState", "not answered by the system (HTTP 422, code invalidLockdownState)")]
     public async Task Only_a_plain_retcode_is_taken_over(string retcode, string expected)
     {
         var (output, error, _) = await Collect(new SantricityFake { Override = k => k == "volumes" ? SantricityFake.Error(422, retcode) : null });
@@ -404,10 +404,10 @@ public sealed class SantricityTests
         var (output, error, _) = await Collect(fake, profile);
         Assert.Null(error);
         Assert.Equal(CollectStatus.Partial, output.Status);
-        Assert.Contains(output.Errors.Concat(output.Warnings), w => w.Contains("HTTP 401 nach angenommener Anfrage", StringComparison.Ordinal));
+        Assert.Contains(output.Errors.Concat(output.Warnings), w => w.Contains("HTTP 401 after an accepted request", StringComparison.Ordinal));
         // The abort comes from the own 401, not only via the disabling of the profile; after that the remaining sections stay
         // silent.
-        Assert.DoesNotContain(output.Errors.Concat(output.Warnings), w => w.Contains("anderen System", StringComparison.Ordinal));
+        Assert.DoesNotContain(output.Errors.Concat(output.Warnings), w => w.Contains("another system", StringComparison.Ordinal));
         Assert.True(profile.IsDisabled);
         // No further request after the first 401; the partial result remains.
         Assert.Equal(5, fake.Requests.Count);
@@ -433,17 +433,17 @@ public sealed class SantricityTests
     }
 
     [Theory]
-    [InlineData(404, "", "in dieser SANtricity-Version nicht vorhanden (HTTP 404)")]
-    [InlineData(403, "", "keine Leserechte (HTTP 403; Rolle des Kontos prüfen)")]
-    [InlineData(422, """{"retcode":"invalidLockdownState","errorMessage":"ZZZQA-echo-geheim"}""", "vom System nicht beantwortet (HTTP 422, Code invalidLockdownState)")]
+    [InlineData(404, "", "not available in this SANtricity version (HTTP 404)")]
+    [InlineData(403, "", "no read permissions (HTTP 403; check the account's role)")]
+    [InlineData(422, """{"retcode":"invalidLockdownState","errorMessage":"ZZZQA-echo-secret"}""", "not answered by the system (HTTP 422, code invalidLockdownState)")]
     public async Task A_missing_section_costs_only_that_section(int status, string body, string problem)
     {
         var fake = new SantricityFake { Override = key => key == "remote-mirror-pairs" ? SantricityFake.Json(status, body) : null };
         var (output, error, audit) = await Collect(fake);
         Assert.Null(error);
         Assert.Equal(CollectStatus.Partial, output.Status);
-        Assert.Contains("Synchrone Spiegelung: " + problem, output.Warnings);
-        Assert.DoesNotContain("ZZZQA-echo-geheim", Everything(output, audit), StringComparison.Ordinal);
+        Assert.Contains("Synchronous mirroring: " + problem, output.Warnings);
+        Assert.DoesNotContain("ZZZQA-echo-secret", Everything(output, audit), StringComparison.Ordinal);
         Assert.Equal(StorageApiPolicy.SantricityRequests.Count + 1, fake.Requests.Count);
         // Counter-check: a server error or non-JSON is not a missing version but an abort of the section with an error.
         foreach (var bad in new[] { SantricityFake.Json(500, ""), SantricityFake.Json(200, "<html>x</html>") })
@@ -464,13 +464,13 @@ public sealed class SantricityTests
         Assert.Null(error);
         Assert.Equal(1, accepted);
         Assert.False(profile.IsDisabled);
-        Assert.Contains(output.Warnings, w => w.StartsWith("System: keine Leserechte", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.StartsWith("System: no read permissions", StringComparison.Ordinal));
         // Counter-check: 404 on the first request does not fit SANtricity and ends the job.
         var (_, error2, _) = await Collect(new SantricityFake { Override = key => key == "systems" ? SantricityFake.Json(404, "") : null });
         Assert.IsType<IOException>(error2);
         // Counter-check: a bare 403 without a SANtricity error response is not an acceptance.
         var bare = 0;
-        var (_, error3, _) = await Collect(new SantricityFake { Override = key => key == "systems" ? SantricityFake.Json(403, "<html>nein</html>") : null },
+        var (_, error3, _) = await Collect(new SantricityFake { Override = key => key == "systems" ? SantricityFake.Json(403, "<html>no</html>") : null },
             loginAccepted: () => bare++);
         Assert.IsType<IOException>(error3);
         Assert.Equal(0, bare);
@@ -548,22 +548,22 @@ public sealed class SantricityTests
         var (output, error, _) = await Collect(new SantricityFake());
         Assert.Null(error);
         var doc = DocumentBuilder.Build("ZZZ QA", [output], DateTimeOffset.Now);
-        var chapter = Assert.Single(doc.Sections, s => s.Title == "Speichersysteme (API)");
+        var chapter = Assert.Single(doc.Sections, s => s.Title == "Storage systems (API)");
         var text = string.Join("\n", UniFiTests.Texts([chapter]));
         var titles = chapter.Subsections.Single().Subsections.Select(s => s.Title).ToList();
-        foreach (var title in new[] { "Controller", "Gehäuse", "Hardware", "Pools und Volume-Gruppen", "Laufwerke", "Volumes", "Hosts", "Host-Gruppen",
-                     "Zuordnungen (LUN-Mapping)", "Verwaltungsanschlüsse", "Spiegelung" })
+        foreach (var title in new[] { "Controller", "Enclosure", "Hardware", "Pools and volume groups", "Drives", "Volumes", "Hosts", "Host groups",
+                     "Mappings (LUN mapping)", "Management ports", "Mirroring" })
             Assert.Contains(title, titles);
         Assert.DoesNotContain("Aggregates", titles);
         Assert.DoesNotContain("CPGs (Common Provisioning Groups)", titles);
-        Assert.Contains("Vom System gemeldet: Netzteil (Gehäuse 99, Platz 2): ausgefallen", text, StringComparison.Ordinal);
-        Assert.Contains("Ereignisprotokoll (MEL) liest ITDoku nicht", text, StringComparison.Ordinal);
-        Assert.Contains("Wartung nötig", Translate("needsAttn"));
+        Assert.Contains("Reported by the system: Power supply (Enclosure 99, Slot 2): down", text, StringComparison.Ordinal);
+        Assert.Contains("ITDoku does not read the event log (MEL)", text, StringComparison.Ordinal);
+        Assert.Contains("maintenance required", Translate("needsAttn"));
         Assert.Contains("newThing", Translate("newThing"));
         // Counter-check: the MEL note appears only for SANtricity.
         var (hpe, error2) = await HpeCollect();
         Assert.Null(error2);
-        Assert.DoesNotContain("Ereignisprotokoll (MEL)", string.Join("\n", UniFiTests.Texts(DocumentBuilder.Build("ZZZ QA", [hpe], DateTimeOffset.Now).Sections)),
+        Assert.DoesNotContain("event log (MEL)", string.Join("\n", UniFiTests.Texts(DocumentBuilder.Build("ZZZ QA", [hpe], DateTimeOffset.Now).Sections)),
             StringComparison.Ordinal);
     }
 

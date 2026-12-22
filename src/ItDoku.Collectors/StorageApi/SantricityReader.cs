@@ -189,7 +189,7 @@ internal static partial class SantricityReader
 
         await Read(Tr("Asynchronous mirroring"), StorageApiPolicy.SantricityAsyncMirrors, b => Each(b, g =>
         {
-            Add(data, "replication", Row(("name", Text(g, "label")), ("mode", "asynchron"), ("role", Role(Raw(g, "localRole") ?? Raw(g, "groupRole"))),
+            Add(data, "replication", Row(("name", Text(g, "label")), ("mode", Tr("asynchronous")), ("role", Role(Raw(g, "localRole") ?? Raw(g, "groupRole"))),
                 ("partner", Text(g, "remoteTargetName")), ("status", Raw(g, "groupState") is { } s ? Translate(s) : null)));
             if (Raw(g, "groupState") is { } state && BadMirror.Contains(state)) problems.Add(Tr($"Mirror group {Text(g, "label") ?? "?"}: {Translate(state)}"));
         })).ConfigureAwait(false);
@@ -286,7 +286,7 @@ internal static partial class SantricityReader
         SetText(system, "capacity", Join(", ", used is { } u && free is { } f ? Tr($"{Size(u + f)} in pools") : null, Size(free) is { } fr ? Tr($"{fr} free") : null,
             Bytes(s, "unconfiguredSpace") is > 0 and var un ? Tr($"{Size(un)} unassigned") : null));
         SetText(system, "encryption", Bool(s, "securityKeyEnabled") switch { true => Tr("drive security key configured"), false => Tr("no"), _ => null });
-        SetText(system, "autoSupport", Bool(s, "asupEnabled") switch { true => "an", false => Tr("off"), _ => null });
+        SetText(system, "autoSupport", Bool(s, "asupEnabled") switch { true => Tr("on"), false => Tr("off"), _ => null });
         SetText(system, "hotSpares", Text(s, "hotSpareCount"));
         var status = Raw(s, "status");
         SetText(system, "state", status is null ? null : Translate(status));
@@ -404,7 +404,7 @@ internal static partial class SantricityReader
         ["optimal"] = "optimal", ["needsAttn"] = Tr("maintenance required"), ["needsAttention"] = Tr("maintenance required"), ["offline"] = "offline",
         ["failed"] = Tr("down"), ["degraded"] = Tr("degraded"), ["impaired"] = Tr("restricted"), ["removed"] = Tr("removed"),
         ["lockDown"] = Tr("locked (lockdown)"), ["serviceMode"] = Tr("maintenance mode"), ["suspended"] = Tr("paused"), ["unknown"] = Tr("unknown"),
-        ["creating"] = Tr("being created"), ["deleting"] = Tr("being deleted"), ["replaced"] = Tr("replaced"), ["bypassed"] = "umgangen",
+        ["creating"] = Tr("being created"), ["deleting"] = Tr("being deleted"), ["replaced"] = Tr("replaced"), ["bypassed"] = Tr("bypassed"),
         ["unresponsive"] = Tr("not responding"), ["incompatible"] = Tr("incompatible"), ["dataRelocation"] = Tr("data being moved"),
         ["preFailCopy"] = Tr("preemptive copy"), ["preFailCopyPending"] = Tr("preemptive copy pending"), ["noinput"] = Tr("no input voltage"),
         ["fullCharging"] = Tr("charging to full"), ["nearExpiration"] = Tr("expiring soon"), ["expired"] = Tr("expired"), ["learning"] = Tr("Learning cycle"),
@@ -414,7 +414,7 @@ internal static partial class SantricityReader
         ["full"] = Tr("full"), ["overThresh"] = Tr("above threshold"), ["initializing"] = Tr("initializing"), ["rpaParErr"] = Tr("cache parity error"),
         ["unsynchronized"] = Tr("not synchronized"), ["synchronizing"] = Tr("synchronizing"), ["notready"] = Tr("not ready"),
         ["failedsuspended"] = Tr("failed, paused"), ["degradedSynchronizing"] = Tr("degraded, synchronizing"),
-        ["degradedUnsynchronized"] = Tr("degraded, not synchronized"), ["paused"] = "pausiert", ["orphan"] = "verwaist",
+        ["degradedUnsynchronized"] = Tr("degraded, not synchronized"), ["paused"] = Tr("paused"), ["orphan"] = Tr("orphaned"),
     });
 
     // ---------- States reported by the system that are a problem (no thresholds of our own) ----------

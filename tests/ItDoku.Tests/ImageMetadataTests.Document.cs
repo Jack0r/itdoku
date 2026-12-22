@@ -66,16 +66,16 @@ public sealed partial class ImageMetadataTests
         // Counter-check of the test method: without going through ReadLogo the markers are in the images of both formats.
         var doc = DocumentBuilder.Build(Customer, [Win()], Date, [new Target { Address = "192.0.2.10" }]);
         doc.Logo = [.. JpegWithMetadata(), .. Trailing];
-        doc.Style = new DocumentStyle(new CompanyTemplate { Name = "ZZZ QA Firma" }, [.. PngWithMetadata(), .. Trailing]);
-        var html = Path.Combine(_root, "roh.html");
-        var docx = Path.Combine(_root, "roh.docx");
+        doc.Style = new DocumentStyle(new CompanyTemplate { Name = "ZZZ QA Company" }, [.. PngWithMetadata(), .. Trailing]);
+        var html = Path.Combine(_root, "raw.html");
+        var docx = Path.Combine(_root, "raw.docx");
         File.WriteAllText(html, HtmlRenderer.Render(doc));
         WordRenderer.Render(doc, docx);
 
         Assert.Contains(HtmlImages(html), i => Contains(i, Secret + "-EXIF"));
-        Assert.Contains(HtmlImages(html), i => Contains(i, Secret + "-PNG-Autor"));
+        Assert.Contains(HtmlImages(html), i => Contains(i, Secret + "-PNG-Author"));
         Assert.Contains(DocxParts(docx), p => Contains(p, Secret + "-EXIF"));
-        Assert.Contains(DocxParts(docx), p => Contains(p, Secret + "-PNG-Autor"));
+        Assert.Contains(DocxParts(docx), p => Contains(p, Secret + "-PNG-Author"));
         // And a plain text search in the files would not find them (hence the unpacking).
         Assert.DoesNotContain(Secret, File.ReadAllText(html), StringComparison.Ordinal);
     }
@@ -90,10 +90,10 @@ public sealed partial class ImageMetadataTests
         byte[] rawPng = [.. PngWithMetadata(), .. Trailing];
         File.WriteAllBytes(Path.Combine(customerDir, "logo.jpg"), rawJpeg);
         File.WriteAllBytes(Path.Combine(_root, "company-logo.png"), rawPng);
-        CompanyTemplates.Update(_root, t => { t.Name = "ZZZ QA Firma"; t.Logo = "company-logo.png"; });
+        CompanyTemplates.Update(_root, t => { t.Name = "ZZZ QA Company"; t.Logo = "company-logo.png"; });
         CustomerRedactions.Update(_root, Customer, r => r.Logo = "logo.jpg");
         Assert.True(Contains(File.ReadAllBytes(Path.Combine(customerDir, "logo.jpg")), Secret + "-EXIF"));
-        Assert.True(Contains(File.ReadAllBytes(Path.Combine(_root, "company-logo.png")), Secret + "-PNG-Autor"));
+        Assert.True(Contains(File.ReadAllBytes(Path.Combine(_root, "company-logo.png")), Secret + "-PNG-Author"));
 
         var run = NewRun();
         var files = ReportWriter.WriteWithCustomerRedaction(run, Customer, Date);

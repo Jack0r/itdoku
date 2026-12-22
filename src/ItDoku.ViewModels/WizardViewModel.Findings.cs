@@ -99,7 +99,7 @@ public sealed partial class WizardViewModel
         {
             var suggestions = await Task.Run(() => DocumentRedaction.SuggestFindings(redaction, targets, outputs));
             ShowSuggestions(suggestions, keepFromList: true);
-            FindingsStatus = suggestions.Count == 0 ? Tr("Recalculated: no suggestions.") : Tr($"Recalculated: {suggestions.Count} suggestions.");
+            FindingsStatus = suggestions.Count == 0 ? Tr("Recalculated: no suggestions.") : suggestions.Count == 1 ? Tr("Recalculated: 1 suggestion.") : Tr($"Recalculated: {suggestions.Count} suggestions.");
         }
         catch (Exception ex)
         {

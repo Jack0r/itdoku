@@ -75,7 +75,7 @@ public class TransportPolicyTests
         // Blocked queries and registry locations appear as "blocked" in the audit log.
         Assert.Throws<ReadOnlyViolationException>(() => cim.Query(@"root\cimv2", "SELECT * FROM Win32_Product"));
         Assert.Throws<ReadOnlyViolationException>(() => cim.InvokeReadMethod(@"root\default", "StdRegProv", "EnumKey", Reg(@"SAM\SAM\Domains")));
-        var blocked = audit.Entries.Where(e => e.Outcome == "blockiert").Select(e => e.Operation).ToArray();
+        var blocked = audit.Entries.Where(e => e.Outcome == "blocked").Select(e => e.Operation).ToArray();
         Assert.Contains(blocked, o => o.Contains("Win32_Product", StringComparison.Ordinal));
         Assert.Contains(blocked, o => o.Contains(@"SAM\SAM\Domains", StringComparison.Ordinal));
         Assert.Contains(blocked, o => o.Contains("SetStringValue", StringComparison.Ordinal));

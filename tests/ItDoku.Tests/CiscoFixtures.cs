@@ -12,9 +12,9 @@ namespace ItDoku.Tests;
 internal sealed class CiscoFake
 {
     public const string User = "zzzqa-ro";
-    public const string Password = "ZZZQA-Cisco:\"Kennwort&";
+    public const string Password = "ZZZQA-Cisco:\"Passw0rd&";
 
-    public static readonly string[] Secrets = ["ZZZQA-psk-geheim", "ZZZQA-wep-geheim", "ZZZQA-mpsk-geheim", "ZZZQA-hash-geheim", "ZZZQA-secret-geheim"];
+    public static readonly string[] Secrets = ["ZZZQA-psk-s3cr3t", "ZZZQA-wep-s3cr3t", "ZZZQA-mpsk-s3cr3t", "ZZZQA-hash-s3cr3t", "ZZZQA-secret-s3cr3t"];
 
     public ConcurrentQueue<(string Method, string Path, string Query, string Raw)> Requests { get; } = new();
     public ConcurrentQueue<string> Responses { get; } = new();
@@ -45,7 +45,7 @@ internal sealed class CiscoFake
         var basic = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes($"{User}:{Password}"));
         if (Header("Authorization") != basic || (RejectFrom > 0 && Requests.Count >= RejectFrom))
             return Json(401, """{"ietf-restconf:errors":{"error":[{"error-type":"protocol","error-tag":"access-denied"}]}}""");
-        if (method != "GET" || !path.StartsWith("/restconf/data/", StringComparison.Ordinal)) return TestHttpServer.Response(404, "<html>nicht hier</html>");
+        if (method != "GET" || !path.StartsWith("/restconf/data/", StringComparison.Ordinal)) return TestHttpServer.Response(404, "<html>not here</html>");
         var last = path.Split('/')[^1];
         if (Override?.Invoke(last) is { } own) return own;
         return last switch
@@ -63,8 +63,8 @@ internal sealed class CiscoFake
             "hostname" => Json(200, """{"Cisco-IOS-XE-native:hostname":"zzzqa-wlc01"}"""),
             "username" => Json(200, """
                 {"Cisco-IOS-XE-native:username":[
-                  {"name":"zzzqa-admin","privilege":15,"secret":{"encryption":"9","secret":"ZZZQA-secret-geheim"}},
-                  {"name":"zzzqa-ro","password":{"encryption":"0","password":"ZZZQA-hash-geheim"}}]}
+                  {"name":"zzzqa-admin","privilege":15,"secret":{"encryption":"9","secret":"ZZZQA-secret-s3cr3t"}},
+                  {"name":"zzzqa-ro","password":{"encryption":"0","password":"ZZZQA-hash-s3cr3t"}}]}
                 """),
             "radio-oper-data" => Json(200, """
                 {"Cisco-IOS-XE-wireless-access-point-oper:radio-oper-data":[
@@ -77,47 +77,47 @@ internal sealed class CiscoFake
                 """),
             "capwap-data" => Json(200, """
                 {"Cisco-IOS-XE-wireless-access-point-oper:capwap-data":[
-                  {"wtp-mac":"02:00:00:00:10:01","ip-addr":"192.0.2.31","name":"zzzqa-ap-flur",
+                  {"wtp-mac":"02:00:00:00:10:01","ip-addr":"192.0.2.31","name":"zzzqa-ap-hallway",
                    "device-detail":{"static-info":{"board-data":{"wtp-serial-num":"ZZZQAAP0031","wtp-enet-mac":"02:00:00:00:00:31"},"ap-models":{"model":"C9120AXI-E"}},
                                     "wtp-version":{"sw-version":"17.12.3.0"}},
                    "ap-state":{"ap-admin-state":"adminstate-enabled","ap-operation-state":"registered"},
                    "ap-mode-data":{"wtp-mode":"local-mode"},
-                   "tag-info":{"site-tag":{"site-tag-name":"ZZZQA-Zentrale","ap-profile":"default-ap-profile"},"policy-tag-info":{"policy-tag-name":"ZZZQA-PT"}},
-                   "ap-security-data":{"lsc-cert":"ZZZQA-secret-geheim"}},
-                  {"wtp-mac":"02:00:00:00:10:0a","ip-addr":"192.0.2.32","name":"zzzqa-ap-lager",
+                   "tag-info":{"site-tag":{"site-tag-name":"ZZZQA-Headquarters","ap-profile":"default-ap-profile"},"policy-tag-info":{"policy-tag-name":"ZZZQA-PT"}},
+                   "ap-security-data":{"lsc-cert":"ZZZQA-secret-s3cr3t"}},
+                  {"wtp-mac":"02:00:00:00:10:0a","ip-addr":"192.0.2.32","name":"zzzqa-ap-depot",
                    "device-detail":{"static-info":{"board-data":{"wtp-serial-num":"ZZZQAAP0032"},"ap-models":{"model":"AIR-AP1852I-E"}},"wtp-version":{"sw-version":"17.12.3.0"}},
                    "ap-state":{"ap-admin-state":"adminstate-disabled","ap-operation-state":"downloading"},
                    "ap-mode-data":{"wtp-mode":"mode-flex-connect"},
-                   "tag-info":{"site-tag":{"site-tag-name":"ZZZQA-Lager"}}}]}
+                   "tag-info":{"site-tag":{"site-tag-name":"ZZZQA-Depot"}}}]}
                 """),
             "wlan-policies" => Json(200, """
                 {"Cisco-IOS-XE-wireless-wlan-cfg:wlan-policies":{"wlan-policy":[
-                  {"policy-profile-name":"ZZZQA-PP-Buero","status":true,"interface-name":"10"},
-                  {"policy-profile-name":"ZZZQA-PP-Gast","status":true,"interface-name":"ZZZQA-GAST"},
-                  {"policy-profile-name":"ZZZQA-PP-Aus"}]}}
+                  {"policy-profile-name":"ZZZQA-PP-Bureau","status":true,"interface-name":"10"},
+                  {"policy-profile-name":"ZZZQA-PP-Guest","status":true,"interface-name":"ZZZQA-GUEST"},
+                  {"policy-profile-name":"ZZZQA-PP-Off"}]}}
                 """),
             "policy-list-entries" => Json(200, """
                 {"Cisco-IOS-XE-wireless-wlan-cfg:policy-list-entries":{"policy-list-entry":[
                   {"tag-name":"ZZZQA-PT","wlan-policies":{"wlan-policy":[
-                    {"wlan-profile-name":"ZZZQA-Corp","policy-profile-name":"ZZZQA-PP-Buero"},
-                    {"wlan-profile-name":"ZZZQA-Gast","policy-profile-name":"ZZZQA-PP-Gast"},
-                    {"wlan-profile-name":"ZZZQA-Psk","policy-profile-name":"ZZZQA-PP-Buero"}]}},
+                    {"wlan-profile-name":"ZZZQA-Corp","policy-profile-name":"ZZZQA-PP-Bureau"},
+                    {"wlan-profile-name":"ZZZQA-Guest","policy-profile-name":"ZZZQA-PP-Guest"},
+                    {"wlan-profile-name":"ZZZQA-Psk","policy-profile-name":"ZZZQA-PP-Bureau"}]}},
                   {"tag-name":"ZZZQA-PT2","wlan-policies":{"wlan-policy":[
-                    {"wlan-profile-name":"ZZZQA-Psk","policy-profile-name":"ZZZQA-PP-Gast"}]}}]}}
+                    {"wlan-profile-name":"ZZZQA-Psk","policy-profile-name":"ZZZQA-PP-Guest"}]}}]}}
                 """),
             // WLANs: switches that match the YANG default are missing, as in a real response.
             "wlan-cfg-entries" => Json(200, """
                 {"Cisco-IOS-XE-wireless-wlan-cfg:wlan-cfg-entries":{"wlan-cfg-entry":[
-                  {"profile-name":"ZZZQA-Corp","wlan-id":1,"apf-vap-id-data":{"ssid":"ZZZQA Büro","wlan-status":true}},
-                  {"profile-name":"ZZZQA-Psk","wlan-id":2,"apf-vap-id-data":{"ssid":"ZZZQA Lager","wlan-status":true},
-                   "wpa1-enabled":true,"wpa1-tkip":true,"auth-key-mgmt-psk":true,"auth-key-mgmt-dot1x":false,"psk":"ZZZQA-psk-geheim","psk-key-type":"aes",
-                   "mpsk-enable":true,"mpsk-key":[{"priority":0,"passphrase":"ZZZQA-mpsk-geheim"}]},
-                  {"profile-name":"ZZZQA-Gast","wlan-id":3,"apf-vap-id-data":{"ssid":"ZZZQA Gast","wlan-status":true,"broadcast-ssid":false},
+                  {"profile-name":"ZZZQA-Corp","wlan-id":1,"apf-vap-id-data":{"ssid":"ZZZQA Café","wlan-status":true}},
+                  {"profile-name":"ZZZQA-Psk","wlan-id":2,"apf-vap-id-data":{"ssid":"ZZZQA Warehouse","wlan-status":true},
+                   "wpa1-enabled":true,"wpa1-tkip":true,"auth-key-mgmt-psk":true,"auth-key-mgmt-dot1x":false,"psk":"ZZZQA-psk-s3cr3t","psk-key-type":"aes",
+                   "mpsk-enable":true,"mpsk-key":[{"priority":0,"passphrase":"ZZZQA-mpsk-s3cr3t"}]},
+                  {"profile-name":"ZZZQA-Guest","wlan-id":3,"apf-vap-id-data":{"ssid":"ZZZQA Guest","wlan-status":true,"broadcast-ssid":false},
                    "wpa2-enabled":false,"auth-key-mgmt-dot1x":false,"webauth-enabled":true},
-                  {"profile-name":"ZZZQA-Wep","wlan-id":4,"apf-vap-id-data":{"ssid":"ZZZQA Alt","wlan-status":false},
-                   "wep-enabled":true,"wep-key":"ZZZQA-wep-geheim","wpa2-enabled":false},
-                  {"profile-name":"ZZZQA-Sae","wlan-id":5,"apf-vap-id-data":{"ssid":"ZZZQA Neu"},
-                   "wpa2-enabled":false,"wpa3-enabled":true,"auth-key-mgmt-dot1x":false,"auth-key-mgmt-sae":true,"psk":"ZZZQA-psk-geheim"}]}}
+                  {"profile-name":"ZZZQA-Wep","wlan-id":4,"apf-vap-id-data":{"ssid":"ZZZQA Old","wlan-status":false},
+                   "wep-enabled":true,"wep-key":"ZZZQA-wep-s3cr3t","wpa2-enabled":false},
+                  {"profile-name":"ZZZQA-Sae","wlan-id":5,"apf-vap-id-data":{"ssid":"ZZZQA New"},
+                   "wpa2-enabled":false,"wpa3-enabled":true,"auth-key-mgmt-dot1x":false,"auth-key-mgmt-sae":true,"psk":"ZZZQA-psk-s3cr3t"}]}}
                 """),
             "aaa-radius-stats" => Json(200, """
                 {"Cisco-IOS-XE-aaa-oper:aaa-radius-stats":[

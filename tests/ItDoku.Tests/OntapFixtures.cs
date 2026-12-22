@@ -12,11 +12,11 @@ namespace ItDoku.Tests;
 internal sealed class OntapFake
 {
     public const string User = "zzzqa-ro";
-    public const string Password = "ZZZQA-Ontap:\"Kennwort&";
+    public const string Password = "ZZZQA-Ontap:\"Password&";
     public const string ClusterUuid = "00000000-0000-4000-8000-00000000c001";
 
-    public static readonly string[] Secrets = ["ZZZQA-hash-geheim", "ZZZQA-ad-geheim", "ZZZQA-community-geheim", "ZZZQA-schluessel-geheim", "ZZZQA-echo-geheim",
-        "ZZZQA-backup-geheim", "ZZZQA-lizenz-geheim", "ZZZQA-lizenzdatei-geheim", "ZZZQA-kommentar-geheim"];
+    public static readonly string[] Secrets = ["ZZZQA-hash-secret", "ZZZQA-ad-secret", "ZZZQA-community-secret", "ZZZQA-key-secret", "ZZZQA-echo-secret",
+        "ZZZQA-backup-secret", "ZZZQA-license-secret", "ZZZQA-licensefile-secret", "ZZZQA-comment-secret"];
 
     public ConcurrentQueue<(string Method, string Path, string Query, string Raw)> Requests { get; } = new();
     public ConcurrentQueue<string> Responses { get; } = new();
@@ -47,17 +47,17 @@ internal sealed class OntapFake
         var basic = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes($"{User}:{Password}"));
         if (Header("Authorization") != basic || (RejectFrom > 0 && Requests.Count >= RejectFrom))
             return Json(401, """{"error":{"message":"not authorized for that command","code":"6"}}""");
-        if (method != "GET" || !path.StartsWith("/api/", StringComparison.Ordinal)) return TestHttpServer.Response(404, "<html>nicht hier</html>");
+        if (method != "GET" || !path.StartsWith("/api/", StringComparison.Ordinal)) return TestHttpServer.Response(404, "<html>not here</html>");
         var key = path["/api/".Length..];
         if (Override?.Invoke(key) is { } own) return own;
         return key switch
         {
             "cluster" => Json(200, """
                 {"name":"zzzqa-cluster01","uuid":"00000000-0000-4000-8000-00000000c001","version":{"full":"NetApp Release 9.13.1P5: Tue Oct 01 12:00:00 UTC 2024","generation":9,"major":13,"minor":1},
-                 "location":"ZZZQA Serverraum","contact":"zzzqa-it@example.invalid","timezone":{"name":"Europe/Berlin"},
+                 "location":"ZZZQA server room","contact":"zzzqa-it@example.invalid","timezone":{"name":"Europe/Berlin"},
                  "dns_domains":["zzzqa.example.invalid"],"name_servers":["192.0.2.53"],"ntp_servers":["192.0.2.123"],
                  "management_interfaces":[{"name":"cluster_mgmt","ip":{"address":"192.0.2.60"}}],
-                 "peering_policy":{"encryption_required":false},"configuration_backup":{"url":"ftp://192.0.2.9/","username":"zzzqa","password":"ZZZQA-backup-geheim"},"license":{"keys":["ZZZQA-lizenz-geheim"]},"_links":{"self":{"href":"/api/cluster"}}}
+                 "peering_policy":{"encryption_required":false},"configuration_backup":{"url":"ftp://192.0.2.9/","username":"zzzqa","password":"ZZZQA-backup-secret"},"license":{"keys":["ZZZQA-license-secret"]},"_links":{"self":{"href":"/api/cluster"}}}
                 """),
             "cluster/nodes" => Records(
                 """
@@ -77,13 +77,13 @@ internal sealed class OntapFake
                 """),
             "storage/volumes" => Records(
                 """
-                {"name":"zzzqa_daten","uuid":"v1","svm":{"name":"zzzqa-svm1"},"state":"online","type":"rw","style":"flexvol","is_svm_root":false,
+                {"name":"zzzqa_data","uuid":"v1","svm":{"name":"zzzqa-svm1"},"state":"online","type":"rw","style":"flexvol","is_svm_root":false,
                  "space":{"size":1099511627776,"used":274877906944,"available":824633720832},"aggregates":[{"name":"zzzqa_aggr1"}],
-                 "snapshot_policy":{"name":"default"},"nas":{"path":"/zzzqa_daten","security_style":"ntfs"},"guarantee":{"type":"none"},
+                 "snapshot_policy":{"name":"default"},"nas":{"path":"/zzzqa_data","security_style":"ntfs"},"guarantee":{"type":"none"},
                  "efficiency":{"compression":"inline","dedupe":"both"}}
                 """,
                 """
-                {"name":"zzzqa_alt","uuid":"v2","svm":{"name":"zzzqa-svm1"},"state":"offline","type":"rw","space":{"size":107374182400}}
+                {"name":"zzzqa_old","uuid":"v2","svm":{"name":"zzzqa-svm1"},"state":"offline","type":"rw","space":{"size":107374182400}}
                 """),
             "storage/luns" => Records(
                 """
@@ -93,16 +93,16 @@ internal sealed class OntapFake
             "protocols/san/igroups" => Records(
                 """
                 {"name":"zzzqa-esx","svm":{"name":"zzzqa-svm1"},"os_type":"vmware","protocol":"iscsi","initiators":[{"name":"iqn.1998-01.com.vmware:zzzqa-esx01"},{"name":"iqn.1998-01.com.vmware:zzzqa-esx02"}],
-                 "chap":{"inbound":{"user":"zzzqa","password":"ZZZQA-schluessel-geheim"}}}
+                 "chap":{"inbound":{"user":"zzzqa","password":"ZZZQA-key-secret"}}}
                 """),
             "svm/svms" => Records(
                 """
-                {"name":"zzzqa-svm1","uuid":"s1","state":"running","subtype":"default","cifs":{"enabled":true,"name":"ZZZQA-NAS","ad_domain":{"fqdn":"zzzqa.example.invalid","password":"ZZZQA-ad-geheim"}},
+                {"name":"zzzqa-svm1","uuid":"s1","state":"running","subtype":"default","cifs":{"enabled":true,"name":"ZZZQA-NAS","ad_domain":{"fqdn":"zzzqa.example.invalid","password":"ZZZQA-ad-secret"}},
                  "nfs":{"enabled":true},"iscsi":{"enabled":true},"fcp":{"enabled":false},"nvme":{"enabled":false}}
                 """),
             "protocols/cifs/shares" => Records(
                 """
-                {"name":"zzzqa-daten","svm":{"name":"zzzqa-svm1"},"path":"/zzzqa_daten","volume":{"name":"zzzqa_daten"},"comment":"ZZZQA Abteilungsdaten password: ZZZQA-kommentar-geheim",
+                {"name":"zzzqa-data","svm":{"name":"zzzqa-svm1"},"path":"/zzzqa_data","volume":{"name":"zzzqa_data"},"comment":"ZZZQA department data password: ZZZQA-comment-secret",
                  "acls":[{"user_or_group":"ZZZQA\\Domänen-Benutzer","permission":"change","type":"windows"},{"user_or_group":"Everyone","permission":"read","type":"windows"}],
                  "access_based_enumeration":true,"encryption":false}
                 """),
@@ -128,7 +128,7 @@ internal sealed class OntapFake
                 """),
             "snapmirror/relationships" => Records(
                 """
-                {"source":{"path":"zzzqa-svm1:zzzqa_daten"},"destination":{"path":"zzzqa-dr:zzzqa_daten_dst"},"state":"snapmirrored","healthy":false,
+                {"source":{"path":"zzzqa-svm1:zzzqa_data"},"destination":{"path":"zzzqa-dr:zzzqa_data_dst"},"state":"snapmirrored","healthy":false,
                  "unhealthy_reason":[{"message":"Transfer failed.","code":"6620046"}],"lag_time":"PT26H","policy":{"name":"MirrorAllSnapshots","type":"async"}}
                 """),
             "storage/snapshot-policies" => Records(
@@ -149,24 +149,24 @@ internal sealed class OntapFake
                 """),
             "cluster/licensing/licenses" => Records(
                 """
-                {"name":"base","scope":"cluster","state":"compliant","licenses":[{"owner":"zzzqa-cluster01","active":true,"compliance":{"state":"compliant"},"serial_number":"ZZZQALIC1","keys":["ZZZQA-lizenzdatei-geheim"]}]}
+                {"name":"base","scope":"cluster","state":"compliant","licenses":[{"owner":"zzzqa-cluster01","active":true,"compliance":{"state":"compliant"},"serial_number":"ZZZQALIC1","keys":["ZZZQA-licensefile-secret"]}]}
                 """,
                 """
                 {"name":"snapmirror","scope":"node","state":"compliant","licenses":[{"owner":"zzzqa-cluster01-01","active":true,"expiry_time":"2027-03-31T00:00:00+00:00","compliance":{"state":"compliant"}}]}
                 """),
             "security/accounts" => Records(
                 """
-                {"name":"admin","owner":{"name":"zzzqa-cluster01"},"role":{"name":"admin"},"locked":false,"password":"ZZZQA-hash-geheim",
+                {"name":"admin","owner":{"name":"zzzqa-cluster01"},"role":{"name":"admin"},"locked":false,"password":"ZZZQA-hash-secret",
                  "applications":[{"application":"ssh","authentication_methods":["password"],"second_authentication_method":"none"},{"application":"http","authentication_methods":["password"]}]}
                 """,
                 """
                 {"name":"zzzqa-ro","owner":{"name":"zzzqa-cluster01"},"role":{"name":"readonly"},"locked":false,
-                 "applications":[{"application":"http","authentication_methods":["password"]}],"snmp":{"community":"ZZZQA-community-geheim"}}
+                 "applications":[{"application":"http","authentication_methods":["password"]}],"snmp":{"community":"ZZZQA-community-secret"}}
                 """),
             "support/ems/events" => Records(
                 """
                 {"time":"2026-11-30T10:00:00+01:00","node":{"name":"zzzqa-cluster01-02"},"message":{"severity":"alert","name":"callhome.node.down"},
-                 "log_message":"callhome.node.down: Node zzzqa-cluster01-02 is down. password=ZZZQA-schluessel-geheim"}
+                 "log_message":"callhome.node.down: Node zzzqa-cluster01-02 is down. password=ZZZQA-key-secret"}
                 """),
             _ => Json(404, """{"error":{"message":"API not found","code":"3"}}"""),
         };

@@ -95,10 +95,10 @@ public static partial class DocumentBuilder
             }.Where(x => x is not null)) is { Length: > 0 } rated ? rated : null),
             (Tr("Operating mode"), Str(ups, "outputSource")),
             (Tr("Output voltage"), Num(ups, "outputVoltage") is { } ov ? $"{ov.ToString("0", Texts.Culture)} V" : null),
-            (Tr("Load"), Num(ups, "loadPercent") is { } load ? $"{load.ToString("0", Texts.Culture)} %" : null),
+            (Tr("Load"), Num(ups, "loadPercent") is { } load ? Texts.Percent(load) : null),
             (Tr("Output power"), Num(ups, "outputPowerWatts") is { } pw ? $"{pw.ToString("0", Texts.Culture)} W" : null),
             (Tr("Remaining runtime"), Num(ups, "runtimeMinutes") is { } rt ? Tr($"{rt.ToString("0", Texts.Culture)} minutes") : null),
-            (Tr("Battery charge"), Num(ups, "capacityPercent") is { } cap ? $"{cap.ToString("0", Texts.Culture)} %" : null),
+            (Tr("Battery charge"), Num(ups, "capacityPercent") is { } cap ? Texts.Percent(cap) : null),
             (Tr("Battery status"), Str(ups, "batteryStatus")),
             (Tr("Replace battery"), YesNo(Bool(ups, "replaceBattery")) is { Length: > 0 } yn ? yn : null),
             // APC counts only external packs; the built-in battery is not counted.
@@ -132,7 +132,7 @@ public static partial class DocumentBuilder
                 Str(l, "line") ?? "", Num(l, "voltage") is { } v ? $"{v.ToString("0", Texts.Culture)} V" : "",
                 Num(l, "currentA") is { } a ? $"{a.ToString("0.#", Texts.Culture)} A" : "",
                 Num(l, "powerWatts") is { } p ? $"{p.ToString("0", Texts.Culture)} W" : "",
-                Num(l, "loadPercent") is { } pl ? $"{pl.ToString("0", Texts.Culture)} %" : "",
+                Num(l, "loadPercent") is { } pl ? Texts.Percent(pl) : "",
             ])));
         AddIfFilled(s, Tr("Alarms"), sub => sub.Table(["Alarm"], Rows(ups, "alarms").Select(a => (IReadOnlyList<string>)[a.ToString()])));
 

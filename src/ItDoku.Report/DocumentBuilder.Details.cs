@@ -204,7 +204,7 @@ public static partial class DocumentBuilder
                 Str(vm, "vcpu") ?? "",
                 VmMemory(vm),
                 string.Join("; ", Rows(vm, "disks").Select(p => p.ToString())
-                    .Concat(Rows(vm, "mountedMedia").Select(p => $"eingelegt: {p}"))),
+                    .Concat(Rows(vm, "mountedMedia").Select(p => Tr($"mounted: {p}")))),
                 SwitchText(vm),
                 Heartbeat(vm["heartbeat"]),
                 Rows(vm, "checkpoints").Count().ToString(CultureInfo.InvariantCulture),

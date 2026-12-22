@@ -9,9 +9,9 @@ namespace ItDoku.Tests;
 /// <summary>Document edits per customer: storage, logo, applying to the document and recognizing hidden devices.</summary>
 public sealed partial class RedactionTests : IDisposable
 {
-    private const string Customer = "ZZZ QA Redaktion";
+    private const string Customer = "ZZZ QA Redaction";
     private static readonly DateTimeOffset Date = new(2026, 4, 13, 9, 0, 0, TimeSpan.FromHours(2));
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "itdoku-redaktion-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "itdoku-redaction-" + Guid.NewGuid().ToString("N"));
 
     public RedactionTests() => Directory.CreateDirectory(_root);
 
@@ -68,20 +68,20 @@ public sealed partial class RedactionTests : IDisposable
     {
         CustomerRedactions.Update(_root, Customer, r =>
         {
-            r.Introduction = "ZZZ QA Einleitung";
+            r.Introduction = "ZZZ QA Introduction";
             r.Chapters.Add(new ChapterRedaction { Id = "windows", Hidden = true });
             r.Chapters.Add(new ChapterRedaction { Id = "linux" });
-            r.Contacts.Add(new RedactionContact { Side = ContactSide.Customer, Name = "ZZZ QA Ansprechpartner" });
+            r.Contacts.Add(new RedactionContact { Side = ContactSide.Customer, Name = "ZZZ QA Contact" });
         });
         var read = CustomerRedactions.Load(_root, Customer)!;
-        Assert.Equal("ZZZ QA Einleitung", read.Introduction);
+        Assert.Equal("ZZZ QA Introduction", read.Introduction);
         Assert.True(read.Chapter("windows")!.Hidden);
         // A chapter without entries is not saved.
         Assert.Null(read.Chapter("linux"));
         Assert.Equal(Customer, read.Customer);
         Assert.NotNull(read.Saved);
         // Counter-check: without a file no edits.
-        Assert.Null(CustomerRedactions.Load(_root, "ZZZ QA Anderer"));
+        Assert.Null(CustomerRedactions.Load(_root, "ZZZ QA Other"));
     }
 
     [Fact]
@@ -91,22 +91,22 @@ public sealed partial class RedactionTests : IDisposable
         Directory.CreateDirectory(dir);
         var path = CustomerRedactions.PathIn(dir);
 
-        File.WriteAllText(path, "{ kaputt");
+        File.WriteAllText(path, "{ broken");
         Assert.Throws<IOException>(() => CustomerRedactions.Update(_root, Customer, r => r.Introduction = "x"));
-        Assert.Equal("{ kaputt", File.ReadAllText(path));
+        Assert.Equal("{ broken", File.ReadAllText(path));
 
-        File.WriteAllText(path, "{\"Version\":1,\"Customer\":\"ZZZ QA Fremd\"}");
+        File.WriteAllText(path, "{\"Version\":1,\"Customer\":\"ZZZ QA Foreign\"}");
         Assert.Throws<IOException>(() => CustomerRedactions.Update(_root, Customer, r => r.Introduction = "x"));
-        Assert.Contains("ZZZ QA Fremd", File.ReadAllText(path));
+        Assert.Contains("ZZZ QA Foreign", File.ReadAllText(path));
 
-        File.WriteAllText(path, "{\"Version\":99,\"Customer\":\"ZZZ QA Redaktion\"}");
+        File.WriteAllText(path, "{\"Version\":99,\"Customer\":\"ZZZ QA Redaction\"}");
         Assert.Throws<IOException>(() => CustomerRedactions.Update(_root, Customer, r => r.Introduction = "x"));
         Assert.Contains("99", File.ReadAllText(path));
 
         // Positive control: a valid file of the same version is changed.
-        File.WriteAllText(path, "{\"Version\":1,\"Customer\":\"ZZZ QA Redaktion\"}");
-        CustomerRedactions.Update(_root, Customer, r => r.Introduction = "ZZZ QA neu");
-        Assert.Equal("ZZZ QA neu", CustomerRedactions.Load(_root, Customer)!.Introduction);
+        File.WriteAllText(path, "{\"Version\":1,\"Customer\":\"ZZZ QA Redaction\"}");
+        CustomerRedactions.Update(_root, Customer, r => r.Introduction = "ZZZ QA new");
+        Assert.Equal("ZZZ QA new", CustomerRedactions.Load(_root, Customer)!.Introduction);
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public sealed partial class RedactionTests : IDisposable
         var dir = RunStore.CustomerDirectory(_root, Customer);
         Directory.CreateDirectory(dir);
         File.WriteAllText(CustomerRedactions.PathIn(dir),
-            "{\"Version\":1,\"Customer\":\"ZZZ QA Redaktion\",\"HiddenDevices\":[{\"Label\":\"leer\"},{\"Label\":\"srv\",\"Serials\":[\"ZZZQA-SN-1\"]},null]}");
+            "{\"Version\":1,\"Customer\":\"ZZZ QA Redaction\",\"HiddenDevices\":[{\"Label\":\"empty\"},{\"Label\":\"srv\",\"Serials\":[\"ZZZQA-SN-1\"]},null]}");
         var device = Assert.Single(CustomerRedactions.Load(_root, Customer)!.HiddenDevices);
         Assert.Equal("srv", device.Label);
     }
@@ -180,10 +180,10 @@ public sealed partial class RedactionTests : IDisposable
         var outputs = new[] { Win("192.0.2.10", "zzzqa-srv01", "ZZZQA-SN-1") };
         var doc = DocumentBuilder.Build(Customer, outputs, Date, redaction: Input(r =>
         {
-            r.Introduction = "ZZZ QA Vorwort Zeile 1\nZZZ QA Vorwort Zeile 2";
+            r.Introduction = "ZZZ QA preface line 1\nZZZ QA preface line 2";
             r.Chapters.Add(new ChapterRedaction { Id = DocumentBuilder.Chapters.Protocol, Hidden = true });
-            r.Chapters.Add(new ChapterRedaction { Id = DocumentBuilder.Chapters.Windows, Introduction = "ZZZ QA Einleitung Windows", Assessment = "ZZZ QA Bewertung Windows" });
-            r.Contacts.Add(new RedactionContact { Side = ContactSide.Provider, Name = "ZZZ QA Techniker", Phone = "+49 000 000" });
+            r.Chapters.Add(new ChapterRedaction { Id = DocumentBuilder.Chapters.Windows, Introduction = "ZZZ QA Introduction Windows", Assessment = "ZZZ QA Assessment Windows" });
+            r.Contacts.Add(new RedactionContact { Side = ContactSide.Provider, Name = "ZZZ QA Technician", Phone = "+49 000 000" });
         }));
 
         Assert.DoesNotContain(doc.Sections, s => s.Id == DocumentBuilder.Chapters.Protocol);
@@ -191,11 +191,11 @@ public sealed partial class RedactionTests : IDisposable
         Assert.Equal(2, doc.Sections[0].Blocks.Count);
         Assert.Equal(DocumentBuilder.Chapters.Contacts, doc.Sections[1].Id);
         var windows = Assert.Single(doc.Sections, s => s.Id == DocumentBuilder.Chapters.Windows);
-        Assert.Equal("ZZZ QA Einleitung Windows", Assert.IsType<ParagraphBlock>(windows.Blocks[0]).Text);
-        Assert.Equal("Bewertung", windows.Subsections[^1].Title);
+        Assert.Equal("ZZZ QA Introduction Windows", Assert.IsType<ParagraphBlock>(windows.Blocks[0]).Text);
+        Assert.Equal("Assessment", windows.Subsections[^1].Title);
         var html = Html(doc);
-        Assert.Contains("ZZZ QA Bewertung Windows", html);
-        Assert.Contains("ZZZ QA Techniker", html);
+        Assert.Contains("ZZZ QA Assessment Windows", html);
+        Assert.Contains("ZZZ QA Technician", html);
 
         // Counter-check: without edits the log is there and none of this is in the document.
         var plain = DocumentBuilder.Build(Customer, outputs, Date);
@@ -213,19 +213,19 @@ public sealed partial class RedactionTests : IDisposable
         Assert.Contains("ZZZQA-SN-1", hide.Serials);
 
         // Next run: srv01 has a new address and a new name, only the serial number remains.
-        var moved = Win("192.0.2.50", "zzzqa-srv01-neu", "ZZZQA-SN-1");
+        var moved = Win("192.0.2.50", "zzzqa-srv01-new", "ZZZQA-SN-1");
         var input = Input(r => r.HiddenDevices.Add(hide));
         var doc = DocumentBuilder.Build(Customer, [moved, srv02], Date, [T("192.0.2.50"), T("192.0.2.11")], redaction: input);
         var html = Html(doc);
-        Assert.DoesNotContain("zzzqa-srv01-neu", html);
+        Assert.DoesNotContain("zzzqa-srv01-new", html);
         Assert.DoesNotContain("192.0.2.50", html);
-        Assert.Contains("1 Abfrage gehört zu Geräten, die in der Redaktion ausgeblendet sind", html);
+        Assert.Contains("1 query belongs to devices that are hidden", html);
         // Positive control: the other device remains; without edits srv01 would be in the document.
         Assert.Contains("zzzqa-srv02", html);
-        Assert.Contains("zzzqa-srv01-neu", Html(DocumentBuilder.Build(Customer, [moved, srv02], Date, [T("192.0.2.50"), T("192.0.2.11")])));
+        Assert.Contains("zzzqa-srv01-new", Html(DocumentBuilder.Build(Customer, [moved, srv02], Date, [T("192.0.2.50"), T("192.0.2.11")])));
 
         // The selection shows it as hidden, and it does not count as "not in this run".
-        Assert.True(Assert.Single(DocumentRedaction.DeviceChoices(input.Redaction, [], [moved, srv02]), c => c.Label == "zzzqa-srv01-neu").Hidden);
+        Assert.True(Assert.Single(DocumentRedaction.DeviceChoices(input.Redaction, [], [moved, srv02]), c => c.Label == "zzzqa-srv01-new").Hidden);
         Assert.Empty(DocumentRedaction.Unmatched(input.Redaction, [], [moved, srv02]));
         Assert.Single(DocumentRedaction.Unmatched(input.Redaction, [], [srv02]));
     }
@@ -260,23 +260,23 @@ public sealed partial class RedactionTests : IDisposable
 
         var files = ReportWriter.WriteWithCustomerRedaction(run, Customer, Date);
         Assert.Null(files.RedactionNote);
-        Assert.DoesNotContain("Abfrageprotokoll", File.ReadAllText(files.Html));
+        Assert.DoesNotContain("Query log", File.ReadAllText(files.Html));
         Assert.True(File.Exists(CustomerRedactions.PathIn(run)));
 
         // Changed later: rewriting from the run folder (run comparison) still shows the state of this document.
         CustomerRedactions.Update(_root, Customer, r => r.Chapters.Clear());
         ReportWriter.WriteAll(run, Customer, Date, writeDrawIo: false);
-        Assert.DoesNotContain("Abfrageprotokoll", File.ReadAllText(files.Html));
+        Assert.DoesNotContain("Query log", File.ReadAllText(files.Html));
         // Counter-check: regenerated with the current edits, the log is back.
         ReportWriter.WriteWithCustomerRedaction(run, Customer, Date);
-        Assert.Contains("Abfrageprotokoll", File.ReadAllText(files.Html));
+        Assert.Contains("Query log", File.ReadAllText(files.Html));
     }
 
     [Fact]
     public void An_unreadable_customer_redaction_does_not_stop_the_document()
     {
         var run = NewRun(Win("192.0.2.10", "zzzqa-srv01", "ZZZQA-SN-1"));
-        File.WriteAllText(CustomerRedactions.PathIn(RunStore.CustomerDirectory(_root, Customer)), "{ kaputt");
+        File.WriteAllText(CustomerRedactions.PathIn(RunStore.CustomerDirectory(_root, Customer)), "{ broken");
         var files = ReportWriter.WriteWithCustomerRedaction(run, Customer, Date);
         Assert.NotNull(files.RedactionNote);
         Assert.Contains("zzzqa-srv01", File.ReadAllText(files.Html));

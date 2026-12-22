@@ -15,13 +15,13 @@ internal sealed class SynologyFake
     public const string User = "zzzqa-itdoku";
 
     /// <summary>With space, "&amp;", "=", quotes and backslash: checks the form encoding.</summary>
-    public const string Password = "ZZZQA-Syn: \"Kenn=wort&\\";
+    public const string Password = "ZZZQA-Syn: \"Pass=word&\\";
 
     public const string Sid = "ZZZQAsid0123456789abcdefghijklmnopqrstuvwxyzABCDEF";
     public const string Serial = "ZZZQA0920";
 
     public static readonly string[] Secrets =
-        ["ZZZQA-ppp-geheim", "ZZZQA-backup-geheim", "ZZZQA-share-geheim", "zzzqa-mail@example.invalid", "ZZZQA-desc-geheim", "ZZZQA-echo-geheim", "ZZZQA-user-geheim", "ZZZQA-task-geheim", "ZZZQA-fw-geheim"];
+        ["ZZZQA-ppp-secret", "ZZZQA-backup-secret", "ZZZQA-share-secret", "zzzqa-mail@example.invalid", "ZZZQA-desc-secret", "ZZZQA-echo-secret", "ZZZQA-user-secret", "ZZZQA-task-secret", "ZZZQA-fw-secret"];
 
     public ConcurrentQueue<(string Method, string Api, string Query, string Body, string Raw)> Requests { get; } = new();
     public ConcurrentQueue<string> Responses { get; } = new();
@@ -34,7 +34,7 @@ internal sealed class SynologyFake
     public static string Ok(string data) => Json($$$"""{"success":true,"data":{{{data}}}}""");
 
     /// <summary>Error as with DSM (HTTP 200); the text is a decoy, ITDoku only takes over the code.</summary>
-    public static string Error(int code) => Json($$$$"""{"success":false,"error":{"code":{{{{code}}}},"errors":{"msg":"ZZZQA-echo-geheim"}}}""");
+    public static string Error(int code) => Json($$$$"""{"success":false,"error":{"code":{{{{code}}}},"errors":{"msg":"ZZZQA-echo-secret"}}}""");
 
     public static string Json(string body, int status = 200) => TestHttpServer.Response(status, body, ["Content-Type: application/json"]);
 
@@ -59,7 +59,7 @@ internal sealed class SynologyFake
         var q = Form(query);
         var api = q.GetValueOrDefault("api", "?");
         Requests.Enqueue((method, api, query, body, raw));
-        if (path != "/webapi/entry.cgi") return TestHttpServer.Response(404, "<html>nicht hier</html>");
+        if (path != "/webapi/entry.cgi") return TestHttpServer.Response(404, "<html>not here</html>");
 
         if (api == "SYNO.API.Info") return Override?.Invoke("info") ?? Ok(Info);
         if (api == "SYNO.API.Auth" && q.GetValueOrDefault("method") == "login")
@@ -85,10 +85,10 @@ internal sealed class SynologyFake
                  "time_zone_desc":"(GMT+01:00) Amsterdam, Berlin","serial":"{{{SystemSerial}}}","model":"DS920+"}
                 """),
             "SYNO.Storage.CGI.Storage" => Ok("""
-                {"disks":[{"id":"sata1","name":"Drive 1","longName":"Laufwerk 1","vendor":"ZZZQA","model":"HDD8000","serial":"ZZZQADSK1","firm":"ZZ01",
+                {"disks":[{"id":"sata1","name":"Disk 1","longName":"Drive 1","vendor":"ZZZQA","model":"HDD8000","serial":"ZZZQADSK1","firm":"ZZ01",
                    "size_total":"8001563222016","diskType":"SATA","status":"normal","smart_status":"normal","temp":35,
                    "exceed_bad_sector_thr":false,"below_remain_life_thr":false},
-                  {"id":"sata2","name":"Drive 2","longName":"Laufwerk 2","vendor":"ZZZQA","model":"HDD8000","serial":"ZZZQADSK2","firm":"ZZ01",
+                  {"id":"sata2","name":"Disk 2","longName":"Drive 2","vendor":"ZZZQA","model":"HDD8000","serial":"ZZZQADSK2","firm":"ZZ01",
                    "size_total":"8001563222016","diskType":"SATA","status":"crashed","smart_status":"failing","temp":41,
                    "exceed_bad_sector_thr":true,"below_remain_life_thr":false}],
                  "storagePools":[{"id":"reuse_1","device_type":"shr_with_1_disk_protect","status":"degraded",
@@ -96,15 +96,16 @@ internal sealed class SynologyFake
                  "volumes":[{"id":"volume_1","vol_path":"/volume1","pool_path":"reuse_1","fs_type":"btrfs","status":"normal",
                    "size":{"total":"7676149809152","used":"1099511627776"}}]}
                 """),
+            // "Kennwort" stays German in the free texts: the redaction must recognize the German word.
             "SYNO.Core.Share" => Ok("""
-                {"shares":[{"name":"zzzqa-daten","vol_path":"/volume1","desc":"Ablage Kennwort: ZZZQA-desc-geheim","hidden":false,"encryption":0,
-                   "enable_recycle_bin":true,"share_quota":0,"support_snapshot":true,"enc_passphrase":"ZZZQA-share-geheim"},
-                  {"name":"zzzqa-tresor","vol_path":"/volume1","hidden":true,"encryption":1,"enable_recycle_bin":false,"share_quota":102400,
+                {"shares":[{"name":"zzzqa-data","vol_path":"/volume1","desc":"Filing Kennwort: ZZZQA-desc-secret","hidden":false,"encryption":0,
+                   "enable_recycle_bin":true,"share_quota":0,"support_snapshot":true,"enc_passphrase":"ZZZQA-share-secret"},
+                  {"name":"zzzqa-vault","vol_path":"/volume1","hidden":true,"encryption":1,"enable_recycle_bin":false,"share_quota":102400,
                    "support_snapshot":true}],"total":2}
                 """),
             "SYNO.Core.User" => Ok("""
                 {"users":[{"name":"admin","description":"System default user","expired":"now","email":"zzzqa-mail@example.invalid"},
-                  {"name":"zzzqa-itdoku","description":"ITDoku Kennwort ZZZQA-user-geheim","expired":"normal"}],"total":2,"offset":0}
+                  {"name":"zzzqa-itdoku","description":"ITDoku Kennwort ZZZQA-user-secret","expired":"normal"}],"total":2,"offset":0}
                 """),
             "SYNO.Core.Group" => Ok("""
                 {"groups":[{"name":"administrators","description":"System default admin group"},{"name":"zzzqa-team","description":"Team"}],"total":2}
@@ -115,16 +116,16 @@ internal sealed class SynologyFake
             "SYNO.DSM.Network" => Ok("""
                 {"hostname":"zzzqa-nas","dns":["192.0.2.53","192.0.2.54"],"gateway":"192.0.2.1","workgroup":"ZZZQA",
                  "interfaces":[{"id":"eth0","type":"lan","ip":[{"address":"192.0.2.70","netmask":"255.255.255.0"}],"ipv6":["2001:db8::70"],"mac":"00:11:32:00:00:01"}],
-                 "pppoe":{"username":"zzzqa","password":"ZZZQA-ppp-geheim"}}
+                 "pppoe":{"username":"zzzqa","password":"ZZZQA-ppp-secret"}}
                 """),
             "SYNO.Backup.Task" => Ok("""
-                {"task_list":[{"task_id":1,"name":"zzzqa-cloud pw: ZZZQA-task-geheim","data_type":"data","target_type":"cloud_image","state":"backupable",
-                   "repo":{"password":"ZZZQA-backup-geheim"}}],"total":1}
+                {"task_list":[{"task_id":1,"name":"zzzqa-cloud pw: ZZZQA-task-secret","data_type":"data","target_type":"cloud_image","state":"backupable",
+                   "repo":{"password":"ZZZQA-backup-secret"}}],"total":1}
                 """),
             "SYNO.Core.FileServ.SMB" => Ok("""{"enable_samba":true,"workgroup":"ZZZQA"}"""),
             "SYNO.Core.FileServ.NFS" => Ok("""{"enable_nfs":false}"""),
             "SYNO.Core.Terminal" => Ok("""{"enable_ssh":true,"ssh_port":22,"enable_telnet":false}"""),
-            "SYNO.Core.Security.Firewall" => Ok("""{"enable_firewall":true,"profile_name":"zzzqa-profil password=ZZZQA-fw-geheim"}"""),
+            "SYNO.Core.Security.Firewall" => Ok("""{"enable_firewall":true,"profile_name":"zzzqa-profile password=ZZZQA-fw-secret"}"""),
             "SYNO.Core.OTP.EnforcePolicy" => Ok("""{"otp_enforce_option":"admin"}"""),
             "SYNO.Core.Security.AutoBlock" => Ok("""{"enable":true,"attempts":10,"within_mins":5,"expire_day":0}"""),
             "SYNO.Core.SecurityScan.Status" => Ok("""{"sysStatus":"risk","lastScanTime":"1700000000"}"""),

@@ -111,7 +111,7 @@ public sealed class WlanApiTests
                  })
             await Assert.ThrowsAsync<ReadOnlyViolationException>(() => http.SendAsync(new HttpRequestMessage(method, new Uri(baseUri, path)), Ct));
         Assert.Empty(server.Requests);
-        Assert.Equal(5, audit.Entries.Count(e => e.Outcome == "blockiert"));
+        Assert.Equal(5, audit.Entries.Count(e => e.Outcome == "blocked"));
 
         // Positive control: a read request from the list goes out.
         (await http.SendAsync(new HttpRequestMessage(HttpMethod.Get, new Uri(baseUri, "api/self/sites")), Ct)).Dispose();
@@ -233,7 +233,7 @@ public sealed class WlanApiTests
                  })
             await Assert.ThrowsAsync<ReadOnlyViolationException>(() => http.SendAsync(new HttpRequestMessage(method, new Uri(server.BaseUri, path)), Ct));
         Assert.Empty(server.Requests);
-        Assert.Equal(5, audit.Entries.Count(e => e.Outcome == "blockiert"));
+        Assert.Equal(5, audit.Entries.Count(e => e.Outcome == "blocked"));
         // Positive control: a read request from the list goes out.
         (await http.SendAsync(new HttpRequestMessage(HttpMethod.Get, new Uri(server.BaseUri, $"openapi/v1/{Oid}/sites?page=1&pageSize=1000")), Ct)).Dispose();
         Assert.Single(server.Requests);

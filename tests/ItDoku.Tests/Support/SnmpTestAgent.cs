@@ -161,7 +161,7 @@ public sealed class SnmpTestAgent : IAsyncDisposable
         {
             if (line.Length == 0) continue;
             var parts = line.Split('|', 3);
-            if (parts.Length != 3) throw new FormatException($"snmprec-Zeile ohne drei Felder: {line}");
+            if (parts.Length != 3) throw new FormatException($"snmprec line without three fields: {line}");
             var hex = parts[1].EndsWith('x');
             var tag = int.Parse(hex ? parts[1][..^1] : parts[1], System.Globalization.CultureInfo.InvariantCulture);
             var value = parts[2];
@@ -176,7 +176,7 @@ public sealed class SnmpTestAgent : IAsyncDisposable
                 (66, false) => new Gauge32(uint.Parse(value, System.Globalization.CultureInfo.InvariantCulture)),
                 (67, false) => new TimeTicks(uint.Parse(value, System.Globalization.CultureInfo.InvariantCulture)),
                 (70, false) => new Counter64(ulong.Parse(value, System.Globalization.CultureInfo.InvariantCulture)),
-                _ => throw new FormatException($"snmprec-Typ {parts[1]} nicht vorgesehen: {line}"),
+                _ => throw new FormatException($"snmprec type {parts[1]} not supported: {line}"),
             };
             Set(parts[0], data);
         }

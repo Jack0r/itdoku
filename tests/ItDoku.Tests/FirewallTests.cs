@@ -57,15 +57,15 @@ public sealed class FirewallTests
         var problem = DeviceList.EntryProblem("192.0.2.1", platform);
         Assert.Equal(valid, problem is null);
         if (!valid && platform.StartsWith("aruba", StringComparison.Ordinal))
-            Assert.Contains("nur bei Firewalls", problem, StringComparison.Ordinal);
+            Assert.Contains("only for firewalls", problem, StringComparison.Ordinal);
     }
 
     [Theory]
     [InlineData("192.0.2.1", true)]
     [InlineData("zzzqa-fw1.zzzqa.local", true)]
     [InlineData("2001:db8::1", true)]
-    [InlineData("192.0.2.1@zzzqa-anders", false)]
-    [InlineData("zzzqa-fw1/pfad", false)]
+    [InlineData("192.0.2.1@zzzqa-other", false)]
+    [InlineData("zzzqa-fw1/path", false)]
     [InlineData("zzzqa-fw1:8443", false)]
     [InlineData("zzzqa_fw?x", false)]
     public void Device_list_takes_only_addresses_and_host_names(string address, bool valid) =>
@@ -73,10 +73,11 @@ public sealed class FirewallTests
 
     [Theory]
     [InlineData("VPN PSK Sommer2024 zzzqa", "Sommer2024")]
+    // "Kennwort" and "Sommer2024" stay German on purpose: redaction of German free text.
     [InlineData("Kennwort: Sommer2024", "Sommer2024")]
     [InlineData("kennwort=Sommer2024;", "Sommer2024")]
     [InlineData("Pre-Shared-Key Sommer2024", "Sommer2024")]
-    [InlineData("Schlüssel Sommer2024", "Sommer2024")]
+    [InlineData("key Sommer2024", "Sommer2024")]
     [InlineData("password: Sommer2024", "Sommer2024")]
     public void Firewall_free_text_hides_secrets_without_separator(string text, string secret)
     {
@@ -100,7 +101,7 @@ public sealed class FirewallTests
         for (var i = 0; i < FirewallData.MaxRows + 3; i++) FirewallData.Add(data.Rules, new System.Text.Json.Nodes.JsonObject { ["position"] = i + 1 });
         FirewallData.Add(data.Nat, new System.Text.Json.Nodes.JsonObject { ["name"] = "zzzqa" });
         Assert.Equal(FirewallData.MaxRows, data.Rules.Count);
-        Assert.Equal(["Regeln"], data.Truncated()); // Counter-check: NAT with one entry does not
+        Assert.Equal(["Rules"], data.Truncated()); // Counter-check: NAT with one entry does not
     }
 
     // ---------- Platforms with reader, Linux ----------
@@ -151,10 +152,10 @@ public sealed class FirewallTests
     {
         var data = new JsonObject
         {
-            ["rules"] = new JsonArray(Rule("verwerfen", action: "deny"), Rule("aus", enabled: false), Rule("negiert", any: "nicht any"), Rule("erlaubt")),
+            ["rules"] = new JsonArray(Rule("discard", action: "deny"), Rule("off", enabled: false), Rule("negated", any: "not any"), Rule("allowed")),
         };
         var findings = Findings(data);
-        Assert.Equal(["Regel „erlaubt“ erlaubt jeden Verkehr (Quelle, Ziel und Dienst „any“).", "1 Regel ist deaktiviert: aus."], findings);
+        Assert.Equal(["Rule \"allowed\" allows all traffic (source, destination and service \"any\").", "1 rule is disabled: off."], findings);
     }
 
     [Fact]
@@ -170,9 +171,9 @@ public sealed class FirewallTests
             ["settings"] = new JsonObject { ["ntp"] = new JsonArray(), ["syslog"] = new JsonArray() },
         };
         var findings = Findings(known);
-        Assert.Contains("Kein NTP-Server konfiguriert.", findings);
-        Assert.Contains("Kein externer Protokollserver (Syslog, FortiAnalyzer, Panorama o. Ä.) konfiguriert.", findings);
-        Assert.Contains(findings, f => f.StartsWith("1 aktive Regel hat keine Treffer", StringComparison.Ordinal));
+        Assert.Contains("No NTP server configured.", findings);
+        Assert.Contains("No external log server (syslog, FortiAnalyzer, Panorama or similar) configured.", findings);
+        Assert.Contains(findings, f => f.StartsWith("1 active rule has no hits", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -180,7 +181,7 @@ public sealed class FirewallTests
     {
         var rules = new JsonArray(Enumerable.Range(1, 13).Select(i => (JsonNode)Rule($"r{i}", any: "lan", log: false)).ToArray());
         var finding = Assert.Single(Findings(new JsonObject { ["rules"] = rules }));
-        Assert.Equal("13 erlaubende Regeln protokollieren keinen Verkehr: r1, r2, r3, r4, r5, r6, r7, r8, r9, r10 und 3 weitere.", finding);
+        Assert.Equal("13 allow rules log no traffic: r1, r2, r3, r4, r5, r6, r7, r8, r9, r10 and 3 more.", finding);
     }
 
     private static (string, int)? Listed(Target t) => FirewallPlatforms.Listed(t) is { } l ? (l.Platform.Id, l.Port) : null;
@@ -221,7 +222,7 @@ public sealed class FirewallTests
         foreach (var other in users.Where(u => u.Purpose != CredentialPurpose.Firewall))
             Assert.False(CollectorCatalog.Fits(firewall, other), other.Name);
         Assert.False(CollectorCatalog.Fits(firewall, ApiKey(CredentialPurpose.All)));
-        Assert.Equal("Nur Firewalls (API)", CredentialPurposes.Label(CredentialPurpose.Firewall));
+        Assert.Equal("Firewalls only (API)", CredentialPurposes.Label(CredentialPurpose.Firewall));
         Assert.Equal(CredentialPurpose.Firewall, CredentialPurposes.Parse(" Firewall "));
     }
 
@@ -243,7 +244,7 @@ public sealed class FirewallTests
         var shared = new RunShared();
         var firewall = DeviceList.Apply([], [new NetworkDeviceEntry("192.0.2.1", FirewallPlatforms.FortiGate)]).Single();
         var aruba = DeviceList.Apply([], [new NetworkDeviceEntry("192.0.2.21", NetPlatforms.ArubaCx)]).Single();
-        Assert.Contains("Firewall", ((ICollector)new NetCliCollector()).SkipReason(firewall, shared), StringComparison.Ordinal);
+        Assert.Contains("firewall", ((ICollector)new NetCliCollector()).SkipReason(firewall, shared), StringComparison.Ordinal);
         Assert.NotNull(((ICollector)new StorageCliCollector()).SkipReason(firewall, shared));
         Assert.Null(((ICollector)new NetCliCollector()).SkipReason(aruba, shared)); // Counter-check
     }
@@ -252,10 +253,10 @@ public sealed class FirewallTests
     public void Profile_check_for_firewalls()
     {
         Assert.Null(CollectorCatalog.ProfileProblem(ApiKey()));
-        Assert.Contains("Nur Firewalls", CollectorCatalog.ProfileProblem(ApiKey(CredentialPurpose.All)), StringComparison.Ordinal);
+        Assert.Contains("Firewalls only", CollectorCatalog.ProfileProblem(ApiKey(CredentialPurpose.All)), StringComparison.Ordinal);
         Assert.NotNull(CollectorCatalog.ProfileProblem(ApiKey(CredentialPurpose.Network)));
-        Assert.Contains("ASCII", CollectorCatalog.ProfileProblem(ApiKey(secret: "schlüssel")), StringComparison.Ordinal);
-        Assert.NotNull(CollectorCatalog.ProfileProblem(ApiKey(secret: "zeile\nzwei")));
+        Assert.Contains("ASCII", CollectorCatalog.ProfileProblem(ApiKey(secret: "schlüssel" /* non-ASCII on purpose */)), StringComparison.Ordinal);
+        Assert.NotNull(CollectorCatalog.ProfileProblem(ApiKey(secret: "line\ntwo")));
         Assert.NotNull(CollectorCatalog.ProfileProblem(ApiKey(secret: new string('a', 1025))));
         Assert.Null(CollectorCatalog.ProfileProblem(ApiKey(secret: new string('a', 1024))));
         // Without a secret (command line before the query) only kind and purpose.
@@ -267,7 +268,7 @@ public sealed class FirewallTests
         Assert.Null(CollectorCatalog.ProfileProblem(User(CredentialPurpose.Firewall)));
         Assert.NotNull(CollectorCatalog.ProfileProblem(new CredentialProfile
         {
-            Name = "s", Kind = CredentialKind.UserPassword, UserName = "zzzqa", Secret = CredentialProfile.ToSecure("kennwort€"), Purpose = CredentialPurpose.Firewall,
+            Name = "s", Kind = CredentialKind.UserPassword, UserName = "zzzqa", Secret = CredentialProfile.ToSecure("secret€"), Purpose = CredentialPurpose.Firewall,
         }));
         Assert.NotNull(CollectorCatalog.ProfileProblem(new CredentialProfile { Name = "s", Kind = CredentialKind.UserPassword, UserName = " ", Purpose = CredentialPurpose.Firewall }));
         Assert.NotNull(CollectorCatalog.ProfileProblem(new CredentialProfile
@@ -277,7 +278,7 @@ public sealed class FirewallTests
         // Counter-check: the same special-character password is allowed for Windows.
         Assert.Null(CollectorCatalog.ProfileProblem(new CredentialProfile
         {
-            Name = "w", Kind = CredentialKind.UserPassword, UserName = @"ZZZQA\doku", Secret = CredentialProfile.ToSecure("kennwort€"), Purpose = CredentialPurpose.Windows,
+            Name = "w", Kind = CredentialKind.UserPassword, UserName = @"ZZZQA\docs", Secret = CredentialProfile.ToSecure("secret€"), Purpose = CredentialPurpose.Windows,
         }));
     }
 
@@ -293,7 +294,7 @@ public sealed class FirewallTests
     [InlineData("1.3.6.1.4.1.8072.3.2.10", "Sophos XGS 2100 SFOS 20.0", FirewallPlatforms.Sophos)]
     [InlineData("1.3.6.1.4.1.8072.3.2.10", "Linux zzzqa-fortigatex 5.15", null)]
     [InlineData("1.3.6.1.4.1.8072.3.2.10", "Linux ZZZQA-FortiGateBackup", null)]
-    [InlineData("1.3.6.1.4.1.8072.3.2.10", "Monitoring für Palo Alto Networks", null)]
+    [InlineData("1.3.6.1.4.1.8072.3.2.10", "Monitoring for Palo Alto Networks", null)]
     [InlineData("1.3.6.1.4.1.8072.3.2.10", "Linux sophos-av 5.15", null)]
     [InlineData("1.3.6.1.4.1.12356.103.1", null, null)]
     public void Snmp_detects_firewalls_for_the_hint(string oid, string? descr, string? expected)
@@ -306,6 +307,6 @@ public sealed class FirewallTests
     {
         var hint = FirewallPlatforms.ListHint(FirewallPlatforms.Find("sophos")!, "192.0.2.2");
         Assert.Contains("192.0.2.2=sophos", hint, StringComparison.Ordinal);
-        Assert.Contains("Nur Firewalls (API)", hint, StringComparison.Ordinal);
+        Assert.Contains("Firewalls only (API)", hint, StringComparison.Ordinal);
     }
 }

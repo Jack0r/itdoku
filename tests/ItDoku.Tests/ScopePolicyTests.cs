@@ -28,7 +28,7 @@ public class ScopePolicyTests
     [Theory]
     [InlineData("10.0.0.0/33")]
     [InlineData("10.0.0.9-10.0.0.1")]
-    [InlineData("kein-ip")]
+    [InlineData("not-an-ip")]
     public void Invalid_ranges_are_rejected(string text) => Assert.False(IpRange.TryParse(text, out _));
 
     [Fact]

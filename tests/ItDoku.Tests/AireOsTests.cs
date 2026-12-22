@@ -59,10 +59,10 @@ public sealed class AireOsTests
         // APs: one normal, one FlexConnect, downloading software, shut down, without an Ethernet MAC.
         a.SetText($"{ApName}.{Ap1}", "zzzqa-ap-a").SetInteger($"{ApMode}.{Ap1}", 0)
             .SetInteger($"{ApStatus}.{Ap1}", 1).SetText($"{ApSoftware}.{Ap1}", "8.10.190.0").SetText($"{ApModel}.{Ap1}", "AIR-AP2802I-E-K9")
-            .SetText($"{ApSerial}.{Ap1}", "ZZZQAAP1").SetIp($"{ApIp}.{Ap1}", "192.0.2.41").SetText($"{ApGroup}.{Ap1}", "ZZZQA-Gruppe-1")
+            .SetText($"{ApSerial}.{Ap1}", "ZZZQAAP1").SetIp($"{ApIp}.{Ap1}", "192.0.2.41").SetText($"{ApGroup}.{Ap1}", "ZZZQA-Group-1")
             .SetBytes($"{ApEthernetMac}.{Ap1}", [0x02, 0, 0, 0, 0, 0x4a]).SetInteger($"{ApAdmin}.{Ap1}", 1);
         a.SetText($"{ApName}.{Ap2}", "zzzqa-ap-b").SetInteger($"{ApMode}.{Ap2}", 2).SetInteger($"{ApStatus}.{Ap2}", 3)
-            .SetText($"{ApModel}.{Ap2}", "AIR-AP1852I-E-K9").SetIp($"{ApIp}.{Ap2}", "192.0.2.42").SetText($"{ApGroup}.{Ap2}", "zzzqa-gruppe-0")
+            .SetText($"{ApModel}.{Ap2}", "AIR-AP1852I-E-K9").SetIp($"{ApIp}.{Ap2}", "192.0.2.42").SetText($"{ApGroup}.{Ap2}", "zzzqa-group-0")
             .SetInteger($"{ApAdmin}.{Ap2}", 2);
         // Radios: 5 GHz on slot 0, still ordered by band in the document (2.4 GHz first).
         Radio(a, Ap1, 0, type: 2, channel: 36, oper: 2, admin: 1, width: 5);
@@ -71,17 +71,17 @@ public sealed class AireOsTests
         Radio(a, Ap2, 1, type: 6, channel: 37, oper: 1, admin: 1, width: 3);
         Radio(a, Ap2, 2, type: 7, channel: 100, oper: 2, admin: 1, width: 4);
 
-        Wlan(a, 1, "ZZZQA Buero", "ZZZQA-Corp", admin: 1, rsn: 1, iface: "zzzqa-buero", wpa1: 2, wpa2: 1, wpa3: 2, akm: [0x80, 0x00], security: securityTable);
-        Wlan(a, 2, "ZZZQA Lager", "ZZZQA-Psk", admin: 1, rsn: 1, iface: "management", wpa1: 1, wpa2: 1, wpa3: 2, akm: [0x20, 0x00], security: securityTable);
-        Wlan(a, 3, "ZZZQA Gast", "ZZZQA-Gast", admin: 1, rsn: 0, web: 1, broadcast: 0, iface: "zzzqa-gast", security: securityTable);
-        Wlan(a, 4, "ZZZQA Alt", "ZZZQA-Wep", admin: 0, rsn: 0, staticWep: 1, security: securityTable);
-        Wlan(a, 5, "ZZZQA Neu", "ZZZQA-Sae", admin: 1, rsn: 1, wpa1: 2, wpa2: 2, wpa3: 1, akm: [0x00, 0x80], security: securityTable);
+        Wlan(a, 1, "ZZZQA Office", "ZZZQA-Corp", admin: 1, rsn: 1, iface: "zzzqa-office", wpa1: 2, wpa2: 1, wpa3: 2, akm: [0x80, 0x00], security: securityTable);
+        Wlan(a, 2, "ZZZQA Depot", "ZZZQA-Psk", admin: 1, rsn: 1, iface: "management", wpa1: 1, wpa2: 1, wpa3: 2, akm: [0x20, 0x00], security: securityTable);
+        Wlan(a, 3, "ZZZQA Guest", "ZZZQA-Guest", admin: 1, rsn: 0, web: 1, broadcast: 0, iface: "zzzqa-guest", security: securityTable);
+        Wlan(a, 4, "ZZZQA Old", "ZZZQA-Wep", admin: 0, rsn: 0, staticWep: 1, security: securityTable);
+        Wlan(a, 5, "ZZZQA New", "ZZZQA-Sae", admin: 1, rsn: 1, wpa1: 2, wpa2: 2, wpa3: 1, akm: [0x00, 0x80], security: securityTable);
         Wlan(a, 6, "ZZZQA Owe", "ZZZQA-Owe", admin: 1, rsn: 1, wpa1: 2, wpa2: 1, wpa3: 2, akm: [0x00, 0x40], security: securityTable);
         // Without a row in the security table (e.g. older version): text only.
         Wlan(a, 7, "ZZZQA Rest", "ZZZQA-Rest", admin: 1, rsn: 1, rsnPsk: 1, security: false);
 
-        a.SetInteger($"{InterfaceVlan}.{Index("zzzqa-buero")}", 10).SetInteger($"{InterfaceVlan}.{Index("management")}", 0)
-            .SetInteger($"{InterfaceVlan}.{Index("zzzqa-gast")}", 30);
+        a.SetInteger($"{InterfaceVlan}.{Index("zzzqa-office")}", 10).SetInteger($"{InterfaceVlan}.{Index("management")}", 0)
+            .SetInteger($"{InterfaceVlan}.{Index("zzzqa-guest")}", 30);
         a.SetIp($"{RadiusAuthAddress}.1", "192.0.2.10").SetInteger($"{RadiusAuthPort}.1", 1812).SetInteger($"{RadiusAuthStatus}.1", 1)
             .SetIp($"{RadiusAuthAddress}.2", "192.0.2.11").SetInteger($"{RadiusAuthPort}.2", 1812).SetInteger($"{RadiusAuthStatus}.2", 0)
             .SetIp($"{RadiusAcctAddress}.1", "192.0.2.10").SetInteger($"{RadiusAcctPort}.1", 1813).SetInteger($"{RadiusAcctStatus}.1", 1)
@@ -134,51 +134,51 @@ public sealed class AireOsTests
         var output = await Read(agent);
         var d = output.Data["wlan"]!;
         Assert.Equal(("cisco-aireos", "Cisco", "AireOS (SNMP)"), (Str(d, "platform"), Str(d, "vendor"), Str(d, "family")));
-        Assert.Equal(("Cisco AireOS-Controller (AIR-CT5520-K9)", "8.10.190.0", "zzzqa-wlc5520"),
+        Assert.Equal(("Cisco AireOS controller (AIR-CT5520-K9)", "8.10.190.0", "zzzqa-wlc5520"),
             (Str(d["system"], "controller"), Str(d["system"], "version"), Str(d["system"], "hostname")));
         var wlc = Named(d, "devices", "zzzqa-wlc5520");
         Assert.Equal(("Controller", "AIR-CT5520-K9", "ZZZQA5520SN"), (Str(wlc, "type"), Str(wlc, "model"), Str(wlc, "serial")));
 
         var a = Named(d, "devices", "zzzqa-ap-a");
-        Assert.Equal(("Access Point", "ZZZQA-Gruppe-1", "AIR-AP2802I-E-K9", "ZZZQAAP1", "192.0.2.41", "02:00:00:00:00:4a", "verbunden", "true"),
+        Assert.Equal(("Access Point", "ZZZQA-Group-1", "AIR-AP2802I-E-K9", "ZZZQAAP1", "192.0.2.41", "02:00:00:00:00:4a", "connected", "true"),
             (Str(a, "type"), Str(a, "site"), Str(a, "model"), Str(a, "serial"), Str(a, "ip"), Str(a, "mac"), Str(a, "state"), Str(a, "connected")));
-        Assert.Equal("2,4 GHz Kanal 6 (20 MHz); 5 GHz Kanal 36 (80 MHz)", Str(a, "radios"));
+        Assert.Equal("2.4 GHz channel 6 (20 MHz); 5 GHz channel 36 (80 MHz)", Str(a, "radios"));
         var b = Named(d, "devices", "zzzqa-ap-b");
         // Without an Ethernet MAC, the base MAC from the index.
-        Assert.Equal(("Access Point (FlexConnect)", "lädt Software, abgeschaltet", "true", "02:00:00:00:10:02",
-            "2,4 GHz Kanal 11 aus; 5/6 GHz (XOR) Kanal 100 (40 MHz); 6 GHz Kanal 37 (20 MHz) außer Betrieb"),
+        Assert.Equal(("Access Point (FlexConnect)", "downloading software, turned off", "true", "02:00:00:00:10:02",
+            "2.4 GHz channel 11 off; 5/6 GHz (XOR) channel 100 (40 MHz); 6 GHz channel 37 (20 MHz) out of service"),
             (Str(b, "type"), Str(b, "state"), Str(b, "connected"), Str(b, "mac"), Str(b, "radios")));
-        Assert.Equal("zzzqa-gruppe-0,ZZZQA-Gruppe-1", string.Join(",", d["sites"]!.AsArray().Select(x => Str(x, "name"))));
+        Assert.Equal("zzzqa-group-0,ZZZQA-Group-1", string.Join(",", d["sites"]!.AsArray().Select(x => Str(x, "name"))));
 
-        var corp = Named(d, "ssids", "ZZZQA Buero");
-        Assert.Equal(("WPA2 802.1X", "enterprise", "true", "10", "zzzqa-buero"),
+        var corp = Named(d, "ssids", "ZZZQA Office");
+        Assert.Equal(("WPA2 802.1X", "enterprise", "true", "10", "zzzqa-office"),
             (Str(corp, "security"), Str(corp, "securityClass"), Str(corp, "enabled"), Str(corp, "vlan"), Str(corp, "network")));
-        var psk = Named(d, "ssids", "ZZZQA Lager");
+        var psk = Named(d, "ssids", "ZZZQA Depot");
         Assert.Equal(("WPA + WPA2 PSK", "personal", "true", "0"), (Str(psk, "security"), Str(psk, "securityClass"), Str(psk, "legacyWpa"), Str(psk, "vlan")));
-        var gast = Named(d, "ssids", "ZZZQA Gast");
-        Assert.Equal(("offen mit Web-Anmeldung", "open", "true", "30"), (Str(gast, "security"), Str(gast, "securityClass"), Str(gast, "hidden"), Str(gast, "vlan")));
-        var alt = Named(d, "ssids", "ZZZQA Alt");
-        Assert.Equal(("WEP", "wep", "false"), (Str(alt, "security"), Str(alt, "securityClass"), Str(alt, "enabled")));
-        Assert.Equal(("WPA3 SAE", "personal", "false"), (Str(Named(d, "ssids", "ZZZQA Neu"), "security"), Str(Named(d, "ssids", "ZZZQA Neu"), "securityClass"),
-            Str(Named(d, "ssids", "ZZZQA Neu"), "legacyWpa")));
+        var guest = Named(d, "ssids", "ZZZQA Guest");
+        Assert.Equal(("open with web logon", "open", "true", "30"), (Str(guest, "security"), Str(guest, "securityClass"), Str(guest, "hidden"), Str(guest, "vlan")));
+        var old = Named(d, "ssids", "ZZZQA Old");
+        Assert.Equal(("WEP", "wep", "false"), (Str(old, "security"), Str(old, "securityClass"), Str(old, "enabled")));
+        Assert.Equal(("WPA3 SAE", "personal", "false"), (Str(Named(d, "ssids", "ZZZQA New"), "security"), Str(Named(d, "ssids", "ZZZQA New"), "securityClass"),
+            Str(Named(d, "ssids", "ZZZQA New"), "legacyWpa")));
         Assert.Equal("OWE (Enhanced Open)", Str(Named(d, "ssids", "ZZZQA Owe"), "security"));
         var rest = Named(d, "ssids", "ZZZQA Rest");
-        Assert.Equal(("WPA/WPA2 PSK (Version nicht lesbar)", "personal", null), (Str(rest, "security"), Str(rest, "securityClass"), Str(rest, "legacyWpa")));
+        Assert.Equal(("WPA/WPA2 PSK (version not readable)", "personal", null), (Str(rest, "security"), Str(rest, "securityClass"), Str(rest, "legacyWpa")));
         Assert.Equal(7, d["ssids"]!.AsArray().Count);
-        Assert.Contains(output.Warnings, w => w.StartsWith("WPA-Versionen und Schlüsselverwaltung nicht lesbar", StringComparison.Ordinal));
-        Assert.StartsWith("WPA-Versionen", J(d["warnings"]), StringComparison.Ordinal);
+        Assert.Contains(output.Warnings, w => w.StartsWith("WPA versions and key management not readable", StringComparison.Ordinal));
+        Assert.StartsWith("WPA versions", J(d["warnings"]), StringComparison.Ordinal);
 
-        Assert.Equal(("10", "Schnittstelle"), (Str(Named(d, "networks", "zzzqa-buero"), "vlan"), Str(Named(d, "networks", "zzzqa-buero"), "purpose")));
+        Assert.Equal(("10", "Interface"), (Str(Named(d, "networks", "zzzqa-office"), "vlan"), Str(Named(d, "networks", "zzzqa-office"), "purpose")));
         // RADIUS: the disabled server is missing; authentication and accounting in one row.
         var radius = Assert.Single(d["radius"]!.AsArray())!;
         // Row 17 is the last according to the MIB.
         Assert.Equal(("RADIUS", "192.0.2.10:1812", "192.0.2.10:1813,192.0.2.12:1813"), (Str(radius, "name"), J(radius["servers"]), J(radius["accounting"])));
-        Assert.Equal(("lesen und schreiben", "nur lesen"), (Str(Named(d, "admins", "zzzqa-admin"), "role"), Str(Named(d, "admins", "zzzqa-ro"), "role")));
+        Assert.Equal(("read and write", "read access only"), (Str(Named(d, "admins", "zzzqa-admin"), "role"), Str(Named(d, "admins", "zzzqa-ro"), "role")));
         Assert.All(d["admins"]!.AsArray(), x => Assert.Equal(["name", "role"], x!.AsObject().Select(p => p.Key).Order()));
 
         var findings = J(d["findings"]);
-        Assert.Contains("SSID „ZZZQA Gast“ ist offen", findings, StringComparison.Ordinal);
-        Assert.Contains("SSID „ZZZQA Lager“ erlaubt WPA (Version 1)", findings, StringComparison.Ordinal);
+        Assert.Contains("SSID \"ZZZQA Guest\" is open", findings, StringComparison.Ordinal);
+        Assert.Contains("SSID \"ZZZQA Depot\" allows WPA (version 1)", findings, StringComparison.Ordinal);
         // The SNMP part stays as before.
         Assert.NotNull(output.Data["snmp"]);
     }
@@ -213,7 +213,7 @@ public sealed class AireOsTests
         for (var c = 3; c <= 60; c++)
             if (!keys.Contains(c)) agent.SetInteger($"{Ess}.{c}.2", 0);
         foreach (var c in keys) agent.SetText($"{Ess}.{c}.2", $"{Canary}-ess-{c}");
-        agent.SetText($"{EssSsid}.2", "ZZZQA Klein").SetInteger($"{EssAdmin}.2", 1).SetInteger($"{EssRsn}.2", 1).SetInteger($"{EssRsnPsk}.2", 1);
+        agent.SetText($"{EssSsid}.2", "ZZZQA Small").SetInteger($"{EssAdmin}.2", 1).SetInteger($"{EssRsn}.2", 1).SetInteger($"{EssRsnPsk}.2", 1);
         var user = Index("zzzqa-admin");
         agent.SetText($"1.3.6.1.4.1.14179.2.5.11.1.2.{user}", $"{Canary}-pw").SetInteger($"{UserAccess}.{user}", 2)
             .SetInteger($"1.3.6.1.4.1.14179.2.5.11.1.23.{user}", 1)
@@ -223,7 +223,7 @@ public sealed class AireOsTests
         agent.SetInteger("1.3.6.1.4.1.14179.2.3.1.1.0", 1).SetInteger("1.3.6.1.4.1.14179.2.5.12.0", 2);
         var output = await Read(agent);
         var d = output.Data["wlan"]!;
-        Assert.Equal("ZZZQA Klein", Str(Assert.Single(d["ssids"]!.AsArray()), "name"));
+        Assert.Equal("ZZZQA Small", Str(Assert.Single(d["ssids"]!.AsArray()), "name"));
         Assert.Equal("zzzqa-admin", Str(Assert.Single(d["admins"]!.AsArray()), "name"));
         string[] canaries = [.. keys.Select(c => $"{Ess}.{c}.2"), $"1.3.6.1.4.1.14179.2.5.11.1.2.{user}", "1.3.6.1.4.1.14179.2.5.19.1.3.1", "1.3.6.1.4.1.14179.2.5.22.1.2.1"];
         Assert.Empty(agent.Served.Intersect(canaries));
@@ -244,19 +244,19 @@ public sealed class AireOsTests
         // 7: without security table and without bsn switches: not readable instead of open.
         await using var agent = Controller().Remove($"{EssWpa}.1").Remove($"{EssRsn}.1").Remove($"{EssWpa}.7").Remove($"{EssRsn}.7");
         agent.ErrorOids.Add($"{EssAdmin}.3");
-        Assert.Equal("nicht lesbar", Str(Named((await Read(agent)).Data["wlan"]!, "ssids", "ZZZQA Rest"), "security"));
+        Assert.Equal("not readable", Str(Named((await Read(agent)).Data["wlan"]!, "ssids", "ZZZQA Rest"), "security"));
         var output = await Read(agent);
         var d = output.Data["wlan"]!;
-        Assert.Equal(("WPA2 802.1X", "enterprise"), (Str(Named(d, "ssids", "ZZZQA Buero"), "security"), Str(Named(d, "ssids", "ZZZQA Buero"), "securityClass")));
-        var gast = Named(d, "ssids", "ZZZQA Gast");
-        Assert.Equal(("nicht lesbar", null), (Str(gast, "security"), Str(gast, "securityClass")));
-        Assert.DoesNotContain("ZZZQA Gast“ ist offen", J(d["findings"]), StringComparison.Ordinal);
-        Assert.Contains(output.Warnings, w => w.StartsWith("Sicherheit von ", StringComparison.Ordinal));
-        Assert.Contains(output.Warnings, w => w.Contains("Abfrage(n) vom Controller mit Fehler", StringComparison.Ordinal));
+        Assert.Equal(("WPA2 802.1X", "enterprise"), (Str(Named(d, "ssids", "ZZZQA Office"), "security"), Str(Named(d, "ssids", "ZZZQA Office"), "securityClass")));
+        var guest = Named(d, "ssids", "ZZZQA Guest");
+        Assert.Equal(("not readable", null), (Str(guest, "security"), Str(guest, "securityClass")));
+        Assert.DoesNotContain("ZZZQA Guest\" is open", J(d["findings"]), StringComparison.Ordinal);
+        Assert.Contains(output.Warnings, w => w.StartsWith("Security of ", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.Contains("query/queries answered with an error by the controller", StringComparison.Ordinal));
         // Counter-check: rows in other blocks are still evaluated, a really open WLAN stays open.
-        Assert.Equal("WEP", Str(Named(d, "ssids", "ZZZQA Alt"), "security"));
+        Assert.Equal("WEP", Str(Named(d, "ssids", "ZZZQA Old"), "security"));
         await using var plain = Controller();
-        Assert.Contains("ZZZQA Gast“ ist offen", J((await Read(plain)).Data["wlan"]!["findings"]), StringComparison.Ordinal);
+        Assert.Contains("ZZZQA Guest\" is open", J((await Read(plain)).Data["wlan"]!["findings"]), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -266,9 +266,9 @@ public sealed class AireOsTests
         await using var agent = Controller();
         agent.ErrorOids.Add($"{SecWpa2}.1");
         var output = await Read(agent);
-        var buero = Named(output.Data["wlan"]!, "ssids", "ZZZQA Buero");
-        Assert.Equal(("WPA/WPA2 802.1X (Version nicht lesbar)", "enterprise", "true"),
-            (Str(buero, "security"), Str(buero, "securityClass"), Str(buero, "enabled")));
+        var office = Named(output.Data["wlan"]!, "ssids", "ZZZQA Office");
+        Assert.Equal(("WPA/WPA2 802.1X (version not readable)", "enterprise", "true"),
+            (Str(office, "security"), Str(office, "securityClass"), Str(office, "enabled")));
     }
 
     [Fact]
@@ -278,10 +278,10 @@ public sealed class AireOsTests
         agent.SetInteger($"{Ess8021x}.3", 1).SetInteger($"{Ess8021xEncryption}.3", 0).SetInteger($"{EssWeb}.3", 0);
         agent.SetInteger($"{Ess8021x}.6", 1).SetInteger($"{Ess8021xEncryption}.6", 4).SetInteger($"{EssRsn}.6", 0).SetInteger($"{SecWpaSupport}.6", 2);
         var d = (await Read(agent)).Data["wlan"]!;
-        Assert.Equal(("WEP", "wep"), (Str(Named(d, "ssids", "ZZZQA Gast"), "security"), Str(Named(d, "ssids", "ZZZQA Gast"), "securityClass")));
+        Assert.Equal(("WEP", "wep"), (Str(Named(d, "ssids", "ZZZQA Guest"), "security"), Str(Named(d, "ssids", "ZZZQA Guest"), "securityClass")));
         var none = Named(d, "ssids", "ZZZQA Owe");
-        Assert.Equal(("802.1X ohne Verschlüsselung", null), (Str(none, "security"), Str(none, "securityClass")));
-        Assert.DoesNotContain("ZZZQA Owe“ ist offen", J(d["findings"]), StringComparison.Ordinal);
+        Assert.Equal(("802.1X without encryption", null), (Str(none, "security"), Str(none, "securityClass")));
+        Assert.DoesNotContain("ZZZQA Owe\" is open", J(d["findings"]), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -295,9 +295,9 @@ public sealed class AireOsTests
         agent.Remove($"{RadiusAuthPort}.1").Remove($"{RadiusAcctAddress}.1").Remove($"{RadiusAcctAddress}.17").SetInteger($"{InterfaceVlan}.3.200.201.202", 5);
         var output = await Read(agent);
         var d = output.Data["wlan"]!;
-        Assert.Equal(("offen mit Web-Anmeldung", "open"), (Str(Named(d, "ssids", "ZZZQA Gast"), "security"), Str(Named(d, "ssids", "ZZZQA Gast"), "securityClass")));
+        Assert.Equal(("open with web logon", "open"), (Str(Named(d, "ssids", "ZZZQA Guest"), "security"), Str(Named(d, "ssids", "ZZZQA Guest"), "securityClass")));
         Assert.Empty(d["radius"]?.AsArray() ?? []);
-        Assert.Contains("1 Schnittstellen- bzw. Kontennamen nicht als Text lesbar, sie fehlen.", output.Warnings);
+        Assert.Contains("1 interface or account names not readable as text, they are missing.", output.Warnings);
         Assert.Equal(3, d["networks"]!.AsArray().Count);
     }
 
@@ -308,8 +308,8 @@ public sealed class AireOsTests
         agent.ErrorOids.Add(InterfaceVlan);
         var output = await Read(agent);
         var d = output.Data["wlan"]!;
-        Assert.Contains("Schnittstellen: vom Controller mit Fehler beantwortet, die Angaben fehlen.", output.Warnings);
-        Assert.Null(Str(Named(d, "ssids", "ZZZQA Buero"), "vlan"));
+        Assert.Contains("Interfaces: answered with an error by the controller, the details are missing.", output.Warnings);
+        Assert.Null(Str(Named(d, "ssids", "ZZZQA Office"), "vlan"));
         Assert.Equal(7, d["ssids"]!.AsArray().Count);
     }
 
@@ -320,7 +320,7 @@ public sealed class AireOsTests
         await using var agent = SnmpCollectorTests.MinimalAgent(bridgeMac: false).SetText(SysName, "zzzqa-ewc").SetOid(SysObjectId, "1.3.6.1.4.1.9.1.2840");
         var output = await Read(agent);
         Assert.Null(output.Data["wlan"]);
-        Assert.Contains(output.Warnings, w => w.StartsWith("Kennung eines Cisco AireOS-Controllers, aber keine AIRESPACE-Daten", StringComparison.Ordinal));
+        Assert.Contains(output.Warnings, w => w.StartsWith("Identifier of a Cisco AireOS controller, but no AIRESPACE data", StringComparison.Ordinal));
         Assert.NotNull(output.Data["snmp"]);
         // Counter-check: with one WLAN the model is created.
         agent.SetText($"{EssSsid}.1", "ZZZQA Ewc");
@@ -345,10 +345,10 @@ public sealed class AireOsTests
     {
         await using var agent = Controller(securityTable: false);
         var d = (await Read(agent)).Data["wlan"]!;
-        Assert.Equal(("WPA/WPA2 802.1X (Version nicht lesbar)", "enterprise"), (Str(Named(d, "ssids", "ZZZQA Buero"), "security"), Str(Named(d, "ssids", "ZZZQA Buero"), "securityClass")));
-        Assert.DoesNotContain("erlaubt WPA (Version 1)", J(d["findings"]), StringComparison.Ordinal);
+        Assert.Equal(("WPA/WPA2 802.1X (version not readable)", "enterprise"), (Str(Named(d, "ssids", "ZZZQA Office"), "security"), Str(Named(d, "ssids", "ZZZQA Office"), "securityClass")));
+        Assert.DoesNotContain("allows WPA (version 1)", J(d["findings"]), StringComparison.Ordinal);
         // Open and WEP do not need the table.
-        Assert.Equal("WEP", Str(Named(d, "ssids", "ZZZQA Alt"), "security"));
+        Assert.Equal("WEP", Str(Named(d, "ssids", "ZZZQA Old"), "security"));
     }
 
     [Fact]
@@ -396,10 +396,10 @@ public sealed class AireOsTests
     {
         await using var agent = Controller();
         var output = await Read(agent);
-        var section = DocumentBuilder.Build("ZZZ QA", [output], DateTimeOffset.Now).Sections.Single(s => s.Title == "WLAN-Controller");
+        var section = DocumentBuilder.Build("ZZZ QA", [output], DateTimeOffset.Now).Sections.Single(s => s.Title == "WLAN controllers");
         var text = string.Join("\n", UniFiTests.Texts([section]));
         Assert.Contains("zzzqa-wlc5520", text, StringComparison.Ordinal);
-        Assert.Contains("ZZZQA Lager", text, StringComparison.Ordinal);
-        Assert.Contains("WPA-Versionen und Schlüsselverwaltung nicht lesbar", text, StringComparison.Ordinal);
+        Assert.Contains("ZZZQA Depot", text, StringComparison.Ordinal);
+        Assert.Contains("WPA versions and key management not readable", text, StringComparison.Ordinal);
     }
 }

@@ -289,7 +289,7 @@ public sealed class SafeOntapApi : IDisposable
                 HttpStatusCode.BadRequest when code == "6" => new(null, false, Tr("no read permissions (code 6; check the account's role)")),
                 HttpStatusCode.BadRequest => new(null, false, Tr($"request not accepted by this ONTAP version (HTTP 400, code {code}; "
                                                                  + $"unknown field?)")),
-                _ => throw new IOException($"ONTAP: {Short(request)}: HTTP {(int)response.StatusCode}, Code {code}"),
+                _ => throw new IOException($"ONTAP: {Short(request)}: HTTP {(int)response.StatusCode}, code {code}"),
             };
             _accepted = true;
             return reply;

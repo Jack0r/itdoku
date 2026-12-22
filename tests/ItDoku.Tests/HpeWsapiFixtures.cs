@@ -14,12 +14,12 @@ namespace ItDoku.Tests;
 internal sealed class HpeWsapiFake
 {
     public const string User = "zzzqa-browse";
-    public const string Password = "ZZZQA-Hpe:\"Kennwort&\\";
+    public const string Password = "ZZZQA-Hpe:\"Password&\\";
     public const string Key = "1-ZZZQA0123456789abcdef0123456789-5f2c";
     public const string Serial = "ZZZQA0001";
 
-    public static readonly string[] Secrets = ["ZZZQA-chap-geheim", "ZZZQA-chap2-geheim", "ZZZQA-chap3-geheim", "ZZZQA-standort-geheim",
-        "ZZZQA-kommentar-geheim", "ZZZQA-ereignis-geheim", "ZZZQA-echo-geheim"];
+    public static readonly string[] Secrets = ["ZZZQA-chap-secret", "ZZZQA-chap2-secret", "ZZZQA-chap3-secret", "ZZZQA-location-secret",
+        "ZZZQA-comment-secret", "ZZZQA-event-secret", "ZZZQA-echo-secret"];
 
     public ConcurrentQueue<(string Method, string Path, string Query, string Raw)> Requests { get; } = new();
     public ConcurrentQueue<string> Responses { get; } = new();
@@ -73,7 +73,7 @@ internal sealed class HpeWsapiFake
         }
         if (ExpireFrom > 0 && Requests.Count >= ExpireFrom) return Error(403, 6);
         if (!session) return Error(403, 6);
-        if (method != "GET" || !path.StartsWith("/api/v1/", StringComparison.Ordinal)) return TestHttpServer.Response(404, "<html>nicht hier</html>");
+        if (method != "GET" || !path.StartsWith("/api/v1/", StringComparison.Ordinal)) return TestHttpServer.Response(404, "<html>not here</html>");
         var key = path["/api/v1/".Length..];
         if (Override?.Invoke(key) is { } answer) return answer;
         return key switch
@@ -82,7 +82,7 @@ internal sealed class HpeWsapiFake
                 {"id":12345,"name":"zzzqa-alletra01","model":"HPE Alletra 9060","serialNumber":"{{{SystemSerial}}}","systemVersion":"9.5.10",
                 "patches":"P01","IPv4Addr":"192.0.2.150","totalNodes":2,"masterNode":0,"onlineNodes":[0,1],"clusterNodes":[0,1],
                 "totalCapacityMiB":10485760,"allocatedCapacityMiB":5242880,"freeCapacityMiB":5242880,"failedCapacityMiB":0,
-                "location":"ZZZQA Keller password: ZZZQA-standort-geheim","owner":"ZZZQA IT","contact":"it@example.invalid","timeZone":"Europe/Berlin",
+                "location":"ZZZQA Basement password: ZZZQA-location-secret","owner":"ZZZQA IT","contact":"it@example.invalid","timeZone":"Europe/Berlin",
                 "parameters":{"remoteSyslog":true,"remoteSyslogHost":"192.0.2.10","sessionTimeout":3600},
                 "licenseInfo":{"issueTime8601":"2026-01-01T00:00:00Z","licenses":[{"name":"Remote Copy"},
                   {"name":"Peer Persistence","expiryTimeSec":1798761600,"expiryTime8601":"2027-01-01T00:00:00Z"}]}}
@@ -90,16 +90,16 @@ internal sealed class HpeWsapiFake
             "wsapiconfiguration" => Json(200, """{"httpsState":"Enabled","httpsPort":443,"version":"1.10.0","sessionsInUse":1,"sessionTimeout":15}"""),
             "cpgs" => Members("""
                 {"id":1,"name":"zzzqa-ssd-r6","domain":"all","state":1,"numFPVVs":0,"numTPVVs":2,"numTDVVs":1,"totalSpaceMiB":4194304,"freeSpaceMiB":1048576},
-                {"id":2,"name":"zzzqa-alt","state":2,"numTPVVs":1,"UsrUsage":{"totalMiB":2048,"usedMiB":1024},"SAUsage":{"totalMiB":512,"usedMiB":256},
+                {"id":2,"name":"zzzqa-old","state":2,"numTPVVs":1,"UsrUsage":{"totalMiB":2048,"usedMiB":1024},"SAUsage":{"totalMiB":512,"usedMiB":256},
                  "SDUsage":{"totalMiB":512,"usedMiB":256}}
                 """),
             "volumes" => Members("""
                 {"id":1,"name":"zzzqa-vmfs01","copyType":1,"provisioningType":2,"sizeMiB":2097152,"totalUsedMiB":524288,"userCPG":"zzzqa-ssd-r6",
                  "wwn":"60002AC0000000000000000100ZZZQA1","deduplicationState":1,"compressionState":2,"state":1,"rcopyGroup":"zzzqa-rcg",
-                 "comment":"ZZZQA nicht gelesen","policies":{"system":false}},
+                 "comment":"ZZZQA not read","policies":{"system":false}},
                 {"id":2,"name":"zzzqa-vmfs01.snap","copyType":3,"provisioningType":3,"sizeMiB":2097152,"state":1},
                 {"id":3,"name":".shared.zzzqa-ssd-r6_0","copyType":1,"provisioningType":7,"sizeMiB":65536,"state":1,"policies":{"system":true}},
-                {"id":4,"name":"zzzqa-alt01","copyType":1,"provisioningType":1,"sizeMiB":1024,"userSpace":{"usedMiB":1024},"state":3}
+                {"id":4,"name":"zzzqa-old01","copyType":1,"provisioningType":1,"sizeMiB":1024,"userSpace":{"usedMiB":1024},"state":3}
                 """),
             "hostpersonas" => Members("""
                 {"id":2,"name":"VMware","wsapiAssignedId":8},{"id":15,"name":"WindowsServer","wsapiAssignedId":11}
@@ -107,14 +107,14 @@ internal sealed class HpeWsapiFake
             "hosts" => Members("""
                 {"id":1,"name":"zzzqa-esx01","persona":8,"domain":"all","FCPaths":[{"wwn":"100000109BZZQA01","portPos":{"node":0,"slot":2,"cardPort":1}},
                   {"WWN":"100000109BZZQA02"}],"iSCSIPaths":[],"descriptors":{"os":"VMware ESXi 8.0"},"initiatorChapEnabled":false,
-                 "targetChapEnabled":false,"initiatorEncryptedChapSecret":"ZZZQA-chap-geheim"},
+                 "targetChapEnabled":false,"initiatorEncryptedChapSecret":"ZZZQA-chap-secret"},
                 {"id":2,"name":"zzzqa-win01","persona":11,"iSCSIPaths":[{"name":"iqn.1991-05.com.microsoft:zzzqa-win01"}],
-                 "initiatorChapEnabled":true,"initiatorChapName":"zzzqa-chap","initiatorEncryptedChapSecret":"ZZZQA-chap2-geheim",
-                 "targetChapEnabled":false,"targetEncryptedChapSecret":"ZZZQA-chap3-geheim"},
-                {"id":3,"name":"zzzqa-alt","persona":99}
+                 "initiatorChapEnabled":true,"initiatorChapName":"zzzqa-chap","initiatorEncryptedChapSecret":"ZZZQA-chap2-secret",
+                 "targetChapEnabled":false,"targetEncryptedChapSecret":"ZZZQA-chap3-secret"},
+                {"id":3,"name":"zzzqa-old","persona":99}
                 """),
             "hostsets" => Members("""
-                {"id":1,"name":"zzzqa-cluster","domain":"all","setmembers":["zzzqa-esx01"],"comment":"ZZZQA Cluster secret: ZZZQA-kommentar-geheim"}
+                {"id":1,"name":"zzzqa-cluster","domain":"all","setmembers":["zzzqa-esx01"],"comment":"ZZZQA Cluster secret: ZZZQA-comment-secret"}
                 """),
             "vluns" => Members("""
                 {"lun":1,"volumeName":"zzzqa-vmfs01","hostname":"set:zzzqa-cluster","type":5,"active":false},
@@ -154,11 +154,11 @@ internal sealed class HpeWsapiFake
                 """),
             "eventlog/minutes:1440" => Members("""
                 {"time":"2026-11-30T09:00:00+01:00","timeSecs":1764489600,"id":3,"category":2,"class":1,"severity":3,"type":"x","resource":4,
-                 "resourceName":"zzzqa-alt01","description":"Volume zzzqa-alt01 failed"},
+                 "resourceName":"zzzqa-old01","description":"Volume zzzqa-old01 failed"},
                 {"time":"2026-11-30T10:00:00+01:00","timeSecs":1764493200,"id":4,"category":2,"class":1,"severity":2,"type":"x","resource":3,
-                 "resourceName":"1:2:1","description":"Port 1:2:1 failed password: ZZZQA-ereignis-geheim"},
+                 "resourceName":"1:2:1","description":"Port 1:2:1 failed password: ZZZQA-event-secret"},
                 {"time":"2026-11-30T11:00:00+01:00","timeSecs":1764496800,"id":5,"category":1,"class":2,"severity":6,"type":"x","resource":4,
-                 "resourceName":"zzzqa-neu","description":"Volume created"}
+                 "resourceName":"zzzqa-new","description":"Volume created"}
                 """),
             _ => Error(404, 11),
         };
@@ -176,5 +176,5 @@ internal sealed class HpeWsapiFake
         TestHttpServer.Response(status, body, ["Content-Type: application/json", "Server: hp3par-wsapi", .. headers]);
 
     internal static string Error(int status, int code) =>
-        Json(status, "{\"code\":" + code + ",\"desc\":\"ZZZQA-echo-geheim abgelehnt\"}");
+        Json(status, "{\"code\":" + code + ",\"desc\":\"ZZZQA-echo-secret rejected\"}");
 }

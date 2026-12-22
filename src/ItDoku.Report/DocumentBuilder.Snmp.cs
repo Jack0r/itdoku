@@ -260,7 +260,7 @@ public static partial class DocumentBuilder
     private static string PoeText(JsonNode p) => Str(p, "poe") switch
     {
         null => "",
-        "deliveringPower" => Num(p, "poeClass") is { } c ? Tr($"on (class {c.ToString("0", Texts.Culture)})") : "an",
+        "deliveringPower" => Num(p, "poeClass") is { } c ? Tr($"on (class {c.ToString("0", Texts.Culture)})") : Tr("on"),
         "searching" => Tr("ready"),
         "disabled" => Tr("off"),
         "fault" or "otherFault" => Tr("Error"),
