@@ -29,7 +29,7 @@ Before you start on something larger, open an issue so that we can agree on the 
 
 1. **Read only.** ITDoku never changes a target system. Collectors use only the classes in `ItDoku.Transports`; a new call, command or
    OID has to be added to the allow list there, with the source (vendor documentation) and a test that a similar changing call is refused.
-2. **No internet**, no telemetry, no traces on the computer.
+2. **No internet**, no telemetry; the program leaves no files or settings of its own on the computer.
 3. **Secrets never leave the collector:** take over named fields only, never whole responses, and test that a secret does not appear in the
    output.
 4. **What was not read is shown as "not read"**, never as "none" or "OK".
