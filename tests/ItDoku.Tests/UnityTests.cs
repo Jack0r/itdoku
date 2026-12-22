@@ -176,7 +176,7 @@ public sealed class UnityTests
         var pool = Assert.Single(d["pools"]!.AsArray())!;
         Assert.Equal(("RAID 6", "10 TB", "2.5 TB", "25%", "12 TB"), (Str(pool, "raid"), Str(pool, "size"), Str(pool, "used"), Str(pool, "usedPercent"), Str(pool, "subscribed")));
         var lun = Assert.Single(d["volumes"]!.AsArray())!;
-        Assert.Equal(("zzzqa-pool", "2 TB", "512 GB", "25%", "yes", "zzzqa-taeglich"),
+        Assert.Equal(("zzzqa-pool", "2 TB", "512 GB", "25%", "yes", "zzzqa-daily"),
             (Str(lun, "pool"), Str(lun, "size"), Str(lun, "used"), Str(lun, "usedPercent"), Str(lun, "thin"), Str(lun, "snapshotPolicy")));
         // Matched via the host ID (the fake deliberately names the host differently on the initiator).
         Assert.Equal("iqn.1998-01.com.vmware:zzzqa-esx01", Str(Named(d, "hosts", "name", "zzzqa-esx01"), "ids"));

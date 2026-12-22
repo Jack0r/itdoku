@@ -99,7 +99,7 @@ internal static class FortiGateFixtures
                "authmethod":"psk","psksecret":"{{Psk}}","comments":""},
               {"name":"ZZZQA-Dial","type":"dynamic","interface":"wan1","ike-version":"1","remote-gw":"0.0.0.0","proposal":"aes128-sha1",
                "authmethod":"signature","psksecret":"","comments":""},
-              {"name":"ZZZQA-DDNS","type":"ddns","interface":"wan1","ike-version":"2","remote-gw":"0.0.0.0","remotegw-ddns":"zzzqa-filiale.example",
+              {"name":"ZZZQA-DDNS","type":"ddns","interface":"wan1","ike-version":"2","remote-gw":"0.0.0.0","remotegw-ddns":"zzzqa-branch.example",
                "proposal":"aes256-sha256","authmethod":"psk","psksecret":"{{Psk}}","comments":""}
             ]
             """),

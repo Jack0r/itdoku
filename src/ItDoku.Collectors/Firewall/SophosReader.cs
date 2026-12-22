@@ -206,7 +206,7 @@ internal static class SophosReader
                     "IP" => T(d, "ProtocolName"),
                     "ICMP" or "ICMPv6" => Join([T(s, "Type"), T(d, "ICMPType") ?? T(d, "ICMPv6Type")], " "),
                     _ => Join([T(d, "Protocol"), T(d, "DestinationPort"),
-                               T(d, "SourcePort") is { } sp and not "1:65535" ? $"(Quellport {sp})" : null], " "),
+                               T(d, "SourcePort") is { } sp and not "1:65535" ? Tr($"(source port {sp})") : null], " "),
                 }) ?? [];
                 Add(data.Services, Object(T(s, "Name"), T(s, "Type") == "TCPorUDP" ? "TCP/UDP" : T(s, "Type"), Join(details, ", "), T(s, "Description")));
             }

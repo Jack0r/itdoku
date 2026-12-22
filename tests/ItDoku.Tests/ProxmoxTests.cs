@@ -1005,8 +1005,8 @@ public sealed class ProxmoxTests
             fake.ExtraStatus.Add(new JsonObject { ["type"] = "node", ["name"] = bad, ["ip"] = "10.0.0.66", ["online"] = 1 });
             fake.ExtraResources.Add(new JsonObject { ["type"] = "node", ["node"] = bad, ["status"] = "online" });
         }
-        fake.ExtraResources.Add(new JsonObject { ["type"] = "qemu", ["vmid"] = 777, ["name"] = "zzzqa-boese", ["node"] = "../x", ["status"] = "running" });
-        fake.ExtraResources.Add(new JsonObject { ["type"] = "lxc", ["vmid"] = 778, ["name"] = "zzzqa-boese2", ["node"] = "zzzqa-pve1/../../x", ["status"] = "running" });
+        fake.ExtraResources.Add(new JsonObject { ["type"] = "qemu", ["vmid"] = 777, ["name"] = "zzzqa-evil", ["node"] = "../x", ["status"] = "running" });
+        fake.ExtraResources.Add(new JsonObject { ["type"] = "lxc", ["vmid"] = 778, ["name"] = "zzzqa-evil2", ["node"] = "zzzqa-pve1/../../x", ["status"] = "running" });
         var shared = new RunShared();
         var (data, output, server) = await Read(fake, shared);
         await using var _s = server;

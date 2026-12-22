@@ -132,7 +132,7 @@ internal sealed class UnityFake
                 """),
             "lun" => List($$"""
                 {"id":"sv_1","name":"zzzqa-vmfs01","sizeTotal":2199023255552,"sizeAllocated":549755813888,"pool":{"id":"pool_1","name":"zzzqa-pool"},
-                "wwn":"60:06:01:60:ZZ:ZZ:QA:01","isThinEnabled":true,"isReplicationDestination":false,"snapSchedule":{"id":"s1","name":"zzzqa-taeglich"},"health":{{ok}}}
+                "wwn":"60:06:01:60:ZZ:ZZ:QA:01","isThinEnabled":true,"isReplicationDestination":false,"snapSchedule":{"id":"s1","name":"zzzqa-daily"},"health":{{ok}}}
                 """),
             "host" => List($$"""{"id":"Host_1","name":"zzzqa-esx01","osType":"VMware ESXi 8.0","health":{{ok}}}"""),
             "hostInitiator" => List("""

@@ -185,7 +185,7 @@ internal static class PanOsFixtures
               <entry name="admin"><phash>$5$zzzqaPhashS3cr3t</phash><permissions><role-based><superuser>yes</superuser></role-based></permissions>
                 <public-key>c3NoLXJzYSBzzzqaSshKeyS3cr3t</public-key></entry>
               <entry name="zzzqa-reader"><phash>$5$zzzqaPhashS3cr3t2</phash><permissions><role-based><superreader>yes</superreader></role-based></permissions></entry>
-              <entry name="zzzqa-eigen"><permissions><role-based><custom><profile>ZZZQA-Role</profile></custom></role-based></permissions></entry>
+              <entry name="zzzqa-own"><permissions><role-based><custom><profile>ZZZQA-Role</profile></custom></role-based></permissions></entry>
             </users>
             """),
     };

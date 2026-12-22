@@ -158,7 +158,7 @@ public sealed class CustomerProfileTests : IDisposable
         static SecureString S(string s) => CredentialProfile.ToSecure(s);
         var profiles = new[]
         {
-            new CredentialProfile { Name = "Domain", Kind = CredentialKind.UserPassword, UserName = @"ZZZQA\pruefer", Secret = S("ZZZ-SECRET-PASSWORD") },
+            new CredentialProfile { Name = "Domain", Kind = CredentialKind.UserPassword, UserName = @"ZZZQA\auditor", Secret = S("ZZZ-SECRET-PASSWORD") },
             new CredentialProfile
             {
                 Name = "Switches", Kind = CredentialKind.SnmpV3, UserName = "zzzqa-snmp", Purpose = CredentialPurpose.Network,
@@ -177,7 +177,7 @@ public sealed class CustomerProfileTests : IDisposable
 
         Assert.DoesNotContain("ZZZ-SECRET", text);
         // Positive control: the search finds what should be in the profile (otherwise it would prove nothing).
-        Assert.Contains(@"ZZZQA\\pruefer", text);
+        Assert.Contains(@"ZZZQA\\auditor", text);
         Assert.Contains("id_ed25519", text);
         var loaded = CustomerProfiles.Load(Output, Customer)!.Credentials;
         Assert.Equal(["192.0.2.1", "192.0.2.2"], loaded.Single(c => c.Name == "Cisco").RestrictTo);
@@ -316,7 +316,7 @@ public sealed class CustomerProfileTests : IDisposable
         // local.
         var id = Guid.NewGuid();
         var real = MakeRun(Path.Combine(_dir, "real", "2026-04-06_090000"), Customer, Start1, id);
-        var junction = Path.Combine(_dir, "verknuepft");
+        var junction = Path.Combine(_dir, "linked");
         // Junctions work without administrator rights (unlike symbolic links).
         TestJunction.Create(junction, Path.Combine(_dir, "real"));
         var through = Path.Combine(junction, "2026-04-06_090000");

@@ -298,7 +298,7 @@ public sealed class SafeSnmpTests
 
         Assert.Contains(SnmpTexts.NoAnswer, ex.Message);
         // Well before the 20 s timeout: the ICMP message was evaluated, not waited out.
-        Assert.True(started.Elapsed < TimeSpan.FromSeconds(10), $"dauerte {started.Elapsed}");
+        Assert.True(started.Elapsed < TimeSpan.FromSeconds(10), $"took {started.Elapsed}");
         // Counter-check: the agent answers on the open port.
         await using var agent = Agent();
         var open = await Connect(agent, V2());

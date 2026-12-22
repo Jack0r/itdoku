@@ -346,8 +346,8 @@ public sealed class VeeamTests
             $o
         }
         $none = [pscustomobject]@{ Enabled = $false }
-        # As on a German server: NextRun as text in the culture format (German culture on purpose).
-        [System.Threading.Thread]::CurrentThread.CurrentCulture = 'de-DE'
+        # As on a German server: NextRun as text in the culture format (German culture on purpose, whatever the language of this computer).
+        function Get-Culture { [System.Globalization.CultureInfo]'de-DE' }
         $nextRun = ([datetime]'2026-11-28T21:00:00Z').ToLocalTime().ToString('dd.MM.yyyy HH:mm:ss', [System.Globalization.CultureInfo]'de-DE')
         function Get-VBRJob { [CmdletBinding()] param()
             New-ZzzObject @{ Name = 'ZZZ QA Server'; JobType = 'Backup'; Description = 'All servers at night'; IsScheduleEnabled = $true
@@ -385,20 +385,11 @@ public sealed class VeeamTests
     private static (JsonObject Model, IReadOnlyList<string> Warnings) RunScript(string stubs)
     {
         var script = RemoteScript.Load(CollectorsAssembly.Assembly, "Veeam.ps1");
-        // The stubs change the culture, and PowerShell runs on the test thread here: reset afterwards.
-        var culture = System.Globalization.CultureInfo.CurrentCulture;
-        try
-        {
-            using var ps = PowerShell.Create();
-            ps.AddScript(stubs + "\n" + script.Text);
-            var json = string.Concat(ps.Invoke().Select(o => o?.BaseObject?.ToString()));
-            Assert.Empty(ps.Streams.Error);
-            return (VeeamCollector.ParseScriptResult(json), ps.Streams.Warning.Select(w => w.Message).ToList());
-        }
-        finally
-        {
-            System.Globalization.CultureInfo.CurrentCulture = culture;
-        }
+        using var ps = PowerShell.Create();
+        ps.AddScript(stubs + "\n" + script.Text);
+        var json = string.Concat(ps.Invoke().Select(o => o?.BaseObject?.ToString()));
+        Assert.Empty(ps.Streams.Error);
+        return (VeeamCollector.ParseScriptResult(json), ps.Streams.Warning.Select(w => w.Message).ToList());
     }
 
     [Fact]

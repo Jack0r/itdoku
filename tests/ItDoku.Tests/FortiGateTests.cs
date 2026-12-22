@@ -122,7 +122,7 @@ public sealed class FortiGateTests
         Assert.Equal(("203.0.113.50", "IKEv2", "PSK", "connected"), (Str(vpn[0], "remote"), Str(vpn[0], "ike"), Str(vpn[0], "auth"), Str(vpn[0], "status")));
         Assert.Equal(["192.0.2.0/24 ↔ 198.51.100.128/25", "ZZZQA-Group ↔ 198.51.100.10 - 198.51.100.20"], Strings(vpn[0]!["networks"]));
         Assert.Equal(("dynamic (dial-in)", "Certificate", "unknown"), (Str(vpn[1], "remote"), Str(vpn[1], "auth"), Str(vpn[1], "status")));
-        Assert.Equal(("zzzqa-filiale.example", "PSK", null), (Str(vpn[2], "remote"), Str(vpn[2], "auth"), Str(vpn[2], "status")));
+        Assert.Equal(("zzzqa-branch.example", "PSK", null), (Str(vpn[2], "remote"), Str(vpn[2], "auth"), Str(vpn[2], "status")));
         var settings = d["settings"]!;
         Assert.Equal("SSL VPN on wan1, port 10443", Str(settings, "remoteAccess"));
         Assert.Equal(("192.0.2.53", "FortiGuard", "FortiAnalyzer 192.0.2.41"), (J(settings["dns"]), J(settings["ntp"]), J(settings["syslog"])));

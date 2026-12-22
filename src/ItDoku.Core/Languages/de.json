@@ -94,6 +94,7 @@
   "(profile)": "(Profil)",
   "(rejected command)": "(abgelehnter Befehl)",
   "(see the Events section)": "(siehe Abschnitt Ereignisse)",
+  "(source port {0})": "(Quellport {0})",
   "(the latest {0} in the Events section)": "(die neuesten {0} im Abschnitt Ereignisse)",
   "(unknown)": "(unbekannt)",
   ", DNS port open": ", DNS-Port offen",

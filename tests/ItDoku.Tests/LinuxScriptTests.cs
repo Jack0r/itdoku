@@ -77,7 +77,7 @@ public sealed class LinuxScriptTests
     [InlineData("timedatectl set-ntp false")]
     [InlineData("awk '{ system(\"id\") }' /etc/passwd")]
     [InlineData("awk '{ print > \"/tmp/x\" }' /etc/passwd")]
-    [InlineData("hostname neuername")]
+    [InlineData("hostname newname")]
     [InlineData("cat < /etc/shadow")]
     [InlineData("cat /etc/passwd <<EOF")]
     [InlineData("printf '%s' \"unclosed")]

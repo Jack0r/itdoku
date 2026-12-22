@@ -95,7 +95,7 @@ public sealed class AtomicFileTempTests : IDisposable
         var outside = Path.Combine(_dir, "foreign");
         Directory.CreateDirectory(outside);
         var target = Temp(outside, $"report.html.{Hex}.tmp", Old);
-        var link = Path.Combine(_dir, "verknuepft");
+        var link = Path.Combine(_dir, "linked");
         TestJunction.Create(link, outside);
         Assert.True(File.Exists(Path.Combine(link, Path.GetFileName(target))));
 

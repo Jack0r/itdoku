@@ -94,7 +94,7 @@ public class ScriptSafetyTests
     [InlineData("Get-Service -ComputerName zzzqa-srv02")]
     [InlineData("Get-CimInstance Win32_BIOS -Cn zzzqa-srv02")]
     [InlineData("$p = @{ ComputerName = 'x' }; Get-Service @p")]
-    [InlineData("Import-Module C:\\temp\\boese.psm1")]
+    [InlineData("Import-Module C:\\temp\\evil.psm1")]
     [InlineData("Import-Module $name")]
     [InlineData("$h = @{ x = 1 }; $h.x++")]
     public void Writing_or_dangerous_constructs_are_rejected(string script) =>

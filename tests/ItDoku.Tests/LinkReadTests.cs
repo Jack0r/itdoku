@@ -13,7 +13,7 @@ namespace ItDoku.Tests;
 public sealed class LinkReadTests : IDisposable
 {
     private static readonly DateTimeOffset Start = new(2026, 8, 3, 9, 0, 0, TimeSpan.FromHours(2));
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "itdoku-linklesen-" + Guid.NewGuid().ToString("N"));
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "itdoku-linkread-" + Guid.NewGuid().ToString("N"));
     private readonly string _outside;
 
     public LinkReadTests()
@@ -54,7 +54,7 @@ public sealed class LinkReadTests : IDisposable
         var real = Run("real");
         Assert.Single(RunStore.ReadRaw(real)); // Counter-check: a normal folder is read
 
-        var linked = Path.Combine(_dir, "verknuepft");
+        var linked = Path.Combine(_dir, "linked");
         Directory.CreateDirectory(linked);
         TestJunction.Create(Path.Combine(linked, "raw"), Path.Combine(real, "raw"));
         Assert.True(Directory.EnumerateFiles(Path.Combine(linked, "raw"), "*.json", SearchOption.AllDirectories).Any()); // the junction really leads there

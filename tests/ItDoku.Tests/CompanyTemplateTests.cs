@@ -198,7 +198,7 @@ public sealed class CompanyTemplateTests : IDisposable
         var real = Path.Combine(_root, "real");
         Directory.CreateDirectory(real);
         File.WriteAllText(CompanyTemplates.PathIn(real), """{ "Name": "ZZZ QA Company" }""");
-        var linked = Path.Combine(_root, "verknuepft");
+        var linked = Path.Combine(_root, "linked");
         TestJunction.Create(linked, real);
         try
         {
@@ -702,7 +702,7 @@ public sealed class CompanyTemplateTests : IDisposable
         var real = Path.Combine(_root, "real");
         Directory.CreateDirectory(real);
         File.WriteAllBytes(Path.Combine(real, "company-logo.png"), Png);
-        var linked = Path.Combine(_root, "verknuepft");
+        var linked = Path.Combine(_root, "linked");
         TestJunction.Create(linked, real);
         try
         {

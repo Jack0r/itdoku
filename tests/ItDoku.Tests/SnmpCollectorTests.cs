@@ -191,7 +191,7 @@ public sealed class SnmpCollectorTests
         a.SetGauge32($"{PoeMain}.2.1", 370).SetGauge32($"{PoeMain}.4.1", 15).SetInteger($"{PoeMain}.5.1", 80);
         // Harmless object before it: the CDP walk of an empty table fetches exactly one object beyond 9.9.23, which should not
         // be the decoy.
-        a.SetText("1.3.6.1.4.1.1000.1.0", "zzzqa-fuell").SetText(extCommand, DecoyText);
+        a.SetText("1.3.6.1.4.1.1000.1.0", "zzzqa-pad").SetText(extCommand, DecoyText);
         await using (a)
         {
             var (snmp, _) = await Read(a);

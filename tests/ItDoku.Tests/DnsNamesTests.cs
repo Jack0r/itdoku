@@ -141,19 +141,19 @@ public sealed class DnsNamesTests
     public async Task Of_several_ptr_names_the_one_pointing_back_wins()
     {
         await using var server = DnsTestServer.Start();
-        server.Ptrs[DeviceRev] = ["zzzqa-alt", "zzzqa-neu", "zzzqa-third"];
+        server.Ptrs[DeviceRev] = ["zzzqa-alt", "zzzqa-fresh", "zzzqa-third"];
         server.Addresses["zzzqa-alt"] = [IPAddress.Parse("192.0.2.99")];
-        server.Addresses["zzzqa-neu"] = [Device];
+        server.Addresses["zzzqa-fresh"] = [Device];
         server.Addresses["zzzqa-third"] = [Device];
         var names = new DnsNames(Loopback(), [IPAddress.Loopback], TimeSpan.FromSeconds(5), server.Port);
         var r = await names.LookupAsync(Device, Ct);
         Assert.Equal(TargetFacts.DnsOk, r!.Check);
-        Assert.Equal("zzzqa-neu", r.Name);
+        Assert.Equal("zzzqa-fresh", r.Name);
         // No further cross-check after the hit.
         Assert.DoesNotContain(server.Queries, q => q.Name == "zzzqa-third");
 
         // If none points back: the first one, as mismatched.
-        server.Addresses["zzzqa-neu"] = [IPAddress.Parse("192.0.2.98")];
+        server.Addresses["zzzqa-fresh"] = [IPAddress.Parse("192.0.2.98")];
         server.Addresses["zzzqa-third"] = [IPAddress.Parse("192.0.2.97")];
         var none = await names.LookupAsync(Device, Ct);
         Assert.Equal(TargetFacts.DnsDiffers, none!.Check);

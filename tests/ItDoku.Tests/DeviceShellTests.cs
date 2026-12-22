@@ -222,7 +222,7 @@ public sealed class DeviceShellTests
         await shell.StartAsync(Ct);
 
         Assert.Equal("sw01#", shell.Prompt);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"Start dauerte {watch.Elapsed}");
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"Start took {watch.Elapsed}");
     }
 
     [Fact]
