@@ -13,7 +13,7 @@ all lock files.
 | DocumentFormat.OpenXml | 3.5.1 | MIT | Word documents and Excel tables without Office; reading RVTools exports (xlsx) |
 | CommunityToolkit.Mvvm | 8.4.2 | MIT | WPF user interface (MVVM) |
 | PresentationFramework.Fluent (part of the WPF runtime, not a NuGet package) | 10.0 | MIT | Fluent dark theme as the basis of the design |
-| xunit.v3 | 4.0.3 | Apache-2.0 | Tests only |
+| xunit.v3 | 4.0.4 | Apache-2.0 | Tests only |
 | Microsoft.CodeAnalysis.CSharp | 5.0.0 | MIT | Tests only: checks the texts in the source code; the same version comes with Microsoft.PowerShell.SDK |
 
 Packages that come along with these are under MIT, except:
