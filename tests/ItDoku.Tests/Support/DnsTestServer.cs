@@ -99,7 +99,9 @@ internal sealed class DnsTestServer : IAsyncDisposable
         address ??= IPAddress.Loopback;
         for (var attempt = 0; ; attempt++)
         {
-            var tcp = new TcpListener(address, port);
+            // Windows hands out TCP ports in sequence and reserves long UDP ranges (Hyper-V, WinNAT): once inside such a range,
+            // every following port fails too. Random ports below the dynamic range avoid that.
+            var tcp = new TcpListener(address, port == 0 ? Random.Shared.Next(20000, 49000) : port);
             try
             {
                 tcp.Start();
