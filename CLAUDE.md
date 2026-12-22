@@ -21,7 +21,7 @@ German exists only as the second language of the program, in `src/ItDoku.Core/La
 - **Read only.** Network access goes only through `ItDoku.Transports` (SafeHttp, SafeSnmp, SafeSsh, SafeCim, SafePsRemoting, SafeLdap). Collectors
   never use `HttpClient`, sockets, SSH.NET, SharpSnmpLib, CIM or PowerShell directly; an architecture test checks this.
 - **No internet.** Every connection passes the target range check (scope) when it is opened; no proxy, no redirects, no telemetry.
-- **No traces** on the customer's computer: `ProcessHardening.Apply` comes first in every `Main`.
+- **Leaves nothing behind** on the customer's computer (no files or settings outside its own folder): `ProcessHardening.Apply` comes first in every `Main`.
 - Remote scripts (`src/ItDoku.Collectors/Scripts`) only read and run in Windows PowerShell 5.1; the AST test checks the allowed commands.
 - Customer data (results of runs, captures) never goes into the repository; test data is invented or anonymized.
 - New NuGet packages only in `Directory.Packages.props`, with their license in `docs/dependencies.md`; commit the lock files. PDFsharp from 6.5 is
