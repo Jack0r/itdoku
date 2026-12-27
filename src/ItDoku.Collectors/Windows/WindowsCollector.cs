@@ -192,6 +192,7 @@ public sealed class WindowsCollector : ICollector
     private static async Task<SafeCim> ConnectAsync(CollectContext ctx, CredentialProfile? credential, CancellationToken ct)
     {
         var name = ctx.Target.ConnectName;
+        CimRuntime.EnsurePresent(); // otherwise the message would blame WinRM and try DCOM
         if (ScopedResolver.IsLocalName(name))
             return await SafeCim.ConnectAsync(ctx.Transport, name, CimProtocol.Dcom, credential, ct).ConfigureAwait(false);
         try

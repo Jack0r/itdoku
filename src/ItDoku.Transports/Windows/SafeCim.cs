@@ -59,7 +59,14 @@ public sealed partial class SafeCim : ICimReader, IDisposable
     /// Note: WinRM/DCOM connect by name via the Windows network stack (Kerberos needs it). The resolved address is checked
     /// directly before; a DNS change exactly in between is a known residual risk (see data sheet).
     /// </summary>
-    public static async Task<SafeCim> ConnectAsync(TransportSettings ctx, string computer, CimProtocol protocol, CredentialProfile? credential, CancellationToken ct)
+    public static Task<SafeCim> ConnectAsync(TransportSettings ctx, string computer, CimProtocol protocol, CredentialProfile? credential, CancellationToken ct)
+    {
+        // Not in the method below: it cannot even start without the files.
+        CimRuntime.EnsurePresent();
+        return OpenAsync(ctx, computer, protocol, credential, ct);
+    }
+
+    private static async Task<SafeCim> OpenAsync(TransportSettings ctx, string computer, CimProtocol protocol, CredentialProfile? credential, CancellationToken ct)
     {
         AuthErrors.EnsureUsable(credential);
         var isLocal = ScopedResolver.IsLocalName(computer);

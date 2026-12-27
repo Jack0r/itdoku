@@ -4,7 +4,7 @@ Status: December 2026 (run comparison, customer profile with optional vault, edi
 
 ## Purpose in one paragraph
 
-ITDoku reads the configuration of an IT environment and creates documentation from it (Word and HTML, PDF via Word). The program runs portably, without installation, on a computer in the customer network (usually the jump host). It installs **no agents** on the target systems, **only reads** and **stores the results exclusively locally** in the chosen output folder. It does not establish any connections to the internet.
+ITDoku reads the configuration of an IT environment and creates documentation from it (Word and HTML, PDF via Word). The program runs portably, without installation, on a computer in the customer network (usually the jump host). It installs **no agents** on the target systems, **only reads** and **stores the results exclusively locally** in the chosen output folder. It does not establish any connections to the internet; only the separate script that completes a downloaded package does, once, on the computer of the service provider (see [package](#package-and-integrity)).
 
 ## What is read
 
@@ -165,8 +165,10 @@ A run produces port checks in the target range (like a light network scan, also 
 ## Package and integrity
 
 - One folder, no installation, no administrator permissions; .NET and PowerShell are included (about 200 MB).
-- `SHA256SUMS.txt` in the package contains the checksums of all files.
-- Signature: *planned*, as soon as a code signing certificate is available. Until then the package is unsigned; at customers with AppLocker/WDAC the preflight check reports this, and a template for a publisher rule will follow with the signature.
+- The license of three Microsoft files (CIM runtime, needed to read Windows systems) does not allow passing them on, so the public download comes without them. The service provider runs `get-microsoft-files.cmd` once on their own computer, not in the customer network: it fetches the files from nuget.org and accepts them only with the fixed SHA-256 values stated in `get-microsoft-files.ps1`.
+- `SHA256SUMS.txt` in the package contains the checksums of all files as delivered. The script adds four files that are not listed there: `microsoft.management.infrastructure.dll`, `…native.dll`, `…native.unmanaged.dll` and `microsoft-cim-license.txt`.
+- Origin: GitHub Actions builds the ZIP file of every release and signs an attestation for it. It shows that the file was built from the public source code and not changed since; the command is in the [README](../README.md#checking-a-download). Check the ZIP file before unpacking it.
+- Signature: the programs have no code signing certificate, so Windows SmartScreen may warn. A signature is *planned*, as soon as a certificate is available; at customers with AppLocker/WDAC the preflight check reports this, and a template for a publisher rule will follow with the signature.
 
 ## What is not tested
 

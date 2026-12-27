@@ -2,8 +2,10 @@ using System.ComponentModel;
 using System.DirectoryServices.Protocols;
 using System.Globalization;
 using System.Management.Automation.Remoting;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using ItDoku.Core;
+using ItDoku.Transports.Windows;
 using Microsoft.Management.Infrastructure;
 
 namespace ItDoku.Transports;
@@ -46,11 +48,11 @@ public static partial class AuthErrors
             if (e is LdapException { ErrorCode: Ldap.SafeLdap.InsufficientAccessRights }
                 || e is DirectoryOperationException { Response.ResultCode: ResultCode.InsufficientAccessRights })
                 codes.Add(AccessDeniedCode);
-            if (e is CimException c)
-            {
-                if (c.NativeErrorCode == NativeErrorCode.AccessDenied) codes.Add(AccessDeniedCode);
-                if (CimErrorCode(c) is { } cimCode) codes.Add(cimCode);
-            }
+            // Without the CIM files no CimException exists, and naming the type would fail for every other system too.
+            // Nor may an error in it: this runs in exception filters, where it would silently count as "no logon error", and the
+            // wrong password would go to further systems.
+            try { if (CimRuntime.IsPresent) AddCimCodes(e, codes); }
+            catch (Exception) { /* the other codes still count */ }
             if (Win32FromHResult(e.HResult) is { } h) codes.Add(h);
             if (e.HResult == SecELogonDenied) codes.Add(1326);
             // Some layers name the code only in the text as 0x8007xxxx; that is language-independent.
@@ -76,6 +78,14 @@ public static partial class AuthErrors
     // Compare as uint: int & 0xFFFF0000 would be long and never equal to the negative int 0x80070000.
     private static int? Win32FromHResult(int hresult) =>
         ((uint)hresult & 0xFFFF0000u) == 0x80070000u ? hresult & 0xFFFF : null;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void AddCimCodes(Exception e, HashSet<int> codes)
+    {
+        if (e is not CimException c) return;
+        if (c.NativeErrorCode == NativeErrorCode.AccessDenied) codes.Add(AccessDeniedCode);
+        if (CimErrorCode(c) is { } cimCode) codes.Add(cimCode);
+    }
 
     private static int? CimErrorCode(CimException c)
     {

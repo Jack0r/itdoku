@@ -17,8 +17,9 @@ covered by the terms of their licenses, the licensors of this program grant you 
 
 This permission covers only the license of ITDoku. It gives no rights to the Microsoft components themselves:
 `Microsoft.Management.Infrastructure.Runtime.Win` (part of the PowerShell SDK, needed for CIM) comes under Microsoft software
-license terms that do not allow passing it on. A package built with `build/publish.ps1` contains it. Check those terms before you
-give such a package to others; this repository therefore contains no built packages.
+license terms that do not allow passing it on. The downloads of this project therefore do not contain it; everyone fetches it from
+nuget.org with `get-microsoft-files.cmd` and accepts the terms of Microsoft. A package built with `build/publish.ps1` without
+`-Release` does contain it: do not give such a package to others.
 
 ## Third-party material in this repository
 

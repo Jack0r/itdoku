@@ -1,0 +1,85 @@
+name: Release
+
+# Started by hand on main: builds the download for the version in Directory.Build.props, attests where it comes from and creates
+# a draft release. The draft is published on the GitHub page, so a release never goes live without a person looking at it.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - run: dotnet restore ItDoku.slnx --locked-mode
+      - run: dotnet build ItDoku.slnx -c Release --no-restore
+      - run: dotnet test --solution ItDoku.slnx -c Release --no-build
+      - run: powershell -NoProfile -File build/publish.ps1 -Release
+      - run: powershell -NoProfile -File build/test-release.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: publish/ITDoku-*-win-x64.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Only this job may write, and it runs no code of the project except reading two text files.
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: dist
+      # Signed proof that this workflow built the files from this commit. Before the draft, so that no draft exists without it.
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*.zip
+
+      # A published version is never touched. An existing draft gets the new file and keeps its description.
+      - name: Create or update the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
+          tag="v$version"
+          tr -d '\r' < CHANGELOG.md | awk -v v="$version" '/^## /{on = ($2 == v); next} on' > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then echo "::error::CHANGELOG.md has no entry for $version."; exit 1; fi
+          # The list instead of "view": a failed request stops here and is not taken for "no such release".
+          draft=$(gh release list --limit 200 --json tagName,isDraft --jq ".[] | select(.tagName == \"$tag\") | .isDraft")
+          # A draft has no tag yet. An existing one would stay where it is and show other source code than was built.
+          tags=$(git ls-remote origin "refs/tags/$tag")
+          if [ -n "$tags" ]; then echo "::error::The tag $tag exists already. Increase the version in Directory.Build.props first."; exit 1; fi
+          case "$draft" in
+            "") gh release create "$tag" dist/*.zip --draft --title "ITDoku $version" --target "$GITHUB_SHA" --notes-file notes.md ;;
+            true) gh release upload "$tag" dist/*.zip --clobber
+                  gh release edit "$tag" --target "$GITHUB_SHA"
+                  echo "::notice::The draft $tag existed already: file replaced, description not changed." ;;
+            *) echo "::error::$tag is already published. Increase the version in Directory.Build.props first."; exit 1 ;;
+          esac

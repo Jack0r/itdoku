@@ -9,6 +9,8 @@ German exists only as the second language of the program, in `src/ItDoku.Core/La
 - Build: `dotnet build ItDoku.slnx`
 - Test: `dotnet test --solution ItDoku.slnx` (Microsoft Testing Platform, xUnit v3)
 - Package: `powershell -File build/publish.ps1` → `publish/ITDoku` (self-contained folder with `SHA256SUMS.txt`)
+- Release: raise `<Version>` in `Directory.Build.props`, add the section to `CHANGELOG.md`, then start the workflow "Release" on `main`; it
+  creates a draft. Locally: `powershell -File build/publish.ps1 -Release`, then `powershell -File build/test-release.ps1`
 - Trace test (after changes to startup or PowerShell hosting): `powershell -File build/test-traces.ps1`; do not start it from pwsh (use cmd,
   Git Bash or Windows PowerShell). The counter-checks `-SelfTest` (file) and `-SelfTestRegistry` (registry) must exit with 1
 - Traces of the file dialogs (needs a person at the screen, after building the package): `powershell -File build/test-dialog-traces.ps1`;

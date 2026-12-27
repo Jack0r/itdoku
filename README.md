@@ -52,20 +52,15 @@ Even so, the results describe a complete infrastructure. Store them encrypted, a
 
 ## Getting started
 
-There are no ready-made downloads at the moment (see [license](#license)), so you build the package yourself on a computer with
-Windows and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0):
+1. Download the ZIP file from the [releases](https://github.com/Jack0r/itdoku/releases) and unpack it, for example to an encrypted
+   USB stick. It runs on any 64-bit Windows computer without .NET installed.
+2. Run `get-microsoft-files.cmd` in the folder once **on your own computer**. It fetches three files directly from Microsoft's package
+   on nuget.org that this project may not pass on (see [license](#license)), and checks them. Without them ITDoku cannot read Windows
+   systems; everything else works. This script is the only part that uses the internet, ITDoku itself never does.
+3. Start one of the two programs:
 
-```powershell
-git clone https://github.com/Jack0r/itdoku.git
-cd itdoku
-powershell -File build/publish.ps1
-```
-
-The folder `publish\ITDoku` then runs on any 64-bit Windows computer without .NET installed, for example from an encrypted USB
-stick:
-
-- `ITDoku.exe` – the wizard: enter the customer and the address ranges, check the devices found, add credentials, read.
-- `itdoku-cli.exe` – the command line; without arguments it shows its help.
+   - `ITDoku.exe` – the wizard: enter the customer and the address ranges, check the devices found, add credentials, read.
+   - `itdoku-cli.exe` – the command line; without arguments it shows its help.
 
 The program and the documents are available in **English** and **German**. Choose the language in the first step of the wizard or
 with `--lang de`.
@@ -73,6 +68,32 @@ with `--lang de`.
 Which account each system needs, with the least permissions possible, is described in the
 [data sheet](docs/data-sheet.md#accounts-and-permissions). Only read environments you are authorized to read, and announce the run
 if the network is monitored: the discovery is a rate-limited port check and may raise an alarm.
+
+### Checking a download
+
+The programs are not signed with a certificate, so Windows SmartScreen may warn at the first start. Instead, every release has a signed
+[attestation](https://github.com/Jack0r/itdoku/attestations): it proves that GitHub Actions built the ZIP file from the source code in
+this repository (and the NuGet and .NET packages it uses) and that nobody changed it afterwards. Check the ZIP file before you unpack it,
+with the [GitHub CLI](https://cli.github.com/) (sign in once with `gh auth login`):
+
+```powershell
+gh attestation verify ITDoku-0.1.0-win-x64.zip --repo Jack0r/itdoku --signer-workflow Jack0r/itdoku/.github/workflows/release.yml --source-ref refs/heads/main
+```
+
+The attestation does not remove the warning of Windows. `SHA256SUMS.txt` in the folder lists the checksums of all files as delivered.
+
+### Building it yourself
+
+With the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0):
+
+```powershell
+git clone https://github.com/Jack0r/itdoku.git
+cd itdoku
+powershell -File build/publish.ps1
+```
+
+The folder `publish\ITDoku` then contains the program including the files of Microsoft. Such a package is for your own use: do not
+pass it on.
 
 ## Documentation
 
@@ -88,6 +109,7 @@ Copyright (C) 2026 Robin Hielscher
 ITDoku is free software under the [GNU General Public License](LICENSE), version 3 or (at your option) any later version, with an
 additional permission for the Microsoft components it runs on (see [NOTICE](NOTICE.md)). It comes without any warranty.
 
-One of those components may not be redistributed, which is why this repository offers source code only.
+One of those components (the CIM runtime `Microsoft.Management.Infrastructure.Runtime.Win`) may not be redistributed, which is why the
+download comes without it.
 
 All product names are trademarks of their owners and are used only to name the systems ITDoku can read.

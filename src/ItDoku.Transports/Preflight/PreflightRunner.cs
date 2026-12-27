@@ -2,6 +2,7 @@ using System.Management.Automation;
 using System.Management.Automation.Runspaces;
 using System.ServiceProcess;
 using ItDoku.Core;
+using ItDoku.Transports.Windows;
 using Microsoft.Win32;
 
 namespace ItDoku.Transports.Preflight;
@@ -22,6 +23,7 @@ public static class PreflightRunner
             CheckOutput(outputDirectory),
             CheckAppLocker(),
             CheckLanguageMode(),
+            CheckCim(CimRuntime.Problem),
             CheckWinRmClient(),
         };
         return results;
@@ -91,6 +93,10 @@ public static class PreflightRunner
             return new("PowerShell", CheckStatus.Error, Tr($"Embedded PowerShell does not start: {ex.Message}"));
         }
     }
+
+    internal static PreflightResult CheckCim(string? problem) => problem is null
+        ? new(Tr("CIM files"), CheckStatus.Ok, Tr("Present, Windows systems can be read"))
+        : new(Tr("CIM files"), CheckStatus.Warning, Tr($"Windows systems cannot be read. {problem}"));
 
     private static string PSVersionInfo() =>
         typeof(PSObject).Assembly.GetName().Version?.ToString() ?? "?";

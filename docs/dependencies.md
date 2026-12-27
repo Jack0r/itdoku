@@ -20,8 +20,8 @@ Packages that come along with these are under MIT, except:
 
 | Package | License | Note |
 |---|---|---|
-| Microsoft.Management.Infrastructure.Runtime.Win | Microsoft software license terms | CIM runtime of the PowerShell SDK; **may not be redistributed**, see [NOTICE](../NOTICE.md) |
-| runtime.native.System.Data.SqlClient.sni | Microsoft .NET Library license | Comes with the PowerShell SDK; ITDoku does not use it |
+| Microsoft.Management.Infrastructure.Runtime.Win | Microsoft software license terms | CIM runtime of the PowerShell SDK; **may not be redistributed**: not in the downloads, `get-microsoft-files.cmd` fetches it, see [NOTICE](../NOTICE.md) |
+| runtime.native.System.Data.SqlClient.sni | Microsoft .NET Library license | Comes with the PowerShell SDK; ITDoku does not use it, not in the downloads |
 | Markdig.Signed | BSD-2-Clause | Comes with the PowerShell SDK; ITDoku does not use it |
 
 Embedded data:
