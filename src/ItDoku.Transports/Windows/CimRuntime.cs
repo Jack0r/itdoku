@@ -19,10 +19,14 @@ public static class CimRuntime
 
     /// <summary>What to do so that Windows systems can be read; null if they can.</summary>
     public static string? Problem =>
-        IsPresent ? null : Describe(File.Exists(Path.Combine(AppContext.BaseDirectory, Library + ".dll")), Loaded.Value.Error);
+        IsPresent ? null : Describe(IsComplete(AppContext.BaseDirectory), Loaded.Value.Error);
+
+    // All three: a copy that stopped halfway is a case for the script again.
+    internal static bool IsComplete(string folder) =>
+        new[] { Library + ".dll", Library + ".Native.dll", Unmanaged }.All(f => File.Exists(Path.Combine(folder, f)));
 
     // Files that are there but blocked (AppLocker, WDAC) must not send the user back to the script.
-    internal static string Describe(bool fileExists, string? error) => fileExists && error is not null
+    internal static string Describe(bool complete, string? error) => complete && error is not null
         ? Tr($"The CIM files from Microsoft are there but cannot be loaded (blocked by AppLocker or WDAC?): {error}")
         : Tr($"The CIM files from Microsoft are missing. Run {Script} from the program folder once on your own computer (needs the internet), then restart ITDoku.");
 

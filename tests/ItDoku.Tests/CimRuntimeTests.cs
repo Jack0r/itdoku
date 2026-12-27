@@ -43,6 +43,23 @@ public sealed class CimRuntimeTests
     }
 
     [Fact]
+    public void Half_a_set_of_files_is_not_complete()
+    {
+        var folder = Directory.CreateTempSubdirectory("itdoku-cim-").FullName;
+        try
+        {
+            string[] files = ["Microsoft.Management.Infrastructure.dll", "Microsoft.Management.Infrastructure.Native.dll", "Microsoft.Management.Infrastructure.Native.Unmanaged.dll"];
+            foreach (var file in files)
+            {
+                Assert.False(CimRuntime.IsComplete(folder));
+                File.WriteAllText(Path.Combine(folder, file), "");
+            }
+            Assert.True(CimRuntime.IsComplete(folder)); // positive control
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    [Fact]
     public void Only_guarded_code_names_types_of_the_cim_runtime()
     {
         // A type named elsewhere would break that code in a package without the files, e.g. the detection of wrong passwords.
