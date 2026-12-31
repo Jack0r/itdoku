@@ -104,7 +104,7 @@ this repository (and the NuGet and .NET packages it uses) and that nobody change
 with the [GitHub CLI](https://cli.github.com/) (sign in once with `gh auth login`):
 
 ```powershell
-gh attestation verify ITDoku-0.1.0-win-x64.zip --repo Jack0r/itdoku --signer-workflow Jack0r/itdoku/.github/workflows/release.yml --source-ref refs/heads/main
+gh attestation verify ITDoku-0.1.1-win-x64.zip --repo Jack0r/itdoku --signer-workflow Jack0r/itdoku/.github/workflows/release.yml --source-ref refs/heads/main
 ```
 
 The attestation does not remove the warning of Windows. `SHA256SUMS.txt` in the folder lists the checksums of all files as delivered.
