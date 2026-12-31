@@ -146,9 +146,16 @@ public sealed partial class CompanyDocumentTests : IDisposable
         Assert.Contains("Email: contact@example.invalid", texts);
         Assert.Contains("https://itservices.example.invalid", texts);
 
-        // Table of contents starts on page 2 via PageBreakBefore; no additional break paragraph (otherwise an empty page).
+        // Table of contents starts on page 2 via PageBreakBefore of its heading; no additional break paragraph (otherwise an empty
+        // page). Never at the field itself: Word replaces that paragraph when it updates the field, and the break is lost.
         var toc = body.Descendants<Paragraph>().First(p => p.Descendants<FieldCode>().Any(c => c.Text.Contains("TOC", StringComparison.Ordinal)));
-        Assert.NotNull(toc.ParagraphProperties?.GetFirstChild<PageBreakBefore>());
+        Assert.Null(toc.ParagraphProperties?.GetFirstChild<PageBreakBefore>());
+        var tocHeading = Assert.IsType<Paragraph>(toc.PreviousSibling());
+        Assert.Equal("Table of contents", tocHeading.InnerText);
+        Assert.NotNull(tocHeading.ParagraphProperties?.GetFirstChild<PageBreakBefore>());
+        // Not a heading with an outline level, otherwise the table of contents would list itself.
+        Assert.Null(main.StyleDefinitionsPart!.Styles!.Elements<Style>().Single(s => s.StyleId == tocHeading.ParagraphProperties!.ParagraphStyleId!.Val!.Value)
+            .StyleParagraphProperties?.OutlineLevel);
         Assert.DoesNotContain(body.Descendants<Break>(), b => b.Type?.Value == BreakValues.Page);
 
         // Header and footer, cover page without both.

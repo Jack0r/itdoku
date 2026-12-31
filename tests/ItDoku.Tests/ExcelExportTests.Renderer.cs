@@ -97,6 +97,23 @@ public sealed partial class ExcelExportTests
         Assert.Equal((FormulaValues.Length + 2).ToString(System.Globalization.CultureInfo.InvariantCulture), At(contents, "D6").InnerText);
     }
 
+    /// <summary>One line stays one line: everything at the top of the row, and the introduction is not squeezed into column A.</summary>
+    [Fact]
+    public void Cells_of_a_row_are_aligned_and_the_introduction_does_not_wrap()
+    {
+        using var xlsx = SpreadsheetDocument.Open(Render(Values()), false);
+        var formats = xlsx.WorkbookPart!.WorkbookStylesPart!.Stylesheet!.CellFormats!.Elements<CellFormat>().ToList();
+        Alignment? Align(Cell c) => formats[(int)c.StyleIndex!.Value].Alignment;
+        var contents = Cells(xlsx, "Content");
+        foreach (var reference in new[] { "A2", "A3" }) Assert.NotEqual(true, Align(At(contents, reference))?.WrapText?.Value);
+        // Positive control: the texts in the table wrap.
+        Assert.True(Align(At(contents, "C6"))!.WrapText!.Value);
+        var rows = contents.Where(c => c.CellReference!.Value!.EndsWith('6')).Concat(Cells(xlsx, "Values").Where(c => c.StyleIndex!.Value is not (1u or 7u))).ToList();
+        Assert.Contains(rows, c => c.StyleIndex!.Value == 2u);
+        Assert.Contains(rows, c => c.StyleIndex!.Value == 4u);
+        Assert.All(rows, c => Assert.Equal(VerticalAlignmentValues.Top, Align(c)?.Vertical?.Value));
+    }
+
     [Fact]
     public void Values_are_never_formulas_and_formula_like_text_stays_text()
     {

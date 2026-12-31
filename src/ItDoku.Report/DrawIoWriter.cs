@@ -18,6 +18,7 @@ internal static class DrawIoWriter
             var root = new XElement("root", new XElement("mxCell", new XAttribute("id", "0")),
                 new XElement("mxCell", new XAttribute("id", "1"), new XAttribute("parent", "0")));
             var ids = new Dictionary<string, string>(StringComparer.Ordinal);
+            var boxes = d.Boxes.ToDictionary(b => b.Id, StringComparer.Ordinal);
             for (var i = 0; i < d.Boxes.Count; i++)
             {
                 var b = d.Boxes[i];
@@ -36,7 +37,8 @@ internal static class DrawIoWriter
                 var l = d.Lines[i];
                 var color = l.Blocked ? MapSvg.BlockedColor : l.Derived ? MapSvg.DerivedColor : MapSvg.LinkColor;
                 var style = $"endArrow=none;html=0;strokeColor={color};strokeWidth={(l.Count > 1 ? 3 : 1.5).ToString(CultureInfo.InvariantCulture)};"
-                            + (l.Blocked ? "dashed=1;dashPattern=2 4;" : l.Derived ? "dashed=1;dashPattern=6 4;" : "");
+                            + (l.Blocked ? "dashed=1;dashPattern=2 4;" : l.Derived ? "dashed=1;dashPattern=6 4;" : "")
+                            + Anchors(boxes[l.A], boxes[l.B], l);
                 root.Add(new XElement("UserObject", new XAttribute("id", $"e{i + 1}"), new XAttribute("label", MapSvg.LineLabel(l) ?? ""),
                     new XAttribute("tooltip", Tip(l.Tooltip)),
                     new XElement("mxCell", new XAttribute("style", style), new XAttribute("edge", "1"), new XAttribute("parent", "1"),
@@ -52,6 +54,22 @@ internal static class DrawIoWriter
         }
         return new XDocument(new XDeclaration("1.0", "utf-8", null), file).ToString();
     }
+
+    /// <summary>
+    /// Fixed connection point at the place where the line ends in the document (as a share of the box). Without it draw.io aims
+    /// at the middle of the box, and the lines cross the boxes next to it.
+    /// </summary>
+    private static string Anchors(MapBox a, MapBox b, MapLine l)
+    {
+        // The first point of a line is at the upper or left box, which is not always A.
+        var first = l.X1 >= a.X && l.X1 <= a.X + a.W && l.Y1 >= a.Y && l.Y1 <= a.Y + a.H;
+        return first
+            ? Anchor("exit", a, l.X1, l.Y1) + Anchor("entry", b, l.X2, l.Y2)
+            : Anchor("exit", a, l.X2, l.Y2) + Anchor("entry", b, l.X1, l.Y1);
+    }
+
+    private static string Anchor(string end, MapBox box, double x, double y) =>
+        string.Create(CultureInfo.InvariantCulture, $"{end}X={(x - box.X) / box.W:0.####};{end}Y={(y - box.Y) / box.H:0.####};{end}Dx=0;{end}Dy=0;{end}Perimeter=0;");
 
     private static XElement Geometry(double x, double y, double w, double h) => new("mxGeometry",
         new XAttribute("x", F(x)), new XAttribute("y", F(y)), new XAttribute("width", F(w)), new XAttribute("height", F(h)), new XAttribute("as", "geometry"));

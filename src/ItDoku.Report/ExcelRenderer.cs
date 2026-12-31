@@ -17,7 +17,7 @@ namespace ItDoku.Report;
 public static partial class ExcelRenderer
 {
     // Formats in styles.xml (order = index in CellFormats).
-    private const uint TextStyle = 0, HeadStyle = 1, DateStyle = 2, DateTimeStyle = 3, LinkStyle = 4, TitleStyle = 5, QuotedStyle = 6, QuotedHeadStyle = 7, QuotedLinkStyle = 8;
+    private const uint TextStyle = 0, HeadStyle = 1, DateStyle = 2, DateTimeStyle = 3, LinkStyle = 4, TitleStyle = 5, QuotedStyle = 6, QuotedHeadStyle = 7, QuotedLinkStyle = 8, NoWrapStyle = 9;
     private const int MaxColumnWidth = 60;
 
     /// <summary>Via <see cref="AtomicFile"/> (a link under the target name is replaced).</summary>
@@ -62,10 +62,12 @@ public static partial class ExcelRenderer
         var data = new SheetData();
         var r = 1u;
         data.Append(new Row(TextCell("A", r, book.Title, TitleStyle)) { RowIndex = r++ });
-        data.Append(new Row(TextCell("A", r, Tr($"Customer: {book.Customer}, as of {Fmt.DateTimeText(book.Date)}"))) { RowIndex = r++ });
+        // Only for texts that start with a word of the program (no protection against formulas as in QuotedStyle).
+        // Without wrapping: the text continues over the empty cells to the right instead of being cut off in the narrow column A.
+        data.Append(new Row(TextCell("A", r, Tr($"Customer: {book.Customer}, as of {Fmt.DateTimeText(book.Date)}"), NoWrapStyle)) { RowIndex = r++ });
         data.Append(new Row(TextCell("A", r, book.Description ?? Tr("All tables of the documentation; identical tables of all "
                                                                     + "devices are on one sheet (column \"Section\"). Hidden content "
-                                                                    + "is omitted, as in the document."))) { RowIndex = r++ });
+                                                                    + "is omitted, as in the document."), NoWrapStyle)) { RowIndex = r++ });
         r++;
         string[] head = [Tr("Sheet"), Tr("Chapter"), Tr("Table"), Tr("Rows")];
         data.Append(new Row(head.Select((h, i) => TextCell(Column(i), r, h, HeadStyle))) { RowIndex = r });
@@ -190,6 +192,9 @@ public static partial class ExcelRenderer
 
     private static string Quote(string sheetName) => "'" + sheetName.Replace("'", "''") + "'";
 
+    /// <summary>At the top like the wrapped texts, so that a row with several lines stays readable as one row.</summary>
+    private static Alignment Top() => new() { Vertical = VerticalAlignmentValues.Top };
+
     private static Stylesheet Styles(AccentColors colors) => new(
         new NumberingFormats(
             new NumberingFormat { NumberFormatId = 164, FormatCode = Texts.DateFormat.ToLowerInvariant() },
@@ -208,12 +213,13 @@ public static partial class ExcelRenderer
         new CellFormats(
             new CellFormat { FontId = 0, FillId = 0, BorderId = 0, Alignment = new Alignment { Vertical = VerticalAlignmentValues.Top, WrapText = true }, ApplyAlignment = true },
             new CellFormat { FontId = 1, FillId = 2, BorderId = 0, ApplyFont = true, ApplyFill = true },
-            new CellFormat { FontId = 0, FillId = 0, BorderId = 0, NumberFormatId = 164, ApplyNumberFormat = true },
-            new CellFormat { FontId = 0, FillId = 0, BorderId = 0, NumberFormatId = 165, ApplyNumberFormat = true },
-            new CellFormat { FontId = 2, FillId = 0, BorderId = 0, ApplyFont = true },
+            new CellFormat { FontId = 0, FillId = 0, BorderId = 0, NumberFormatId = 164, ApplyNumberFormat = true, Alignment = Top(), ApplyAlignment = true },
+            new CellFormat { FontId = 0, FillId = 0, BorderId = 0, NumberFormatId = 165, ApplyNumberFormat = true, Alignment = Top(), ApplyAlignment = true },
+            new CellFormat { FontId = 2, FillId = 0, BorderId = 0, ApplyFont = true, Alignment = Top(), ApplyAlignment = true },
             new CellFormat { FontId = 3, FillId = 0, BorderId = 0, ApplyFont = true },
             new CellFormat { FontId = 0, FillId = 0, BorderId = 0, Alignment = new Alignment { Vertical = VerticalAlignmentValues.Top, WrapText = true }, ApplyAlignment = true, QuotePrefix = true },
             new CellFormat { FontId = 1, FillId = 2, BorderId = 0, ApplyFont = true, ApplyFill = true, QuotePrefix = true },
-            new CellFormat { FontId = 2, FillId = 0, BorderId = 0, ApplyFont = true, QuotePrefix = true }) { Count = 9 },
+            new CellFormat { FontId = 2, FillId = 0, BorderId = 0, ApplyFont = true, Alignment = Top(), ApplyAlignment = true, QuotePrefix = true },
+            new CellFormat { FontId = 0, FillId = 0, BorderId = 0, Alignment = Top(), ApplyAlignment = true }) { Count = 10 },
         new CellStyles(new CellStyle { Name = "Standard", FormatId = 0, BuiltinId = 0 }) { Count = 1 });
 }

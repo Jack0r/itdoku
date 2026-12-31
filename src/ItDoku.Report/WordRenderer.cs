@@ -42,7 +42,7 @@ public static class WordRenderer
         else
         {
             foreach (var element in Cover(main, doc)) body.Append(element);
-            body.Append(TableOfContents());
+            foreach (var element in TableOfContents()) body.Append(element);
             // No separate page break: heading 1 starts on a new page anyway.
         }
 
@@ -341,14 +341,20 @@ public static class WordRenderer
         return new TableCell(props, para);
     }
 
-    /// <summary>Table of contents on its own page after the cover page (break on the paragraph, no empty line at the
-    /// top).</summary>
-    private static Paragraph TableOfContents()
+    /// <summary>
+    /// Table of contents on its own page after the cover page. The page break belongs to the heading, not to the field: Word
+    /// replaces the first paragraph of the field when it updates it, so a break there would be lost at the beginning and leave an
+    /// empty page at the end.
+    /// </summary>
+    private static IEnumerable<Paragraph> TableOfContents()
     {
-        var p = new Paragraph(new ParagraphProperties(new PageBreakBefore()));
+        var heading = Para(Tr("Table of contents"), "TOCHeading");
+        heading.ParagraphProperties!.Append(new PageBreakBefore());
+        yield return heading;
+        var p = new Paragraph();
         foreach (var run in FieldRuns(" TOC \\o \"1-2\" \\h \\z \\u ", Tr("The table of contents is updated when the document is "
                                                                          + "opened in Word."))) p.Append(run);
-        return p;
+        yield return p;
     }
 
     /// <summary>
@@ -388,6 +394,8 @@ public static class WordRenderer
         styles.Append(Heading(1, "32", colors.Title, pageBreak: !compact));
         styles.Append(Heading(2, "26", colors.Heading));
         styles.Append(Heading(3, "22", colors.Heading));
+        // Font and color of heading 1, but without an outline level: the table of contents must not list itself.
+        styles.Append(ParaStyle("TOCHeading", "TOC Heading", "Normal", new RunProperties(new Bold(), new Color { Val = colors.Title }, new FontSize { Val = "32" })));
         styles.Append(ParaStyle("CoverCompany", Tr("Company name (cover page)"), "Normal", new RunProperties(new Bold(), new Color { Val = colors.Title }), spacingAfter: "0"));
         styles.Append(ParaStyle("CoverDetail", Tr("Company details (cover page)"), "Normal", new RunProperties(new Color { Val = "595959" }, new FontSize { Val = "18" }), spacingAfter: "0"));
         styles.Append(ParaStyle("HeaderText", Tr("Header and footer"), "Normal", new RunProperties(new Color { Val = "595959" }, new FontSize { Val = "16" }), spacingAfter: "0"));

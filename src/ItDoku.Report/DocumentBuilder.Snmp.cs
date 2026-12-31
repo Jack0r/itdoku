@@ -150,7 +150,7 @@ public static partial class DocumentBuilder
         {
             var up = physical.Count(p => Str(p, "oper") == "up");
             if (physical.Count > 0) sub.Paragraph(Tr($"{physical.Count} ports, of which {up} with link."));
-            sub.Table(["Port", Tr("Description"), "Status", Tr("Speed (Mbit/s)"), "VLAN", "LAG", "PoE", "MACs", Tr("Neighbor")],
+            sub.Table(["Port", Tr("Description"), "Status", Tr("Speed"), "VLAN", "LAG", "PoE", "MACs", Tr("Neighbor")],
                 physical.Select(p => (IReadOnlyList<string>)
                 [
                     Str(p, "name") ?? "", Str(p, "alias") ?? "", PortState(p), Str(p, "oper") == "up" ? SpeedText(Num(p, "speedMbps")) : "",
