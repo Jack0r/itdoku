@@ -9,7 +9,7 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <Company>ItDoku</Company>
     <Product>ItDoku</Product>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <NeutralLanguage>en</NeutralLanguage>
   </PropertyGroup>
   <!-- The package is published for win-x64 (build/publish.ps1). All projects that end up in it record the
