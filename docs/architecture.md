@@ -89,6 +89,7 @@ material for new profiles; it stays with the user.
 - Fake servers for HTTP, SNMP, SSH and DNS inside the test process, the DMTF example servers for Redfish, recorded responses of vcsim for vSphere.
 - Every "must be refused" test has a positive control, every check a counter-check.
 - `build/test-traces.ps1` compares files and registry before and after a start; `build/ui-shots.ps1` drives the real window.
+- `build/readme-shots.ps1` creates the pictures of the README from `DemoData.cs`.
 - Not testable this way: Kerberos, remote runspaces, AppLocker, and above all real devices.
 
 ## Out of scope

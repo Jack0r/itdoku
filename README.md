@@ -7,12 +7,39 @@ ITDoku reads the configuration of an IT environment and turns it into documentat
 draw.io. It is a portable Windows program for IT service providers and administrators. It needs no installation and no agents,
 **it only reads**, and it never connects to the internet.
 
-![Devices step of the wizard](docs/images/devices.png)
+![Network map of an example company, opened in draw.io: core switch, access switches, firewall, servers, storage and UPS with their connections](docs/images/network-map-drawio.png)
+
+*A network map as ITDoku creates it, opened in draw.io. All pictures on this page show an invented company.*
 
 > **Status: early.** ITDoku is developed with simulators, vendor documentation and recorded responses. Most device readers have
 > **not been tested on real hardware yet**. What exactly is untested is listed in the
 > [data sheet](docs/data-sheet.md#what-is-not-tested). Reports from real devices are very welcome, see
 > [CONTRIBUTING](CONTRIBUTING.md).
+
+## What you get
+
+**One HTML file** with all chapters; your introduction, the contacts and the findings you accepted come first. It opens in any browser,
+without a server:
+
+![HTML document with table of contents, contacts, and a table of findings with priority and recommendation](docs/images/html-report.png)
+
+**Network maps**, one physical (above) and one logical with the subnets and the devices that route between them. Both are in the
+documents and in the draw.io file, where you can edit them:
+
+![Logical network map: a core switch and a firewall connect eight subnets](docs/images/network-map-logical.png)
+
+**A Word document** to hand over, with your company details, table of contents and page numbers:
+
+![Three pages of the Word document: cover, findings, network map with the list of connections](docs/images/word-document.png)
+
+**An Excel workbook** (on request) with all tables, for filtering and sorting. Matching tables of all devices are on one sheet:
+
+![Sheet with the switch ports: description, status, speed, VLANs, PoE and neighbor](docs/images/excel-workbook.png)
+
+**A wizard** leads from the address range to the finished document. In the last step you add what no device can tell: introduction,
+contacts, assessments and your decision on each finding. The next run of the same customer takes it over.
+
+![Editing step of the wizard with introduction and contacts](docs/images/app-editing.png)
 
 ## What it reads
 

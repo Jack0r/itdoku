@@ -16,6 +16,8 @@ German exists only as the second language of the program, in `src/ItDoku.Core/La
 - Traces of the file dialogs (needs a person at the screen, after building the package): `powershell -File build/test-dialog-traces.ps1`;
   counter-check `-SelfTest` must exit with 1
 - User interface (after changes to views or the wizard): `powershell -File build/ui-shots.ps1 -Run -Compare` (after a Release build, reads localhost)
+- Pictures of the README (after visible changes to the documents, the maps or the Editing step): `powershell -File build/readme-shots.ps1` (after a
+  Release build; invented data from `DemoData.cs`; needs Edge, Word, Excel and, for draw.io only, the internet). Look at every picture
 - Repeat run of the command line (after changes to `run --profile`): `powershell -File build/test-cli-customer.ps1` (after a Release build, reads
   localhost)
 
