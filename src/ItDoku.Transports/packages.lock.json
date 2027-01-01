@@ -4,9 +4,12 @@
     "net10.0-windows7.0": {
       "Lextm.SharpSnmpLib": {
         "type": "Direct",
-        "requested": "[12.5.11, )",
-        "resolved": "12.5.11",
-        "contentHash": "glWSiemOuyJousVNdWo9kXcIFs11OM9t1pCOKdtIKNy9SlbbLWxYGr/2TJoobKw/cW8jlNM3X2pKx7uXpB40Vg=="
+        "requested": "[13.0.0, )",
+        "resolved": "13.0.0",
+        "contentHash": "tb6zmV1aEILtQdB+LEo6wF/7YLDd8A4szK6CO3/OJfhknm15H4V0jougOjN7fZ4L1upPOIPn/+4oMzWLMUyzCw==",
+        "dependencies": {
+          "Microsoft.Extensions.Logging.Abstractions": "9.0.4"
+        }
       },
       "Microsoft.PowerShell.SDK": {
         "type": "Direct",
@@ -155,15 +158,15 @@
       },
       "Microsoft.Extensions.DependencyInjection.Abstractions": {
         "type": "Transitive",
-        "resolved": "8.0.2",
-        "contentHash": "3iE7UF7MQkCv1cxzCahz+Y/guQbTqieyxyaWKhrRO91itI9cOKO76OHeQDahqG4MmW5umr3CcCvGmK92lWNlbg=="
+        "resolved": "9.0.4",
+        "contentHash": "UI0TQPVkS78bFdjkTodmkH0Fe8lXv9LnhGFKgKrsgUJ5a5FVdFRcgjIkBVLbGgdRhxWirxH/8IXUtEyYJx6GQg=="
       },
       "Microsoft.Extensions.Logging.Abstractions": {
         "type": "Transitive",
-        "resolved": "8.0.3",
-        "contentHash": "dL0QGToTxggRLMYY4ZYX5AMwBb+byQBd/5dMiZE07Nv73o6I5Are3C7eQTh7K2+A4ct0PVISSr7TZANbiNb2yQ==",
+        "resolved": "9.0.4",
+        "contentHash": "0MXlimU4Dud6t+iNi5NEz3dO2w1HXdhoOLaYFuLPCjAsvlPQGwOT6V2KZRMLEhCAm/stSZt1AUv0XmDdkjvtbw==",
         "dependencies": {
-          "Microsoft.Extensions.DependencyInjection.Abstractions": "8.0.2"
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "9.0.4"
         }
       },
       "Microsoft.Extensions.ObjectPool": {
